@@ -13,6 +13,12 @@
   - [Import Items from the Plaid Quickstart](#import-items-from-the-plaid-quickstart)
   - [Banks that use OAuth](#banks-that-use-oauth)
   - [Where tokens are stored](#where-tokens-are-stored)
+- [Budgets](#budgets)
+  - [Concepts](#concepts)
+  - [Set up categories](#set-up-categories)
+  - [Set and change a budget](#set-and-change-a-budget)
+  - [See where you stand](#see-where-you-stand)
+  - [End a budget or archive a category](#end-a-budget-or-archive-a-category)
 - [Querying your data](#querying-your-data)
   - [The database](#the-database)
   - [Views](#views)
@@ -34,6 +40,14 @@
   - [`goldman link import`](#goldman-link-import)
   - [`goldman link remove`](#goldman-link-remove)
   - [`goldman link reset-login`](#goldman-link-reset-login)
+  - [`goldman budget init`](#goldman-budget-init)
+  - [`goldman budget categories`](#goldman-budget-categories)
+  - [`goldman budget category`](#goldman-budget-category)
+  - [`goldman budget set`](#goldman-budget-set)
+  - [`goldman budget end`](#goldman-budget-end)
+  - [`goldman budget list`](#goldman-budget-list)
+  - [`goldman budget history`](#goldman-budget-history)
+  - [`goldman budget status`](#goldman-budget-status)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
@@ -52,7 +66,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), show its configuration (`goldman config show`), and create the SQLite database that holds your data (`goldman db`). The commands that download transactions, set budgets, and send reports and alerts are not written yet. Several config keys below are read now but only take effect once those commands exist.
+This release can link accounts (`goldman link`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and create the SQLite database that holds your data (`goldman db`). The commands that download transactions and send reports and alerts are not written yet, so every budget shows $0.00 spent. Several config keys below are read now but only take effect once those commands exist.
 
 ## Installation
 
@@ -229,6 +243,83 @@ goldman keeps the access token for every linked Item in one [`pass`](https://www
 - Don't print it on a shared screen. To look at it without the tokens, use `goldman link list`.
 
 If the token for an Item is lost, the Item can't be used or removed through goldman: remove it in the Plaid dashboard and link the account again.
+
+## Budgets
+
+### Concepts
+
+- **Category:** a budget bucket such as Groceries. Names are unique ignoring case. Categories that aren't spending (Income, Transfers, Credit card payments) are marked *no spend* and left out of totals.
+- **Budget:** a cap for one category over a period: `week`, `month`, `quarter`, or `year`. A category has one budget at a time.
+- **Version:** changing a budget never edits the old one. It adds a version with an *effective date*, and `goldman budget history` lists them all.
+- **Effective date:** a version applies to a whole period, chosen by the period's first day. A version effective on 15 November applies from December, because November began before it. By default a new version starts with the next period; `--now` starts it with the current one; `--effective YYYY-MM-DD` picks a date. If two versions share a date, the one added last wins.
+- **Thresholds:** the shares of a cap (`0.5,0.8,1`) at which alerts are sent. Without `--thresholds` a budget uses `alerts.thresholds` from the config. Alerts themselves arrive in a later release.
+- **Week start:** weeks begin on the config's `week_start` (Monday by default).
+
+### Set up categories
+
+Create the default set, once:
+
+```sh
+goldman budget init
+# Created 14 categories
+```
+
+It makes Groceries, Dining, Transport, Shopping, Utilities, Housing, Health, Entertainment, Travel, Subscriptions, Income, Transfers, Credit card payments, and Uncategorized. Income, Transfers, and Credit card payments don't count toward spending. Running it again adds only what's missing.
+
+Add your own, rename, or list them:
+
+```sh
+goldman budget category add Pets
+# Added category Pets
+goldman budget category rename Pets Animals
+# Renamed Pets to Animals
+goldman budget categories
+# CATEGORY              COUNTS TOWARD SPEND
+# Animals               yes
+# Credit card payments  no
+# ...
+```
+
+### Set and change a budget
+
+```sh
+goldman budget set Groceries 600 --period month --now
+# Groceries: $600.00 per month, from 2026-11-01
+goldman budget set Groceries 650 --period month --effective 2026-12-01
+# Groceries: $650.00 per month, from 2026-12-01
+goldman budget history Groceries
+# EFFECTIVE       CAP  PERIOD
+# 2026-11-01  $600.00  month
+# 2026-12-01  $650.00  month
+goldman budget list
+# CATEGORY       CAP  PERIOD  EFFECTIVE
+# Groceries  $600.00  month   2026-11-01
+```
+
+`list` shows the version in effect today, so the $650 version appears from 1 December. Amounts take dollars with at most two decimals (`600`, `49.99`, `$1,200`).
+
+### See where you stand
+
+```sh
+goldman budget status
+# CATEGORY       CAP  SPENT  REMAINING  USED
+# Groceries  $600.00  $0.00    $600.00    0%
+```
+
+`--period week|month|quarter|year` shows budgets of that kind (default `month`); `--date YYYY-MM-DD` shows the period holding that day. Only budgets whose period matches are listed. Until `goldman sync` exists, spend is always $0.00.
+
+On a terminal the tables are drawn with borders; piped, they are plain aligned text. `list`, `history`, and `status` take `--json` for scripts, with amounts as integer cents.
+
+### End a budget or archive a category
+
+```sh
+goldman budget end Groceries
+# Groceries: budget ends 2026-12-01
+goldman budget category archive Pets
+# Archived Pets
+```
+
+`end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget categories` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first.
 
 ## Querying your data
 
@@ -541,6 +632,66 @@ goldman link reset-login ITEM_ID
 ```
 
 Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login**. Exits 1 with `reset-login works only with plaid.environment = "sandbox"` in production.
+
+### `goldman budget init`
+
+Creates the default categories that don't exist yet. Prints `Created N categories` or `Categories already exist`.
+
+### `goldman budget categories`
+
+```sh
+goldman budget categories [--all]
+```
+
+Lists categories by name with whether they count toward spending. `--all` adds archived ones and an `ARCHIVED` column.
+
+### `goldman budget category`
+
+| Command | Effect |
+|---|---|
+| `category add NAME [--no-spend]` | Adds a category. `--no-spend` leaves it out of spending (like Income). Exits 1 if the name exists. |
+| `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
+| `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first. |
+
+### `goldman budget set`
+
+```sh
+goldman budget set CATEGORY AMOUNT [--period week|month|quarter|year] [--effective YYYY-MM-DD | --now] [--thresholds 0.5,0.8,1]
+```
+
+Adds a budget version. `--period` defaults to `month`. Without `--effective` or `--now`, the version starts with the next period. `--thresholds` lists positive fractions of the cap. Exits 2 for a bad amount, date, period, or threshold list, or for `--effective` with `--now`; exits 1 for an unknown or archived category or a cap of zero.
+
+### `goldman budget end`
+
+```sh
+goldman budget end CATEGORY [--effective YYYY-MM-DD]
+```
+
+Ends the category's budget, by default at the start of the next period. Exits 1 if it has no budget.
+
+### `goldman budget list`
+
+```sh
+goldman budget list [--json]
+```
+
+The budget version in effect today for each category.
+
+### `goldman budget history`
+
+```sh
+goldman budget history CATEGORY [--json]
+```
+
+Every version, oldest first. An ended budget shows `ended` as its cap.
+
+### `goldman budget status`
+
+```sh
+goldman budget status [--period week|month|quarter|year] [--date YYYY-MM-DD] [--json]
+```
+
+Cap, spent, remaining, and share used for each budget of that period kind. With `--json`: `category`, `cap_cents`, `spent_cents`, `remaining_cents`, and `fraction`.
 
 ### `goldman db migrate`
 

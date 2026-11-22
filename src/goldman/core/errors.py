@@ -67,3 +67,7 @@ class NotFoundError(RepositoryError, LookupError):
 
 class DuplicateError(RepositoryError):
     """A record with the same unique key (such as a category name) already exists."""
+
+
+class BudgetError(GoldmanError):
+    """A category or budget change was refused (unknown category, no budget to end)."""

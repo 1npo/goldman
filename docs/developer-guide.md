@@ -35,12 +35,13 @@ uv run goldman --version  # goldman 0.2.0
 ```text
 src/goldman/
   core/          pure domain code: money, periods, clock, errors, secrets, ports,
-                 models (domain records), repositories (persistence protocols)
+                 models (domain records), repositories (persistence protocols),
+                 budgets (categories and effective-dated budgets)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python)
     sqlite/      the SQLite backend: connection.py, mappers.py, repositories.py,
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
-                 db_cli.py (goldman db)
+                 db_cli.py (goldman db), budget_cli.py (goldman budget)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
@@ -85,6 +86,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/errors.py`](../src/goldman/core/errors.py) | `GoldmanError` and its subclasses. `PlaidError` carries `code` and `transient`. Messages never contain secret values. |
 | [`core/models.py`](../src/goldman/core/models.py) | The records repositories store: `Item`, `Account`, `Transaction` (`period_date`, `spend`), `SyncCursor`, `Category`, `Budget`, `Classification`, `Rule`, `SentLogKey`/`SentLogEntry`, and the analytics results `CategorySpend`, `BudgetStatus`, `MonthSpend`. Timestamps must be timezone-aware (`ValueError` otherwise). Local ids are `None` until `add` returns the stored copy. |
 | [`core/repositories.py`](../src/goldman/core/repositories.py) | The persistence protocols: one repository per table, `UnitOfWork`, `AnalyticsRepository`, and `Database` (hands out both). Each method's docstring is its contract; see [Database](#database). |
+| [`core/budgets.py`](../src/goldman/core/budgets.py) | The logic behind `goldman budget`: `init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`. Functions take the unit of work (or analytics) and the dates they need, so tests use `InMemoryDatabase` and fixed dates. Budgets are never edited: each change adds a version, and `BudgetRepository.in_effect` picks the one that applies to a period. Refusals raise `BudgetError`. |
 | [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link and Item calls) with `ItemInfo` and `AccountInfo`. |
 | [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
 
@@ -105,6 +107,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `load_or_exit(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
 | [`app/container.py`](../src/goldman/app/container.py) | Builds adapters from `Config`: `build_token_store`, `build_plaid_gateway` (calls `require` and `resolve_secret`; imports the Plaid SDK lazily because it takes about a second), `build_clock`, `build_database` (opens and migrates), `migrate_database(path)`. |
 | [`app/db_cli.py`](../src/goldman/app/db_cli.py) | `goldman db migrate`, `path`, `shell`. |
+| [`app/budget_cli.py`](../src/goldman/app/budget_cli.py) | `goldman budget …`. Each command parses its input (bad input is `typer.BadParameter`, exit 2), then calls `_run(ctx, action)`, which builds the database and clock and turns a `GoldmanError` into exit 1. All logic lives in `core/budgets.py`; the CLI only formats. `_table` prints a rich table on a TTY and aligned plain text otherwise. |
 | [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
 Why secrets register themselves: adapters (for example the token store) build `Secret`s but must not import `app`. Putting the registry in `core/secrets.py` means any `Secret`, created in any layer, is redacted from logs without extra wiring.
@@ -199,7 +202,7 @@ Security checks, all in `create_app`:
 
 **Add a CLI command**
 
-1. Add a function decorated with `@app.command()` (or on a sub-app such as `config_app`) in `src/goldman/app/cli.py`, taking `ctx: typer.Context` and calling `load_or_exit(ctx)` for config. A command group with several subcommands gets its own module (like `app/link/cli.py`) and is registered with `app.add_typer`. Build adapters through `app/container.py`, so tests can swap them with `monkeypatch.setattr(container, 'build_plaid_gateway', ...)`.
+1. Add a function decorated with `@app.command()` (or on a sub-app such as `config_app`) in `src/goldman/app/cli.py`, taking `ctx: typer.Context` and calling `load_or_exit(ctx)` for config. A command group with several subcommands gets its own module (like `app/link/cli.py` or `app/budget_cli.py`) and is registered with `app.add_typer`. Build adapters through `app/container.py`, so tests can swap them with `monkeypatch.setattr(container, 'build_plaid_gateway', ...)`.
 2. Use `typing.Annotated[..., typer.Option(...)]` for options (ruff's B008 rejects `typer.Option` as a plain default).
 3. Test with `typer.testing.CliRunner` and an `env` dict that points `HOME` at `tmp_path` and sets every name in `tests/helpers.py` `CLEARED_ENV` to `None` (see `tests/unit/goldman/app/test_cli.py`). Strip colour with `plain()` before asserting on help text.
 4. Document it under [Reference](user-guide.md#reference) in the user guide.

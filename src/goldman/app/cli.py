@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from goldman.app.budget_cli import budget_app
 from goldman.app.config import Config, load_config, render_config
 from goldman.app.db_cli import db_app
 from goldman.app.link.cli import link_app
@@ -22,6 +23,7 @@ app = typer.Typer(
 )
 config_app = typer.Typer(help='Inspect the configuration.', no_args_is_help=True)
 app.add_typer(config_app, name='config')
+app.add_typer(budget_app, name='budget')
 app.add_typer(link_app, name='link')
 app.add_typer(db_app, name='db')
 
@@ -44,7 +46,7 @@ def _show_version(value: bool) -> None:
         raise typer.Exit()
 
 
-def _fail(error: GoldmanError) -> typer.Exit:
+def fail(error: GoldmanError) -> typer.Exit:
     typer.echo(f'error: {error}', err=True)
     return typer.Exit(1)
 
@@ -54,7 +56,7 @@ def load_or_exit(ctx: typer.Context) -> Config:
     try:
         return load_config(state.config_path, os.environ)
     except GoldmanError as e:
-        raise _fail(e) from None
+        raise fail(e) from None
 
 
 @app.callback()
@@ -105,7 +107,7 @@ def config_show(ctx: typer.Context) -> None:
     try:
         typer.echo(render_config(config, os.environ), nl=False)
     except GoldmanError as e:
-        raise _fail(e) from None
+        raise fail(e) from None
 
 
 def main() -> None:

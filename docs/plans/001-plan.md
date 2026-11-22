@@ -885,7 +885,19 @@ uv run goldman budget history Groceries          # two versions, 2026-11-01 $600
 
 ### Phase 4 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on `feat/budgets-cli`: `core/budgets.py` (`init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`), `BudgetError` in `core/errors.py`, `app/budget_cli.py` (`goldman budget init|categories|category add|rename|archive|set|end|list|history|status`), 67 new tests (35 unit over `InMemoryDatabase`, 32 `CliRunner` integration tests on a real temp SQLite file with a `FixedClock`), and the docs (user guide "Budgets" and command reference, README example, developer guide). 750 tests; `core/budgets.py` 100% covered, overall 98%. Nothing was cut: `rename`, `archive`, `history`, and `--json` all shipped. The acceptance script ran as written and printed the expected output.
+
+Decisions and refinements (later phases rely on these):
+
+- **Function shapes:** every `core/budgets.py` function takes the unit of work (or the analytics repository) plus the dates it needs (`today`, `week_start`); nothing reads the clock. `budget_status` returns the existing `BudgetStatus` model (category, budget, spent, remaining, fraction), not a new type.
+- **Defaults:** a new version starts with the next period of its kind; `--now` starts it with the current one; `--effective` and `--now` together exit 2. `budget end` defaults to the start of the next period of the budget's kind, and exits 1 if the category has no live budget.
+- **`archive --force`** ends the budget from `max(current period start, newest version's effective_from)`. Ending at the period start alone left a future-dated version in force (found by a test).
+- **Ties:** ending a budget on the same date as the newest version ends that version (later `budget_id` wins), as `BudgetRepository.in_effect` specifies.
+- **`--period`** accepts week, month, quarter, and year (not day). `status` shows only budgets of the chosen kind, so `budget status` with no monthly budgets prints `No monthly budgets in effect for that period`.
+- **Exit codes:** bad amount, date, period, threshold list, or conflicting options exit 2 (`typer.BadParameter`); domain refusals (unknown or archived category, duplicate name, zero cap) exit 1 with `error: ...`. `app/cli.py`'s `_fail` is now public as `fail`, for sub-app modules.
+- **Output:** a rich table on a TTY, aligned plain text otherwise (numeric columns right-aligned, headers included). `--json` on `list`, `history`, and `status` gives amounts as integer cents.
+- **Not covered:** the rich-table TTY branch in `app/budget_cli.py` (the 5% uncovered); it was checked by eye only through the plain path, not on a terminal.
+- **For Phase 7/8:** `current_budgets(uow, today)` and `BudgetStatus.budget.thresholds` (None = `alerts.thresholds`) are what report and alert code should read.
 
 ---
 
