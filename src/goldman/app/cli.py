@@ -9,6 +9,7 @@ from typing import Annotated
 import typer
 
 from goldman.app.config import Config, load_config, render_config
+from goldman.app.db_cli import db_app
 from goldman.app.link.cli import link_app
 from goldman.app.logging import configure_logging
 from goldman.core.errors import GoldmanError
@@ -22,6 +23,7 @@ app = typer.Typer(
 config_app = typer.Typer(help='Inspect the configuration.', no_args_is_help=True)
 app.add_typer(config_app, name='config')
 app.add_typer(link_app, name='link')
+app.add_typer(db_app, name='db')
 
 
 class LogLevel(StrEnum):

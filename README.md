@@ -42,6 +42,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Overview](docs/user-guide.md#overview)
 - [Installation](docs/user-guide.md#installation)
 - [Linking accounts](docs/user-guide.md#linking-accounts)
+- [Querying your data](docs/user-guide.md#querying-your-data)
 - [Configuration](docs/user-guide.md#configuration)
 - [Reference](docs/user-guide.md#reference)
 

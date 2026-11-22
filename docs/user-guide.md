@@ -13,6 +13,13 @@
   - [Import Items from the Plaid Quickstart](#import-items-from-the-plaid-quickstart)
   - [Banks that use OAuth](#banks-that-use-oauth)
   - [Where tokens are stored](#where-tokens-are-stored)
+- [Querying your data](#querying-your-data)
+  - [The database](#the-database)
+  - [Views](#views)
+  - [With sqlite3](#with-sqlite3)
+  - [With Datasette](#with-datasette)
+  - [With DuckDB](#with-duckdb)
+  - [Backups](#backups)
 - [Configuration](#configuration)
   - [Where settings come from](#where-settings-come-from)
   - [Example config.toml](#example-configtoml)
@@ -27,6 +34,9 @@
   - [`goldman link import`](#goldman-link-import)
   - [`goldman link remove`](#goldman-link-remove)
   - [`goldman link reset-login`](#goldman-link-reset-login)
+  - [`goldman db migrate`](#goldman-db-migrate)
+  - [`goldman db path`](#goldman-db-path)
+  - [`goldman db shell`](#goldman-db-shell)
   - [Environment variables](#environment-variables)
 - [Troubleshooting](#troubleshooting)
 
@@ -42,7 +52,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`) and show its configuration (`goldman config show`). The commands that download transactions, set budgets, and send reports and alerts are not written yet. Several config keys below are read now but only take effect once those commands exist.
+This release can link accounts (`goldman link`), show its configuration (`goldman config show`), and create the SQLite database that holds your data (`goldman db`). The commands that download transactions, set budgets, and send reports and alerts are not written yet. Several config keys below are read now but only take effect once those commands exist.
 
 ## Installation
 
@@ -60,7 +70,7 @@ goldman --version
 Expected output:
 
 ```text
-goldman 0.1.0
+goldman 0.2.0
 ```
 
 Upgrade by pulling and reinstalling:
@@ -219,6 +229,91 @@ goldman keeps the access token for every linked Item in one [`pass`](https://www
 - Don't print it on a shared screen. To look at it without the tokens, use `goldman link list`.
 
 If the token for an Item is lost, the Item can't be used or removed through goldman: remove it in the Plaid dashboard and link the account again.
+
+## Querying your data
+
+goldman keeps everything except secrets in one SQLite file. You can read it with any SQLite tool. Until `goldman sync` exists, the tables are empty.
+
+### The database
+
+The file is `~/.local/share/goldman/goldman.db` by default (`$XDG_DATA_HOME/goldman/goldman.db`). Change it with the `database` config key or `GOLDMAN_DATABASE`. Print the path in use:
+
+```sh
+goldman db path
+# /home/you/.local/share/goldman/goldman.db
+```
+
+Every goldman command that uses the database creates it and brings its schema up to date. To do only that:
+
+```sh
+goldman db migrate
+# Migrated /home/you/.local/share/goldman/goldman.db to version 2
+goldman db migrate
+# /home/you/.local/share/goldman/goldman.db is up to date (version 2)
+```
+
+The database uses WAL mode: you can read it while goldman is writing, and goldman waits up to 5 seconds for another goldman process that is writing.
+
+Amounts are whole cents: `amount_cents` is positive for money in and negative for purchases; `spend_cents` is the reverse (purchases positive, refunds negative). Dates are `YYYY-MM-DD` text. A transaction counts in the period of its `period_date`: the authorized date if the bank gave one, else the posted date.
+
+### Views
+
+Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change.
+
+| View | One row per | Columns |
+|---|---|---|
+| `v_transactions` | Transaction, not removed | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at` |
+| `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`Unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as Transfers. |
+| `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
+| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
+
+Views have no order; add `ORDER BY`.
+
+### With sqlite3
+
+Open the database read-only, so a mistyped statement can't change it:
+
+```sh
+sqlite3 -readonly ~/.local/share/goldman/goldman.db \
+  'SELECT month, category_name, spend_cents / 100.0 AS spend
+   FROM v_spend_by_category_month ORDER BY month DESC, spend DESC LIMIT 10'
+```
+
+`goldman db shell` opens an interactive `sqlite3` session on the database (read-write; type `.quit` to leave). A write to a goldman table from outside goldman can break it, so stick to `SELECT`.
+
+### With Datasette
+
+[Datasette](https://datasette.io/) gives a browsable web UI with filters and JSON:
+
+```sh
+uvx datasette serve ~/.local/share/goldman/goldman.db
+# open http://127.0.0.1:8001/goldman/v_budget_status
+curl -s 'http://127.0.0.1:8001/goldman/v_budget_status.json?_shape=array'
+```
+
+It listens on 127.0.0.1 only. Reach it from another machine with an SSH tunnel (`ssh -L 8001:127.0.0.1:8001 <server>`); don't pass `--host 0.0.0.0`, because the data is your bank history.
+
+### With DuckDB
+
+DuckDB reads the file through its `sqlite` extension:
+
+```sql
+INSTALL sqlite;
+LOAD sqlite;
+ATTACH '/home/you/.local/share/goldman/goldman.db' AS goldman (TYPE sqlite, READ_ONLY);
+SELECT category_name, sum(spend_cents) / 100.0 AS spend
+FROM goldman.v_transactions
+WHERE period_date >= '2026-11-01'
+GROUP BY ALL ORDER BY spend DESC;
+```
+
+### Backups
+
+Copy the database safely while goldman may be running with SQLite's backup command (don't `cp` the file: recent changes can still be in `goldman.db-wal`):
+
+```sh
+sqlite3 -readonly ~/.local/share/goldman/goldman.db ".backup /path/to/goldman-backup.db"
+```
 
 ## Configuration
 
@@ -447,6 +542,22 @@ goldman link reset-login ITEM_ID
 
 Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login**. Exits 1 with `reset-login works only with plaid.environment = "sandbox"` in production.
 
+### `goldman db migrate`
+
+```sh
+goldman db migrate
+```
+
+Creates the database (and its directory, mode `700`) if it doesn't exist and applies any schema updates. Prints `Migrated <path> to version N`, or `<path> is up to date (version N)`. Safe to run any time, including while other goldman commands run. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
+
+### `goldman db path`
+
+Prints the database path from the `database` key or `GOLDMAN_DATABASE`. Doesn't create the file.
+
+### `goldman db shell`
+
+Migrates the database, then replaces itself with `sqlite3 <path>`. Exits 1 with `sqlite3 is not installed` if `sqlite3` isn't on `PATH` (on Debian: `sudo apt install sqlite3`).
+
 ### Environment variables
 
 | Variable | Effect |
@@ -486,5 +597,9 @@ Empty environment variables are ignored.
 
 **`Plaid link/token/create failed (INVALID_API_KEYS)`.** The client ID and secret don't match each other or the environment. Sandbox and production have different secrets.
 
+
+**`the database is busy; try again`.** Another program held a write lock on the database for more than 5 seconds. A long-running `sqlite3` session with an open transaction (`BEGIN` without `COMMIT`) is the usual cause; end it.
+
+**`The database is at schema version N, newer than this goldman supports`.** A newer goldman upgraded the database. Install that version again (see [Installation](#installation)); goldman never downgrades a database.
 
 **A bank's login window closes without linking.** For OAuth banks, use a desktop browser and allow pop-ups for the page. If it still fails, set up the [redirect fallback](#banks-that-use-oauth).
