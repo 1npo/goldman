@@ -38,6 +38,9 @@ select = [
     "I",   # isort
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["goldman", "tests"]
+
 [tool.ruff.format]
 quote-style = "single"
 indent-style = "space"
