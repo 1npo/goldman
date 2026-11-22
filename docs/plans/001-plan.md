@@ -499,7 +499,14 @@ git ls-remote --tags origin v0.1.0                     # <sha>  refs/tags/v0.1.0
 
 ### Phase 0 Results
 
-_Filled in by the session: what shipped, decisions, deviations, cuts (and where they moved)._
+Shipped (2026-11-22): git repo on `main`, private remote `github.com/1npo/goldman`, `.gitignore`, template `pyproject.toml`/`_version.py`/workflows/`LICENSE`, package skeleton, `goldman --version` and help-on-no-subcommand (3 unit tests), `tests/conftest.py` and `tests/fakes/`, and the README, user guide, and developer guide. All four docs and the LLM prompts section are in; nothing was cut.
+
+Decisions and deviations:
+
+- `uv add` needs `README.md` and `src/goldman/` to exist (hatchling builds the project), so the stub README and package `__init__.py` files were created before adding dependencies.
+- Typer forces ANSI colour when `GITHUB_ACTIONS` is set, which broke plain-text assertions on the first CI run (Release failed, no tag). The CLI tests now strip ANSI (`plain()` in `test_cli.py`); fixed on `fix/ci-ansi-help-tests`. Phase 1+ CLI tests should reuse that pattern or move `plain()` into `tests/conftest.py` once a second test file needs it.
+- Commits use `Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- Remote is private (user's choice).
 
 ---
 
