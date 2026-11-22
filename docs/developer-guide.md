@@ -65,6 +65,9 @@ tests/
                  .plaid_txn(), .sync_page()
   helpers.py     plain() (strip ANSI), CLEARED_ENV for CLI tests, plaid_fixture(name)
   conftest.py    shared fixtures (autouse: restores root logging after each test)
+relay/           the webhook relay, its own uv project (pyproject.toml, uv.lock):
+                 main.py (Cloud Run function handle_webhook), tests/ (helpers.py, unit/)
+deploy/systemd/  user units and timers
 docs/            user guide, developer guide, plans/
 _version.py      the single source of the version
 .github/workflows/  integration.yaml and release.yaml
@@ -278,6 +281,32 @@ Security checks, all in `create_app`:
 - **Headers**: `Referrer-Policy: no-referrer` (the URL carries the key, and the page loads Plaid's script), `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
 - **No tokens out**: responses and the page are built from `_item_view`, which has no token field. Tests assert `access-` never appears in any response.
 
+### Webhook relay
+
+`relay/` is a Cloud Run function that receives Plaid's webhooks and publishes each verified one to the Pub/Sub topic `goldman-plaid`, where `goldman listen` pulls it. It is a separate uv project with three dependencies (`functions-framework`, `PyJWT[crypto]`, `google-cloud-pubsub`) and no goldman code, so its image stays small. It reads `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PUBSUB_TOPIC` from the environment; one deployment serves one Plaid environment, because the verification keys come from that environment.
+
+`handle_webhook` accepts only `POST` with a body up to 64 KiB, then `Relay.handle` checks the `Plaid-Verification` JWT (`verify`):
+
+1. The unverified header's `alg` is `ES256` and it has a `kid`. Anything else is rejected before any key fetch.
+2. The key for `kid` comes from `KeyCache`, which calls `/webhook_verification_key/get` on first use and again after an hour (to see a newly set `expired_at`). A key whose `expired_at` has passed is rejected. A `kid` Plaid answers 4xx for is remembered for five minutes, so forged `kid`s can't make the relay call Plaid on every request.
+3. The signature verifies, `iat` is at most five minutes old (and at most a minute in the future), and `request_body_sha256` equals the SHA-256 hex of the raw body, compared with `hmac.compare_digest`. The body is never parsed or re-serialized before this check: Plaid hashes its exact bytes, whitespace included.
+
+| Outcome | Status | Logged |
+|---|---|---|
+| Verified and published | 200 | `relayed TRANSACTIONS/SYNC_UPDATES_AVAILABLE item=... message=...` |
+| Missing or invalid JWT, unknown or expired key, key fetch failed | 401, empty body | the reason only (`token too old`, `body hash mismatch`) |
+| Verified, but the body isn't a JSON object | 400 | the reason |
+| Publish failed or timed out (10 s) | 500, so Plaid retries | the exception type |
+| Not `POST` / body over 64 KiB | 405 / 413 | nothing |
+
+The message data is the raw body. Its attributes are the body's `item_id`, `webhook_type`, `webhook_code`, and `environment`, where present as non-empty strings. Request bodies, headers, and the Plaid secret are never logged.
+
+Tests (`relay/tests/unit/test_main.py`) sign JWTs with a fresh ES256 key pair from `relay/tests/helpers.py` (`SigningKey`) and use `FakeKeyFetcher`, `FakePublisher`, and `FakeClock`; `PlaidKeyFetcher` gets a fake `urlopen`. One test loads `main.py` through `functions_framework.create_app` to cover the entry point. Run them with:
+
+```sh
+uv run --directory relay pytest -q   # 59 passed
+```
+
 ## How to make changes
 
 **Add a config key**
@@ -329,7 +358,7 @@ Security checks, all in `create_app`:
 
 ## Testing
 
-- Run everything: `uv run pytest`.
+- Run everything: `uv run pytest`, and the relay's tests with `uv run --directory relay pytest` (see [Webhook relay](#webhook-relay)).
 - Unit tests live in `tests/unit/` and mirror `src/`. Each unit gets a `Test<Unit>` class; methods are named `test_<scenario>_<expected result>`.
 - Shared scaffolding (fixtures, fakes) lives at the `tests/` root.
 - Unit tests never touch the network: `pytest-socket` enforces this through `--disable-socket`.
@@ -387,7 +416,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - The version lives only in `_version.py`. Bump it with `uvx hatch version <major|minor|patch>`, then `uv lock`.
 - Work happens on `<type>/<short-kebab-description>` branches, merged to `main` with `git merge --no-ff`. There are no pull requests.
 - CI (`.github/workflows/`):
-  - `integration.yaml` runs `uv sync --locked`, `ruff check`, `ruff format --check`, and `pytest` on every non-`main` branch and is reusable.
+  - `integration.yaml` runs `uv sync --locked`, `ruff check`, `ruff format --check`, and `pytest` on every non-`main` branch and is reusable. Its `relay` job runs `uv sync --locked --directory relay` and the relay's tests. The root `ruff` covers `relay/` (its `pyproject.toml` extends the root ruff config); the root `pytest` doesn't collect it.
   - `release.yaml` runs on push to `main`: it calls integration, then tags `vX.Y.Z` if that tag does not exist. Publishing is a no-op for now.
 - Release: branch `chore/release-X.Y.Z` from `main`, bump, commit `Bump version to X.Y.Z`, merge `--no-ff`, push. Never create tags by hand; CI does.
 - Deployment to the home server is manual (`uv tool install`, `systemctl --user`); the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server).

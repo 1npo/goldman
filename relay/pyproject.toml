@@ -1,0 +1,31 @@
+[project]
+name = "goldman-relay"
+version = "0.1.0"
+description = "Cloud Run relay: verifies Plaid webhooks and publishes them to Pub/Sub"
+requires-python = ">=3.13"
+dependencies = [
+    "functions-framework>=3.10.2",
+    "google-cloud-pubsub>=2.44.0",
+    "pyjwt[crypto]>=2.15.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+extend = "../pyproject.toml"
+src = [".", "tests"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["main", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --import-mode=importlib --disable-socket"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-socket>=0.8.1",
+]

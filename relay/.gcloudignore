@@ -1,0 +1,7 @@
+# Files gcloud run deploy --source leaves out of the upload.
+.gcloudignore
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+tests/
