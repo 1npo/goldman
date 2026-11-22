@@ -679,7 +679,23 @@ uv run pytest -q                                    # N passed
 
 ### Phase 2 Results
 
-_Filled in by the session, including the sandbox run, whether the OAuth fallback was tested, and the token.json decisions._
+Shipped (2026-11-21), on two branches merged in order (`feat/link-token-store`, `feat/link-server`): `adapters/token_store.py`, `core/ports.py` (`PlaidGateway` Link subset, `ItemInfo`, `AccountInfo`), `adapters/plaid_gateway.py`, `app/container.py`, `app/link/` (`service.py`, `server.py`, `cli.py`, `templates/link.html`), `goldman link` with `list`, `import`, `remove`, and `reset-login`, `tests/fakes/plaid.py` (`FakePlaidGateway`), and the user guide "Linking accounts" section, command reference, and developer guide Link section. 418 tests; overall coverage 95% of `src/` (the untested lines are mostly the `serve_forever` loop in `app/link/cli.py`). Nothing from the cut line was cut: `/oauth-return`, `import`, and `--open` all shipped.
+
+**Not yet done (needs the user):** step 9's manual sandbox run (no Plaid credentials are on this machine yet: `~/.config/goldman/` doesn't exist), the one `@pytest.mark.sandbox` test (skips without credentials), step 10's Quickstart import question, and so the `0.2.0` release (step 12). The OAuth redirect fallback was not tested end to end. A smoke run of the real server with dummy credentials confirmed: no key → 403, key → 200 with the `SANDBOX` banner, wrong `Host` → 403, `/api/*` without the header → 403.
+
+Decisions and refinements (later phases rely on these):
+
+- **token.json:** `TokenEntry(item_id, access_token: Secret, environment, institution_id, institution_name, accounts: tuple[TokenAccount, ...], linked_at, updated_at, replaces: tuple[str, ...])`. `TokenAccount(account_id, name, mask, type, subtype, official_name)`. Version 1 always writes every key (`null` when unknown). `parse_token_file(text, where)` is public (used by `link import`). Malformed files raise `TokenStoreError` naming the file and Item but never echoing content. A loosened file mode is fixed (and warned about) on any load, not only on writes. `O_NOFOLLOW` on the tmp and lock files; `fchmod 0600` on the tmp in case a stale one exists. The parent directory is created `0700` only if missing; an existing directory's mode is left alone.
+- **`TokenStore(path, credentials_dir=)`** decides at construction whether `credentials_dir/token.json` exists; `app/container.py` passes `$CREDENTIALS_DIRECTORY`. Phase 5's sync should use `TokenStore.items(config.plaid.environment)` and `TokenEntry.replaces` to retire old accounts.
+- **`PlaidGateway`** gained `sandbox_reset_login(access_token)` (for `goldman link reset-login`; the adapter refuses outside sandbox). Phase 5 adds `sync_transactions`, `update_webhook`, `refresh_transactions` to the protocol, the adapter, and the fake.
+- **Update mode** sends `update.account_selection_enabled = true`, so Fix login also lets the user add new accounts; `/api/update_done` re-reads accounts with `/accounts/get`.
+- **Plaid errors:** `_call` maps `ApiException` by the body's `error_code`/`error_type`; transient = HTTP 429, any 5xx, `RATE_LIMIT_EXCEEDED`, `API_ERROR`, `INSTITUTION_ERROR`, or a `urllib3` network error. Raised `from None` so the SDK request (which holds secrets) is never chained.
+- **Link server security:** besides the plan's Host check and `X-Goldman-Key` header, the page itself needs `?k=` or an HttpOnly `goldman_link` cookie (SameSite=Lax so it survives the OAuth redirect), the session key is wrapped in a `Secret` so it is redacted from logs, and every response sets `Referrer-Policy: no-referrer` (the URL carries the key), `Cache-Control: no-store`, `X-Frame-Options: DENY`, and `nosniff`. The server is threaded; `flock` per open file description keeps threads safe.
+- **Duplicates:** detected server-side (`POST /api/duplicates`): same `institution_id` and a shared account mask, or no masks recorded on either side. The page offers Fix existing (first), Replace, or Cancel. Replace keeps the old entry if `/item/remove` fails with anything but `ITEM_NOT_FOUND`, and returns a warning.
+- **Item status** on the page comes from `/item/get` per Item (`POST /api/status`), since the DB `items` table arrives in Phase 3.
+- **CLI:** `_load` in `app/cli.py` is now public as `load_or_exit`. Link subcommands live in `app/link/cli.py`; they reach adapters through `app.container` so tests can monkeypatch `build_plaid_gateway`. The Plaid SDK (about 1 s to import) is imported lazily, so `goldman --version` stays at about 0.2 s. `plain()` and `CLEARED_ENV` moved to `tests/helpers.py`.
+- **Recovery path** for a failed `token.json` write (token printed once to the terminal): write a Quickstart-shape JSON with that `item_id` and token and `goldman link import` it (documented in the user guide).
+- Dependencies added: `plaid-python` 47.0.0, `flask` 3.1.3, `jinja2` 3.1.6.
 
 ---
 

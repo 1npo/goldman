@@ -34,12 +34,15 @@ uv run goldman --version  # goldman 0.1.0
 
 ```text
 src/goldman/
-  core/          pure domain code: money, periods, clock, errors, secrets
-  adapters/      Plaid, SQLite, email, Pub/Sub wrappers (empty so far)
-  app/           entry points and wiring: cli.py (typer app), config.py, logging.py
+  core/          pure domain code: money, periods, clock, errors, secrets, ports
+  adapters/      token_store.py (token.json), plaid_gateway.py (plaid-python)
+  app/           entry points and wiring: cli.py, config.py, logging.py, container.py
+    link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
-  fakes/         shared test doubles (clock.py: FixedClock)
+  integration/   Flask test client, multi-process token store, opt-in Plaid sandbox tests
+  fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway)
+  helpers.py     plain() (strip ANSI) and CLEARED_ENV for CLI tests
   conftest.py    shared fixtures (autouse: restores root logging after each test)
 docs/            user guide, developer guide, plans/
 _version.py      the single source of the version
@@ -73,7 +76,15 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/periods.py`](../src/goldman/core/periods.py) | `PeriodKind`, `Period(kind, start, end)` (half-open), `period_containing`, `previous_period`, `next_period`, `Period.contains`, `.days`, `.label`. |
 | [`core/clock.py`](../src/goldman/core/clock.py) | `Clock` protocol and `SystemClock(zone)`. Code takes a `Clock`; it never calls `datetime.now()` or `date.today()`. Tests use `tests/fakes/clock.py` `FixedClock`. |
 | [`core/errors.py`](../src/goldman/core/errors.py) | `GoldmanError` and its subclasses. `PlaidError` carries `code` and `transient`. Messages never contain secret values. |
+| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link and Item calls) with `ItemInfo` and `AccountInfo`. |
 | [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
+
+### `adapters/`
+
+| Module | What it holds |
+|---|---|
+| [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(path, credentials_dir=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `token.json.lock`, re-reads, writes `token.json.tmp` (`0600`, fsync), `os.replace`s, and fsyncs the directory. If `credentials_dir/token.json` exists it is read instead and writes raise `TokenStoreError`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
+| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id, secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. |
 
 ### `app/`
 
@@ -81,11 +92,37 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 |---|---|
 | [`app/config.py`](../src/goldman/app/config.py) | `load_config(path, environ)` reads TOML into frozen dataclasses (`Config`, `PlaidConfig`, `LinkConfig`, `ClassificationConfig`, `AlertsConfig`, `EmailConfig`, `PubSubConfig`, `SecretFilesConfig`). `require(config, 'plaid.client_id', ...)` raises `ConfigError` for unset keys. `find_secret` / `resolve_secret` implement env, then file, then `$CREDENTIALS_DIRECTORY`. `render_config` produces the TOML for `goldman config show`. |
 | [`app/logging.py`](../src/goldman/app/logging.py) | `configure_logging(level)`: one stderr handler with `RedactingFilter`, which renders each record's message, traceback, and stack and runs them through `redact()`. |
-| [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `_load(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
+| [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `load_or_exit(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
+| [`app/container.py`](../src/goldman/app/container.py) | Builds adapters from `Config`: `build_token_store`, `build_plaid_gateway` (calls `require` and `resolve_secret`; imports the Plaid SDK lazily because it takes about a second), `build_clock`. |
+| [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
 Why secrets register themselves: adapters (for example the token store) build `Secret`s but must not import `app`. Putting the registry in `core/secrets.py` means any `Secret`, created in any layer, is redacted from logs without extra wiring.
 
-Only `core/` and `app/` exist today. Later phases fill in the other layers; see the plan for the design decisions and their reasons.
+Later phases add the SQLite backend, sync, classification, and the rest; see the plan for the design decisions and their reasons.
+
+### Link server
+
+`goldman link` runs a Flask app (`app/link/server.py`) with werkzeug's `make_server('127.0.0.1', port, threaded=True)`. The logic lives in `LinkService` (`app/link/service.py`), which the CLI subcommands reuse; Flask only parses requests and renders `templates/link.html`, a single page that loads `https://cdn.plaid.com/link/v2/stable/link-initialize.js`.
+
+| Route | Does |
+|---|---|
+| `GET /` | The page: Items for the configured environment (never tokens), embedded as escaped JSON. Sets the session cookie. |
+| `GET /oauth-return` | Re-opens Link with the last link token and `receivedRedirectUri` (only for `plaid.redirect_uri`). |
+| `POST /api/link_token` `{item_id?}` | New link token, or update mode for that Item. Remembers it for `/oauth-return`. |
+| `POST /api/duplicates` `{metadata}` | Existing entries at the same institution sharing an account mask (or with no masks recorded). |
+| `POST /api/exchange` `{public_token, metadata, replaces?}` | Exchange, **persist first** from Link's metadata, then best-effort `get_item`/`get_institution_name`/`get_accounts` and save again, then remove each replaced Item. If the first save fails, the token is printed once to the terminal (not the page or log) and the response is `500 TOKEN_STORE_FAILED`. |
+| `POST /api/update_done` `{item_id}` | After update mode: set `updated_at`, refresh accounts. No exchange: the access token doesn't change. |
+| `POST /api/remove` `{item_id}` | `/item/remove`, then delete the entry. `ITEM_NOT_FOUND` from Plaid still deletes it; other errors keep it. |
+| `POST /api/status` | `get_item` per Item: `ok` or Plaid's error code. |
+
+Errors are `{"error": {"code", "message"}}`: 400 bad body, 403 refused, 404 unknown Item (or one from the other environment), 409 no pending OAuth link, 500 token store, 502 Plaid.
+
+Security checks, all in `create_app`:
+
+- **Host allowlist** (`before_request`): `127.0.0.1:<port>`, `localhost:<port>`, and the host of `plaid.redirect_uri`. Blocks DNS rebinding.
+- **Session key**: `secrets.token_urlsafe(16)` per run, printed in the URL as `?k=`. Pages need `k` or the `goldman_link` cookie (HttpOnly, SameSite=Lax, so it survives the OAuth redirect back). `/api/*` needs the `X-Goldman-Key` header; a custom header forces a CORS preflight the app never answers, so other sites can't call it. Compared with `hmac.compare_digest`. The key is wrapped in a `Secret` so log redaction hides it in werkzeug's request lines.
+- **Headers**: `Referrer-Policy: no-referrer` (the URL carries the key, and the page loads Plaid's script), `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+- **No tokens out**: responses and the page are built from `_item_view`, which has no token field. Tests assert `access-` never appears in any response.
 
 ## How to make changes
 
@@ -105,9 +142,9 @@ Only `core/` and `app/` exist today. Later phases fill in the other layers; see 
 
 **Add a CLI command**
 
-1. Add a function decorated with `@app.command()` (or on a sub-app such as `config_app`) in `src/goldman/app/cli.py`, taking `ctx: typer.Context` and calling `_load(ctx)` for config.
+1. Add a function decorated with `@app.command()` (or on a sub-app such as `config_app`) in `src/goldman/app/cli.py`, taking `ctx: typer.Context` and calling `load_or_exit(ctx)` for config. A command group with several subcommands gets its own module (like `app/link/cli.py`) and is registered with `app.add_typer`. Build adapters through `app/container.py`, so tests can swap them with `monkeypatch.setattr(container, 'build_plaid_gateway', ...)`.
 2. Use `typing.Annotated[..., typer.Option(...)]` for options (ruff's B008 rejects `typer.Option` as a plain default).
-3. Test with `typer.testing.CliRunner` and the `env` fixture in `tests/unit/goldman/app/test_cli.py`, which points `HOME` at `tmp_path` and clears goldman's environment variables.
+3. Test with `typer.testing.CliRunner` and an `env` dict that points `HOME` at `tmp_path` and sets every name in `tests/helpers.py` `CLEARED_ENV` to `None` (see `tests/unit/goldman/app/test_cli.py`). Strip colour with `plain()` before asserting on help text.
 4. Document it under [Reference](user-guide.md#reference) in the user guide.
 
 ## Testing
@@ -116,7 +153,14 @@ Only `core/` and `app/` exist today. Later phases fill in the other layers; see 
 - Unit tests live in `tests/unit/` and mirror `src/`. Each unit gets a `Test<Unit>` class; methods are named `test_<scenario>_<expected result>`.
 - Shared scaffolding (fixtures, fakes) lives at the `tests/` root.
 - Unit tests never touch the network: `pytest-socket` enforces this through `--disable-socket`.
-- Tests that call Plaid sandbox or GCP carry `@pytest.mark.sandbox` and are skipped by default. Run them with `uv run pytest -m sandbox`.
+- Tests that call Plaid sandbox or GCP carry `@pytest.mark.sandbox` (and `@pytest.mark.enable_socket`) and are skipped by default. Run them with `uv run pytest -m sandbox`. They read credentials like goldman does (`PLAID_CLIENT_ID` and `PLAID_SECRET`, or your config and secrets directory) and skip when none are set:
+
+  ```sh
+  PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m sandbox
+  ```
+
+- Integration tests (`tests/integration/`) use real files in `tmp_path`, the Flask test client with `FakePlaidGateway`, and `multiprocessing` for token-store locking.
+- `FakePlaidGateway` (`tests/fakes/plaid.py`) records every call in `calls` (with `Secret`s revealed, so tests can assert which token was sent), serves Items added with `add_item`, and raises whatever is in `failures[method]`. Fake tokens come from `FAKE_ACCESS_TOKEN` / `fake_access_token(n)`, so `grep -rn "access-" src tests` finds only that constant, the `access-token` config-key test, and `access-` assertions.
 - Unit tests never read the real clock, `$HOME`, or files outside `tmp_path`. Pass `environ` (with `HOME` and `TZ`) to `load_config`, a `source` to `SystemClock`, and use `FixedClock` elsewhere.
 - Secrets in tests are obviously fake (`access-sandbox-00000000-test`). Values must be at least 6 characters to be redacted.
 - Coverage: `uv run coverage run -m pytest && uv run coverage report`. Target: `core/` at 95% or more (`--include='src/goldman/core/*'`), overall 85% or more.
@@ -164,11 +208,14 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 
 ## Gotchas
 
-- Typer colours its help output when `GITHUB_ACTIONS` is set, so CLI tests that assert on help text must strip ANSI codes (see `plain()` in `tests/unit/goldman/app/test_cli.py`). Reproduce CI locally with `GITHUB_ACTIONS=true uv run pytest`.
+- Typer colours its help output when `GITHUB_ACTIONS` is set, so CLI tests that assert on help text must strip ANSI codes (use `plain()` from `tests/helpers.py`). Reproduce CI locally with `GITHUB_ACTIONS=true uv run pytest`.
 - `uv sync` builds the project, so `README.md` and `src/goldman/` must exist.
 - Typer help text is Rich markup: square brackets such as `[default: x]` disappear. Use parentheses.
 - `configure_logging` writes to whatever `sys.stderr` is at write time, not at setup, because `CliRunner` and pytest swap `sys.stderr`. It only replaces its own handler, so pytest's capture handlers survive.
 - `redact()` skips values under 6 characters (`MIN_REDACT_CHARS`), so very short strings in logs are not mangled. Real secrets are much longer.
+- Flask's `request.host` includes the port, and the Link page's host check compares it exactly. An SSH tunnel must use the same port on both ends.
+- `import plaid` takes about a second. Keep it out of module-level imports on the CLI path (`app/container.py` imports it inside `build_plaid_gateway`), so `goldman --version` stays fast.
+- `flock` locks belong to the open file description, so two threads that each open `token.json.lock` exclude each other as well as two processes. The Link server is threaded and relies on this.
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts
