@@ -1,0 +1,57 @@
+"""goldman's exception hierarchy.
+
+Messages must never contain secret values. Pass a `Secret` (whose `str` is
+`Secret('***')`) or an identifier such as an `item_id`, never a revealed value.
+"""
+
+
+class GoldmanError(Exception):
+    """Base class for every error goldman raises on purpose."""
+
+
+class ConfigError(GoldmanError):
+    """The configuration is missing, malformed, or lacks a required key."""
+
+
+class SecretError(GoldmanError):
+    """A secret is unset, unreadable, or placed somewhere it must not be."""
+
+
+class CurrencyMismatchError(GoldmanError):
+    """Two amounts in different currencies were combined or compared."""
+
+
+class InvalidAmountError(GoldmanError, ValueError):
+    """Text or a number could not be turned into an exact amount of money."""
+
+
+class TokenStoreError(GoldmanError):
+    """`token.json` could not be read or written."""
+
+
+class PlaidError(GoldmanError):
+    """A Plaid API call failed.
+
+    `code` is Plaid's `error_code` when known. `transient` is true when retrying
+    the same call later may succeed (rate limits, Plaid-side outages).
+    """
+
+    def __init__(self, message: str, *, code: str | None = None, transient: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.transient = transient
+
+
+class ItemLoginRequiredError(PlaidError):
+    """The Item needs the user to log in again through Link update mode."""
+
+    def __init__(self, message: str):
+        super().__init__(message, code='ITEM_LOGIN_REQUIRED', transient=False)
+
+
+class ClassificationError(GoldmanError):
+    """The classifier failed to return a usable category."""
+
+
+class NotifierError(GoldmanError):
+    """A notification (email) could not be sent."""
