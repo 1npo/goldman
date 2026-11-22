@@ -6,8 +6,10 @@
 - [Getting started](#getting-started)
 - [Repository layout](#repository-layout)
 - [Architecture](#architecture)
+- [How to make changes](#how-to-make-changes)
 - [Testing](#testing)
 - [Code conventions](#code-conventions)
+- [Configuration and environment](#configuration-and-environment)
 - [Build, release, and deploy](#build-release-and-deploy)
 - [Gotchas](#gotchas)
 - [LLM prompts](#llm-prompts)
@@ -32,13 +34,13 @@ uv run goldman --version  # goldman 0.1.0
 
 ```text
 src/goldman/
-  core/          pure domain code: money, periods, clock, errors
+  core/          pure domain code: money, periods, clock, errors, secrets
   adapters/      Plaid, SQLite, email, Pub/Sub wrappers (empty so far)
-  app/           entry points and wiring; cli.py is the typer app
+  app/           entry points and wiring: cli.py (typer app), config.py, logging.py
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
   fakes/         shared test doubles (clock.py: FixedClock)
-  conftest.py    shared fixtures
+  conftest.py    shared fixtures (autouse: restores root logging after each test)
 docs/            user guide, developer guide, plans/
 _version.py      the single source of the version
 .github/workflows/  integration.yaml and release.yaml
@@ -70,9 +72,43 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/money.py`](../src/goldman/core/money.py) | `Money(cents, currency)`: signed integer cents, positive = money in. `Money.parse` for typed text, `Money.from_plaid` for Plaid amounts (flips the sign), arithmetic and comparison that raise `CurrencyMismatchError` across currencies, `format()`. |
 | [`core/periods.py`](../src/goldman/core/periods.py) | `PeriodKind`, `Period(kind, start, end)` (half-open), `period_containing`, `previous_period`, `next_period`, `Period.contains`, `.days`, `.label`. |
 | [`core/clock.py`](../src/goldman/core/clock.py) | `Clock` protocol and `SystemClock(zone)`. Code takes a `Clock`; it never calls `datetime.now()` or `date.today()`. Tests use `tests/fakes/clock.py` `FixedClock`. |
-| [`core/errors.py`](../src/goldman/core/errors.py) | `GoldmanError` and its subclasses. `PlaidError` carries `code` and `transient`. |
+| [`core/errors.py`](../src/goldman/core/errors.py) | `GoldmanError` and its subclasses. `PlaidError` carries `code` and `transient`. Messages never contain secret values. |
+| [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
 
-Only `core/` and `app/cli.py` exist today. Later phases fill in the other layers; see the plan for the design decisions and their reasons.
+### `app/`
+
+| Module | What it holds |
+|---|---|
+| [`app/config.py`](../src/goldman/app/config.py) | `load_config(path, environ)` reads TOML into frozen dataclasses (`Config`, `PlaidConfig`, `LinkConfig`, `ClassificationConfig`, `AlertsConfig`, `EmailConfig`, `PubSubConfig`, `SecretFilesConfig`). `require(config, 'plaid.client_id', ...)` raises `ConfigError` for unset keys. `find_secret` / `resolve_secret` implement env, then file, then `$CREDENTIALS_DIRECTORY`. `render_config` produces the TOML for `goldman config show`. |
+| [`app/logging.py`](../src/goldman/app/logging.py) | `configure_logging(level)`: one stderr handler with `RedactingFilter`, which renders each record's message, traceback, and stack and runs them through `redact()`. |
+| [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `_load(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
+
+Why secrets register themselves: adapters (for example the token store) build `Secret`s but must not import `app`. Putting the registry in `core/secrets.py` means any `Secret`, created in any layer, is redacted from logs without extra wiring.
+
+Only `core/` and `app/` exist today. Later phases fill in the other layers; see the plan for the design decisions and their reasons.
+
+## How to make changes
+
+**Add a config key**
+
+1. Add the field with its default to the right dataclass in `src/goldman/app/config.py`.
+2. Read it in `load_config` with `t.get('<key>', <default>, <converter>)`; write a converter next to the others if none fits (raise `_Invalid` with a message that completes "`<key>` ...").
+3. Add it to the matching list in `render_config`, so `config show` prints it and the output still loads back.
+4. Test in `tests/unit/goldman/app/test_config.py`: the default, a loaded value, and an invalid value (add a row to `test_invalid_value_raises_naming_key_and_file`).
+5. Document it in the user guide: the example `config.toml` and the [Config keys](user-guide.md#config-keys) table.
+
+**Add a secret**
+
+1. Add a `SecretSpec(name, env, filename, config_key)` to `SECRETS` and a matching `<name>_file` field to `SecretFilesConfig` in `src/goldman/app/config.py`.
+2. Get the value with `resolve_secret('<name>', config, os.environ)`; pass the `Secret` along and call `.reveal()` only at the library call that needs the plain value.
+3. Add the row to the user guide's [Secrets](user-guide.md#secrets) table.
+
+**Add a CLI command**
+
+1. Add a function decorated with `@app.command()` (or on a sub-app such as `config_app`) in `src/goldman/app/cli.py`, taking `ctx: typer.Context` and calling `_load(ctx)` for config.
+2. Use `typing.Annotated[..., typer.Option(...)]` for options (ruff's B008 rejects `typer.Option` as a plain default).
+3. Test with `typer.testing.CliRunner` and the `env` fixture in `tests/unit/goldman/app/test_cli.py`, which points `HOME` at `tmp_path` and clears goldman's environment variables.
+4. Document it under [Reference](user-guide.md#reference) in the user guide.
 
 ## Testing
 
@@ -81,7 +117,9 @@ Only `core/` and `app/cli.py` exist today. Later phases fill in the other layers
 - Shared scaffolding (fixtures, fakes) lives at the `tests/` root.
 - Unit tests never touch the network: `pytest-socket` enforces this through `--disable-socket`.
 - Tests that call Plaid sandbox or GCP carry `@pytest.mark.sandbox` and are skipped by default. Run them with `uv run pytest -m sandbox`.
-- Coverage: `uv run coverage run -m pytest && uv run coverage report`.
+- Unit tests never read the real clock, `$HOME`, or files outside `tmp_path`. Pass `environ` (with `HOME` and `TZ`) to `load_config`, a `source` to `SystemClock`, and use `FixedClock` elsewhere.
+- Secrets in tests are obviously fake (`access-sandbox-00000000-test`). Values must be at least 6 characters to be redacted.
+- Coverage: `uv run coverage run -m pytest && uv run coverage report`. Target: `core/` at 95% or more (`--include='src/goldman/core/*'`), overall 85% or more.
 
 ## Code conventions
 
@@ -103,6 +141,17 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
+## Configuration and environment
+
+User-facing details (keys, defaults, precedence, secret sources) are in the user guide's [Configuration](user-guide.md#configuration) section. Inspect the effective settings with:
+
+```sh
+uv run goldman config show
+uv run goldman --config ./dev.toml config show
+```
+
+For development, keep a sandbox config outside the repo (or in an ignored path) and put the Plaid sandbox secret in `~/.config/goldman/secrets/plaid-secret` (mode `0600`) or `PLAID_SECRET`. `.gitignore` already excludes `token.json`, `*.db`, `secrets/`, `.env`, `*.pem`, and `*-key.json`.
+
 ## Build, release, and deploy
 
 - The version lives only in `_version.py`. Bump it with `uvx hatch version <major|minor|patch>`, then `uv lock`.
@@ -117,6 +166,10 @@ uv run ruff format --check .
 
 - Typer colours its help output when `GITHUB_ACTIONS` is set, so CLI tests that assert on help text must strip ANSI codes (see `plain()` in `tests/unit/goldman/app/test_cli.py`). Reproduce CI locally with `GITHUB_ACTIONS=true uv run pytest`.
 - `uv sync` builds the project, so `README.md` and `src/goldman/` must exist.
+- Typer help text is Rich markup: square brackets such as `[default: x]` disappear. Use parentheses.
+- `configure_logging` writes to whatever `sys.stderr` is at write time, not at setup, because `CliRunner` and pytest swap `sys.stderr`. It only replaces its own handler, so pytest's capture handlers survive.
+- `redact()` skips values under 6 characters (`MIN_REDACT_CHARS`), so very short strings in logs are not mangled. Real secrets are much longer.
+- `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts
 
