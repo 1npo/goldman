@@ -22,14 +22,17 @@ from plaid.model.item_public_token_exchange_request import (
     ItemPublicTokenExchangeRequest,
 )
 from plaid.model.item_remove_request import ItemRemoveRequest
+from plaid.model.item_webhook_update_request import ItemWebhookUpdateRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
 from plaid.model.link_token_create_request_update import LinkTokenCreateRequestUpdate
 from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
 from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
+from plaid.model.sandbox_item_fire_webhook_request import SandboxItemFireWebhookRequest
 from plaid.model.sandbox_item_reset_login_request import SandboxItemResetLoginRequest
 from plaid.model.transactions_refresh_request import TransactionsRefreshRequest
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
+from plaid.model.webhook_type import WebhookType
 
 from goldman.core.errors import ItemLoginRequiredError, PlaidError
 from goldman.core.money import Money
@@ -278,6 +281,26 @@ class PlaidSdkGateway:
             'sandbox/item/reset_login',
             self._api.sandbox_item_reset_login,
             SandboxItemResetLoginRequest(access_token=access_token.reveal()),
+        )
+
+    def update_webhook(self, access_token: Secret, url: str) -> None:
+        self._call(
+            'item/webhook/update',
+            self._api.item_webhook_update,
+            ItemWebhookUpdateRequest(access_token=access_token.reveal(), webhook=url),
+        )
+
+    def sandbox_fire_webhook(self, access_token: Secret, webhook_code: str) -> None:
+        if self.environment != 'sandbox':
+            raise PlaidError('sandbox/item/fire_webhook works only in the sandbox')
+        self._call(
+            'sandbox/item/fire_webhook',
+            self._api.sandbox_item_fire_webhook,
+            SandboxItemFireWebhookRequest(
+                access_token=access_token.reveal(),
+                webhook_type=WebhookType('TRANSACTIONS'),
+                webhook_code=webhook_code,
+            ),
         )
 
     def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:

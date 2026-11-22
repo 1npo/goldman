@@ -1290,7 +1290,20 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5
 
 ### Phase 9 Results
 
-_Filled in by the session (project id, region, relay URL; never secrets)._
+Shipped (2026-11-22) on `feat/webhook-relay` and `feat/items-webhook-commands`: `relay/` (own uv project: `main.py` with `handle_webhook`, `respond`, `Relay`, `verify`, `KeyCache`, `PlaidKeyFetcher`, `PubSubPublisher`, `attributes_of`, `build_relay`; `tests/helpers.py` and `tests/unit/test_main.py`, 59 tests), the CI `relay` job, `PlaidGateway.update_webhook` and `sandbox_fire_webhook` (port, adapter, fake), `app/items_cli.py` (`goldman items set-webhook --all|--item ID...`, `goldman items fire-webhook ITEM_ID [--code]`), and the docs (developer guide Webhook relay and GCP infrastructure, user guide Real-time updates and reference, README). 1090 goldman tests (3 `sandbox`, deselected) plus 59 relay tests. Nothing was cut; `fire-webhook` shipped.
+
+GCP (not secrets): project **`goldman-1npo`** (display name `goldman`, number 532034962511; the ID `goldman` is taken globally and project IDs can't change, so the user chose to keep this one), region **`us-east1`**, relay URL **`https://goldman-relay-532034962511.us-east1.run.app`**, topic `projects/goldman-1npo/topics/goldman-plaid`, subscription `projects/goldman-1npo/subscriptions/goldman-plaid`, DLQ topic and subscription `goldman-plaid-dlq`, service accounts `goldman-relay@goldman-1npo.iam.gserviceaccount.com` and `goldman-home@goldman-1npo.iam.gserviceaccount.com`. The home key is in `pass` at `gcp/home-key.json`. The relay runs with `PLAID_ENV=sandbox` and the sandbox secret; the production redeploy is left for Phase 10.
+
+Acceptance, run for real: `uv run --directory relay pytest` 59 passed; `curl -X POST <relay> -d '{}'` → 401 (GET → 405, a junk JWT → 401, each with its reason in the log). The user's config had no file, so `~/.config/goldman/config.toml` was created with only `plaid.webhook_url`. `goldman items set-webhook --all` updated the one sandbox Item (`nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ`, First Platypus Bank); `goldman items fire-webhook` fired `SYNC_UPDATES_AVAILABLE`; `gcloud pubsub subscriptions pull goldman-plaid --auto-ack` returned both it and `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` with all four attributes, so real Plaid JWTs verify. `subscriptions describe` shows the DLQ policy (5 attempts, 60 s, 7 d); `services describe` shows `goldman-relay` and max scale 2.
+
+Decisions and deviations (later phases rely on these):
+
+- **`pubsub.project` goes away (user's decision on the open "IDs in config" question):** Phase 10 takes the project from the `project_id` in `GCP_HOME_KEY`'s JSON (else from Application Default Credentials) and removes the `pubsub.project` config key. Added to Phase 10 step 1.
+- **Relay verification details** beyond the plan: `iat` may be at most 60 s in the future; a key is fetched again after an hour so a newly set `expired_at` is seen; a key with `expired_at` in the past is rejected (Plaid's docs only define the field); a `kid` Plaid answers 4xx for is refused for 5 minutes without asking again (bounded at 1000 entries), so forged `kid`s can't turn the relay into a Plaid request amplifier; the JWK must have the same `kid` and `alg: ES256`. Bodies over 64 KiB → 413, non-POST → 405, a verified non-object body → 400. Pub/Sub attributes are only those of the four fields that are non-empty strings.
+- **Key fetch uses stdlib `urllib.request`**, not `requests`/`httpx`: one dependency fewer.
+- **Deploy:** `gcloud run deploy --source relay --function handle_webhook --base-image python313 --quiet` worked first try with the project's default build service account. The buildpack installs from `relay/uv.lock` (no `requirements.txt`, which would take precedence). `relay/.gcloudignore` keeps `.venv/` and tests out of the upload. Secrets replicate in `us-east1` only.
+- **`fire-webhook`** sends `webhook_type=TRANSACTIONS` and accepts `--code SYNC_UPDATES_AVAILABLE|DEFAULT_UPDATE`. `set-webhook` checks every `--item` exists before calling Plaid, continues past per-Item Plaid failures, and exits 1 if any failed.
+- **For Phase 10:** Plaid sends `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` after every `set-webhook`; `listen` should log and ack it. Both test messages were acked during the check, so the subscription starts empty. Switching the relay to production is in the developer guide (GCP infrastructure, Day-to-day operations); a production relay rejects sandbox webhooks (401), since one relay serves one environment.
 
 ---
 
@@ -1307,7 +1320,8 @@ _Filled in by the session (project id, region, relay URL; never secrets)._
 
 ### Steps
 
-1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–9 Results, moved work (_e.g. `fire-webhook` from Phase 9, if moved_). Do moved work first.
+1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–9 Results, moved work. Do moved work first:
+   - From Phase 9 (user's decision): remove the `pubsub.project` config key (loader, `render_config`, tests, user guide example and Config keys table). `adapters/pubsub.py` takes the project from `project_id` in the `GCP_HOME_KEY` JSON, else from Application Default Credentials (`google.auth.default()`), and fails with a clear error if neither gives one. The subscription path is `projects/<project>/subscriptions/<pubsub.subscription>`.
 2. Branch `feat/listen`.
 3. `core/ports.py` `MessageSource` and `tests/fakes/messages.py` `FakeMessageSource` (scripted batches, records acks and deadline extensions).
 4. `app/listen.py`, test-first with `FixedClock`, `FakeMessageSource`, `FakePlaidGateway`, in-memory UoW. A single-threaded loop:
@@ -1513,7 +1527,7 @@ Defaults are in force; the user can change any of them, and the affected phase r
 | Sync vs threads vs `asyncio` | Synchronous; single-threaded `listen` loop | Webhook volume or sync time grows enough that pulling blocks noticeably. |
 | CLI library | `typer` | — |
 | Link server and `token.json` location | Flask on `127.0.0.1`; the `pass` entry `goldman/token.json` | — |
-| Other IDs in config.toml | `pubsub.project` (GCP project ID) and `email.username`/`from`/`to` are still config keys. The user ruled out IDs in config; unclear whether these count. | Ask the user before Phase 7 (email) and Phase 9 (GCP). |
+| Other IDs in config.toml | `email.username`/`from`/`to` are still config keys. `pubsub.project` is removed in Phase 10: the project comes from the `GCP_HOME_KEY` JSON (user's decision, Phase 9). | Ask the user if email addresses should move out of config. |
 | OAuth institutions | No `redirect_uri` (desktop pop-up); `tailscale serve` HTTPS fallback | An institution fails in pop-up mode (Phase 2 or later linking). |
 | SQLite driver | Stdlib `sqlite3` | A second backend is built. |
 | TUI library | `textual` | — |

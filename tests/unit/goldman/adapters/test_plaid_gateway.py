@@ -232,6 +232,41 @@ class TestSandboxResetLogin:
         assert api.calls == []
 
 
+class TestUpdateWebhook:
+    def test_sends_access_token_and_url(self):
+        api = StubApi()
+
+        gateway(api).update_webhook(TOKEN, 'https://relay.example/')
+
+        assert api.request('item_webhook_update') == {
+            'access_token': FAKE_ACCESS_TOKEN,
+            'webhook': 'https://relay.example/',
+        }
+
+
+class TestSandboxFireWebhook:
+    def test_sends_transactions_type_and_code(self):
+        api = StubApi()
+
+        gateway(api).sandbox_fire_webhook(TOKEN, 'SYNC_UPDATES_AVAILABLE')
+
+        assert api.request('sandbox_item_fire_webhook') == {
+            'access_token': FAKE_ACCESS_TOKEN,
+            'webhook_type': 'TRANSACTIONS',
+            'webhook_code': 'SYNC_UPDATES_AVAILABLE',
+        }
+
+    def test_refuses_outside_sandbox(self):
+        api = StubApi()
+
+        with pytest.raises(PlaidError, match='sandbox'):
+            gateway(api, environment='production').sandbox_fire_webhook(
+                TOKEN, 'SYNC_UPDATES_AVAILABLE'
+            )
+
+        assert api.calls == []
+
+
 def sdk_model(model: type, data: dict[str, Any]) -> Any:
     """`data` deserialized into an SDK model, as the real client would return it."""
     return validate_and_convert_types(

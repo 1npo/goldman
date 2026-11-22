@@ -11,6 +11,7 @@
 - [Code conventions](#code-conventions)
 - [Configuration and environment](#configuration-and-environment)
 - [Build, release, and deploy](#build-release-and-deploy)
+- [GCP infrastructure](#gcp-infrastructure)
 - [Gotchas](#gotchas)
 - [LLM prompts](#llm-prompts)
 
@@ -50,7 +51,8 @@ src/goldman/
                  db_cli.py (goldman db), budget_cli.py (goldman budget),
                  sync_cli.py (goldman sync, goldman transactions), output.py (tables),
                  classify_cli.py (goldman rules, categorize, review, reclassify),
-                 report_cli.py (goldman report, goldman email test)
+                 report_cli.py (goldman report, goldman email test),
+                 alerts_cli.py (goldman alerts), items_cli.py (goldman items)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
   templates/email/  report emails: base.html.j2, report.html.j2, report.txt.j2
 tests/
@@ -75,7 +77,7 @@ _version.py      the single source of the version
 
 ## Architecture
 
-Planned data flow:
+Data flow (the relay and Pub/Sub are built; `goldman listen` is planned):
 
 ```text
 Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub ──pull──▶ goldman listen
@@ -119,7 +121,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
 | [`adapters/sqlite/`](../src/goldman/adapters/sqlite/) | `open_database(path)` returns a migrated `SqliteDatabase` implementing `Database`. See [Database](#database). |
 | [`adapters/jev.py`](../src/goldman/adapters/jev.py) | `JevClassifier(api_key: Secret, model=, timeout=, client=)` implements `Classifier` with `typesafe-sdk`: one `Choice` question (`category`) whose criteria are the category names mapped to their descriptions; `build_state` is everything Jev sees (merchant, name, direction, whole-dollar amount, Plaid category, account type; never ids or dates). Authentication errors become a non-transient `ClassificationError` that doesn't echo the key; rate limits, 5xx, and connection errors are transient; an answer that isn't a category name is permanent. `container.build_classifier` returns None when `TYPESAFE_API_KEY` is unset. |
-| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. `sync_transactions` asks for 500 per page; `sync_page(response)` turns an SDK response or a plain JSON dict into a `SyncPage` (used by the fixtures too). |
+| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. `sandbox_reset_login` and `sandbox_fire_webhook` refuse outside the sandbox before calling Plaid. `sync_transactions` asks for 500 per page; `sync_page(response)` turns an SDK response or a plain JSON dict into a `SyncPage` (used by the fixtures too). |
 
 ### `app/`
 
@@ -133,6 +135,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`app/budget_cli.py`](../src/goldman/app/budget_cli.py) | `goldman budget …`. Each command parses its input (bad input is `typer.BadParameter`, exit 2), then calls `_run(ctx, action)`, which builds the database and clock and turns a `GoldmanError` into exit 1. All logic lives in `core/budgets.py`; the CLI only formats. |
 | [`app/sync_cli.py`](../src/goldman/app/sync_cli.py) | `goldman sync` (maps each `TokenEntry` of the configured environment to a `LinkedItem`, calls `sync_items`, prints one summary line per Item, classifies, checks alerts, exits 1 if any Item or alert send failed) and `goldman transactions`. |
 | [`app/alerts_cli.py`](../src/goldman/app/alerts_cli.py) | `goldman alerts check|list|test`, and `check_alerts(config, db, clock, dry_run=, quiet=) -> AlertCheck`, which `sync`, `categorize`, `review`, and `reclassify` call after they change data. See [Alerts](#alerts). |
+| [`app/items_cli.py`](../src/goldman/app/items_cli.py) | `goldman items set-webhook` (`PlaidGateway.update_webhook` per Item with `plaid.webhook_url`; continues past failures, exits 1 if any) and `fire-webhook` (sandbox only, `sandbox_fire_webhook` with a `TRANSACTIONS` code). Items come from the token store for the configured environment; unknown ids fail before any Plaid call. |
 | [`app/output.py`](../src/goldman/app/output.py) | `table(headers, rows, right=)` prints a rich table on a TTY and aligned plain text otherwise; `print_json`. |
 | [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
@@ -422,6 +425,104 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - Deployment to the home server is manual (`uv tool install`, `systemctl --user`); the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server).
 - `deploy/systemd/` holds the user units: `goldman-sync.service` and `.timer`, `goldman-report@.service` (the instance name is the report kind), and one `goldman-report-<kind>.timer` per kind. Each service sets `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` and fills its secrets as env vars from `pass` in `ExecStart`: `/bin/sh -c 'set -e; X="$$(pass show ...)"; export X; exec goldman ...'`. `$$` is systemd's escape for `$`, and `set -e` makes a locked store stop the run before goldman starts. The sync service loads `SMTP_PASSWORD` too, because sync sends alerts.
 - `tests/unit/deploy/systemd/test_units.py` parses the units with configparser, so a typo fails CI. After editing a unit, also run `systemd-analyze verify --user deploy/systemd/*` and `systemd-analyze calendar '<expr>'` locally, since CI may not have systemd.
+
+## GCP infrastructure
+
+The [webhook relay](#webhook-relay) and its queue live in the Google Cloud project `goldman-1npo` (display name `goldman`; the ID `goldman` was taken), region `us-east1`. Relay URL: `https://goldman-relay-532034962511.us-east1.run.app`.
+
+| Resource | Settings |
+|---|---|
+| Cloud Run service `goldman-relay` | Function `handle_webhook` from `relay/`, base image `python313`, service account `goldman-relay`, public (`--allow-unauthenticated`), at most 2 instances. Env `PLAID_ENV`, `PUBSUB_TOPIC`; secrets `PLAID_CLIENT_ID`, `PLAID_SECRET`. |
+| Topic `goldman-plaid` | Verified webhooks. |
+| Subscription `goldman-plaid` | Pull, ack deadline 60 s, retention 7 days, dead letters to `goldman-plaid-dlq` after 5 deliveries. `goldman listen` pulls it. |
+| Topic and subscription `goldman-plaid-dlq` | Messages that failed 5 deliveries, kept 7 days for inspection. |
+| Secrets `goldman-plaid-client-id`, `goldman-plaid-secret` | Plaid credentials for the relay's key fetch; replicated in `us-east1` only. The secret holds the sandbox or production secret, matching the relay's `PLAID_ENV`. |
+| Service account `goldman-relay` | Publisher on topic `goldman-plaid`; secret accessor on the two secrets. Nothing else. |
+| Service account `goldman-home` | Subscriber on subscription `goldman-plaid`. Nothing else. Its key is in `pass` at `gcp/home-key.json` (`GCP_HOME_KEY` for goldman). |
+| Pub/Sub service agent `service-<number>@gcp-sa-pubsub.iam.gserviceaccount.com` | Publisher on `goldman-plaid-dlq`, subscriber on `goldman-plaid`, so it can move dead letters. |
+
+All bindings are on the resource, not the project. Source deploys also create the Artifact Registry repository `cloud-run-source-deploy` in `us-east1`.
+
+### Set it up
+
+The order matters. Run as an owner of the project; `P`, `N` (project number), and `R` are set in the first block. Steps marked **(user)** enter secrets and are run only by the user.
+
+```sh
+P=goldman-1npo; R=us-east1
+gcloud projects create $P --name=goldman
+# (user) link a billing account: https://console.cloud.google.com/billing/linkedaccount?project=goldman-1npo
+N=$(gcloud projects describe $P --format='value(projectNumber)')
+gcloud services enable run.googleapis.com pubsub.googleapis.com secretmanager.googleapis.com \
+  cloudbuild.googleapis.com artifactregistry.googleapis.com --project $P
+
+gcloud pubsub topics create goldman-plaid goldman-plaid-dlq --project $P
+gcloud pubsub subscriptions create goldman-plaid --topic=goldman-plaid --ack-deadline=60 \
+  --dead-letter-topic=goldman-plaid-dlq --max-delivery-attempts=5 \
+  --message-retention-duration=7d --project $P
+gcloud pubsub subscriptions create goldman-plaid-dlq --topic=goldman-plaid-dlq \
+  --message-retention-duration=7d --project $P
+
+AGENT=serviceAccount:service-$N@gcp-sa-pubsub.iam.gserviceaccount.com
+gcloud pubsub topics add-iam-policy-binding goldman-plaid-dlq --member=$AGENT \
+  --role=roles/pubsub.publisher --project $P
+gcloud pubsub subscriptions add-iam-policy-binding goldman-plaid --member=$AGENT \
+  --role=roles/pubsub.subscriber --project $P
+
+gcloud iam service-accounts create goldman-relay --display-name="goldman webhook relay" --project $P
+gcloud iam service-accounts create goldman-home --display-name="goldman home server (listen)" --project $P
+RELAY=serviceAccount:goldman-relay@$P.iam.gserviceaccount.com
+HOME_SA=serviceAccount:goldman-home@$P.iam.gserviceaccount.com
+gcloud pubsub topics add-iam-policy-binding goldman-plaid --member=$RELAY \
+  --role=roles/pubsub.publisher --project $P
+gcloud pubsub subscriptions add-iam-policy-binding goldman-plaid --member=$HOME_SA \
+  --role=roles/pubsub.subscriber --project $P
+for s in goldman-plaid-client-id goldman-plaid-secret; do
+  gcloud secrets create $s --replication-policy=user-managed --locations=$R --project $P
+  gcloud secrets add-iam-policy-binding $s --member=$RELAY \
+    --role=roles/secretmanager.secretAccessor --project $P
+done
+
+# (user) secret values, straight from pass; nothing is printed
+pass show plaid/client_id | head -n1 | tr -d '\n' |
+  gcloud secrets versions add goldman-plaid-client-id --data-file=- --project $P
+pass show plaid/secret_sandbox | head -n1 | tr -d '\n' |
+  gcloud secrets versions add goldman-plaid-secret --data-file=- --project $P
+
+gcloud run deploy goldman-relay --source relay --function handle_webhook --base-image python313 \
+  --region $R --service-account goldman-relay@$P.iam.gserviceaccount.com \
+  --allow-unauthenticated --max-instances=2 \
+  --set-env-vars PLAID_ENV=sandbox,PUBSUB_TOPIC=projects/$P/topics/goldman-plaid \
+  --set-secrets PLAID_CLIENT_ID=goldman-plaid-client-id:latest,PLAID_SECRET=goldman-plaid-secret:latest \
+  --project $P --quiet
+# Service URL: https://goldman-relay-532034962511.us-east1.run.app
+
+# (user) the home key goes straight into pass; the file lives on tmpfs for a moment
+K="$XDG_RUNTIME_DIR/goldman-home-key.json"
+gcloud iam service-accounts keys create "$K" \
+  --iam-account=goldman-home@$P.iam.gserviceaccount.com --project $P &&
+  pass insert -m gcp/home-key.json < "$K"; rm -f "$K"
+```
+
+Then set `plaid.webhook_url` and run `goldman items set-webhook --all` (user guide [Set up webhooks](user-guide.md#set-up-webhooks)). Check the result:
+
+```sh
+gcloud pubsub subscriptions describe goldman-plaid --project $P \
+  --format='yaml(ackDeadlineSeconds,deadLetterPolicy,messageRetentionDuration)'
+gcloud run services describe goldman-relay --region $R --project $P \
+  --format='value(spec.template.spec.serviceAccountName,spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'
+# goldman-relay@goldman-1npo.iam.gserviceaccount.com	2
+```
+
+The buildpack installs the relay's dependencies from `relay/uv.lock` with uv (no `requirements.txt`; one would take precedence) and picks Python from `--base-image`. `relay/.gcloudignore` keeps `.venv/` and the tests out of the upload.
+
+### Day-to-day operations
+
+- **Redeploy the relay** after changing `relay/`: run the `gcloud run deploy` command again. Env vars and secrets stay as they were unless the flags change them.
+- **Logs:** `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="goldman-relay"' --project goldman-1npo --limit 20 --format='value(timestamp,textPayload)'`. Rejections log their reason (`rejected webhook: body hash mismatch`).
+- **Switch the relay to production** (one relay serves one Plaid environment): `(user)` add the production secret as a new version (`pass show plaid/secret | head -n1 | tr -d '\n' | gcloud secrets versions add goldman-plaid-secret --data-file=- --project goldman-1npo`), then `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-env-vars PLAID_ENV=production`, and `PLAID_ENV=production goldman items set-webhook --all`. Sandbox Items' webhooks then fail verification (401) until a second, sandbox relay is deployed.
+- **Rotate the Plaid secret:** add a new version as above; the next new relay instance reads `latest`. Force it with `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-labels rotated=$(date +%s)`. Then disable the old version (`gcloud secrets versions disable <n> --secret goldman-plaid-secret --project goldman-1npo`).
+- **Rotate the home key:** `(user)` create a new key into `pass` as in the setup, restart `goldman-listen`, then delete the old one: `gcloud iam service-accounts keys list --iam-account=goldman-home@goldman-1npo.iam.gserviceaccount.com --managed-by=user` and `gcloud iam service-accounts keys delete <key-id> --iam-account=...`.
+- **Inspect dead letters:** `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo` (add `--auto-ack` to discard them).
 
 ## Gotchas
 
