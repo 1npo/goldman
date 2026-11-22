@@ -1,0 +1,88 @@
+import configparser
+from pathlib import Path
+
+import pytest
+
+from goldman.core.reports import REPORT_KINDS
+
+UNITS = Path(__file__).parents[4] / 'deploy' / 'systemd'
+HARDENING = {
+    'NoNewPrivileges': 'yes',
+    'PrivateTmp': 'yes',
+    'ProtectSystem': 'strict',
+    'ReadWritePaths': '%h/.local/share/goldman',
+}
+PASS_ENV = '"PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"'
+
+
+def load(name: str) -> configparser.ConfigParser:
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string((UNITS / name).read_text())
+    return parser
+
+
+class TestServices:
+    @pytest.mark.parametrize('name', ['goldman-sync.service', 'goldman-report@.service'])
+    def test_runs_once_with_a_locked_store_failing_fast(self, name):
+        service = load(name)['Service']
+
+        assert service['Type'] == 'oneshot'
+        assert service['Environment'] == PASS_ENV
+
+    @pytest.mark.parametrize('name', ['goldman-sync.service', 'goldman-report@.service'])
+    def test_is_hardened(self, name):
+        service = load(name)['Service']
+
+        assert {k: service[k] for k in HARDENING} == HARDENING
+
+    def test_sync_fills_plaid_secrets_from_pass_and_runs_sync(self):
+        command = load('goldman-sync.service')['Service']['ExecStart']
+
+        assert command.startswith("/bin/sh -c 'set -e;")
+        assert 'PLAID_SECRET="$$(pass show plaid/secret)"' in command
+        assert command.endswith("exec %h/.local/bin/goldman sync'")
+
+    def test_report_fills_the_smtp_password_and_passes_the_instance(self):
+        command = load('goldman-report@.service')['Service']['ExecStart']
+
+        assert 'SMTP_PASSWORD="$$(pass show proton-bridge-smtp)"' in command
+        assert command.endswith("exec %h/.local/bin/goldman report %i'")
+
+    def test_secret_values_are_not_in_any_unit(self):
+        text = ''.join(p.read_text() for p in UNITS.iterdir())
+
+        assert 'access-' not in text
+
+
+class TestTimers:
+    def test_sync_runs_every_four_hours_and_catches_up(self):
+        timer = load('goldman-sync.timer')
+
+        assert timer['Timer']['OnCalendar'] == '*-*-* 00/4:15:00'
+        assert timer['Timer']['Persistent'] == 'true'
+        assert timer['Timer']['RandomizedDelaySec'] == '5m'
+        assert timer['Install']['WantedBy'] == 'timers.target'
+
+    @pytest.mark.parametrize(
+        ('kind', 'calendar'),
+        [
+            ('daily', '*-*-* 07:00'),
+            ('weekly', 'Mon *-*-* 07:05'),
+            ('monthly', '*-*-01 07:10'),
+            ('quarterly', '*-01,04,07,10-01 07:15'),
+            ('annual', '*-01-01 07:20'),
+        ],
+    )
+    def test_report_timer_starts_its_service_instance(self, kind, calendar):
+        timer = load(f'goldman-report-{kind}.timer')
+
+        assert timer['Timer']['OnCalendar'] == calendar
+        assert timer['Timer']['Persistent'] == 'true'
+        assert timer['Timer']['Unit'] == f'goldman-report@{kind}.service'
+        assert timer['Install']['WantedBy'] == 'timers.target'
+
+    def test_every_report_kind_has_a_timer(self):
+        names = {p.name for p in UNITS.glob('goldman-report-*.timer')}
+
+        assert names == {f'goldman-report-{kind}.timer' for kind in REPORT_KINDS}

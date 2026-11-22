@@ -39,6 +39,10 @@
   - [Preview a report](#preview-a-report)
   - [Send a report](#send-a-report)
   - [Email setup](#email-setup)
+- [Running on a server](#running-on-a-server)
+  - [Install on a server](#install-on-a-server)
+  - [Schedules](#schedules)
+  - [Day to day](#day-to-day)
 - [Querying your data](#querying-your-data)
   - [The database](#the-database)
   - [Views](#views)
@@ -576,6 +580,64 @@ Bridge serves STARTTLS with a self-signed certificate. In the Bridge app, open S
 goldman email test
 # Sent a test email to you@proton.me
 ```
+
+## Running on a server
+
+goldman runs from systemd user timers: `goldman sync` every four hours and a report timer for each report kind. The units live in [`deploy/systemd/`](../deploy/systemd/). They need no root.
+
+### Install on a server
+
+1. Install goldman: `uv tool install --from /path/to/goldman-checkout goldman`. The units expect the program at `~/.local/bin/goldman`.
+2. Put `config.toml` in `~/.config/goldman/` with `[plaid]` set to `production` and the `[email]` section filled in. It holds no secrets.
+3. Store the secrets in `pass`, one entry each, with the secret on the first line. The units read these entries (change the names in the unit files if yours differ):
+
+   | Entry | Variable | Used by |
+   |---|---|---|
+   | `plaid/client_id` | `PLAID_CLIENT_ID` | sync |
+   | `plaid/secret` | `PLAID_SECRET` | sync |
+   | `typesafe-api` | `TYPESAFE_API_KEY` | sync (Jev) |
+   | `proton-bridge-smtp` | `SMTP_PASSWORD` | reports |
+   | `goldman/token.json` | none: goldman reads it itself | sync |
+
+4. Unlock the store once after each boot: `encamp secrets unlock`. The units run with `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`, so a locked store makes a run fail at once with `No pinentry` instead of waiting for a passphrase.
+5. Copy the units and start the timers:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user
+   cp deploy/systemd/*.service deploy/systemd/*.timer ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now goldman-sync.timer goldman-report-daily.timer \
+     goldman-report-weekly.timer goldman-report-monthly.timer
+   loginctl enable-linger "$USER"
+   ```
+
+   `enable-linger` keeps your user services running when you are logged out. Add `goldman-report-quarterly.timer` and `goldman-report-annual.timer` to the `enable` line for those reports.
+
+`goldman link` is interactive, so run it yourself outside systemd. It writes the `goldman/token.json` entry, and the timers see a new Item on their next run.
+
+### Schedules
+
+| Timer | Runs | Report sent |
+|---|---|---|
+| `goldman-sync.timer` | 00:15, 04:15, 08:15, 12:15, 16:15, 20:15, up to 5 minutes late | none |
+| `goldman-report-daily.timer` | every day, 07:00 | yesterday |
+| `goldman-report-weekly.timer` | Monday, 07:05 | last week |
+| `goldman-report-monthly.timer` | the 1st, 07:10 | last month |
+| `goldman-report-quarterly.timer` | Jan, Apr, Jul, Oct 1st, 07:15 | last quarter |
+| `goldman-report-annual.timer` | Jan 1st, 07:20 | last year |
+
+Times are in the server's time zone. Every timer has `Persistent=true`: a run missed while the machine was off happens at the next boot. Reports are sent once per period, so a catch-up run never duplicates one.
+
+### Day to day
+
+```sh
+systemctl --user list-timers 'goldman-*'       # next and last run of each timer
+journalctl --user -u goldman-sync -n 20        # the last sync: one line per Item
+journalctl --user -u 'goldman-report@*' -n 20  # the last reports
+systemctl --user start goldman-sync.service    # run a sync now
+```
+
+Logs never contain secrets. A run that fails because the store is locked shows `No pinentry`; run `encamp secrets unlock` and start the service again, or wait for the next timer.
 
 ## Querying your data
 

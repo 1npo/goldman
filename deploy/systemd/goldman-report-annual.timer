@@ -1,0 +1,10 @@
+[Unit]
+Description=goldman: send the annual report
+
+[Timer]
+OnCalendar=*-01-01 07:20
+Persistent=true
+Unit=goldman-report@annual.service
+
+[Install]
+WantedBy=timers.target

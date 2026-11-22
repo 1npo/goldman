@@ -1,0 +1,10 @@
+[Unit]
+Description=goldman: sync transactions every 4 hours
+
+[Timer]
+OnCalendar=*-*-* 00/4:15:00
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

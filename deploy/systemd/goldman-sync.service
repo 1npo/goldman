@@ -1,0 +1,12 @@
+[Unit]
+Description=goldman: sync transactions from Plaid
+Documentation=https://github.com/1npo/goldman
+
+[Service]
+Type=oneshot
+Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"
+ExecStart=/bin/sh -c 'set -e; PLAID_CLIENT_ID="$$(pass show plaid/client_id)"; PLAID_SECRET="$$(pass show plaid/secret)"; TYPESAFE_API_KEY="$$(pass show typesafe-api)"; export PLAID_CLIENT_ID PLAID_SECRET TYPESAFE_API_KEY; exec %h/.local/bin/goldman sync'
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/goldman

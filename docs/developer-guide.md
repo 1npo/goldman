@@ -367,7 +367,9 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
   - `integration.yaml` runs `uv sync --locked`, `ruff check`, `ruff format --check`, and `pytest` on every non-`main` branch and is reusable.
   - `release.yaml` runs on push to `main`: it calls integration, then tags `vX.Y.Z` if that tag does not exist. Publishing is a no-op for now.
 - Release: branch `chore/release-X.Y.Z` from `main`, bump, commit `Bump version to X.Y.Z`, merge `--no-ff`, push. Never create tags by hand; CI does.
-- Deployment to the home server is manual (`uv tool install`, `systemctl --user`).
+- Deployment to the home server is manual (`uv tool install`, `systemctl --user`); the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server).
+- `deploy/systemd/` holds the user units: `goldman-sync.service` and `.timer`, `goldman-report@.service` (the instance name is the report kind), and one `goldman-report-<kind>.timer` per kind. Each service sets `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` and fills its secrets as env vars from `pass` in `ExecStart`: `/bin/sh -c 'set -e; X="$$(pass show ...)"; export X; exec goldman ...'`. `$$` is systemd's escape for `$`, and `set -e` makes a locked store stop the run before goldman starts.
+- `tests/unit/deploy/systemd/test_units.py` parses the units with configparser, so a typo fails CI. After editing a unit, also run `systemd-analyze verify --user deploy/systemd/*` and `systemd-analyze calendar '<expr>'` locally, since CI may not have systemd.
 
 ## Gotchas
 

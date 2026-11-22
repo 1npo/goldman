@@ -1,0 +1,12 @@
+[Unit]
+Description=goldman: send the %i report
+Documentation=https://github.com/1npo/goldman
+
+[Service]
+Type=oneshot
+Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"
+ExecStart=/bin/sh -c 'set -e; SMTP_PASSWORD="$$(pass show proton-bridge-smtp)"; export SMTP_PASSWORD; exec %h/.local/bin/goldman report %i'
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/goldman
