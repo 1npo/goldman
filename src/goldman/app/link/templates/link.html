@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>goldman link ({{ environment }})</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f7f5; --fg: #1d1d1b; --muted: #66665f; --card: #ffffff;
+      --line: #deded8; --accent: #2f5d8a; --danger: #a33a2b; --warn-bg: #fff3cd;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161615; --fg: #ececea; --muted: #a2a29b; --card: #20201e;
+        --line: #353532; --accent: #7fb0e0; --danger: #e8806f; --warn-bg: #3b3313;
+      }
+    }
+    body { background: var(--bg); color: var(--fg); margin: 0;
+           font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+    .env { display: inline-block; padding: 2px 10px; border-radius: 4px;
+           font-weight: 700; letter-spacing: .05em; font-size: 14px; }
+    .env.sandbox { background: #e6b400; color: #1d1d1b; }
+    .env.production { background: var(--danger); color: #fff; }
+    h1 { margin: 12px 0 4px; font-size: 26px; }
+    p.lead { color: var(--muted); margin-top: 0; }
+    ul.items { list-style: none; padding: 0; }
+    li.item { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+              padding: 14px 16px; margin: 12px 0; }
+    .item h2 { margin: 0; font-size: 18px; }
+    .meta, .accounts { color: var(--muted); font-size: 14px; margin: 4px 0; }
+    .status-bad { color: var(--danger); font-weight: 600; }
+    button { font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+             border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+    button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    button.danger { color: var(--danger); }
+    button:disabled { opacity: .5; cursor: default; }
+    .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+    #message { min-height: 1.5em; padding: 8px 12px; border-radius: 6px; }
+    #message.shown { background: var(--warn-bg); }
+    dialog { background: var(--card); color: var(--fg); border: 1px solid var(--line);
+             border-radius: 8px; max-width: 480px; }
+    dialog .actions { justify-content: flex-end; }
+  </style>
+</head>
+<body>
+<main>
+  <span class="env {{ environment }}">{{ environment | upper }}</span>
+  <h1>Linked accounts</h1>
+  <p class="lead">Link a bank or card, fix a link whose login stopped working, or remove one.
+    Keep this terminal session running until you are done.</p>
+
+  <div id="message" role="status"></div>
+
+  <ul class="items" id="items">
+    {% for item in items %}
+    <li class="item" data-item-id="{{ item.item_id }}">
+      <h2>{{ item.institution_name }}</h2>
+      <p class="accounts">
+        {% for a in item.accounts %}{{ a.name }}{% if a.mask %} ({{ a.mask }}){% endif %}{% if not loop.last %}, {% endif %}{% else %}No accounts recorded{% endfor %}
+      </p>
+      <p class="meta">Linked {{ item.linked or 'on an unknown date' }} ·
+        <span class="status">checking status…</span></p>
+      <div class="actions">
+        <button type="button" data-action="fix">Fix login</button>
+        <button type="button" class="danger" data-action="remove">Remove</button>
+      </div>
+    </li>
+    {% else %}
+    <li class="meta">No {{ environment }} accounts are linked yet.</li>
+    {% endfor %}
+  </ul>
+
+  <button type="button" class="primary" id="link-new">Link an account</button>
+
+  <dialog id="duplicate">
+    <p id="duplicate-text"></p>
+    <p class="meta">Plaid recommends fixing the existing link instead of linking the same
+      accounts twice. Replacing links the new one and removes the old one.</p>
+    <div class="actions">
+      <button type="button" value="cancel">Cancel</button>
+      <button type="button" value="replace">Replace it</button>
+      <button type="button" class="primary" value="fix">Fix the existing link</button>
+    </div>
+  </dialog>
+</main>
+
+<script id="state" type="application/json">{{ {
+  'key': session_key, 'mode': mode, 'environment': environment, 'pending': pending,
+  'items': items,
+} | tojson }}</script>
+<script src="{{ plaid_script }}"></script>
+<script>
+(() => {
+  const state = JSON.parse(document.getElementById('state').textContent);
+  const message = document.getElementById('message');
+  const linkButton = document.getElementById('link-new');
+
+  if (window.location.search.includes('k=')) {
+    history.replaceState(null, '', '/');  // the cookie keeps the session
+  }
+
+  function say(text) {
+    message.textContent = text;
+    message.classList.toggle('shown', Boolean(text));
+  }
+
+  async function api(path, body) {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Goldman-Key': state.key},
+      body: JSON.stringify(body || {}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = data.error || {};
+      throw new Error(error.message || `Request failed (${response.status})`);
+    }
+    return data;
+  }
+
+  function finish(text, warnings) {
+    const all = [text, ...(warnings || [])].filter(Boolean).join(' ');
+    sessionStorage.setItem('goldman-message', all);
+    window.location.assign('/');
+  }
+
+  function chooseDuplicate(duplicate) {
+    const dialog = document.getElementById('duplicate');
+    document.getElementById('duplicate-text').textContent =
+      `${duplicate.institution_name || 'This institution'} is already linked with some ` +
+      'of the same accounts. Replace the existing link?';
+    return new Promise((resolve) => {
+      dialog.querySelectorAll('button').forEach((button) => {
+        button.onclick = () => { dialog.close(); resolve(button.value); };
+      });
+      dialog.oncancel = () => resolve('cancel');
+      dialog.showModal();
+    });
+  }
+
+  async function onNewSuccess(publicToken, metadata) {
+    say('Saving the new link…');
+    const {duplicates} = await api('/api/duplicates', {metadata});
+    let replaces = [];
+    if (duplicates.length) {
+      const choice = await chooseDuplicate(duplicates[0]);
+      if (choice === 'fix') { await openLink(duplicates[0].item_id); return; }
+      if (choice !== 'replace') { finish('Nothing was linked.'); return; }
+      replaces = duplicates.map((d) => d.item_id);
+    }
+    const result = await api('/api/exchange', {public_token: publicToken, metadata, replaces});
+    finish(`Linked ${result.institution_name || 'the account'}.`, result.warnings);
+  }
+
+  async function onUpdateSuccess(itemId) {
+    // Update mode keeps the same access token: never exchange this public token.
+    say('Saving…');
+    const result = await api('/api/update_done', {item_id: itemId});
+    finish('The link is fixed.', result.warnings);
+  }
+
+  function handler(token, itemId, receivedRedirectUri) {
+    const options = {
+      token,
+      onSuccess: (publicToken, metadata) => {
+        const done = itemId ? onUpdateSuccess(itemId) : onNewSuccess(publicToken, metadata);
+        done.catch((error) => say(error.message));
+      },
+      onExit: (error) => {
+        if (error) say(`Link stopped: ${error.display_message || error.error_message || error.error_code}`);
+        else if (state.mode === 'oauth') finish('');
+      },
+    };
+    if (receivedRedirectUri) options.receivedRedirectUri = receivedRedirectUri;
+    return Plaid.create(options);
+  }
+
+  async function openLink(itemId) {
+    say('');
+    const body = itemId ? {item_id: itemId} : {};
+    const {link_token: token} = await api('/api/link_token', body);
+    handler(token, itemId).open();
+  }
+
+  async function remove(itemId, name) {
+    if (!confirm(`Remove ${name}? goldman stops receiving its transactions, and the link ` +
+                 'is deleted at Plaid. This cannot be undone.')) return;
+    await api('/api/remove', {item_id: itemId});
+    finish(`Removed ${name}.`);
+  }
+
+  async function loadStatus() {
+    const {items} = await api('/api/status');
+    document.querySelectorAll('li.item').forEach((li) => {
+      const status = items[li.dataset.itemId];
+      const span = li.querySelector('.status');
+      if (status === 'ok') { span.textContent = 'working'; return; }
+      span.textContent = status === 'ITEM_LOGIN_REQUIRED' ? 'login needed: use Fix login'
+        : `problem: ${status || 'unknown'}`;
+      span.classList.add('status-bad');
+    });
+  }
+
+  if (state.mode === 'oauth') {
+    say('Finishing the bank login…');
+    const pending = state.pending;
+    handler(pending.link_token, pending.item_id, window.location.href).open();
+  }
+
+  const saved = sessionStorage.getItem('goldman-message');
+  if (saved) { say(saved); sessionStorage.removeItem('goldman-message'); }
+
+  linkButton.onclick = () => openLink(null).catch((error) => say(error.message));
+  document.querySelectorAll('li.item').forEach((li) => {
+    const name = li.querySelector('h2').textContent;
+    li.querySelector('[data-action=fix]').onclick =
+      () => openLink(li.dataset.itemId).catch((error) => say(error.message));
+    li.querySelector('[data-action=remove]').onclick =
+      () => remove(li.dataset.itemId, name).catch((error) => say(error.message));
+  });
+  if (state.items.length) loadStatus().catch(() => {});
+})();
+</script>
+</body>
+</html>

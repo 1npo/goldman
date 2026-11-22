@@ -9,6 +9,7 @@ from typing import Annotated
 import typer
 
 from goldman.app.config import Config, load_config, render_config
+from goldman.app.link.cli import link_app
 from goldman.app.logging import configure_logging
 from goldman.core.errors import GoldmanError
 
@@ -20,6 +21,7 @@ app = typer.Typer(
 )
 config_app = typer.Typer(help='Inspect the configuration.', no_args_is_help=True)
 app.add_typer(config_app, name='config')
+app.add_typer(link_app, name='link')
 
 
 class LogLevel(StrEnum):
@@ -45,7 +47,7 @@ def _fail(error: GoldmanError) -> typer.Exit:
     return typer.Exit(1)
 
 
-def _load(ctx: typer.Context) -> Config:
+def load_or_exit(ctx: typer.Context) -> Config:
     state: State = ctx.find_object(State) or State(None)
     try:
         return load_config(state.config_path, os.environ)
@@ -97,7 +99,7 @@ def root(
 @config_app.command('show')
 def config_show(ctx: typer.Context) -> None:
     """Print the effective configuration as TOML. Secrets show as *** or unset."""
-    config = _load(ctx)
+    config = load_or_exit(ctx)
     try:
         typer.echo(render_config(config, os.environ), nl=False)
     except GoldmanError as e:

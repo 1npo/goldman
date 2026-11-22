@@ -1,32 +1,12 @@
-import re
 from importlib.metadata import version
 
 import pytest
 from typer.testing import CliRunner
 
 from goldman.app.cli import app
+from tests.helpers import CLEARED_ENV, plain
 
 runner = CliRunner()
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
-CLEARED_ENV = (
-    'XDG_CONFIG_HOME',
-    'XDG_DATA_HOME',
-    'GOLDMAN_CONFIG',
-    'GOLDMAN_DATABASE',
-    'GOLDMAN_TOKEN_FILE',
-    'GOLDMAN_LOG_LEVEL',
-    'PLAID_ENV',
-    'PLAID_CLIENT_ID',
-    'PLAID_SECRET',
-    'SMTP_PASSWORD',
-    'TYPESAFE_API_KEY',
-    'GCP_HOME_KEY',
-    'CREDENTIALS_DIRECTORY',
-)
-
-
-def plain(text: str) -> str:
-    return ANSI.sub('', text)
 
 
 @pytest.fixture

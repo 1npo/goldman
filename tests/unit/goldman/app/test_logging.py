@@ -5,8 +5,9 @@ import pytest
 
 from goldman.app.logging import configure_logging
 from goldman.core.secrets import Secret
+from tests.fakes.plaid import FAKE_ACCESS_TOKEN
 
-SECRET_VALUE = 'access-sandbox-00000000-test'
+SECRET_VALUE = FAKE_ACCESS_TOKEN
 
 
 @pytest.fixture
