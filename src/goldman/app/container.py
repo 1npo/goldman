@@ -28,9 +28,9 @@ def build_plaid_gateway(
     config: Config, environ: Mapping[str, str] = os.environ
 ) -> 'PlaidSdkGateway':
     """A gateway for the configured environment. Raises `SecretError` when the Plaid
-    client ID or secret is unset or its command fails."""
-    client_id = resolve_secret('plaid-client-id', config, environ)
-    secret = resolve_secret('plaid-secret', config, environ)
+    client ID or secret is unset."""
+    client_id = resolve_secret('plaid-client-id', environ)
+    secret = resolve_secret('plaid-secret', environ)
     from goldman.adapters.plaid_gateway import PlaidSdkGateway, build_plaid_api  # slow
 
     plaid = config.plaid

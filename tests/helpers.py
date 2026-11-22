@@ -17,11 +17,6 @@ CLEARED_ENV = (
     'SMTP_PASSWORD',
     'TYPESAFE_API_KEY',
     'GCP_HOME_KEY',
-    'PLAID_CLIENT_ID_COMMAND',
-    'PLAID_SECRET_COMMAND',
-    'SMTP_PASSWORD_COMMAND',
-    'TYPESAFE_API_KEY_COMMAND',
-    'GCP_HOME_KEY_COMMAND',
     'CREDENTIALS_DIRECTORY',
 )
 """Variables a CLI test sets to None, so the real environment cannot leak in."""

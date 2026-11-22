@@ -1,24 +1,20 @@
 """Load `config.toml` and env overrides into frozen dataclasses; resolve secrets.
 
 Settings: environment overrides beat the config file, which beats built-in defaults.
-Secrets (API keys and the Plaid client ID) come only from the environment: the
-variable itself (`PLAID_SECRET`), or the output of a command (`PLAID_SECRET_COMMAND`,
-else `[secrets] plaid_secret_command`), such as `pass show plaid/secret`. Secret
-values and IDs are never allowed in config.toml. Access tokens live only in
-token.json (see `adapters/token_store.py`).
+Secrets (API keys and the Plaid client ID) come only from environment variables
+(`PLAID_SECRET`, ...). Secret values and IDs are never allowed in config.toml.
+Access tokens live only in token.json (see `adapters/token_store.py`).
 """
 
 import json
 import logging
 import os
 import re
-import shlex
-import subprocess
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from goldman.core.errors import ConfigError, InvalidAmountError, SecretError
@@ -82,18 +78,6 @@ class PubSubConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class SecretCommandsConfig:
-    """Commands that print a secret, from `[secrets]`. Each is split like a shell would
-    (`shlex`) but run without one."""
-
-    plaid_client_id_command: str | None = None
-    plaid_secret_command: str | None = None
-    smtp_password_command: str | None = None
-    typesafe_api_key_command: str | None = None
-    gcp_home_key_command: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class Config:
     config_file: Path
     config_file_found: bool
@@ -107,7 +91,6 @@ class Config:
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     email: EmailConfig = field(default_factory=EmailConfig)
     pubsub: PubSubConfig = field(default_factory=PubSubConfig)
-    secrets: SecretCommandsConfig = field(default_factory=SecretCommandsConfig)
 
     @property
     def zone(self) -> ZoneInfo:
@@ -162,138 +145,36 @@ def system_timezone(
 # --- Secrets -----------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class SecretSpec:
-    name: str
-    env: str
-    config_key: str  # key in the [secrets] table
-    multiline: bool = False  # keep all output, not just the first line
-
-    @property
-    def command_env(self) -> str:
-        return f'{self.env}_COMMAND'
-
-
-SECRETS: dict[str, SecretSpec] = {
-    spec.name: spec
-    for spec in (
-        SecretSpec('plaid-client-id', 'PLAID_CLIENT_ID', 'plaid_client_id_command'),
-        SecretSpec('plaid-secret', 'PLAID_SECRET', 'plaid_secret_command'),
-        SecretSpec('smtp-password', 'SMTP_PASSWORD', 'smtp_password_command'),
-        SecretSpec('typesafe-api-key', 'TYPESAFE_API_KEY', 'typesafe_api_key_command'),
-        SecretSpec('gcp-home-key', 'GCP_HOME_KEY', 'gcp_home_key_command', True),
-    )
+SECRETS: dict[str, str] = {
+    'plaid-client-id': 'PLAID_CLIENT_ID',
+    'plaid-secret': 'PLAID_SECRET',
+    'smtp-password': 'SMTP_PASSWORD',
+    'typesafe-api-key': 'TYPESAFE_API_KEY',
+    'gcp-home-key': 'GCP_HOME_KEY',
 }
-
-SECRET_COMMAND_TIMEOUT = 120
-"""Seconds to wait for a secret command; long enough to type a passphrase."""
-
-SecretSource = Literal['env', 'command']
-Runner = Callable[[Sequence[str]], 'subprocess.CompletedProcess[str]']
-
-
-@dataclass(frozen=True, slots=True)
-class SecretLocation:
-    """Where a secret comes from. Never holds the value."""
-
-    name: str
-    source: SecretSource
-    location: str  # the env var, or the config key, that supplied it
-    command: str | None = None
-
+"""Each secret's name and the environment variable that holds it."""
 
 _SECRET_KEY = re.compile(
     r'(secret|password|passwd|api_?key|token|private_key|credential)', re.IGNORECASE
 )
-_SECRET_SAFE_SUFFIXES = ('_file', '_command')
+_SECRET_SAFE_SUFFIXES = ('_file',)
 
 
-def run_command(argv: Sequence[str]) -> 'subprocess.CompletedProcess[str]':
-    """Run `argv` with no shell. stdin and stderr stay on the terminal (for pinentry)."""
-    return subprocess.run(
-        list(argv),
-        stdout=subprocess.PIPE,
-        text=True,
-        timeout=SECRET_COMMAND_TIMEOUT,
-        check=False,
-    )
+def secret_is_set(name: str, environ: Mapping[str, str]) -> bool:
+    """Whether secret `name`'s environment variable holds a value."""
+    return bool(environ.get(SECRETS[name], '').strip())
 
 
-def locate_secret(
-    name: str, config: Config, environ: Mapping[str, str]
-) -> SecretLocation | None:
-    """Where secret `name` would come from, without running anything. None if unset.
+def resolve_secret(name: str, environ: Mapping[str, str]) -> Secret:
+    """The value of secret `name`, from its environment variable.
 
-    Order: the env var, then the `<ENV>_COMMAND` env var, then `[secrets] <key>`.
+    Raises `SecretError`, naming the variable, when it is unset.
     """
-    spec = SECRETS[name]
-    if environ.get(spec.env, '').strip():
-        return SecretLocation(name, 'env', spec.env)
-    command = environ.get(spec.command_env, '').strip()
-    if command:
-        return SecretLocation(name, 'command', spec.command_env, command)
-    configured: str | None = getattr(config.secrets, spec.config_key)
-    if configured:
-        return SecretLocation(name, 'command', f'secrets.{spec.config_key}', configured)
-    return None
-
-
-def _run_secret_command(
-    spec: SecretSpec, location: SecretLocation, run: Runner
-) -> Secret:
-    command = location.command or ''
-    what = f'{spec.name} command `{command}` ({location.location})'
-    try:
-        argv = shlex.split(command)
-    except ValueError as e:
-        raise SecretError(f'{what} cannot be parsed: {e}') from None
-    if not argv:
-        raise SecretError(f'{what} is empty')
-    try:
-        result = run(argv)
-    except FileNotFoundError:
-        raise SecretError(f'{what} failed: {argv[0]} not found') from None
-    except subprocess.TimeoutExpired:
-        raise SecretError(
-            f'{what} timed out after {SECRET_COMMAND_TIMEOUT} seconds'
-        ) from None
-    except OSError as e:
-        raise SecretError(f'{what} failed: cannot run {argv[0]}: {e.strerror}') from None
-    if result.returncode != 0:
-        raise SecretError(f'{what} exited with status {result.returncode}')
-    output = result.stdout or ''
-    if spec.multiline:
-        value = output.strip()
-    else:
-        lines = output.strip().splitlines()
-        value = lines[0].strip() if lines else ''
+    env = SECRETS[name]
+    value = environ.get(env, '').strip()
     if not value:
-        raise SecretError(f'{what} printed nothing')
+        raise SecretError(f'{name} is not set. Set the environment variable {env}.')
     return Secret(value)
-
-
-def resolve_secret(
-    name: str,
-    config: Config,
-    environ: Mapping[str, str],
-    *,
-    run: Runner = run_command,
-) -> Secret:
-    """The value of secret `name`, from its env var or by running its command.
-
-    Raises `SecretError`, saying how to set it, when it is unset or the command fails.
-    """
-    spec = SECRETS[name]
-    location = locate_secret(name, config, environ)
-    if location is None:
-        raise SecretError(
-            f'{name} is not set. Set {spec.env}, or set {spec.command_env} or '
-            f'secrets.{spec.config_key} in {config.config_file} to a command that '
-            'prints it (for example "pass show ...").'
-        )
-    if location.source == 'env':
-        return Secret(environ[spec.env].strip())
-    return _run_secret_command(spec, location, run)
 
 
 # --- Parsing -----------------------------------------------------------------------
@@ -344,17 +225,6 @@ def _str(value: Any) -> str:
     if not isinstance(value, str) or not value:
         raise _Invalid('must be a non-empty string')
     return value
-
-
-def _command(value: Any) -> str:
-    command = _str(value)
-    try:
-        argv = shlex.split(command)
-    except ValueError as e:
-        raise _Invalid(f'cannot be split into a command: {e}') from None
-    if not argv:
-        raise _Invalid('must name a command')
-    return command
 
 
 def _str_or_empty(value: Any) -> str:
@@ -493,11 +363,10 @@ def _reject_secrets(data: Mapping[str, Any], prefix: str, where: str) -> None:
         if isinstance(value, dict):
             _reject_secrets(value, f'{prefix}{key}.', where)
         elif _SECRET_KEY.search(key) and not key.endswith(_SECRET_SAFE_SUFFIXES):
-            env_vars = ', '.join(spec.env for spec in SECRETS.values())
+            env_vars = ', '.join(SECRETS.values())
             raise SecretError(
-                f'{where}: {prefix}{key} looks like a secret. Secret values never go in '
-                f'config.toml; set an environment variable ({env_vars}) or a command '
-                'under [secrets] instead.'
+                f'{where}: {prefix}{key} looks like a secret. Secrets never go in '
+                f'config.toml; set its environment variable ({env_vars}) instead.'
             )
 
 
@@ -550,7 +419,7 @@ def load_config(
     _reject_secrets(data, '', where)
 
     top = _Table(data, '', where, base, errors)
-    sections = ('plaid', 'link', 'classification', 'alerts', 'email', 'pubsub', 'secrets')
+    sections = ('plaid', 'link', 'classification', 'alerts', 'email', 'pubsub')
     top.used.update(sections)
     timezone = top.get('timezone', None, _timezone) or system_timezone(environ, localtime)
     week_start = top.get('week_start', MONDAY, _week_start)
@@ -617,15 +486,6 @@ def load_config(
         t.error('max_wait_seconds', 'must be at least pubsub.debounce_seconds')
     t.finish()
 
-    t = _section(data, 'secrets', where, base, errors)
-    secret_commands = SecretCommandsConfig(
-        **{
-            spec.config_key: t.get(spec.config_key, None, _command)
-            for spec in SECRETS.values()
-        }
-    )
-    t.finish()
-
     cwd = Path.cwd()
     if environ.get('GOLDMAN_DATABASE'):
         database = cwd / _expand(environ['GOLDMAN_DATABASE'], environ)
@@ -663,7 +523,6 @@ def load_config(
         alerts=alerts,
         email=email,
         pubsub=pubsub,
-        secrets=secret_commands,
     )
 
 
@@ -729,23 +588,17 @@ def _toml_lines(pairs: list[tuple[str, Any]]) -> list[str]:
     return lines
 
 
-def _secret_status(spec: SecretSpec, config: Config, environ: Mapping[str, str]) -> str:
-    found = locate_secret(spec.name, config, environ)
-    if found is None:
-        return f'# {spec.name}: unset'
-    if found.source == 'env':
-        return f'# {spec.name}: *** (env {found.location})'
-    where = (
-        f'env {found.location}' if found.location == spec.command_env else found.location
-    )
-    return f'# {spec.name}: from command ({where}); not run by config show'
+def _secret_status(name: str, environ: Mapping[str, str]) -> str:
+    env = SECRETS[name]
+    if secret_is_set(name, environ):
+        return f'# {name}: *** (env {env})'
+    return f'# {name}: unset (env {env})'
 
 
 def render_config(config: Config, environ: Mapping[str, str]) -> str:
     """The effective config as TOML that loads back to the same settings.
 
-    Unset values and secret status are comments; secret values never appear, and
-    secret commands are listed but not run.
+    Unset values and secret status are comments; secret values never appear.
     """
     state = 'found' if config.config_file_found else 'not found; defaults'
     lines = [f'# Config file: {config.config_file} ({state})', '']
@@ -803,11 +656,6 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
     for name, pairs in sections:
         lines += ['', f'[{name}]', *_toml_lines(pairs)]
 
-    lines += ['', '[secrets]']
-    for spec in SECRETS.values():
-        configured = getattr(config.secrets, spec.config_key)
-        if configured is not None:
-            lines.append(f'{spec.config_key} = {_toml_value(configured)}')
-    for spec in SECRETS.values():
-        lines.append(_secret_status(spec, config, environ))
+    lines += ['', '# Secrets (environment variables only)']
+    lines += [_secret_status(name, environ) for name in SECRETS]
     return '\n'.join(lines) + '\n'
