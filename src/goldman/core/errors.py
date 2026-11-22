@@ -64,6 +64,23 @@ class NotifierError(GoldmanError):
     """A notification (email) could not be sent."""
 
 
+class MessageSourceError(GoldmanError):
+    """Pulling, acking, or extending webhook messages failed.
+
+    `transient` is true when trying again later may succeed (an outage, a network
+    error); false for problems that need fixing (permission denied, no such
+    subscription).
+    """
+
+    def __init__(self, message: str, *, transient: bool = False):
+        super().__init__(message)
+        self.transient = transient
+
+
+class InvalidWebhookError(GoldmanError):
+    """A webhook message lacks the fields goldman needs (its type and code)."""
+
+
 class RepositoryError(GoldmanError):
     """The database refused or failed an operation."""
 

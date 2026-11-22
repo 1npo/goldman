@@ -4,8 +4,8 @@ Adapters implement these; tests use fakes from `tests/fakes/`. Nothing here impo
 an SDK: values cross the boundary as goldman dataclasses and `Secret`s.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Protocol
 
@@ -161,4 +161,38 @@ class Notification:
 class Notifier(Protocol):  # implemented by adapters/email.py and tests/fakes
     def send(self, notification: Notification) -> None:
         """Deliver `notification`. Raises `NotifierError` when it can't be sent."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class InboundMessage:
+    """One message pulled from the webhook queue. `ack_id` acknowledges it;
+    `data` is the webhook's JSON body as the relay received it."""
+
+    ack_id: str
+    data: bytes
+    attributes: Mapping[str, str] = field(default_factory=dict)
+    message_id: str | None = None
+    delivery_attempt: int | None = None
+    """How many times the queue has delivered it, when the queue tracks that."""
+
+
+class MessageSource(Protocol):  # implemented by adapters/pubsub.py and tests/fakes
+    """A queue of webhook messages with explicit acknowledgement.
+
+    Every method raises `MessageSourceError` when the queue can't be reached.
+    """
+
+    def pull(self, max_messages: int, timeout_s: float) -> list[InboundMessage]:
+        """Up to `max_messages`, waiting at most about `timeout_s` for the first.
+        An empty list means nothing arrived."""
+        ...
+
+    def ack(self, ack_ids: Sequence[str]) -> None:
+        """Acknowledge: the queue won't deliver these messages again."""
+        ...
+
+    def extend(self, ack_ids: Sequence[str], seconds: int) -> None:
+        """Hold these messages `seconds` more before the queue redelivers them;
+        0 releases them for redelivery now."""
         ...

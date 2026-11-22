@@ -48,6 +48,9 @@
   - [How it works](#how-it-works)
   - [Set up webhooks](#set-up-webhooks)
   - [Check that webhooks arrive](#check-that-webhooks-arrive)
+  - [Run goldman listen](#run-goldman-listen)
+  - [What listen does with each webhook](#what-listen-does-with-each-webhook)
+  - [Latency](#latency)
 - [Running on a server](#running-on-a-server)
   - [Install on a server](#install-on-a-server)
   - [Schedules](#schedules)
@@ -94,6 +97,7 @@
   - [`goldman alerts test`](#goldman-alerts-test)
   - [`goldman items set-webhook`](#goldman-items-set-webhook)
   - [`goldman items fire-webhook`](#goldman-items-fire-webhook)
+  - [`goldman listen`](#goldman-listen)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
@@ -112,7 +116,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). Plaid's webhooks can be sent through a relay to a Pub/Sub queue (`goldman items`, see [Real-time updates](#real-time-updates)), but nothing reads that queue yet, so transactions still arrive on each sync; the `[pubsub]` config keys are read now but only take effect once `goldman listen` exists.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). With a small Google Cloud setup, `goldman listen` syncs each Item as soon as Plaid announces new transactions (`goldman items`, see [Real-time updates](#real-time-updates)).
 
 ## Installation
 
@@ -335,7 +339,7 @@ A card purchase usually shows up first as pending, then posts a day or two later
 First Platypus Bank: needs a new login; run goldman link and choose Fix login
 ```
 
-The bank wants you to log in again (a changed password, expired consent). goldman records this and syncs the other Items. Run `goldman link`, choose Fix login for that Item (see [Fix a login](#fix-a-login)), then run `goldman sync` again.
+The bank wants you to log in again (a changed password, expired consent). goldman records this and syncs the other Items. Run `goldman link`, choose Fix login for that Item (see [Fix a login](#fix-a-login)), then run `goldman sync` again. With `goldman listen` running, you also get an email when this happens, and when Plaid warns that a connection will expire soon (see [What listen does with each webhook](#what-listen-does-with-each-webhook)).
 
 Any other failure prints `<institution>: failed: <reason>` and the rest still sync. `goldman sync` exits 1 if any Item failed, so a scheduled run shows up as failed.
 
@@ -641,7 +645,7 @@ The body also shows the date, account, and category. Charges in categories that 
 goldman checks alerts after every `goldman sync`, after `goldman categorize`, `goldman review`, and `goldman reclassify` (a new category can push a budget over), and whenever you run `goldman alerts check`.
 
 - **Recent data only.** A charge alerts only if it is dated within the last 7 days, and a budget only for periods that overlap the last 7 days: the current month, and also last month during the first week of a month. Linking a new account, which downloads up to two years of history, therefore doesn't flood your inbox.
-- **Latency.** An alert can only go out after Plaid has seen the transaction and goldman has synced it. With the 4-hourly sync timer that is typically several hours after the purchase. Plaid itself polls most banks a few times a day, so even immediate syncing doesn't make alerts instant.
+- **Latency.** An alert can only go out after Plaid has seen the transaction and goldman has synced it. With only the 4-hourly sync timer that can be hours after Plaid saw it; with `goldman listen` running it is under a minute (see [Latency](#latency)). Plaid itself polls most banks a few times a day, so even immediate syncing doesn't make alerts instant.
 - **If email fails**, the command prints `error: N alerts not sent: ...` and exits 1; the alerts are sent on the next check. If email isn't configured, it prints a warning and the alerts wait; `goldman sync` still exits 0 then, so a missing email setup doesn't fail every sync.
 
 ### Check and list alerts
@@ -677,15 +681,15 @@ The one Dining email covers all three thresholds, so `list` shows each.
 
 ## Real-time updates
 
-Instead of waiting for the next scheduled sync, goldman can react when Plaid announces new transactions. This needs a small Google Cloud setup. In this release the webhooks reach the queue, but nothing reads it yet: `goldman listen`, which syncs as each webhook arrives, comes in a later release. Until then, keep the sync timer running.
+Instead of waiting for the next scheduled sync, goldman can react when Plaid announces new transactions: `goldman listen` runs all the time and syncs an Item as soon as its webhook arrives. This needs a small Google Cloud setup. Keep the sync timer running too; it catches anything a webhook missed.
 
 ### How it works
 
 ```text
-Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub goldman-plaid ──pull──▶ goldman listen (later release)
+Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub goldman-plaid ──pull──▶ goldman listen
 ```
 
-Plaid sends a webhook to the relay when an Item has new transactions (`TRANSACTIONS/SYNC_UPDATES_AVAILABLE`) or needs attention (`ITEM/ERROR`, `ITEM/PENDING_EXPIRATION`). The relay checks Plaid's signature on every request and rejects anything not signed by Plaid. It queues each verified webhook in the Pub/Sub subscription `goldman-plaid`, which keeps it for 7 days. A webhook says only that something changed; it has no transaction data or tokens in it.
+Plaid sends a webhook to the relay when an Item has new transactions (`TRANSACTIONS/SYNC_UPDATES_AVAILABLE`) or needs attention (`ITEM/ERROR`, `ITEM/PENDING_EXPIRATION`). The relay checks Plaid's signature on every request and rejects anything not signed by Plaid. It queues each verified webhook in the Pub/Sub subscription `goldman-plaid`, which keeps it for 7 days. A webhook says only that something changed; it has no transaction data or tokens in it. `goldman listen` pulls the queue, syncs the Item (then categorizes and checks alerts, as `goldman sync` does), and only then removes the webhook from the queue. If goldman stops or a sync fails, the webhook stays queued and is handled later.
 
 Webhooks don't make Plaid see a purchase sooner. Plaid still checks each bank 1 to 4 times a day (see [How often new transactions arrive](#how-often-new-transactions-arrive)). They let goldman sync within seconds of Plaid seeing a purchase, instead of at the next timer.
 
@@ -726,16 +730,60 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5 --project go
 #                    webhook_type=TRANSACTIONS
 ```
 
-`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. A request that isn't from Plaid gets `401`:
+`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While `goldman listen` runs, it takes the messages first, so this check is for before you start it. A request that isn't from Plaid gets `401`:
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://goldman-relay-532034962511.us-east1.run.app -d '{}'
 # 401
 ```
 
+### Run goldman listen
+
+`goldman listen` needs the Plaid secrets and the Google Cloud key from setup in `GCP_HOME_KEY` (the whole JSON). It reads the project from the key, so `config.toml` needs no Google Cloud settings. For the alerts and categorizing it does after each sync, also set `SMTP_PASSWORD` and `TYPESAFE_API_KEY`, as for `goldman sync`.
+
+```sh
+export GCP_HOME_KEY="$(pass show gcp/home-key.json)"
+PLAID_ENV=sandbox goldman listen
+# INFO goldman.app.listen_cli: listening on projects/goldman-1npo/subscriptions/goldman-plaid for sandbox webhooks
+```
+
+In another terminal, fire a test webhook (`PLAID_ENV=sandbox goldman items fire-webhook <item_id>`). Within about 20 seconds `listen` logs:
+
+```text
+INFO goldman.app.listen: received TRANSACTIONS/SYNC_UPDATES_AVAILABLE item=nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ
+INFO goldman.app.listen_cli: synced First Platypus Bank +0 ~0 -0
+INFO goldman.app.listen: acked 1
+```
+
+Press Ctrl-C (or send SIGTERM) to stop it: it finishes a sync in progress, leaves any webhooks it hasn't synced in the queue, logs `stopped`, and exits 0. On a server, run it as the `goldman-listen` service instead (see [Running on a server](#running-on-a-server)).
+
+`listen` reads the linked Items from `goldman/token.json` on every sync, so an Item you link while it runs is picked up without a restart. It uses only webhooks of its own Plaid environment and removes others from the queue unused.
+
+### What listen does with each webhook
+
+| Webhook | What happens |
+|---|---|
+| `TRANSACTIONS/*` (`SYNC_UPDATES_AVAILABLE`, and the older `DEFAULT_UPDATE`, `INITIAL_UPDATE`, `HISTORICAL_UPDATE`) | The Item is synced once it has been quiet for `pubsub.debounce_seconds` (15), or `pubsub.max_wait_seconds` (60) after its first webhook if more keep coming. One sync covers every webhook for the Item. |
+| `ITEM/ERROR` with `ITEM_LOGIN_REQUIRED` | The Item is marked as needing a new login, and you get one email: `<bank> needs you to log in again`. |
+| `ITEM/PENDING_EXPIRATION`, `ITEM/PENDING_DISCONNECT` | The Item is marked as disconnecting soon, and you get one email: `<bank> will disconnect soon`. Renew it with Fix login. |
+| `ITEM/LOGIN_REPAIRED` | The Item is marked OK again. A successful sync does the same. |
+| `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` | Logged (Plaid confirming `set-webhook`). |
+| Other `ITEM` webhooks (other errors, revoked access, new accounts available) | Logged as a warning, with what to do. |
+| Anything else, or a webhook for an Item not linked in this environment | Logged and dropped. |
+
+Status emails go out once per Item, status, and day, and only when the status changes. If email isn't configured, the status is still recorded and a warning is logged.
+
+When a sync fails (Plaid is down, the password store is locked), `listen` keeps the Item's webhooks and tries again after 1 minute, then 2, 4, and so on up to every 30 minutes, until a sync succeeds. While the store is locked it logs the `Cannot read the linked Items` error once, not on every try.
+
+With no webhook for 6 hours, `listen` syncs every Item anyway, so it stays useful even without the sync timer.
+
+### Latency
+
+A webhook reaches `goldman listen` within a few seconds of Plaid sending it, and the sync starts 15 seconds later. In the sandbox, a fired webhook was synced and acknowledged 16 seconds after it arrived. The wait that matters is earlier: Plaid only sees a purchase when it next polls the bank, 1 to 4 times a day (see [How often new transactions arrive](#how-often-new-transactions-arrive)).
+
 ## Running on a server
 
-goldman runs from systemd user timers: `goldman sync` every four hours and a report timer for each report kind. The units live in [`deploy/systemd/`](../deploy/systemd/). They need no root.
+goldman runs from systemd user units: `goldman sync` every four hours, a report timer for each report kind, and, once [real-time updates](#real-time-updates) are set up, the `goldman-listen` service. The units live in [`deploy/systemd/`](../deploy/systemd/). They need no root.
 
 ### Install on a server
 
@@ -745,11 +793,12 @@ goldman runs from systemd user timers: `goldman sync` every four hours and a rep
 
    | Entry | Variable | Used by |
    |---|---|---|
-   | `plaid/client_id` | `PLAID_CLIENT_ID` | sync |
-   | `plaid/secret` | `PLAID_SECRET` | sync |
-   | `typesafe-api` | `TYPESAFE_API_KEY` | sync (Jev) |
-   | `proton-bridge-smtp` | `SMTP_PASSWORD` | reports, sync (alerts) |
-   | `goldman/token.json` | none: goldman reads it itself | sync |
+   | `plaid/client_id` | `PLAID_CLIENT_ID` | sync, listen |
+   | `plaid/secret` | `PLAID_SECRET` | sync, listen |
+   | `typesafe-api` | `TYPESAFE_API_KEY` | sync, listen (Jev) |
+   | `proton-bridge-smtp` | `SMTP_PASSWORD` | reports, sync and listen (alerts) |
+   | `gcp/home-key.json` | `GCP_HOME_KEY` | listen |
+   | `goldman/token.json` | none: goldman reads it itself | sync, listen |
 
 4. Unlock the store once after each boot: `encamp secrets unlock`. The units run with `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`, so a locked store makes a run fail at once with `No pinentry` instead of waiting for a passphrase.
 5. Copy the units and start the timers:
@@ -764,8 +813,18 @@ goldman runs from systemd user timers: `goldman sync` every four hours and a rep
    ```
 
    `enable-linger` keeps your user services running when you are logged out. Add `goldman-report-quarterly.timer` and `goldman-report-annual.timer` to the `enable` line for those reports.
+6. With [real-time updates](#real-time-updates) set up, start the listener too:
 
-`goldman link` is interactive, so run it yourself outside systemd. It writes the `goldman/token.json` entry, and the timers see a new Item on their next run.
+   ```sh
+   systemctl --user enable --now goldman-listen.service
+   systemctl --user status goldman-listen   # active (running)
+   ```
+
+   It starts at boot (with linger on) and restarts 30 seconds after a failure, waiting longer after each failure in a row, up to 15 minutes. After a reboot it fails until you unlock the store, then starts on its next restart; webhooks wait in the queue meanwhile.
+
+`goldman link` is interactive, so run it yourself outside systemd. It writes the `goldman/token.json` entry, and the timers and `goldman-listen` see a new Item on their next run; nothing needs restarting.
+
+After upgrading goldman, restart the listener so it runs the new version: `systemctl --user restart goldman-listen`.
 
 ### Schedules
 
@@ -786,6 +845,7 @@ Times are in the server's time zone. Every timer has `Persistent=true`: a run mi
 systemctl --user list-timers 'goldman-*'       # next and last run of each timer
 journalctl --user -u goldman-sync -n 20        # the last sync: one line per Item
 journalctl --user -u 'goldman-report@*' -n 20  # the last reports
+journalctl --user -u goldman-listen -f         # webhooks and syncs as they happen
 systemctl --user start goldman-sync.service    # run a sync now
 ```
 
@@ -944,7 +1004,6 @@ from = "you@example.com"             # default: unset
 to = ["you@example.com"]             # default: []
 
 [pubsub]
-project = "your-gcp-project"         # default: unset
 subscription = "goldman-plaid"
 debounce_seconds = 15
 max_wait_seconds = 60
@@ -975,8 +1034,7 @@ max_wait_seconds = 60
 | `email.username` | string | unset | SMTP login. |
 | `email.from` | string | unset | Sender address. |
 | `email.to` | list of addresses | `[]` | Recipients. |
-| `pubsub.project` | string | unset | Google Cloud project holding the subscription. |
-| `pubsub.subscription` | string | `"goldman-plaid"` | Pub/Sub subscription to pull webhooks from. |
+| `pubsub.subscription` | string | `"goldman-plaid"` | Pub/Sub subscription `goldman listen` pulls webhooks from, in the project named by the `GCP_HOME_KEY` key. |
 | `pubsub.debounce_seconds` | integer >= 0 | `15` | Quiet time to wait after a webhook before syncing. |
 | `pubsub.max_wait_seconds` | integer >= `debounce_seconds` | `60` | Longest time to delay a sync while webhooks keep arriving. |
 
@@ -1038,7 +1096,7 @@ With no command, goldman prints its help and exits 0. A terminal TUI will replac
 |---|---|---|
 | `--version` | | Print `goldman <version>` and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
-| `--log-level LEVEL` | `WARNING` (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr. Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
+| `--log-level LEVEL` | `WARNING`, or `INFO` for `goldman listen` (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr. Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `--help` | | Show usage and the list of commands, then exit. |
 
 Global options go before the command: `goldman --config ./test.toml config show`.
@@ -1296,6 +1354,16 @@ goldman items fire-webhook ITEM_ID [--code SYNC_UPDATES_AVAILABLE|DEFAULT_UPDATE
 
 Sandbox only: asks Plaid to send the Item a `TRANSACTIONS` webhook (default code `SYNC_UPDATES_AVAILABLE`), to test the relay. Exits 1 with `fire-webhook works only with plaid.environment = "sandbox"` in production.
 
+### `goldman listen`
+
+```sh
+goldman listen
+```
+
+Pulls Plaid webhooks from the Pub/Sub subscription `pubsub.subscription` and syncs, categorizes, and checks alerts for each Item they name, until stopped with SIGTERM or Ctrl-C (then exits 0). Logs every webhook, sync, and acknowledgement at `INFO` to stderr. See [Real-time updates](#real-time-updates).
+
+Needs `PLAID_CLIENT_ID`, `PLAID_SECRET`, and Google Cloud credentials: `GCP_HOME_KEY` (a service-account key JSON, whose `project_id` names the project), else [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials). `SMTP_PASSWORD` and `TYPESAFE_API_KEY` are optional, as for `goldman sync`. Exits 1 at start if any of that is missing, and later if the subscription is missing or the credentials may not pull it. Network errors and Plaid failures don't stop it: it logs them and tries again.
+
 ### `goldman db migrate`
 
 ```sh
@@ -1355,6 +1423,16 @@ Empty environment variables are ignored.
 **`<institution>: needs a new login; run goldman link and choose Fix login`** from `goldman sync`. See [When an Item needs attention](#when-an-item-needs-attention).
 
 **`--refresh calls Plaid /transactions/refresh, a separately billed add-on`.** Set `refresh_enabled = true` under `[plaid]` in `config.toml` if you want to pay for it, or run `goldman sync` without `--refresh`.
+
+**`goldman listen` logs `Cannot read the linked Items: Cannot read the pass entry goldman/token.json`.** The password store got locked while `listen` was running. Run `encamp secrets unlock`. Webhooks wait in the queue, and `listen` syncs them on its next try (within 30 minutes) and logs `The linked Items are readable again`.
+
+**`goldman-listen` keeps restarting with `No pinentry` in the journal.** The store was locked when the service started (after a reboot). Run `encamp secrets unlock`; the next restart succeeds.
+
+**`Pub/Sub pull on projects/.../subscriptions/goldman-plaid failed: PermissionDenied`.** The key in `GCP_HOME_KEY` isn't the `goldman-home` key, or `goldman-home` lost `roles/pubsub.subscriber` on the subscription. Check with `gcloud pubsub subscriptions get-iam-policy goldman-plaid --project goldman-1npo`. `NotFound` means the subscription name or project is wrong.
+
+**`No Google Cloud credentials`.** Set `GCP_HOME_KEY` to the key JSON (`export GCP_HOME_KEY="$(pass show gcp/home-key.json)"`).
+
+**Webhooks in the dead-letter queue.** Pub/Sub moves a webhook to `goldman-plaid-dlq` after 5 deliveries that weren't acknowledged, which only happens if `listen` crashes or is restarted repeatedly while holding it. Look at them with `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo`. They're safe to discard (add `--auto-ack`): a webhook carries no data, and the next sync of the Item fetches everything it announced.
 
 **`goldman sync` prints `+0 ~0 -0` right after linking.** Plaid may still be loading the Item's history. Try again in a few minutes.
 

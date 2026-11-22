@@ -6,11 +6,17 @@ from pathlib import Path
 import pytest
 
 from goldman.adapters import email as email_adapter
-from goldman.adapters.email import SmtpNotifier, render_alert, render_report
+from goldman.adapters.email import (
+    SmtpNotifier,
+    item_status_key,
+    render_alert,
+    render_item_status,
+    render_report,
+)
 from goldman.app.config import EmailConfig
 from goldman.core.alerts import ChargeAlert, ThresholdAlert
 from goldman.core.errors import NotifierError
-from goldman.core.models import Budget, Category, SentLogKey
+from goldman.core.models import Budget, Category, ItemStatus, SentLogKey
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind, period_containing
 from goldman.core.ports import Notification
@@ -228,6 +234,53 @@ class TestRenderAlert:
         )
 
         assert '<i>x</i>' not in render_alert(alert).html
+
+
+class TestItemStatusKey:
+    def test_names_item_status_and_day(self):
+        key = item_status_key('item-1', ItemStatus.LOGIN_REQUIRED, date(2026, 11, 22))
+
+        assert key == SentLogKey(
+            'item_status', date(2026, 11, 22), None, None, 'item-1:login_required'
+        )
+
+
+class TestRenderItemStatus:
+    def test_login_required_text_matches_snapshot(self, snapshot):
+        notification = render_item_status(
+            'First Platypus Bank',
+            'item-1',
+            ItemStatus.LOGIN_REQUIRED,
+            'ITEM_LOGIN_REQUIRED',
+            date(2026, 11, 22),
+        )
+
+        assert notification.text == snapshot
+
+    def test_pending_disconnect_subject_says_it_will_disconnect(self):
+        notification = render_item_status(
+            'Chase',
+            'item-1',
+            ItemStatus.PENDING_DISCONNECT,
+            'PENDING_EXPIRATION',
+            date(2026, 11, 22),
+        )
+
+        assert notification.subject == 'Chase will disconnect soon'
+        assert notification.key == item_status_key(
+            'item-1', ItemStatus.PENDING_DISCONNECT, date(2026, 11, 22)
+        )
+
+    def test_ok_status_raises_value_error(self):
+        with pytest.raises(ValueError):
+            render_item_status('Chase', 'i', ItemStatus.OK, None, date(2026, 11, 22))
+
+    def test_html_escapes_the_bank_name(self):
+        notification = render_item_status(
+            '<b>Bank</b>', 'i', ItemStatus.LOGIN_REQUIRED, None, date(2026, 11, 22)
+        )
+
+        assert '<b>Bank</b>' not in notification.html
 
 
 class TestSmtpNotifier:

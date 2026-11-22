@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from goldman.adapters.email import SmtpNotifier
     from goldman.adapters.jev import JevClassifier
     from goldman.adapters.plaid_gateway import PlaidSdkGateway
+    from goldman.adapters.pubsub import PubSubMessageSource
 
 
 def build_token_store(
@@ -64,6 +65,22 @@ def build_notifier(
     from goldman.adapters.email import SmtpNotifier
 
     return SmtpNotifier(config.email, password)
+
+
+def build_message_source(
+    config: Config, environ: Mapping[str, str] = os.environ
+) -> 'PubSubMessageSource':
+    """The Pub/Sub subscription `goldman listen` pulls. Credentials and project come
+    from `GCP_HOME_KEY`, else Application Default Credentials; raises `SecretError`
+    or `ConfigError` when neither works."""
+    from goldman.adapters.pubsub import build_message_source  # slow
+
+    key = (
+        resolve_secret('gcp-home-key', environ)
+        if secret_is_set('gcp-home-key', environ)
+        else None
+    )
+    return build_message_source(config.pubsub.subscription, key)
 
 
 def build_clock(config: Config) -> SystemClock:

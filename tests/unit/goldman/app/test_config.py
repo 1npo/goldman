@@ -146,7 +146,6 @@ from = "goldman@example.com"
 to = ["me@example.com", "partner@example.com"]
 
 [pubsub]
-project = "my-project"
 subscription = "goldman-sub"
 debounce_seconds = 5
 max_wait_seconds = 30
@@ -177,7 +176,6 @@ max_wait_seconds = 30
         assert config.email.username == 'me@example.com'
         assert config.email.sender == 'goldman@example.com'
         assert config.email.to == ('me@example.com', 'partner@example.com')
-        assert config.pubsub.project == 'my-project'
         assert config.pubsub.subscription == 'goldman-sub'
         assert config.pubsub.debounce_seconds == 5
         assert config.pubsub.max_wait_seconds == 30
@@ -512,10 +510,10 @@ class TestRequire:
         config = load_config(environ=environ)
 
         with pytest.raises(ConfigError) as caught:
-            require(config, 'email.host', 'pubsub.project')
+            require(config, 'email.host', 'email.username')
 
         assert 'email.host' in str(caught.value)
-        assert 'pubsub.project' in str(caught.value)
+        assert 'email.username' in str(caught.value)
 
     def test_unknown_key_raises_key_error(self, environ):
         config = load_config(environ=environ)
