@@ -1,0 +1,9 @@
+{{ headline }}
+
+{% for label, value in rows %}
+{{ (label ~ ':') | ljust(16) }}{{ value }}
+{% endfor %}
+{% if note %}
+
+{{ note }}
+{% endif %}

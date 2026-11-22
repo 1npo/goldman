@@ -39,6 +39,11 @@
   - [Preview a report](#preview-a-report)
   - [Send a report](#send-a-report)
   - [Email setup](#email-setup)
+- [Alerts](#alerts)
+  - [Budget alerts](#budget-alerts)
+  - [Large-charge alerts](#large-charge-alerts)
+  - [When alerts are checked](#when-alerts-are-checked)
+  - [Check and list alerts](#check-and-list-alerts)
 - [Running on a server](#running-on-a-server)
   - [Install on a server](#install-on-a-server)
   - [Schedules](#schedules)
@@ -80,6 +85,9 @@
   - [`goldman budget status`](#goldman-budget-status)
   - [`goldman report`](#goldman-report)
   - [`goldman email test`](#goldman-email-test)
+  - [`goldman alerts check`](#goldman-alerts-check)
+  - [`goldman alerts list`](#goldman-alerts-list)
+  - [`goldman alerts test`](#goldman-alerts-test)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
@@ -98,7 +106,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); alerts are not written yet. Several config keys below are read now but only take effect once those features exist.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). Transactions arrive on each sync, not in real time yet; the `[pubsub]` config keys are read now but only take effect once that exists.
 
 ## Installation
 
@@ -348,7 +356,7 @@ The first goldman command that uses a database creates both, so you can switch e
 - **Budget:** a cap for one category over a period: `week`, `month`, `quarter`, or `year`. A category has one budget at a time.
 - **Version:** changing a budget never edits the old one. It adds a version with an *effective date*, and `goldman budget history` lists them all.
 - **Effective date:** a version applies to a whole period, chosen by the period's first day. A version effective on 15 November applies from December, because November began before it. By default a new version starts with the next period; `--now` starts it with the current one; `--effective YYYY-MM-DD` picks a date. If two versions share a date, the one added last wins.
-- **Thresholds:** the shares of a cap (`0.5,0.8,1`) at which alerts are sent. Without `--thresholds` a budget uses `alerts.thresholds` from the config. Alerts themselves arrive in a later release.
+- **Thresholds:** the shares of a cap (`0.5,0.8,1`) at which alerts are sent. Without `--thresholds` a budget uses `alerts.thresholds` from the config. See [Alerts](#alerts).
 - **Week start:** weeks begin on the config's `week_start` (Monday by default).
 
 ### Set up categories
@@ -581,6 +589,86 @@ goldman email test
 # Sent a test email to you@proton.me
 ```
 
+## Alerts
+
+An alert is a short email sent as soon as goldman sees a transaction that pushes a budget past a threshold, or a single large charge. Each alert is sent once, however often goldman checks. Alerts use the same [email setup](#email-setup) as reports.
+
+### Budget alerts
+
+A budget alert fires when a category's spend in the current period reaches a threshold of its cap. Thresholds come from `alerts.thresholds` in the config (`[0.5, 0.8, 1.0]` by default), or from the budget's own `--thresholds` ([Set and change a budget](#set-and-change-a-budget)). Reaching 80% of $600 means $480.00 or more.
+
+```text
+Subject: Groceries at 82% of $600 (2026-11)
+
+Groceries has used 82% of its monthly budget of $600.00 for 2026-11.
+
+Spent:          $492.00
+Budget:         $600.00 monthly (2026-11)
+Remaining:      $108.00
+Thresholds:     50%, 80% reached
+Latest charge:  2026-11-20  Trader Joe's  $84.10 (pending)
+
+Pending charges are included and can still change.
+```
+
+- **Pending charges count.** You hear about a purchase when the bank first reports it, not days later when it posts. When it posts at a different amount, goldman alerts only if the new amount reaches a threshold not yet alerted.
+- **One email per jump.** If one purchase takes a budget from 40% to 85%, you get one alert naming 80%, and goldman also records 50% as sent.
+- **Once per threshold per period.** A refund that drops spend below a threshold and a later purchase that crosses it again send nothing new. The next period starts fresh.
+- **Refunds never alert.** They only lower spend.
+- **Only categorized spend counts**, as in `goldman budget status`. A transaction still in the review queue counts once you give it a category, and the alert goes out then.
+- **The budget in effect at the period's start applies**, as for `budget status`. A cap changed with `--now` replaces it for the current period; thresholds already alerted this period stay sent.
+
+### Large-charge alerts
+
+A large-charge alert fires for any single charge over `alerts.single_charge_over` (`"250.00"` by default; a charge of exactly the limit doesn't alert):
+
+```text
+Subject: Large charge: $312.40 at Best Buy
+
+A charge of $312.40 at Best Buy is over your $250.00 single-charge limit.
+```
+
+The body also shows the date, account, and category. Charges in categories that don't count toward spend (Transfers, Credit card payments, Income) never alert. A charge with no category yet does, since an unusual charge is exactly what you want to hear about early. A pending charge alerts once; its posted version doesn't alert again, whatever its amount.
+
+### When alerts are checked
+
+goldman checks alerts after every `goldman sync`, after `goldman categorize`, `goldman review`, and `goldman reclassify` (a new category can push a budget over), and whenever you run `goldman alerts check`.
+
+- **Recent data only.** A charge alerts only if it is dated within the last 7 days, and a budget only for periods that overlap the last 7 days: the current month, and also last month during the first week of a month. Linking a new account, which downloads up to two years of history, therefore doesn't flood your inbox.
+- **Latency.** An alert can only go out after Plaid has seen the transaction and goldman has synced it. With the 4-hourly sync timer that is typically several hours after the purchase. Plaid itself polls most banks a few times a day, so even immediate syncing doesn't make alerts instant.
+- **If email fails**, the command prints `error: N alerts not sent: ...` and exits 1; the alerts are sent on the next check. If email isn't configured, it prints a warning and the alerts wait; `goldman sync` still exits 0 then, so a missing email setup doesn't fail every sync.
+
+### Check and list alerts
+
+With the sandbox data and a $50 Dining budget:
+
+```sh
+goldman budget set Dining 50 --period month --now
+goldman alerts check --dry-run
+# Would send 5 alerts:
+#   Dining at 1033% of $50 (2026-11)
+#   Large charge: $500.00 at KFC
+#   ...
+goldman alerts check
+# Sent 5 alerts:
+#   Dining at 1033% of $50 (2026-11)
+#   Large charge: $500.00 at KFC
+#   ...
+goldman alerts check
+# No new alerts
+goldman alerts list
+# WHEN              STATUS  KIND              CATEGORY  THRESHOLD  PERIOD      TRANSACTION
+# 2026-11-22 16:13  sent    budget_threshold  Dining    100%       2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  Dining    50%        2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  Dining    80%        2026-11-01
+# 2026-11-22 16:13  sent    single_charge                                      KFC $500.00
+# ...
+```
+
+The one Dining email covers all three thresholds, so `list` shows each.
+
+`goldman alerts test` sends a sample budget alert so you can see how alerts look in your mail client.
+
 ## Running on a server
 
 goldman runs from systemd user timers: `goldman sync` every four hours and a report timer for each report kind. The units live in [`deploy/systemd/`](../deploy/systemd/). They need no root.
@@ -596,7 +684,7 @@ goldman runs from systemd user timers: `goldman sync` every four hours and a rep
    | `plaid/client_id` | `PLAID_CLIENT_ID` | sync |
    | `plaid/secret` | `PLAID_SECRET` | sync |
    | `typesafe-api` | `TYPESAFE_API_KEY` | sync (Jev) |
-   | `proton-bridge-smtp` | `SMTP_PASSWORD` | reports |
+   | `proton-bridge-smtp` | `SMTP_PASSWORD` | reports, sync (alerts) |
    | `goldman/token.json` | none: goldman reads it itself | sync |
 
 4. Unlock the store once after each boot: `encamp secrets unlock`. The units run with `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`, so a locked store makes a run fail at once with `No pinentry` instead of waiting for a passphrase.
@@ -964,14 +1052,14 @@ Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login*
 goldman sync [--item ITEM_ID] [--refresh]
 ```
 
-Downloads new, changed, and removed transactions for every Item of the configured Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Classified N: ...` when it did (see [Categorizing transactions](#categorizing-transactions)). See [Syncing transactions](#syncing-transactions).
+Downloads new, changed, and removed transactions for every Item of the configured Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Classified N: ...` when it did (see [Categorizing transactions](#categorizing-transactions)), then sends any due alerts and prints `Sent N alerts:` with their subjects (see [Alerts](#alerts)). See [Syncing transactions](#syncing-transactions).
 
 | Option | Description |
 |---|---|
 | `--item ITEM_ID` | Sync only this Item. Exits 1 if it isn't linked in this environment. |
 | `--refresh` | Ask Plaid to check the banks first. Exits 1 unless `plaid.refresh_enabled` is true. |
 
-With nothing linked it prints `No linked Items for the sandbox environment; run goldman link to add one.` and exits 0. Exits 1 if any Item failed (after trying every Item), or if the Plaid secrets are unset or the password store is locked.
+With nothing linked it prints `No linked Items for the sandbox environment; run goldman link to add one.` and exits 0. Exits 1 if any Item failed (after trying every Item), if the Plaid secrets are unset or the password store is locked, or if sending an alert failed. Alerts that can't be sent because email isn't configured print a warning but don't change the exit status.
 
 ### `goldman transactions`
 
@@ -1000,7 +1088,7 @@ Manage classification rules; see [Rules](#rules). `init` creates a rule per Plai
 goldman categorize TRANSACTION_ID CATEGORY [--rule]
 ```
 
-Sets the transaction's category by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). Exits 1 for an unknown transaction, or a category that is unknown or archived.
+Sets the transaction's category by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). Then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a category that is unknown or archived.
 
 ### `goldman review`
 
@@ -1102,6 +1190,30 @@ goldman email test
 ```
 
 Sends a one-line message to the `email.to` addresses and prints `Sent a test email to ...`. Exits 1 if email isn't configured or sending fails.
+
+### `goldman alerts check`
+
+```sh
+goldman alerts check [--dry-run]
+```
+
+Sends every alert that is due and not sent yet, and prints `Sent N alerts:` with their subjects, or `No new alerts`. `--dry-run` prints `Would send N alerts:` and sends and records nothing. Exits 1 if alerts are due but email isn't configured, or sending fails; unsent alerts go out on the next check. See [Alerts](#alerts).
+
+### `goldman alerts list`
+
+```sh
+goldman alerts list [--since YYYY-MM-DD]
+```
+
+Lists the alerts goldman has recorded, oldest first: when, status (`sent`, or `claimed` while being sent), kind, category, threshold, period start, and the charge. A budget email that covered several thresholds shows one row per threshold. `--since` keeps alerts from that day on (in the configured time zone). Prints `No alerts` when there are none; exits 2 for a bad date.
+
+### `goldman alerts test`
+
+```sh
+goldman alerts test
+```
+
+Sends a sample budget alert (subject ending in `[test]`) to the `email.to` addresses and prints `Sent a sample alert to ...`. It isn't recorded. Exits 1 if email isn't configured or sending fails.
 
 ### `goldman db migrate`
 

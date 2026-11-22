@@ -13,14 +13,17 @@ from typing import Any
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from goldman.app.config import EmailConfig
+from goldman.core.alerts import ChargeAlert, ThresholdAlert
 from goldman.core.errors import NotifierError
-from goldman.core.models import SentLogKey
+from goldman.core.models import SentLogKey, Transaction
 from goldman.core.money import Money
 from goldman.core.ports import Notification
-from goldman.core.reports import ReportData
+from goldman.core.reports import REPORT_KINDS, ReportData
 from goldman.core.secrets import Secret
 
 SMTP_TIMEOUT_SECONDS = 30
+_PERIOD_NAMES = {kind: name for name, kind in REPORT_KINDS.items()}
+"""`PeriodKind.MONTH` → `'monthly'`, and so on."""
 
 SmtpFactory = Callable[..., smtplib.SMTP]
 
@@ -91,6 +94,83 @@ def render_report(report: ReportData) -> Notification:
         text=env.get_template('report.txt.j2').render(context),
         html=env.get_template('report.html.j2').render(context),
         key=report_key(report),
+    )
+
+
+def _short_money(value: Money) -> str:
+    """`$600` for whole amounts, `$612.40` otherwise."""
+    text = value.format()
+    return text.removesuffix('.00')
+
+
+def _charge_line(txn: Transaction) -> str:
+    pending = ' (pending)' if txn.pending else ''
+    return (
+        f'{txn.period_date.isoformat()}  {txn.merchant_name or txn.name}  '
+        f'{txn.spend.format()}{pending}'
+    )
+
+
+def _threshold_context(alert: ThresholdAlert) -> dict[str, Any]:
+    name = alert.category.name
+    period = alert.period
+    kind = _PERIOD_NAMES[period.kind]
+    used = _percent(alert.fraction)
+    rows = [
+        ('Spent', alert.spent.format()),
+        ('Budget', f'{alert.cap.format()} {kind} ({period.label})'),
+        ('Remaining', alert.remaining.format()),
+        ('Thresholds', ', '.join(_percent(t) for t in alert.crossed) + ' reached'),
+    ]
+    if alert.transaction is not None:
+        rows.append(('Latest charge', _charge_line(alert.transaction)))
+    return {
+        'title': f'{name} at {used} of {_short_money(alert.cap)} ({period.label})',
+        'headline': (
+            f'{name} has used {used} of its {kind} budget of {alert.cap.format()} '
+            f'for {period.label}.'
+        ),
+        'rows': rows,
+        'note': 'Pending charges are included and can still change.',
+    }
+
+
+def _charge_context(alert: ChargeAlert) -> dict[str, Any]:
+    txn = alert.transaction
+    merchant = txn.merchant_name or txn.name
+    pending = ' (pending)' if txn.pending else ''
+    category = alert.category.name if alert.category else 'Not categorized yet'
+    rows = [
+        ('Amount', txn.spend.format() + pending),
+        ('Merchant', merchant),
+        ('Date', txn.period_date.isoformat()),
+        ('Account', alert.account_name),
+        ('Category', category),
+    ]
+    return {
+        'title': f'Large charge: {txn.spend.format()} at {merchant}{pending}',
+        'headline': (
+            f'A charge of {txn.spend.format()} at {merchant} is over your '
+            f'{alert.limit.format()} single-charge limit.'
+        ),
+        'rows': rows,
+        'note': 'You get one alert per charge, even after a pending charge posts.',
+    }
+
+
+def render_alert(alert: ThresholdAlert | ChargeAlert) -> Notification:
+    """The email for one alert. Its key and covered keys come from the alert."""
+    env = _environment()
+    if isinstance(alert, ThresholdAlert):
+        context = _threshold_context(alert)
+    else:
+        context = _charge_context(alert)
+    return Notification(
+        subject=context['title'],
+        text=env.get_template('alert.txt.j2').render(context),
+        html=env.get_template('alert.html.j2').render(context),
+        key=alert.key,
+        covers=alert.covers,
     )
 
 

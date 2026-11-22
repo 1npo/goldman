@@ -1,4 +1,80 @@
 # serializer version: 1
+# name: TestRenderAlert.test_charge_text_matches_snapshot
+  '''
+  A charge of $312.40 at Best Buy is over your $250.00 single-charge limit.
+  
+  Amount:         $312.40
+  Merchant:       Best Buy
+  Date:           2026-11-20
+  Account:        Plaid Checking
+  Category:       Not categorized yet
+  
+  You get one alert per charge, even after a pending charge posts.
+  
+  '''
+# ---
+# name: TestRenderAlert.test_threshold_html_matches_snapshot
+  '''
+  <!doctype html>
+  <html lang="en">
+  <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Groceries at 82% of $600 (2026-11)</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;">
+  <tr><td align="center" style="padding:16px;">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px;font-size:15px;line-height:1.5;">
+  <h1 style="margin:0 0 12px;font-size:20px;">Groceries at 82% of $600 (2026-11)</h1>
+  <p style="margin:0 0 16px;">Groceries has used 82% of its monthly budget of $600.00 for 2026-11.</p>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;border-collapse:collapse;">
+  <tr>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;color:#52525b;width:35%;">Spent</td>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$492.00</td>
+  </tr>
+  <tr>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;color:#52525b;width:35%;">Budget</td>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$600.00 monthly (2026-11)</td>
+  </tr>
+  <tr>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;color:#52525b;width:35%;">Remaining</td>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$108.00</td>
+  </tr>
+  <tr>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;color:#52525b;width:35%;">Thresholds</td>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">50%, 80% reached</td>
+  </tr>
+  <tr>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;color:#52525b;width:35%;">Latest charge</td>
+  <td style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">2026-11-20  Trader Joe&#39;s  $84.10 (pending)</td>
+  </tr>
+  </table>
+  <p style="margin:0;font-size:13px;color:#52525b;">Pending charges are included and can still change.</p>
+  </td></tr>
+  </table>
+  </td></tr>
+  </table>
+  </body>
+  </html>
+  
+  '''
+# ---
+# name: TestRenderAlert.test_threshold_text_matches_snapshot
+  '''
+  Groceries has used 82% of its monthly budget of $600.00 for 2026-11.
+  
+  Spent:          $492.00
+  Budget:         $600.00 monthly (2026-11)
+  Remaining:      $108.00
+  Thresholds:     50%, 80% reached
+  Latest charge:  2026-11-20  Trader Joe's  $84.10 (pending)
+  
+  Pending charges are included and can still change.
+  
+  '''
+# ---
 # name: TestRenderReport.test_daily_text_matches_snapshot
   '''
   Daily report
