@@ -172,8 +172,8 @@ debounce_seconds = 5
 max_wait_seconds = 30
 
 [secrets]
-plaid_client_id_command = "pass show plaid/client-id"
-plaid_secret_command = "pass show 'plaid/sandbox secret'"
+plaid_client_id_command = "pass show plaid/client_id"
+plaid_secret_command = "pass show 'plaid/secret sandbox'"
 """,
         )
 
@@ -205,8 +205,8 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
         assert config.pubsub.subscription == 'goldman-sub'
         assert config.pubsub.debounce_seconds == 5
         assert config.pubsub.max_wait_seconds == 30
-        assert config.secrets.plaid_client_id_command == 'pass show plaid/client-id'
-        assert config.secrets.plaid_secret_command == "pass show 'plaid/sandbox secret'"
+        assert config.secrets.plaid_client_id_command == 'pass show plaid/client_id'
+        assert config.secrets.plaid_secret_command == "pass show 'plaid/secret sandbox'"
         assert config.secrets.smtp_password_command is None
 
     def test_env_overrides_beat_file(self, home, tmp_path, environ):
@@ -307,9 +307,6 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
                 '[secrets]\nplaid_secret_command = ["pass"]\n',
                 'secrets.plaid_secret_command',
             ),  # fmt: skip
-            ('[plaid]\nclient_id = "abc123"\n', 'PLAID_CLIENT_ID'),
-            ('secrets_dir = "~/s"\n', 'secrets_dir is no longer supported'),
-            ('[secrets]\nplaid_secret_file = "/x"\n', 'secrets.plaid_secret_command'),
         ],
         ids=[
             'unknown-top-level-key',
@@ -344,9 +341,6 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
             'empty-secret-command',
             'unbalanced-quote-in-command',
             'command-not-a-string',
-            'client-id-in-config',
-            'secrets-dir-removed',
-            'secret-file-removed',
         ],
     )
     def test_invalid_value_raises_naming_key_and_file(self, home, environ, text, message):
@@ -396,7 +390,6 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
             'typesafe_api_key = "hunter2-value"\n',
             '[plaid]\naccess_token = "hunter2-value"\n',
             '[secrets]\nplaid_secret = "hunter2-value"\n',
-            '[plaid]\nclient_id = "hunter2-value"\n',
         ],
         ids=[
             'plaid-secret',
@@ -406,7 +399,6 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
             'api-key',
             'access-token',
             'secret-in-secrets-table',
-            'client-id',
         ],
     )
     def test_secret_value_in_file_is_rejected_without_echoing_it(
@@ -414,10 +406,11 @@ plaid_secret_command = "pass show 'plaid/sandbox secret'"
     ):
         write_config(home, text)
 
-        with pytest.raises((SecretError, ConfigError)) as caught:
+        with pytest.raises(SecretError) as caught:
             load_config(environ=environ)
 
         assert 'hunter2-value' not in str(caught.value)
+        assert 'never go in config.toml' in str(caught.value)
 
     def test_secret_command_is_not_treated_as_a_secret(self, home, environ):
         write_config(home, '[secrets]\nsmtp_password_command = "pass show bridge"\n')

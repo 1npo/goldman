@@ -16,6 +16,5 @@ tokens.json
 *.db-wal
 *.db-shm
 .env
-secrets/
 *.pem
 *-key.json
