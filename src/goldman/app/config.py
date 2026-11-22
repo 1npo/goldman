@@ -4,8 +4,8 @@ Settings: environment overrides beat the config file, which beats built-in defau
 Secrets (API keys and the Plaid client ID) come only from the environment: the
 variable itself (`PLAID_SECRET`), or the output of a command (`PLAID_SECRET_COMMAND`,
 else `[secrets] plaid_secret_command`), such as `pass show plaid/secret`. Secret
-values and IDs are never allowed in config.toml, and goldman never reads them from
-files. Access tokens live only in token.json (see `adapters/token_store.py`).
+values and IDs are never allowed in config.toml. Access tokens live only in
+token.json (see `adapters/token_store.py`).
 """
 
 import json
@@ -205,7 +205,7 @@ class SecretLocation:
 _SECRET_KEY = re.compile(
     r'(secret|password|passwd|api_?key|token|private_key|credential)', re.IGNORECASE
 )
-_SECRET_SAFE_SUFFIXES = ('_file', '_dir', '_path', '_command')
+_SECRET_SAFE_SUFFIXES = ('_file', '_command')
 
 
 def run_command(argv: Sequence[str]) -> 'subprocess.CompletedProcess[str]':
@@ -313,7 +313,6 @@ class _Table:
         self.data, self.prefix, self.where, self.base = data, prefix, where, base
         self.errors = errors
         self.used: set[str] = set()
-        self.removed: dict[str, str] = {}  # key -> what to do instead
 
     def key(self, name: str) -> str:
         return f'{self.prefix}{name}'
@@ -333,9 +332,7 @@ class _Table:
 
     def finish(self) -> None:
         for name in self.data:
-            if name in self.removed:
-                self.errors.append(f'{self.where}: {self.key(name)} {self.removed[name]}')
-            elif name not in self.used:
+            if name not in self.used:
                 self.errors.append(f'{self.where}: unknown key {self.key(name)}')
 
 
@@ -561,17 +558,9 @@ def load_config(
     token_file = top.get(
         'token_file', config_dir(environ) / 'token.json', _path(base, environ)
     )
-    top.removed['secrets_dir'] = (
-        'is no longer supported: secrets come from environment variables or commands '
-        'under [secrets]'
-    )
     top.finish()
 
     t = _section(data, 'plaid', where, base, errors)
-    t.removed['client_id'] = (
-        'is not read from config.toml: set PLAID_CLIENT_ID, or set '
-        'secrets.plaid_client_id_command to a command that prints it'
-    )
     plaid = PlaidConfig(
         environment=t.get('environment', 'sandbox', _choice(PLAID_ENVIRONMENTS)),
         country_codes=t.get(
@@ -629,11 +618,6 @@ def load_config(
     t.finish()
 
     t = _section(data, 'secrets', where, base, errors)
-    for spec in SECRETS.values():
-        t.removed[spec.config_key.removesuffix('_command') + '_file'] = (
-            f'is no longer supported: secrets are never read from files. Set {spec.env}'
-            f', or secrets.{spec.config_key} to a command that prints it'
-        )
     secret_commands = SecretCommandsConfig(
         **{
             spec.config_key: t.get(spec.config_key, None, _command)

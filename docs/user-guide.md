@@ -89,18 +89,13 @@ You need a Plaid account and its keys from the [Plaid dashboard](https://dashboa
 | `sandbox` (default) | Plaid's test institutions, with fake data | `user_good` / `pass_good` |
 | `production` | Your real accounts (needs production access approved by Plaid) | Your real bank logins |
 
-goldman reads both from the environment or from a command you name, never from a file (see [Secrets](#secrets)). With [`pass`](https://www.passwordstore.org/):
-
-```sh
-pass insert plaid/client-id
-pass insert plaid/sandbox-secret
-```
+goldman reads both from the environment or from a command you name (see [Secrets](#secrets)). With the keys in [`pass`](https://www.passwordstore.org/) as `plaid/client_id`, `plaid/secret_sandbox`, and `plaid/secret`:
 
 ```toml
 # ~/.config/goldman/config.toml
 [secrets]
-plaid_client_id_command = "pass show plaid/client-id"
-plaid_secret_command = "pass show plaid/sandbox-secret"
+plaid_client_id_command = "pass show plaid/client_id"
+plaid_secret_command = "pass show plaid/secret_sandbox"
 ```
 
 Or set `PLAID_CLIENT_ID` and `PLAID_SECRET` in the environment instead.
@@ -108,7 +103,7 @@ Or set `PLAID_CLIENT_ID` and `PLAID_SECRET` in the environment instead.
 Sandbox and production use different secrets. To switch for one command:
 
 ```sh
-PLAID_ENV=production PLAID_SECRET_COMMAND="pass show plaid/production-secret" goldman link
+PLAID_ENV=production PLAID_SECRET_COMMAND="pass show plaid/secret" goldman link
 ```
 
 Plaid can limit how many Items your account creates, and every Item is billed. Don't link the same bank twice: use [Fix a login](#fix-a-login) instead of relinking.
@@ -298,8 +293,8 @@ max_wait_seconds = 60
 
 [secrets]
 # Commands that print a secret (see Secrets). Each is optional; default: unset.
-plaid_client_id_command = "pass show plaid/client-id"
-plaid_secret_command = "pass show plaid/sandbox-secret"
+plaid_client_id_command = "pass show plaid/client_id"
+plaid_secret_command = "pass show plaid/secret_sandbox"
 smtp_password_command = "pass show email/bridge"
 typesafe_api_key_command = "pass show typesafe/api-key"
 gcp_home_key_command = "pass show gcp/home-key.json"
@@ -342,7 +337,7 @@ gcp_home_key_command = "pass show gcp/home-key.json"
 
 ### Secrets
 
-Secrets are the Plaid client ID and secret, the SMTP password, the TypeSafe API key, and the Google Cloud key. goldman reads them only from the environment: an environment variable that holds the value, or a command that prints it. It never reads them from `config.toml` or from secret files.
+Secrets are the Plaid client ID and secret, the SMTP password, the TypeSafe API key, and the Google Cloud key. goldman reads them only from the environment: an environment variable that holds the value, or a command that prints it.
 
 | Secret | Value variable | Command variable | Command config key |
 |---|---|---|---|
@@ -366,7 +361,7 @@ Commands:
 - goldman uses the first line of its output, the `pass` convention (later lines are notes). For `gcp-home-key` it uses the whole output, since the key is JSON.
 - It must exit 0 and print something. Otherwise goldman stops with an error naming the command.
 
-Secret values and IDs never go in `config.toml`. goldman refuses to start if the file has a key that looks like a secret (any key containing `secret`, `password`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_command`, `_file`, `_dir`, or `_path`), or has `plaid.client_id`. The error does not repeat the value.
+Secret values and IDs never go in `config.toml`. goldman refuses to start if the file has a key that looks like a secret (any key containing `secret`, `password`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_command` or `_file`). The error does not repeat the value.
 
 goldman never prints or logs a secret's value. Any secret goldman has loaded is replaced by `***` in its log output.
 
@@ -375,7 +370,7 @@ Plaid access tokens are not configured here. goldman writes them to `token.json`
 ### Checking your configuration
 
 ```sh
-PLAID_SECRET=example-secret PLAID_CLIENT_ID_COMMAND="pass show plaid/client-id" goldman config show
+PLAID_SECRET=example-secret PLAID_CLIENT_ID_COMMAND="pass show plaid/client_id" goldman config show
 ```
 
 Output with no config file (paths shortened):
@@ -507,8 +502,6 @@ Empty environment variables are ignored.
 **`alerts.single_charge_over must be a string such as "250.00"`.** Quote the amount. goldman never reads money from TOML numbers, so it cannot pick up a rounding error.
 
 **`plaid.secret looks like a secret`.** Move the value out of `config.toml` into the environment variable or a command (see [Secrets](#secrets)). If the key is not a secret, it is still not a valid key: check the spelling.
-
-**`plaid.client_id is not read from config.toml`**, **`secrets_dir is no longer supported`**, or **`secrets.plaid_secret_file is no longer supported`.** Older goldman versions read these. Remove them, and set the value variable or a `[secrets] *_command` key instead (see [Secrets](#secrets)).
 
 **`plaid-secret command `pass show ...` (secrets.plaid_secret_command) exited with status 1`.** Run the command yourself to see its error. With `pass`, check the entry name (`pass ls`) and that gpg can decrypt it.
 
