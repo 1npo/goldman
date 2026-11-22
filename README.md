@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts works; downloading transactions, budgets, reports, and alerts are not written yet.
+> Experimental: under active development. Linking accounts and budgets work; downloading transactions, reports, and alerts are not written yet.
 
 ## Usage
 
@@ -16,6 +16,16 @@ goldman link
 goldman link list
 # ITEM    INSTITUTION          ACCOUNTS               LINKED
 # 8RqXyz  First Platypus Bank  Plaid Checking (0000)  2026-11-22
+```
+
+Set budgets and see where you stand:
+
+```sh
+goldman budget init
+goldman budget set Groceries 600 --period month --now
+goldman budget status
+# CATEGORY       CAP  SPENT  REMAINING  USED
+# Groceries  $600.00  $0.00    $600.00    0%
 ```
 
 See the [user guide](docs/user-guide.md) for setup and everything that works today.
