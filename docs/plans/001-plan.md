@@ -699,6 +699,15 @@ Do these in order on a new branch (`feat/token-store-pass`), then finish the pha
 4. **Docs:** user guide "What token.json holds" becomes "Where tokens are stored" (the `pass` entry, `encamp secrets unlock`, link to the encamp secrets guide); `token_entry` in the config reference; developer guide token store section.
 5. Then the steps still outstanding from the original list: step 9's manual sandbox run (`encamp secrets unlock` first), the one `@pytest.mark.sandbox` test, and the `0.2.0` release (step 12).
 
+**Remaining work, results (2026-11-22):**
+
+- Items 1–4 done on `refactor/secrets-env-only` (secret commands removed: env vars only, at the user's request) and `feat/token-store-pass`.
+- `pass insert` is not atomic (`gpg -e -o` straight onto the entry; the user's store is not a git repo), so `PassBackend` runs `gpg` itself: decrypt `<store>/<entry>.gpg`; encrypt to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, `fchmod 0600`, fsync, `os.replace`. It honours `PASSWORD_STORE_DIR` and `PASSWORD_STORE_GPG_OPTS`, runs gpg in the given `environ`, and never puts gpg output in errors.
+- Deviation: tests inject a `TokenBackend` (`FakeTokenBackend`, plain files) rather than a fake `pass` runner; `PassBackend` unit tests inject a fake gpg via `run=`. The multi-process lock test runs over the fake backend; `tests/integration/adapters/test_token_store_pass.py` uses a real throwaway keyring and checks `pass show` reads what goldman wrote.
+- Lock: `$XDG_RUNTIME_DIR/goldman/token.lock`, else `~/.local/state/goldman/token.lock`.
+- `token_entry` is validated as a pass name (no empty, `.` or `..` parts); config keys ending `_entry` are exempt from the secret-name check.
+- The Ally production Item was moved into `goldman/token.json` with `goldman link import` (run with `PLAID_ENV=sandbox`, so no production calls); its entry, token included, matched the old file exactly. `PLAID_ENV=production goldman link list` shows it.
+
 **Quickstart import (step 10, done 2026-11-22):** The file was `~/dev/sandbox/quickstart/node/tokens.json` (the Node server's, same shape), not `python/tokens.json`. One production Item (Ally Bank, linked 2026-11-20) was imported with `goldman link import --yes`; its accounts are not recorded yet (lookups only run for the configured environment, sandbox). `~/.config/goldman/` is `700`, `token.json` is `600`.
 
 **Secrets:**
@@ -712,7 +721,7 @@ The OAuth redirect fallback was not tested end to end. A smoke run of the real s
 Decisions and refinements (later phases rely on these):
 
 - **token.json:** `TokenEntry(item_id, access_token: Secret, environment, institution_id, institution_name, accounts: tuple[TokenAccount, ...], linked_at, updated_at, replaces: tuple[str, ...])`. `TokenAccount(account_id, name, mask, type, subtype, official_name)`. Version 1 always writes every key (`null` when unknown). `parse_token_file(text, where)` is public (used by `link import`). Malformed files raise `TokenStoreError` naming the file and Item but never echoing content. A loosened file mode is fixed (and warned about) on any load, not only on writes. `O_NOFOLLOW` on the tmp and lock files; `fchmod 0600` on the tmp in case a stale one exists. The parent directory is created `0700` only if missing; an existing directory's mode is left alone.
-- **`TokenStore(path, credentials_dir=)`** (the file-backed version that shipped first; [remaining work](#phase-2-remaining-work) replaces it with the `pass`-backed one, dropping `credentials_dir`). Phase 5's sync should use `TokenStore.items(config.plaid.environment)` and `TokenEntry.replaces` to retire old accounts.
+- **`TokenStore(entry, backend, lock_path=)`** over `PassBackend` (built by `container.build_token_store`); `store.location` names it in messages. Phase 5's sync should use `TokenStore.items(config.plaid.environment)` and `TokenEntry.replaces` to retire old accounts.
 - **`PlaidGateway`** gained `sandbox_reset_login(access_token)` (for `goldman link reset-login`; the adapter refuses outside sandbox). Phase 5 adds `sync_transactions`, `update_webhook`, `refresh_transactions` to the protocol, the adapter, and the fake.
 - **Update mode** sends `update.account_selection_enabled = true`, so Fix login also lets the user add new accounts; `/api/update_done` re-reads accounts with `/accounts/get`.
 - **Plaid errors:** `_call` maps `ApiException` by the body's `error_code`/`error_type`; transient = HTTP 429, any 5xx, `RATE_LIMIT_EXCEEDED`, `API_ERROR`, `INSTITUTION_ERROR`, or a `urllib3` network error. Raised `from None` so the SDK request (which holds secrets) is never chained.

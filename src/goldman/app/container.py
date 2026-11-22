@@ -2,10 +2,9 @@
 
 import os
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from goldman.adapters.token_store import TokenStore
+from goldman.adapters.token_store import PassBackend, TokenStore, default_lock_path
 from goldman.app.config import Config, resolve_secret
 from goldman.core.clock import SystemClock
 
@@ -13,15 +12,12 @@ if TYPE_CHECKING:
     from goldman.adapters.plaid_gateway import PlaidSdkGateway
 
 
-def credentials_dir(environ: Mapping[str, str]) -> Path | None:
-    value = environ.get('CREDENTIALS_DIRECTORY')
-    return Path(value) if value else None
-
-
 def build_token_store(
     config: Config, environ: Mapping[str, str] = os.environ
 ) -> TokenStore:
-    return TokenStore(config.token_file, credentials_dir=credentials_dir(environ))
+    return TokenStore(
+        config.token_entry, PassBackend(environ), lock_path=default_lock_path(environ)
+    )
 
 
 def build_plaid_gateway(

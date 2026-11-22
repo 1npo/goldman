@@ -46,7 +46,7 @@ class TestLoadConfig:
         assert config.timezone == 'America/New_York'
         assert config.week_start == MONDAY
         assert config.database == home / '.local/share/goldman/goldman.db'
-        assert config.token_file == home / '.config/goldman/token.json'
+        assert config.token_entry == 'goldman/token.json'
         assert config.plaid.environment == 'sandbox'
         assert config.plaid.country_codes == ('US',)
         assert config.plaid.days_requested == 730
@@ -81,7 +81,6 @@ class TestLoadConfig:
         config = load_config(environ=environ)
 
         assert config.config_file == tmp_path / 'cfg/goldman/config.toml'
-        assert config.token_file == tmp_path / 'cfg/goldman/token.json'
         assert config.database == tmp_path / 'data/goldman/goldman.db'
 
     def test_relative_xdg_dir_is_ignored(self, home, environ):
@@ -89,7 +88,7 @@ class TestLoadConfig:
 
         config = load_config(environ=environ)
 
-        assert config.token_file == home / '.config/goldman/token.json'
+        assert config.token_entry == 'goldman/token.json'
 
     def test_goldman_config_env_names_the_file(self, tmp_path, environ):
         path = tmp_path / 'elsewhere.toml'
@@ -117,7 +116,7 @@ class TestLoadConfig:
 timezone = "Europe/London"
 week_start = "Sunday"
 database = "~/data/g.db"
-token_file = "tokens/token.json"
+token_entry = "money/tokens.json"
 
 [plaid]
 environment = "production"
@@ -160,7 +159,7 @@ max_wait_seconds = 30
         assert config.timezone == 'Europe/London'
         assert config.week_start == SUNDAY
         assert config.database == home / 'data/g.db'
-        assert config.token_file == path.parent / 'tokens/token.json'
+        assert config.token_entry == 'money/tokens.json'
         assert config.plaid.environment == 'production'
         assert config.plaid.country_codes == ('US', 'CA')
         assert config.plaid.days_requested == 365
@@ -186,19 +185,19 @@ max_wait_seconds = 30
     def test_env_overrides_beat_file(self, home, tmp_path, environ):
         write_config(
             home,
-            'database = "/from/file.db"\ntoken_file = "/from/file.json"\n'
+            'database = "/from/file.db"\ntoken_entry = "from/file.json"\n'
             '[plaid]\nenvironment = "sandbox"\n',
         )
         environ |= {
             'GOLDMAN_DATABASE': str(tmp_path / 'env.db'),
-            'GOLDMAN_TOKEN_FILE': str(tmp_path / 'env.json'),
+            'GOLDMAN_TOKEN_ENTRY': 'from/env.json',
             'PLAID_ENV': 'Production',
         }
 
         config = load_config(environ=environ)
 
         assert config.database == tmp_path / 'env.db'
-        assert config.token_file == tmp_path / 'env.json'
+        assert config.token_entry == 'from/env.json'
         assert config.plaid.environment == 'production'
 
     def test_tilde_in_env_override_uses_environ_home(self, home, environ):
@@ -215,6 +214,12 @@ max_wait_seconds = 30
         config = load_config(environ=environ)
 
         assert config.plaid.environment == 'production'
+
+    def test_bad_token_entry_override_raises(self, environ):
+        environ['GOLDMAN_TOKEN_ENTRY'] = 'a/../b'
+
+        with pytest.raises(ConfigError, match='GOLDMAN_TOKEN_ENTRY'):
+            load_config(environ=environ)
 
     def test_bad_plaid_env_override_raises(self, environ):
         environ['PLAID_ENV'] = 'development'
@@ -272,6 +277,8 @@ max_wait_seconds = 30
                 'pubsub.max_wait_seconds',
             ),
             ('plaid = 5\n', 'plaid'),
+            ('token_entry = "../token.json"\n', 'token_entry'),
+            ('token_entry = ""\n', 'token_entry'),
         ],
         ids=[
             'unknown-top-level-key',
@@ -303,6 +310,8 @@ max_wait_seconds = 30
             'negative-debounce',
             'max-wait-below-debounce',
             'section-not-a-table',
+            'token-entry-escapes-store',
+            'token-entry-empty',
         ],
     )
     def test_invalid_value_raises_naming_key_and_file(self, home, environ, text, message):
@@ -582,7 +591,7 @@ def _comparable(config: Config) -> object:
         config.timezone,
         config.week_start,
         config.database,
-        config.token_file,
+        config.token_entry,
         config.plaid,
         config.link,
         config.classification,

@@ -149,7 +149,7 @@ def link_import(
     config = _config(ctx)
     store = container.build_token_store(config, os.environ)
     try:
-        incoming = parse_token_file(path.read_text(), path)
+        incoming = parse_token_file(path.read_text(), str(path))
         existing = store.load().items
     except OSError as e:
         raise _fail(f'Cannot read {path}: {e.strerror}') from None
@@ -159,7 +159,7 @@ def link_import(
     new = [e for e in incoming.items.values() if e.item_id not in existing]
     skipped = len(incoming.items) - len(new)
     if skipped:
-        typer.echo(f'{skipped} Item(s) already in {store.path}; skipping them.')
+        typer.echo(f'{skipped} Item(s) already in the {store.location}; skipping them.')
     if not new:
         typer.echo('Nothing to import.')
         return
@@ -169,7 +169,7 @@ def link_import(
         rows.append([e.item_id, e.environment, e.institution_name or '-', linked])
     typer.echo(_table(rows))
     if not yes and not typer.confirm(
-        f'Import these {len(new)} Item(s) into {store.path}?'
+        f'Import these {len(new)} Item(s) into the {store.location}?'
     ):
         raise typer.Exit(1)
 

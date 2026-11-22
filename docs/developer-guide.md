@@ -35,7 +35,7 @@ uv run goldman --version  # goldman 0.1.0
 ```text
 src/goldman/
   core/          pure domain code: money, periods, clock, errors, secrets, ports
-  adapters/      token_store.py (token.json), plaid_gateway.py (plaid-python)
+  adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python)
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
 tests/
@@ -83,7 +83,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 
 | Module | What it holds |
 |---|---|
-| [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(path, credentials_dir=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `token.json.lock`, re-reads, writes `token.json.tmp` (`0600`, fsync), `os.replace`s, and fsyncs the directory. If `credentials_dir/token.json` exists it is read instead and writes raise `TokenStoreError`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
+| [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
 | [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. |
 
 ### `app/`
@@ -159,7 +159,8 @@ Security checks, all in `create_app`:
   PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m sandbox
   ```
 
-- Integration tests (`tests/integration/`) use real files in `tmp_path`, the Flask test client with `FakePlaidGateway`, and `multiprocessing` for token-store locking.
+- Integration tests (`tests/integration/`) use real files in `tmp_path`, the Flask test client with `FakePlaidGateway`, `multiprocessing` for token-store locking, and a throwaway GnuPG keyring and password store (`test_token_store_pass.py`, skipped without `gpg`).
+- Token-store tests use `FakeTokenBackend` / `fake_token_store(tmp_path)` (`tests/fakes/token_backend.py`), which keeps the document as a plain file; `PassBackend` unit tests inject a fake gpg through `run=`. CLI tests monkeypatch `container.build_token_store`.
 - `FakePlaidGateway` (`tests/fakes/plaid.py`) records every call in `calls` (with `Secret`s revealed, so tests can assert which token was sent), serves Items added with `add_item`, and raises whatever is in `failures[method]`. Fake tokens come from `FAKE_ACCESS_TOKEN` / `fake_access_token(n)`, so `grep -rn "access-" src tests` finds only that constant, the `access-token` config-key test, and `access-` assertions.
 - Unit tests never read the real clock, `$HOME`, or files outside `tmp_path`. Pass `environ` (with `HOME` and `TZ`) to `load_config`, a `source` to `SystemClock`, and use `FixedClock` elsewhere.
 - Secrets in tests are obviously fake (`access-sandbox-00000000-test`). Values must be at least 6 characters to be redacted.
@@ -215,7 +216,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - `redact()` skips values under 6 characters (`MIN_REDACT_CHARS`), so very short strings in logs are not mangled. Real secrets are much longer.
 - Flask's `request.host` includes the port, and the Link page's host check compares it exactly. An SSH tunnel must use the same port on both ends.
 - `import plaid` takes about a second. Keep it out of module-level imports on the CLI path (`app/container.py` imports it inside `build_plaid_gateway`), so `goldman --version` stays fast.
-- `flock` locks belong to the open file description, so two threads that each open `token.json.lock` exclude each other as well as two processes. The Link server is threaded and relies on this.
+- `flock` locks belong to the open file description, so two threads that each open `token.lock` exclude each other as well as two processes. The Link server is threaded and relies on this.
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts

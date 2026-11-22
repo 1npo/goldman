@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from goldman.adapters.token_store import TokenAccount, TokenEntry, TokenStore
+from goldman.adapters.token_store import TokenAccount, TokenEntry
 from goldman.app.config import load_config
 from goldman.app.link.server import create_app
 from goldman.core.errors import PlaidError, TokenStoreError
@@ -17,6 +17,7 @@ from tests.fakes.plaid import (
     FakePlaidGateway,
     fake_access_token,
 )
+from tests.fakes.token_backend import fake_token_store
 
 KEY = 'test-session-key-0123'
 HOST = '127.0.0.1:8765'
@@ -44,7 +45,7 @@ def config(tmp_path):
 
 @pytest.fixture
 def store(tmp_path):
-    return TokenStore(tmp_path / 'goldman' / 'token.json')
+    return fake_token_store(tmp_path)
 
 
 @pytest.fixture
