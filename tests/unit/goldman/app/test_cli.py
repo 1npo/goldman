@@ -1,3 +1,4 @@
+import re
 from importlib.metadata import version
 
 from typer.testing import CliRunner
@@ -5,6 +6,11 @@ from typer.testing import CliRunner
 from goldman.app.cli import app
 
 runner = CliRunner()
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+
+
+def plain(text: str) -> str:
+    return ANSI.sub('', text)
 
 
 class TestMain:
@@ -18,11 +24,11 @@ class TestMain:
         result = runner.invoke(app, [])
 
         assert result.exit_code == 0
-        assert 'Usage: goldman [OPTIONS] COMMAND [ARGS]...' in result.stdout
+        assert 'Usage: goldman [OPTIONS] COMMAND [ARGS]...' in plain(result.stdout)
 
     def test_help_flag_lists_registered_commands(self):
         result = runner.invoke(app, ['--help'])
 
         assert result.exit_code == 0
-        assert 'Usage: goldman' in result.stdout
-        assert '--version' in result.stdout
+        assert 'Usage: goldman' in plain(result.stdout)
+        assert '--version' in plain(result.stdout)

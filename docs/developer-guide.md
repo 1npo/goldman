@@ -9,6 +9,7 @@
 - [Testing](#testing)
 - [Code conventions](#code-conventions)
 - [Build, release, and deploy](#build-release-and-deploy)
+- [Gotchas](#gotchas)
 - [LLM prompts](#llm-prompts)
 
 ## Overview
@@ -86,6 +87,11 @@ uv run ruff format --check .
   - `release.yaml` runs on push to `main`: it calls integration, then tags `vX.Y.Z` if that tag does not exist. Publishing is a no-op for now.
 - Release: branch `chore/release-X.Y.Z` from `main`, bump, commit `Bump version to X.Y.Z`, merge `--no-ff`, push. Never create tags by hand; CI does.
 - Deployment to the home server is manual (`uv tool install`, `systemctl --user`).
+
+## Gotchas
+
+- Typer colours its help output when `GITHUB_ACTIONS` is set, so CLI tests that assert on help text must strip ANSI codes (see `plain()` in `tests/unit/goldman/app/test_cli.py`). Reproduce CI locally with `GITHUB_ACTIONS=true uv run pytest`.
+- `uv sync` builds the project, so `README.md` and `src/goldman/` must exist.
 
 ## LLM prompts
 
