@@ -23,6 +23,7 @@ class FakeItem:
     institution_name: str | None = 'First Platypus Bank'
     accounts: list[AccountInfo] = field(default_factory=list)
     error_code: str | None = None
+    webhook: str | None = None
 
 
 class FakePlaidGateway:
@@ -129,6 +130,16 @@ class FakePlaidGateway:
     def sandbox_reset_login(self, access_token: Secret) -> None:
         self._record('sandbox_reset_login', access_token=access_token)
         self._item(access_token).error_code = 'ITEM_LOGIN_REQUIRED'
+
+    def update_webhook(self, access_token: Secret, url: str) -> None:
+        self._record('update_webhook', access_token=access_token, url=url)
+        self._item(access_token).webhook = url
+
+    def sandbox_fire_webhook(self, access_token: Secret, webhook_code: str) -> None:
+        self._record(
+            'sandbox_fire_webhook', access_token=access_token, webhook_code=webhook_code
+        )
+        self._item(access_token)
 
     def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:
         self._record('sync_transactions', access_token=access_token, cursor=cursor)

@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work; real-time webhooks are not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work; Plaid webhooks reach a Pub/Sub queue through a Cloud Run relay, but `goldman listen`, which acts on them, is not written yet.
 
 ## Usage
 
@@ -87,6 +87,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
 - [Budgets](docs/user-guide.md#budgets)
 - [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
+- [Real-time updates](docs/user-guide.md#real-time-updates)
 - [Querying your data](docs/user-guide.md#querying-your-data)
 - [Configuration](docs/user-guide.md#configuration)
 - [Reference](docs/user-guide.md#reference)

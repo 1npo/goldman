@@ -96,6 +96,16 @@ class PlaidGateway(Protocol):
         """Sandbox only: force the Item into `ITEM_LOGIN_REQUIRED` to try update mode."""
         ...
 
+    def update_webhook(self, access_token: Secret, url: str) -> None:
+        """Send the Item's webhooks to `url` (`/item/webhook/update`). Plaid confirms
+        with an `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` webhook to the new URL."""
+        ...
+
+    def sandbox_fire_webhook(self, access_token: Secret, webhook_code: str) -> None:
+        """Sandbox only: make Plaid send the Item a `TRANSACTIONS` webhook with
+        `webhook_code` (`/sandbox/item/fire_webhook`)."""
+        ...
+
     def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:
         """One page of `/transactions/sync` after `cursor` (None: from the start).
 

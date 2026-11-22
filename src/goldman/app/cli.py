@@ -13,6 +13,7 @@ from goldman.app.budget_cli import budget_app
 from goldman.app.classify_cli import categorize, reclassify, review, rules_app
 from goldman.app.config import Config, load_config, render_config
 from goldman.app.db_cli import db_app
+from goldman.app.items_cli import items_app
 from goldman.app.link.cli import link_app
 from goldman.app.logging import configure_logging
 from goldman.app.report_cli import email_app, report
@@ -33,6 +34,7 @@ app.add_typer(db_app, name='db')
 app.add_typer(rules_app, name='rules')
 app.add_typer(email_app, name='email')
 app.add_typer(alerts_app, name='alerts')
+app.add_typer(items_app, name='items')
 app.command('report')(report)
 app.command('categorize')(categorize)
 app.command('review')(review)

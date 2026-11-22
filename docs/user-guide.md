@@ -44,6 +44,10 @@
   - [Large-charge alerts](#large-charge-alerts)
   - [When alerts are checked](#when-alerts-are-checked)
   - [Check and list alerts](#check-and-list-alerts)
+- [Real-time updates](#real-time-updates)
+  - [How it works](#how-it-works)
+  - [Set up webhooks](#set-up-webhooks)
+  - [Check that webhooks arrive](#check-that-webhooks-arrive)
 - [Running on a server](#running-on-a-server)
   - [Install on a server](#install-on-a-server)
   - [Schedules](#schedules)
@@ -88,6 +92,8 @@
   - [`goldman alerts check`](#goldman-alerts-check)
   - [`goldman alerts list`](#goldman-alerts-list)
   - [`goldman alerts test`](#goldman-alerts-test)
+  - [`goldman items set-webhook`](#goldman-items-set-webhook)
+  - [`goldman items fire-webhook`](#goldman-items-fire-webhook)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
@@ -106,7 +112,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). Transactions arrive on each sync, not in real time yet; the `[pubsub]` config keys are read now but only take effect once that exists.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). Plaid's webhooks can be sent through a relay to a Pub/Sub queue (`goldman items`, see [Real-time updates](#real-time-updates)), but nothing reads that queue yet, so transactions still arrive on each sync; the `[pubsub]` config keys are read now but only take effect once `goldman listen` exists.
 
 ## Installation
 
@@ -669,6 +675,64 @@ The one Dining email covers all three thresholds, so `list` shows each.
 
 `goldman alerts test` sends a sample budget alert so you can see how alerts look in your mail client.
 
+## Real-time updates
+
+Instead of waiting for the next scheduled sync, goldman can react when Plaid announces new transactions. This needs a small Google Cloud setup. In this release the webhooks reach the queue, but nothing reads it yet: `goldman listen`, which syncs as each webhook arrives, comes in a later release. Until then, keep the sync timer running.
+
+### How it works
+
+```text
+Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub goldman-plaid ──pull──▶ goldman listen (later release)
+```
+
+Plaid sends a webhook to the relay when an Item has new transactions (`TRANSACTIONS/SYNC_UPDATES_AVAILABLE`) or needs attention (`ITEM/ERROR`, `ITEM/PENDING_EXPIRATION`). The relay checks Plaid's signature on every request and rejects anything not signed by Plaid. It queues each verified webhook in the Pub/Sub subscription `goldman-plaid`, which keeps it for 7 days. A webhook says only that something changed; it has no transaction data or tokens in it.
+
+Webhooks don't make Plaid see a purchase sooner. Plaid still checks each bank 1 to 4 times a day (see [How often new transactions arrive](#how-often-new-transactions-arrive)). They let goldman sync within seconds of Plaid seeing a purchase, instead of at the next timer.
+
+### Set up webhooks
+
+1. Create the Google Cloud resources and deploy the relay, as in the developer guide's [GCP infrastructure](developer-guide.md#gcp-infrastructure). That ends with the relay's URL and a service-account key in `pass` at `gcp/home-key.json`.
+2. Set the relay URL in `config.toml`:
+
+   ```toml
+   [plaid]
+   webhook_url = "https://goldman-relay-532034962511.us-east1.run.app"
+   ```
+
+   Items you link from now on get this webhook automatically.
+3. Point the Items you already linked at it:
+
+   ```sh
+   goldman items set-webhook --all
+   # First Platypus Bank (nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ): webhook set
+   # Updated webhook for 1 Item to https://goldman-relay-532034962511.us-east1.run.app
+   ```
+
+   Run it again for each environment (`PLAID_ENV=production goldman items set-webhook --all`), and whenever `webhook_url` changes. One relay serves one Plaid environment; see [GCP infrastructure](developer-guide.md#gcp-infrastructure) for switching it to production.
+
+### Check that webhooks arrive
+
+In the sandbox, ask Plaid to send a test webhook, then look at the queue:
+
+```sh
+PLAID_ENV=sandbox goldman items fire-webhook nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ
+# Plaid fired TRANSACTIONS/SYNC_UPDATES_AVAILABLE for First Platypus Bank (nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ)
+gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5 --project goldman-1npo \
+  --format='table(message.messageId,message.attributes)'
+# MESSAGE_ID         ATTRIBUTES
+# 23572933700609704  environment=sandbox
+#                    item_id=nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ
+#                    webhook_code=SYNC_UPDATES_AVAILABLE
+#                    webhook_type=TRANSACTIONS
+```
+
+`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. A request that isn't from Plaid gets `401`:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://goldman-relay-532034962511.us-east1.run.app -d '{}'
+# 401
+```
+
 ## Running on a server
 
 goldman runs from systemd user timers: `goldman sync` every four hours and a report timer for each report kind. The units live in [`deploy/systemd/`](../deploy/systemd/). They need no root.
@@ -1214,6 +1278,23 @@ goldman alerts test
 ```
 
 Sends a sample budget alert (subject ending in `[test]`) to the `email.to` addresses and prints `Sent a sample alert to ...`. It isn't recorded. Exits 1 if email isn't configured or sending fails.
+
+### `goldman items set-webhook`
+
+```sh
+goldman items set-webhook --all
+goldman items set-webhook --item ITEM_ID [--item ITEM_ID ...]
+```
+
+Sends the webhooks of every Item in the configured Plaid environment (`--all`), or of the given Items, to `plaid.webhook_url` (Plaid's `/item/webhook/update`). Give exactly one of `--all` and `--item`. Exits 1 if `plaid.webhook_url` is unset, an Item isn't linked in this environment (before calling Plaid), or Plaid refuses any Item; the others are still updated. Needs `PLAID_CLIENT_ID` and `PLAID_SECRET`.
+
+### `goldman items fire-webhook`
+
+```sh
+goldman items fire-webhook ITEM_ID [--code SYNC_UPDATES_AVAILABLE|DEFAULT_UPDATE]
+```
+
+Sandbox only: asks Plaid to send the Item a `TRANSACTIONS` webhook (default code `SYNC_UPDATES_AVAILABLE`), to test the relay. Exits 1 with `fire-webhook works only with plaid.environment = "sandbox"` in production.
 
 ### `goldman db migrate`
 
