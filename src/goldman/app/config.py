@@ -85,6 +85,7 @@ class Config:
     config_file_found: bool
     timezone: str
     database: Path
+    """The production database; the sandbox one sits beside it (`database_for`)."""
     token_entry: str
     week_start: int = MONDAY
     plaid: PlaidConfig = field(default_factory=PlaidConfig)
@@ -97,6 +98,21 @@ class Config:
     @property
     def zone(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
+
+    def database_for(self, environment: str) -> Path:
+        """The database for a Plaid environment. Production uses `database`;
+        sandbox uses the same name with `-sandbox` before the suffix, beside it."""
+        if environment == 'production':
+            return self.database
+        if environment == 'sandbox':
+            path = self.database
+            return path.with_name(f'{path.stem}-sandbox{path.suffix}')
+        raise ValueError(f'Unknown Plaid environment: {environment!r}')
+
+    @property
+    def active_database(self) -> Path:
+        """The database for the configured Plaid environment."""
+        return self.database_for(self.plaid.environment)
 
 
 # --- Paths and time zone -----------------------------------------------------------
@@ -618,9 +634,10 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
             ('timezone', config.timezone),
             ('week_start', WEEKDAYS[config.week_start]),
             ('database', config.database),
-            ('token_entry', config.token_entry),
         ]
     )
+    lines.append(f'# sandbox database (derived): {config.database_for("sandbox")}')
+    lines += _toml_lines([('token_entry', config.token_entry)])
     sections: list[tuple[str, list[tuple[str, Any]]]] = [
         (
             'plaid',
