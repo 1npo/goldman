@@ -44,7 +44,7 @@ Every phase reads this whole section before starting.
 
 ### Skills every phase loads
 
-Load these at the start of every phase and follow them: `py-projects`, `py-unit-tests`, `mattpocock-skills:tdd`, `git-workflow`, `git-commit`, `docs-project` (and through it `docs-readme`, `docs-user-guide`, `docs-dev-guide`), `claude-planning-docs`. Phases that release also load `git-release`. Phases name any extra skills they need.
+Load these at the start of every phase and follow them: `py-projects`, `py-unit-tests`, `git-workflow`, `git-commit`, `docs-project` (and through it `docs-readme`, `docs-user-guide`, `docs-dev-guide`), `claude-planning-docs`. Phases that release also load `git-release`. Phases name any extra skills they need.
 
 ### Working rules
 
