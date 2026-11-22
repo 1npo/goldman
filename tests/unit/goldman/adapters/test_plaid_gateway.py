@@ -303,10 +303,14 @@ class TestBuildPlaidApi:
         ids=['sandbox', 'production'],
     )
     def test_host_follows_environment(self, environment, host):
-        api = build_plaid_api(environment, 'client-id', Secret('fake-plaid-secret'))
+        api = build_plaid_api(
+            environment, Secret('fake-client-id'), Secret('fake-plaid-secret')
+        )
 
         assert api.api_client.configuration.host == host
 
     def test_unknown_environment_raises(self):
         with pytest.raises(ValueError):
-            build_plaid_api('development', 'client-id', Secret('fake-plaid-secret'))
+            build_plaid_api(
+                'development', Secret('fake-client-id'), Secret('fake-plaid-secret')
+            )

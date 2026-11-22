@@ -45,14 +45,14 @@ TRANSIENT_ERROR_TYPES = frozenset(
 
 
 def build_plaid_api(
-    environment: str, client_id: str, secret: Secret
+    environment: str, client_id: Secret, secret: Secret
 ) -> plaid_api.PlaidApi:
     """A `PlaidApi` client for `environment` (`sandbox` or `production`)."""
     if environment not in HOSTS:
         raise ValueError(f'Unknown Plaid environment: {environment!r}')
     configuration = plaid.Configuration(
         host=HOSTS[environment],
-        api_key={'clientId': client_id, 'secret': secret.reveal()},
+        api_key={'clientId': client_id.reveal(), 'secret': secret.reveal()},
     )
     return plaid_api.PlaidApi(plaid.ApiClient(configuration))
 

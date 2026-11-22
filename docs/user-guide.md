@@ -89,21 +89,27 @@ You need a Plaid account and its keys from the [Plaid dashboard](https://dashboa
 | `sandbox` (default) | Plaid's test institutions, with fake data | `user_good` / `pass_good` |
 | `production` | Your real accounts (needs production access approved by Plaid) | Your real bank logins |
 
-Put the client ID in `config.toml` and the secret in a file (see [Secrets](#secrets)):
-
-```toml
-[plaid]
-client_id = "your-plaid-client-id"
-environment = "sandbox"
-```
+goldman reads both from the environment or from a command you name, never from a file (see [Secrets](#secrets)). With [`pass`](https://www.passwordstore.org/):
 
 ```sh
-install -d -m 700 ~/.config/goldman/secrets
-install -m 600 /dev/null ~/.config/goldman/secrets/plaid-secret
-$EDITOR ~/.config/goldman/secrets/plaid-secret
+pass insert plaid/client-id
+pass insert plaid/sandbox-secret
 ```
 
-Sandbox and production use different secrets. To switch for one command, set `PLAID_ENV=production` and `PLAID_SECRET`.
+```toml
+# ~/.config/goldman/config.toml
+[secrets]
+plaid_client_id_command = "pass show plaid/client-id"
+plaid_secret_command = "pass show plaid/sandbox-secret"
+```
+
+Or set `PLAID_CLIENT_ID` and `PLAID_SECRET` in the environment instead.
+
+Sandbox and production use different secrets. To switch for one command:
+
+```sh
+PLAID_ENV=production PLAID_SECRET_COMMAND="pass show plaid/production-secret" goldman link
+```
 
 Plaid can limit how many Items your account creates, and every Item is billed. Don't link the same bank twice: use [Fix a login](#fix-a-login) instead of relinking.
 
@@ -256,10 +262,8 @@ timezone = "America/New_York"   # default: the system time zone ($TZ, else /etc/
 week_start = "monday"           # first day of a budget week: monday ... sunday
 database = "~/.local/share/goldman/goldman.db"
 token_file = "~/.config/goldman/token.json"
-secrets_dir = "~/.config/goldman/secrets"
 
 [plaid]
-client_id = "your-plaid-client-id"   # default: unset; not secret on its own
 environment = "sandbox"              # or "production"
 country_codes = ["US"]
 days_requested = 730                 # history to request when linking (1-730); fixed per Item at link time
@@ -293,8 +297,12 @@ debounce_seconds = 15
 max_wait_seconds = 60
 
 [secrets]
-# Each key is optional. When unset, goldman looks in secrets_dir (see Secrets).
-plaid_secret_file = "~/.config/goldman/secrets/plaid-secret"
+# Commands that print a secret (see Secrets). Each is optional; default: unset.
+plaid_client_id_command = "pass show plaid/client-id"
+plaid_secret_command = "pass show plaid/sandbox-secret"
+smtp_password_command = "pass show email/bridge"
+typesafe_api_key_command = "pass show typesafe/api-key"
+gcp_home_key_command = "pass show gcp/home-key.json"
 ```
 
 ### Config keys
@@ -305,8 +313,6 @@ plaid_secret_file = "~/.config/goldman/secrets/plaid-secret"
 | `week_start` | weekday name | `"monday"` | First day of a budget week. Case does not matter. |
 | `database` | path | `~/.local/share/goldman/goldman.db` | SQLite database. Override: `GOLDMAN_DATABASE`. |
 | `token_file` | path | `~/.config/goldman/token.json` | Where Plaid access tokens are stored. Override: `GOLDMAN_TOKEN_FILE`. |
-| `secrets_dir` | path | `~/.config/goldman/secrets` | Directory searched for secret files. |
-| `plaid.client_id` | string | unset | Your Plaid client ID. Override: `PLAID_CLIENT_ID`. |
 | `plaid.environment` | `"sandbox"` or `"production"` | `"sandbox"` | Which Plaid environment to use. Override: `PLAID_ENV`. |
 | `plaid.country_codes` | list of 2-letter codes | `["US"]` | Countries whose institutions Link offers. |
 | `plaid.days_requested` | integer 1-730 | `730` | Days of history requested when an account is linked. It cannot change for an Item after linking. |
@@ -328,44 +334,48 @@ plaid_secret_file = "~/.config/goldman/secrets/plaid-secret"
 | `pubsub.subscription` | string | `"goldman-plaid"` | Pub/Sub subscription to pull webhooks from. |
 | `pubsub.debounce_seconds` | integer >= 0 | `15` | Quiet time to wait after a webhook before syncing. |
 | `pubsub.max_wait_seconds` | integer >= `debounce_seconds` | `60` | Longest time to delay a sync while webhooks keep arriving. |
-| `secrets.plaid_secret_file` | path | unset | File holding the Plaid secret. |
-| `secrets.smtp_password_file` | path | unset | File holding the SMTP password. |
-| `secrets.typesafe_api_key_file` | path | unset | File holding the TypeSafe (Jev) API key. |
-| `secrets.gcp_home_key_file` | path | unset | File holding the Google Cloud service-account key (JSON). |
+| `secrets.plaid_client_id_command` | command | unset | Prints the Plaid client ID. |
+| `secrets.plaid_secret_command` | command | unset | Prints the Plaid secret. |
+| `secrets.smtp_password_command` | command | unset | Prints the SMTP password. |
+| `secrets.typesafe_api_key_command` | command | unset | Prints the TypeSafe (Jev) API key. |
+| `secrets.gcp_home_key_command` | command | unset | Prints the Google Cloud service-account key (JSON). |
 
 ### Secrets
 
-Secret values never go in `config.toml`. goldman refuses to start if the file has a key that looks like one (any key containing `secret`, `password`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_file`, `_dir`, or `_path`), and the error does not repeat the value.
+Secrets are the Plaid client ID and secret, the SMTP password, the TypeSafe API key, and the Google Cloud key. goldman reads them only from the environment: an environment variable that holds the value, or a command that prints it. It never reads them from `config.toml` or from secret files.
 
-| Secret | Environment variable | Default file | systemd credential |
+| Secret | Value variable | Command variable | Command config key |
 |---|---|---|---|
-| `plaid-secret` | `PLAID_SECRET` | `<secrets_dir>/plaid-secret` | `plaid-secret` |
-| `smtp-password` | `SMTP_PASSWORD` | `<secrets_dir>/smtp-password` | `smtp-password` |
-| `typesafe-api-key` | `TYPESAFE_API_KEY` | `<secrets_dir>/typesafe-api-key` | `typesafe-api-key` |
-| `gcp-home-key` | `GCP_HOME_KEY` | `<secrets_dir>/gcp-home-key.json` | `gcp-home-key.json` |
+| `plaid-client-id` | `PLAID_CLIENT_ID` | `PLAID_CLIENT_ID_COMMAND` | `secrets.plaid_client_id_command` |
+| `plaid-secret` | `PLAID_SECRET` | `PLAID_SECRET_COMMAND` | `secrets.plaid_secret_command` |
+| `smtp-password` | `SMTP_PASSWORD` | `SMTP_PASSWORD_COMMAND` | `secrets.smtp_password_command` |
+| `typesafe-api-key` | `TYPESAFE_API_KEY` | `TYPESAFE_API_KEY_COMMAND` | `secrets.typesafe_api_key_command` |
+| `gcp-home-key` | `GCP_HOME_KEY` | `GCP_HOME_KEY_COMMAND` | `secrets.gcp_home_key_command` |
 
-For each secret, goldman uses the first of these it finds:
+For each secret, goldman uses the first of these that is set (empty values are ignored):
 
-1. The environment variable, if set and not empty.
-2. The file named by `[secrets] <name>_file`, if set. It must exist. Otherwise the default file in `secrets_dir`, if it exists.
-3. `$CREDENTIALS_DIRECTORY/<credential>`, set by systemd's `LoadCredential=`.
+1. The value variable, such as `PLAID_SECRET`. Surrounding whitespace is stripped.
+2. The command variable, such as `PLAID_SECRET_COMMAND`.
+3. The command config key, such as `secrets.plaid_secret_command`.
 
-Leading and trailing whitespace (including the final newline) is stripped from files. An empty file is an error.
+Commands:
 
-Store secrets in files readable only by you. goldman logs a warning if a secret file is readable by group or others.
+- goldman runs a command only when it needs that secret, for example `goldman link` runs the Plaid ones. `goldman config show` never runs them.
+- The command is split like a shell would split it, so quotes work (`pass show 'plaid/my secret'`), but no shell runs it: pipes, `;`, and `$VAR` are passed as plain text. To use shell features, write `sh -c '...'`.
+- Its standard input and error stay on your terminal, so `pass` (through gpg's pinentry) can ask for your passphrase. goldman waits up to 120 seconds.
+- goldman uses the first line of its output, the `pass` convention (later lines are notes). For `gcp-home-key` it uses the whole output, since the key is JSON.
+- It must exit 0 and print something. Otherwise goldman stops with an error naming the command.
 
-```sh
-install -d -m 700 ~/.config/goldman/secrets
-install -m 600 /dev/null ~/.config/goldman/secrets/plaid-secret
-$EDITOR ~/.config/goldman/secrets/plaid-secret
-```
+Secret values and IDs never go in `config.toml`. goldman refuses to start if the file has a key that looks like a secret (any key containing `secret`, `password`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_command`, `_file`, `_dir`, or `_path`), or has `plaid.client_id`. The error does not repeat the value.
 
 goldman never prints or logs a secret's value. Any secret goldman has loaded is replaced by `***` in its log output.
+
+Plaid access tokens are not configured here. goldman writes them to `token.json` when you link an account (see [What token.json holds](#what-tokenjson-holds)).
 
 ### Checking your configuration
 
 ```sh
-PLAID_SECRET=example-secret goldman config show
+PLAID_SECRET=example-secret PLAID_CLIENT_ID_COMMAND="pass show plaid/client-id" goldman config show
 ```
 
 Output with no config file (paths shortened):
@@ -378,6 +388,7 @@ week_start = "monday"
 database = "/home/you/.local/share/goldman/goldman.db"
 ...
 [secrets]
+# plaid-client-id: from command (env PLAID_CLIENT_ID_COMMAND); not run by config show
 # plaid-secret: *** (env PLAID_SECRET)
 # smtp-password: unset
 # typesafe-api-key: unset
@@ -407,7 +418,7 @@ Exit codes: `0` success, `1` a goldman error (printed to stderr as `error: ...`)
 
 ### `goldman config show`
 
-Prints the effective configuration as TOML: the file found (or not), then every setting after defaults and overrides. Unset values appear as comments (`# client_id is unset`). The `[secrets]` table lists configured `*_file` paths, then one comment per secret: `***` and where it came from (`env`, `file`, or `credential`), `unset`, or `error:` with the reason it could not be read. Secret values are never shown.
+Prints the effective configuration as TOML: the file found (or not), then every setting after defaults and overrides. Unset values appear as comments (`# host is unset`). The `[secrets]` table lists configured commands, then one comment per secret: `*** (env VAR)` when a value variable is set, `from command (...)` naming where the command came from, or `unset`. Secret values are never shown, and commands are not run.
 
 The output is valid TOML, so `goldman config show > config.toml` gives a complete starting file.
 
@@ -423,7 +434,7 @@ Starts the Link page on `http://127.0.0.1:<link.port>/` and prints its URL, incl
 |---|---|
 | `--open` | Also open the URL in a browser on this machine. |
 
-Needs `plaid.client_id` and the `plaid-secret` secret, and exits 1 naming whichever is missing. Exits 1 if the port is in use.
+Needs the `plaid-client-id` and `plaid-secret` secrets (see [Secrets](#secrets)), and exits 1 naming whichever is missing or whose command failed. Exits 1 if the port is in use.
 
 ### `goldman link list`
 
@@ -479,9 +490,9 @@ Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login*
 | `GOLDMAN_DATABASE` | Overrides `database`. |
 | `GOLDMAN_TOKEN_FILE` | Overrides `token_file`. |
 | `PLAID_ENV` | Overrides `plaid.environment` (`sandbox` or `production`, any case). |
-| `PLAID_CLIENT_ID` | Overrides `plaid.client_id`. |
-| `PLAID_SECRET`, `SMTP_PASSWORD`, `TYPESAFE_API_KEY`, `GCP_HOME_KEY` | Secret values (see [Secrets](#secrets)). |
-| `CREDENTIALS_DIRECTORY` | Set by systemd; where goldman looks for credentials. |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET`, `SMTP_PASSWORD`, `TYPESAFE_API_KEY`, `GCP_HOME_KEY` | Secret values (see [Secrets](#secrets)). |
+| `PLAID_CLIENT_ID_COMMAND`, `PLAID_SECRET_COMMAND`, `SMTP_PASSWORD_COMMAND`, `TYPESAFE_API_KEY_COMMAND`, `GCP_HOME_KEY_COMMAND` | Commands that print those secrets; override the `[secrets]` keys. |
+| `CREDENTIALS_DIRECTORY` | Set by systemd. If it holds `token.json`, goldman reads that copy (read-only). |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | Move the default config and data directories. Ignored unless absolute. |
 | `TZ` | Default `timezone`, when it names a zone. |
 
@@ -495,13 +506,17 @@ Empty environment variables are ignored.
 
 **`alerts.single_charge_over must be a string such as "250.00"`.** Quote the amount. goldman never reads money from TOML numbers, so it cannot pick up a rounding error.
 
-**`plaid.secret looks like a secret`.** Move the value out of `config.toml` into the environment variable or a secret file (see [Secrets](#secrets)). If the key is not a secret, it is still not a valid key: check the spelling.
+**`plaid.secret looks like a secret`.** Move the value out of `config.toml` into the environment variable or a command (see [Secrets](#secrets)). If the key is not a secret, it is still not a valid key: check the spelling.
 
-**`secrets.plaid_secret_file points at ..., which does not exist`.** Fix the path or remove the key to fall back to `secrets_dir`.
+**`plaid.client_id is not read from config.toml`**, **`secrets_dir is no longer supported`**, or **`secrets.plaid_secret_file is no longer supported`.** Older goldman versions read these. Remove them, and set the value variable or a `[secrets] *_command` key instead (see [Secrets](#secrets)).
+
+**`plaid-secret command `pass show ...` (secrets.plaid_secret_command) exited with status 1`.** Run the command yourself to see its error. With `pass`, check the entry name (`pass ls`) and that gpg can decrypt it.
+
+**`... printed nothing`** or **`... not found`.** The command printed an empty first line, or its program is not installed or not on `PATH`.
 
 **`... is readable by other users; run chmod 600 on it`** (a warning in the log). Run the `chmod 600` it names.
 
-**`error: plaid.client_id is not set.`** or **`plaid-secret is not set.`** from `goldman link`. Add the client ID to `config.toml` (or set `PLAID_CLIENT_ID`) and the secret to `~/.config/goldman/secrets/plaid-secret` (or set `PLAID_SECRET`). See [Before you start](#before-you-start).
+**`error: plaid-client-id is not set.`** or **`plaid-secret is not set.`** from `goldman link`. Set `PLAID_CLIENT_ID` and `PLAID_SECRET`, or their commands. See [Before you start](#before-you-start).
 
 **The page says `Open the URL that goldman link printed`.** The address is missing the `?k=...` key, or `goldman link` was restarted and the key changed. Open the URL from the latest run.
 

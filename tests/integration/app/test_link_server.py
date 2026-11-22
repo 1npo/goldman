@@ -38,9 +38,7 @@ METADATA = {
 @pytest.fixture
 def config(tmp_path):
     config_file = tmp_path / 'config.toml'
-    config_file.write_text(
-        '[plaid]\nclient_id = "client"\nenvironment = "sandbox"\n[link]\nport = 8765\n'
-    )
+    config_file.write_text('[plaid]\nenvironment = "sandbox"\n[link]\nport = 8765\n')
     return load_config(config_file, {'HOME': str(tmp_path), 'TZ': 'UTC'})
 
 
@@ -509,8 +507,7 @@ class TestRedirectHost:
     ):
         config_file = tmp_path / 'redirect.toml'
         config_file.write_text(
-            '[plaid]\nclient_id = "c"\n'
-            'redirect_uri = "https://box.tail1234.ts.net/oauth-return"\n'
+            '[plaid]\nredirect_uri = "https://box.tail1234.ts.net/oauth-return"\n'
         )
         config = load_config(config_file, {'HOME': str(tmp_path), 'TZ': 'UTC'})
         client = create_app(

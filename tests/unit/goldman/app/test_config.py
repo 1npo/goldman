@@ -1,13 +1,15 @@
 import os
+import subprocess
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from goldman.app.config import (
     Config,
-    find_secret,
     load_config,
+    locate_secret,
     render_config,
     require,
     resolve_secret,
@@ -37,11 +39,20 @@ def write_config(home: Path, text: str) -> Path:
     return path
 
 
-def write_secret(path: Path, value: str, mode: int = 0o600) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(value)
-    path.chmod(mode)
-    return path
+class FakeRunner:
+    """Stands in for running a secret command: records argv, returns canned output."""
+
+    def __init__(
+        self, stdout: str = '', returncode: int = 0, error: Exception | None = None
+    ):
+        self.stdout, self.returncode, self.error = stdout, returncode, error
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(argv))
+        if self.error is not None:
+            raise self.error
+        return subprocess.CompletedProcess(list(argv), self.returncode, self.stdout)
 
 
 class TestLoadConfig:
@@ -54,8 +65,7 @@ class TestLoadConfig:
         assert config.week_start == MONDAY
         assert config.database == home / '.local/share/goldman/goldman.db'
         assert config.token_file == home / '.config/goldman/token.json'
-        assert config.secrets_dir == home / '.config/goldman/secrets'
-        assert config.plaid.client_id is None
+        assert config.secrets.plaid_secret_command is None
         assert config.plaid.environment == 'sandbox'
         assert config.plaid.country_codes == ('US',)
         assert config.plaid.days_requested == 730
@@ -127,10 +137,8 @@ timezone = "Europe/London"
 week_start = "Sunday"
 database = "~/data/g.db"
 token_file = "tokens/token.json"
-secrets_dir = "/run/goldman-secrets"
 
 [plaid]
-client_id = "abc123"
 environment = "production"
 country_codes = ["US", "CA"]
 days_requested = 365
@@ -164,7 +172,8 @@ debounce_seconds = 5
 max_wait_seconds = 30
 
 [secrets]
-plaid_secret_file = "/etc/goldman/plaid"
+plaid_client_id_command = "pass show plaid/client-id"
+plaid_secret_command = "pass show 'plaid/sandbox secret'"
 """,
         )
 
@@ -175,8 +184,6 @@ plaid_secret_file = "/etc/goldman/plaid"
         assert config.week_start == SUNDAY
         assert config.database == home / 'data/g.db'
         assert config.token_file == path.parent / 'tokens/token.json'
-        assert config.secrets_dir == Path('/run/goldman-secrets')
-        assert config.plaid.client_id == 'abc123'
         assert config.plaid.environment == 'production'
         assert config.plaid.country_codes == ('US', 'CA')
         assert config.plaid.days_requested == 365
@@ -198,20 +205,20 @@ plaid_secret_file = "/etc/goldman/plaid"
         assert config.pubsub.subscription == 'goldman-sub'
         assert config.pubsub.debounce_seconds == 5
         assert config.pubsub.max_wait_seconds == 30
-        assert config.secrets.plaid_secret_file == Path('/etc/goldman/plaid')
-        assert config.secrets.smtp_password_file is None
+        assert config.secrets.plaid_client_id_command == 'pass show plaid/client-id'
+        assert config.secrets.plaid_secret_command == "pass show 'plaid/sandbox secret'"
+        assert config.secrets.smtp_password_command is None
 
     def test_env_overrides_beat_file(self, home, tmp_path, environ):
         write_config(
             home,
             'database = "/from/file.db"\ntoken_file = "/from/file.json"\n'
-            '[plaid]\nclient_id = "file-id"\nenvironment = "sandbox"\n',
+            '[plaid]\nenvironment = "sandbox"\n',
         )
         environ |= {
             'GOLDMAN_DATABASE': str(tmp_path / 'env.db'),
             'GOLDMAN_TOKEN_FILE': str(tmp_path / 'env.json'),
             'PLAID_ENV': 'Production',
-            'PLAID_CLIENT_ID': 'env-id',
         }
 
         config = load_config(environ=environ)
@@ -219,7 +226,6 @@ plaid_secret_file = "/etc/goldman/plaid"
         assert config.database == tmp_path / 'env.db'
         assert config.token_file == tmp_path / 'env.json'
         assert config.plaid.environment == 'production'
-        assert config.plaid.client_id == 'env-id'
 
     def test_tilde_in_env_override_uses_environ_home(self, home, environ):
         environ['GOLDMAN_DATABASE'] = '~/money/g.db'
@@ -229,12 +235,12 @@ plaid_secret_file = "/etc/goldman/plaid"
         assert config.database == home / 'money/g.db'
 
     def test_empty_env_override_is_ignored(self, home, environ):
-        write_config(home, '[plaid]\nclient_id = "file-id"\n')
-        environ['PLAID_CLIENT_ID'] = ''
+        write_config(home, '[plaid]\nenvironment = "production"\n')
+        environ['PLAID_ENV'] = ''
 
         config = load_config(environ=environ)
 
-        assert config.plaid.client_id == 'file-id'
+        assert config.plaid.environment == 'production'
 
     def test_bad_plaid_env_override_raises(self, environ):
         environ['PLAID_ENV'] = 'development'
@@ -292,7 +298,18 @@ plaid_secret_file = "/etc/goldman/plaid"
                 'pubsub.max_wait_seconds',
             ),
             ('plaid = 5\n', 'plaid'),
-            ('[secrets]\nplaid_secret_file = ""\n', 'secrets.plaid_secret_file'),
+            ('[secrets]\nplaid_secret_command = ""\n', 'secrets.plaid_secret_command'),
+            (
+                '[secrets]\nplaid_secret_command = "pass \'x"\n',
+                'secrets.plaid_secret_command',
+            ),  # fmt: skip
+            (
+                '[secrets]\nplaid_secret_command = ["pass"]\n',
+                'secrets.plaid_secret_command',
+            ),  # fmt: skip
+            ('[plaid]\nclient_id = "abc123"\n', 'PLAID_CLIENT_ID'),
+            ('secrets_dir = "~/s"\n', 'secrets_dir is no longer supported'),
+            ('[secrets]\nplaid_secret_file = "/x"\n', 'secrets.plaid_secret_command'),
         ],
         ids=[
             'unknown-top-level-key',
@@ -324,7 +341,12 @@ plaid_secret_file = "/etc/goldman/plaid"
             'negative-debounce',
             'max-wait-below-debounce',
             'section-not-a-table',
-            'empty-secret-file',
+            'empty-secret-command',
+            'unbalanced-quote-in-command',
+            'command-not-a-string',
+            'client-id-in-config',
+            'secrets-dir-removed',
+            'secret-file-removed',
         ],
     )
     def test_invalid_value_raises_naming_key_and_file(self, home, environ, text, message):
@@ -374,6 +396,7 @@ plaid_secret_file = "/etc/goldman/plaid"
             'typesafe_api_key = "hunter2-value"\n',
             '[plaid]\naccess_token = "hunter2-value"\n',
             '[secrets]\nplaid_secret = "hunter2-value"\n',
+            '[plaid]\nclient_id = "hunter2-value"\n',
         ],
         ids=[
             'plaid-secret',
@@ -383,6 +406,7 @@ plaid_secret_file = "/etc/goldman/plaid"
             'api-key',
             'access-token',
             'secret-in-secrets-table',
+            'client-id',
         ],
     )
     def test_secret_value_in_file_is_rejected_without_echoing_it(
@@ -390,11 +414,17 @@ plaid_secret_file = "/etc/goldman/plaid"
     ):
         write_config(home, text)
 
-        with pytest.raises(SecretError) as caught:
+        with pytest.raises((SecretError, ConfigError)) as caught:
             load_config(environ=environ)
 
         assert 'hunter2-value' not in str(caught.value)
-        assert 'never go in config.toml' in str(caught.value)
+
+    def test_secret_command_is_not_treated_as_a_secret(self, home, environ):
+        write_config(home, '[secrets]\nsmtp_password_command = "pass show bridge"\n')
+
+        config = load_config(environ=environ)
+
+        assert config.secrets.smtp_password_command == 'pass show bridge'
 
 
 class TestConfigZone:
@@ -446,20 +476,19 @@ class TestSystemTimezone:
 
 class TestRequire:
     def test_set_keys_pass(self, environ):
-        config = load_config(environ=environ | {'PLAID_CLIENT_ID': 'abc'})
+        config = load_config(environ=environ)
 
-        require(config, 'plaid.client_id', 'link.port')
+        require(config, 'plaid.environment', 'link.port')
 
-    def test_unset_key_raises_naming_key_file_and_env(self, home, environ):
+    def test_unset_key_raises_naming_key_and_file(self, home, environ):
         config = load_config(environ=environ)
 
         with pytest.raises(ConfigError) as caught:
-            require(config, 'plaid.client_id')
+            require(config, 'email.host')
 
         message = str(caught.value)
-        assert 'plaid.client_id' in message
+        assert 'email.host' in message
         assert str(home / '.config/goldman/config.toml') in message
-        assert 'PLAID_CLIENT_ID' in message
 
     def test_empty_tuple_counts_as_unset(self, environ):
         config = load_config(environ=environ)
@@ -483,132 +512,157 @@ class TestRequire:
             require(config, 'plaid.nope')
 
 
-class TestFindSecret:
-    def test_env_wins_over_file_and_credential(self, home, tmp_path, environ):
+class TestLocateSecret:
+    def test_env_wins_over_commands(self, home, environ):
+        write_config(home, '[secrets]\nplaid_secret_command = "pass show plaid"\n')
         config = load_config(environ=environ)
-        write_secret(config.secrets_dir / 'plaid-secret', 'from-file-value')
-        write_secret(tmp_path / 'creds/plaid-secret', 'from-cred-value')
-        environ['PLAID_SECRET'] = 'from-env-value'
+        environ |= {'PLAID_SECRET': 'from-env-value', 'PLAID_SECRET_COMMAND': 'other'}
 
-        found = find_secret('plaid-secret', config, environ, tmp_path / 'creds')
+        found = locate_secret('plaid-secret', config, environ)
 
         assert found is not None
-        assert found.secret.reveal() == 'from-env-value'
-        assert found.source == 'env'
-        assert found.location == 'PLAID_SECRET'
+        assert (found.source, found.location) == ('env', 'PLAID_SECRET')
 
-    def test_configured_file_wins_over_default_file(self, home, tmp_path, environ):
-        write_secret(tmp_path / 'custom/plaid', 'configured-value\n')
-        write_config(
-            home, f'[secrets]\nplaid_secret_file = "{tmp_path / "custom/plaid"}"\n'
-        )
+    def test_command_env_var_wins_over_config_command(self, home, environ):
+        write_config(home, '[secrets]\nplaid_secret_command = "pass show plaid"\n')
         config = load_config(environ=environ)
-        write_secret(config.secrets_dir / 'plaid-secret', 'default-file-value')
+        environ['PLAID_SECRET_COMMAND'] = 'pass show plaid/production'
 
-        found = find_secret('plaid-secret', config, environ, None)
+        found = locate_secret('plaid-secret', config, environ)
 
         assert found is not None
-        assert found.secret.reveal() == 'configured-value'
-        assert found.source == 'file'
-        assert found.location == str(tmp_path / 'custom/plaid')
+        assert found.source == 'command'
+        assert found.command == 'pass show plaid/production'
+        assert found.location == 'PLAID_SECRET_COMMAND'
 
-    def test_default_file_in_secrets_dir_is_used(self, environ):
+    def test_config_command_is_used(self, home, environ):
+        write_config(home, '[secrets]\nplaid_client_id_command = "pass show plaid/id"\n')
         config = load_config(environ=environ)
-        write_secret(config.secrets_dir / 'smtp-password', '  bridge-pass-value \n')
 
-        found = find_secret('smtp-password', config, environ, None)
+        found = locate_secret('plaid-client-id', config, environ)
 
         assert found is not None
-        assert found.secret.reveal() == 'bridge-pass-value'
-        assert found.source == 'file'
+        assert found.command == 'pass show plaid/id'
+        assert found.location == 'secrets.plaid_client_id_command'
 
-    def test_credential_used_when_no_env_or_file(self, tmp_path, environ):
-        config = load_config(environ=environ)
-        write_secret(tmp_path / 'creds/typesafe-api-key', 'cred-value-123')
-
-        found = find_secret('typesafe-api-key', config, environ, tmp_path / 'creds')
-
-        assert found is not None
-        assert found.secret.reveal() == 'cred-value-123'
-        assert found.source == 'credential'
-
-    def test_credentials_directory_comes_from_environ(self, tmp_path, environ):
-        config = load_config(environ=environ)
-        write_secret(tmp_path / 'creds/gcp-home-key.json', '{"type": "service_account"}')
-        environ['CREDENTIALS_DIRECTORY'] = str(tmp_path / 'creds')
-
-        found = find_secret('gcp-home-key', config, environ)
-
-        assert found is not None
-        assert found.source == 'credential'
-
-    def test_nothing_set_returns_none(self, tmp_path, environ):
+    def test_nothing_set_returns_none(self, environ):
         config = load_config(environ=environ)
 
-        assert find_secret('plaid-secret', config, environ, tmp_path / 'creds') is None
+        assert locate_secret('plaid-secret', config, environ) is None
 
-    def test_missing_configured_file_raises(self, home, tmp_path, environ):
-        write_config(home, f'[secrets]\nplaid_secret_file = "{tmp_path / "gone"}"\n')
+    def test_whitespace_env_value_counts_as_unset(self, environ):
         config = load_config(environ=environ)
+        environ['PLAID_SECRET'] = '  '
 
-        with pytest.raises(SecretError, match='plaid_secret_file'):
-            find_secret('plaid-secret', config, environ, None)
+        assert locate_secret('plaid-secret', config, environ) is None
 
-    def test_empty_file_raises(self, environ):
+    def test_does_not_run_the_command(self, home, environ):
+        write_config(home, '[secrets]\nplaid_secret_command = "pass show plaid"\n')
         config = load_config(environ=environ)
-        write_secret(config.secrets_dir / 'plaid-secret', '\n')
+        runner = FakeRunner('value-from-pass')
 
-        with pytest.raises(SecretError, match='empty'):
-            find_secret('plaid-secret', config, environ, None)
+        locate_secret('plaid-secret', config, environ)
 
-    def test_readable_by_others_logs_warning(self, environ, caplog):
-        config = load_config(environ=environ)
-        write_secret(config.secrets_dir / 'plaid-secret', 'world-readable-value', 0o644)
-
-        found = find_secret('plaid-secret', config, environ, None)
-
-        assert found is not None
-        assert 'readable by other users' in caplog.text
-        assert 'world-readable-value' not in caplog.text
+        assert runner.calls == []
 
     def test_unknown_name_raises_key_error(self, environ):
         config = load_config(environ=environ)
 
         with pytest.raises(KeyError):
-            find_secret('nope', config, environ, None)
+            locate_secret('nope', config, environ)
 
 
 class TestResolveSecret:
-    def test_returns_secret(self, environ):
+    def test_env_value_is_returned_stripped(self, environ):
         config = load_config(environ=environ)
-        environ['SMTP_PASSWORD'] = 'smtp-env-value'
+        environ['SMTP_PASSWORD'] = ' smtp-env-value\n'
 
-        assert (
-            resolve_secret('smtp-password', config, environ).reveal() == 'smtp-env-value'
+        result = resolve_secret('smtp-password', config, environ)
+
+        assert result.reveal() == 'smtp-env-value'
+
+    def test_command_runs_without_a_shell_and_uses_first_line(self, home, environ):
+        write_config(
+            home, '[secrets]\nplaid_secret_command = "pass show \'plaid/my secret\'"\n'
         )
+        config = load_config(environ=environ)
+        runner = FakeRunner('plaid-secret-value\nlogin: me\nurl: x\n')
 
-    def test_unset_raises_explaining_each_source(self, environ):
+        result = resolve_secret('plaid-secret', config, environ, run=runner)
+
+        assert result.reveal() == 'plaid-secret-value'
+        assert runner.calls == [['pass', 'show', 'plaid/my secret']]
+
+    def test_multiline_secret_keeps_whole_output(self, home, environ):
+        write_config(home, '[secrets]\ngcp_home_key_command = "pass show gcp/key"\n')
+        config = load_config(environ=environ)
+        key = '{\n  "type": "service_account"\n}\n'
+
+        result = resolve_secret('gcp-home-key', config, environ, run=FakeRunner(key))
+
+        assert result.reveal() == key.strip()
+
+    def test_command_from_env_var_is_run(self, environ):
+        config = load_config(environ=environ)
+        environ['PLAID_CLIENT_ID_COMMAND'] = 'pass show plaid/id'
+        runner = FakeRunner('client-id-value\n')
+
+        result = resolve_secret('plaid-client-id', config, environ, run=runner)
+
+        assert result.reveal() == 'client-id-value'
+        assert runner.calls == [['pass', 'show', 'plaid/id']]
+
+    @pytest.mark.parametrize(
+        ('runner', 'message'),
+        [
+            (FakeRunner('', returncode=1), 'exited with status 1'),
+            (FakeRunner('\n\n'), 'printed nothing'),
+            (FakeRunner(error=FileNotFoundError(2, 'No such file')), 'not found'),
+            (FakeRunner(error=subprocess.TimeoutExpired('pass', 120)), 'timed out'),
+            (FakeRunner(error=PermissionError(13, 'Permission denied')), 'cannot run'),
+        ],
+        ids=['non-zero-exit', 'empty-output', 'not-found', 'timeout', 'not-executable'],
+    )
+    def test_command_failures_raise_naming_the_command(self, environ, runner, message):
+        config = load_config(environ=environ)
+        environ['PLAID_SECRET_COMMAND'] = 'pass show plaid'
+
+        with pytest.raises(SecretError) as caught:
+            resolve_secret('plaid-secret', config, environ, run=runner)
+
+        assert message in str(caught.value)
+        assert 'pass show plaid' in str(caught.value)
+
+    def test_bad_quoting_in_env_command_raises(self, environ):
+        config = load_config(environ=environ)
+        environ['PLAID_SECRET_COMMAND'] = "pass show 'plaid"
+
+        with pytest.raises(SecretError, match='PLAID_SECRET_COMMAND'):
+            resolve_secret('plaid-secret', config, environ, run=FakeRunner('x'))
+
+    def test_unset_raises_explaining_both_sources(self, environ):
         config = load_config(environ=environ)
 
         with pytest.raises(SecretError) as caught:
-            resolve_secret('plaid-secret', config, environ, None)
+            resolve_secret('plaid-secret', config, environ)
 
         message = str(caught.value)
+        assert 'plaid-secret is not set' in message
         assert 'PLAID_SECRET' in message
-        assert 'plaid_secret_file' in message
-        assert str(config.secrets_dir / 'plaid-secret') in message
+        assert 'PLAID_SECRET_COMMAND' in message
+        assert 'secrets.plaid_secret_command' in message
 
 
 class TestRenderConfig:
     def test_output_is_valid_toml_that_loads_back(self, home, tmp_path, environ):
         write_config(
             home,
-            'week_start = "sunday"\n[plaid]\nclient_id = "abc"\n'
+            'week_start = "sunday"\n[secrets]\nplaid_secret_command = "pass show p"\n'
             '[alerts]\nsingle_charge_over = "99.50"\n[email]\nfrom = "g@example.com"\n',
         )
         config = load_config(environ=environ)
 
-        text = render_config(config, environ, None)
+        text = render_config(config, environ)
         out = tmp_path / 'out.toml'
         out.write_text(text)
         reloaded = load_config(out, environ=environ)
@@ -620,51 +674,41 @@ class TestRenderConfig:
         config = load_config(environ=environ)
         environ['PLAID_SECRET'] = 'hunter2-render'
 
-        text = render_config(config, environ, None)
+        text = render_config(config, environ)
 
         assert 'hunter2-render' not in text
         assert '# plaid-secret: *** (env PLAID_SECRET)' in text
 
-    def test_secret_from_file_and_credential_show_source(self, tmp_path, environ):
+    def test_secret_command_is_shown_but_not_run(self, home, environ):
+        write_config(home, '[secrets]\nplaid_secret_command = "pass show plaid"\n')
         config = load_config(environ=environ)
-        path = write_secret(config.secrets_dir / 'smtp-password', 'smtp-render-value')
-        write_secret(tmp_path / 'creds/typesafe-api-key', 'ts-render-value')
+        environ['SMTP_PASSWORD_COMMAND'] = 'pass show bridge'
 
-        text = render_config(config, environ, tmp_path / 'creds')
+        text = render_config(config, environ)
 
-        assert 'render-value' not in text
-        assert f'# smtp-password: *** (file {path})' in text
-        assert (
-            f'# typesafe-api-key: *** (credential {tmp_path / "creds/typesafe-api-key"})'
-            in text
-        )
+        assert 'plaid_secret_command = "pass show plaid"' in text
+        assert '# plaid-secret: from command (secrets.plaid_secret_command)' in text
+        assert '# smtp-password: from command (env SMTP_PASSWORD_COMMAND)' in text
 
     def test_unset_secret_shows_unset(self, environ):
         config = load_config(environ=environ)
 
-        text = render_config(config, environ, None)
+        text = render_config(config, environ)
 
         assert '# gcp-home-key: unset' in text
-
-    def test_broken_secret_shows_error_without_crashing(self, home, tmp_path, environ):
-        write_config(home, f'[secrets]\nplaid_secret_file = "{tmp_path / "gone"}"\n')
-        config = load_config(environ=environ)
-
-        text = render_config(config, environ, None)
-
-        assert '# plaid-secret: error:' in text
+        assert '# plaid-client-id: unset' in text
 
     def test_unset_values_are_comments(self, environ):
         config = load_config(environ=environ)
 
-        text = render_config(config, environ, None)
+        text = render_config(config, environ)
 
-        assert '# client_id is unset' in text
+        assert '# host is unset' in text
 
     def test_header_says_whether_file_was_found(self, home, environ):
         config = load_config(environ=environ)
 
-        text = render_config(config, environ, None)
+        text = render_config(config, environ)
 
         assert text.startswith(
             f'# Config file: {home / ".config/goldman/config.toml"} (not found; defaults)'
@@ -677,7 +721,6 @@ def _comparable(config: Config) -> object:
         config.week_start,
         config.database,
         config.token_file,
-        config.secrets_dir,
         config.plaid,
         config.link,
         config.classification,
