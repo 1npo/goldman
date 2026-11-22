@@ -9,6 +9,7 @@ import typer
 
 from goldman.adapters.token_store import TokenEntry
 from goldman.app import container
+from goldman.app.alerts_cli import AlertCheck, check_alerts
 from goldman.app.config import Config
 from goldman.app.output import table
 from goldman.core.classification import classify_transactions
@@ -112,6 +113,12 @@ def sync(
     for outcome in outcomes:
         typer.echo(_summary(outcome))
     _classify_synced(config, db, outcomes)
+    try:
+        alerts = check_alerts(config, db, container.build_clock(config), quiet=True)
+    except GoldmanError as e:
+        raise _fail(f'checking alerts failed: {e}') from None
+    if alerts is AlertCheck.FAILED:
+        failed = True
     if failed or not all(o.ok for o in outcomes):
         raise typer.Exit(1)
 

@@ -43,6 +43,14 @@ class TestServices:
         assert 'PLAID_SECRET="$$(pass show plaid/secret)"' in command
         assert command.endswith("exec %h/.local/bin/goldman sync'")
 
+    def test_sync_fills_the_smtp_password_for_alerts(self):
+        command = load('goldman-sync.service')['Service']['ExecStart']
+
+        assert 'SMTP_PASSWORD="$$(pass show proton-bridge-smtp)"' in command
+        assert 'export PLAID_CLIENT_ID PLAID_SECRET TYPESAFE_API_KEY SMTP_PASSWORD;' in (
+            command
+        )
+
     def test_report_fills_the_smtp_password_and_passes_the_instance(self):
         command = load('goldman-report@.service')['Service']['ExecStart']
 

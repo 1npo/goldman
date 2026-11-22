@@ -59,6 +59,14 @@ def _run[T](ctx: typer.Context, action: Callable[[Context], T]) -> T:
         raise fail(e) from None
 
 
+def _check_alerts(c: Context) -> None:
+    """A new category can push a budget over a threshold; alert now, not next sync.
+    Problems are printed but don't fail the command that changed the category."""
+    from goldman.app.alerts_cli import check_alerts
+
+    check_alerts(c.config, c.db, c.clock, quiet=True)
+
+
 def _category(uow: UnitOfWork, name: str) -> Category:
     from goldman.core.errors import NotFoundError
 
@@ -320,6 +328,7 @@ def categorize(
                 f'Added rule {added.rule_id}: {added.field.value} {added.pattern!r} '
                 f'-> {target.name}'
             )
+        _check_alerts(c)
 
     _run(ctx, action)
 
@@ -478,6 +487,8 @@ def _walk(c: Context, queue: list[cls.ReviewItem], categories: list[Category]) -
             )
             typer.echo(f'Added rule {added.rule_id}; it categorized {summary.rule} more')
     typer.echo(f'\nReviewed: {done} categorized, {skipped} skipped')
+    if done:
+        _check_alerts(c)
 
 
 # --- reclassify --------------------------------------------------------------------
@@ -524,5 +535,6 @@ def reclassify(
             redo=redo,
         )
         typer.echo(summary.describe())
+        _check_alerts(c)
 
     _run(ctx, action)

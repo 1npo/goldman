@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from goldman.app.alerts_cli import alerts_app
 from goldman.app.budget_cli import budget_app
 from goldman.app.classify_cli import categorize, reclassify, review, rules_app
 from goldman.app.config import Config, load_config, render_config
@@ -31,6 +32,7 @@ app.add_typer(link_app, name='link')
 app.add_typer(db_app, name='db')
 app.add_typer(rules_app, name='rules')
 app.add_typer(email_app, name='email')
+app.add_typer(alerts_app, name='alerts')
 app.command('report')(report)
 app.command('categorize')(categorize)
 app.command('review')(review)

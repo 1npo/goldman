@@ -8,8 +8,14 @@ from goldman.adapters.sqlite import open_database
 from goldman.adapters.token_store import TokenEntry, TokenStore
 from goldman.app import container
 from goldman.app.cli import app
-from goldman.core.errors import ItemLoginRequiredError, PlaidError, SecretError
+from goldman.core.errors import (
+    ItemLoginRequiredError,
+    NotifierError,
+    PlaidError,
+    SecretError,
+)
 from goldman.core.models import (
+    Budget,
     Category,
     Classification,
     ClassificationSource,
@@ -17,9 +23,12 @@ from goldman.core.models import (
     ItemStatus,
     TransactionId,
 )
+from goldman.core.money import Money
+from goldman.core.periods import PeriodKind
 from goldman.core.secrets import Secret
 from tests.builders import account_info, plaid_txn, sync_page
 from tests.fakes.clock import FixedClock
+from tests.fakes.notifier import FakeNotifier
 from tests.fakes.plaid import FakeItem, FakePlaidGateway, fake_access_token
 from tests.fakes.token_backend import fake_token_store
 from tests.helpers import CLEARED_ENV, plain
@@ -272,6 +281,98 @@ class TestSync:
         with database(env).unit_of_work() as uow:
             assert uow.items.get(ItemId('item-old')).status is ItemStatus.REMOVED
             assert uow.transactions.get(TransactionId('old-1')).removed_at == NOW
+
+
+@pytest.fixture
+def notifier(monkeypatch) -> FakeNotifier:
+    fake = FakeNotifier()
+    monkeypatch.setattr(container, 'build_notifier', lambda config, environ=None: fake)
+    return fake
+
+
+class TestSyncAlerts:
+    def test_large_charge_alerts_once(self, env, store, gateway, notifier):
+        link(store, 'item-1', TOKEN_1, 'First Platypus Bank')
+        gateway.script_pages(
+            TOKEN_1, [sync_page(added=(plaid_txn('big', spend='300.00'),))]
+        )
+        first = ok(env, 'sync')
+        gateway.script_pages(TOKEN_1, [sync_page()], start='cursor-1')
+
+        second = ok(env, 'sync')
+
+        assert first == (
+            'First Platypus Bank: +1 ~0 -0\nSent 1 alert:\n'
+            "  Large charge: $300.00 at Trader Joe's\n"
+        )
+        assert second == 'First Platypus Bank: +0 ~0 -0\n'
+        assert len(notifier.sent) == 1
+
+    def test_posted_version_of_an_alerted_pending_charge_is_quiet(
+        self, env, store, gateway, notifier
+    ):
+        link(store, 'item-1', TOKEN_1, 'First Platypus Bank')
+        pending = plaid_txn('p1', spend='300.00', pending=True)
+        gateway.script_pages(TOKEN_1, [sync_page(added=(pending,))])
+        ok(env, 'sync')
+        posted = plaid_txn('t1', spend='310.00', pending_transaction_id='p1')
+        gateway.script_pages(
+            TOKEN_1,
+            [sync_page(added=(posted,), removed=('p1',), next_cursor='cursor-2')],
+            start='cursor-1',
+        )
+
+        output = ok(env, 'sync')
+
+        assert output == 'First Platypus Bank: +1 ~0 -1\n'
+        assert len(notifier.sent) == 1
+
+    def test_budget_threshold_alerts_after_classification(
+        self, env, store, gateway, notifier
+    ):
+        with database(env).unit_of_work() as uow:
+            dining = uow.categories.add(Category('Dining'))
+            uow.budgets.add_version(
+                Budget(
+                    dining.category_id, PeriodKind.MONTH, Money(5000), date(2026, 1, 1)
+                )
+            )
+            uow.commit()
+        ok(env, 'rules', 'init')
+        link(store, 'item-1', TOKEN_1, 'First Platypus Bank')
+        coffee = plaid_txn(
+            'c1', spend='45.00', merchant_name='Blue Bottle', pfc_primary='FOOD_AND_DRINK'
+        )
+        gateway.script_pages(TOKEN_1, [sync_page(added=(coffee,))])
+
+        output = ok(env, 'sync')
+
+        assert output.endswith('Sent 1 alert:\n  Dining at 90% of $50 (2026-11)\n')
+
+    def test_send_failure_exits_1_but_keeps_the_data(self, env, store, gateway, notifier):
+        notifier.fail_with = NotifierError('bridge down')
+        link(store, 'item-1', TOKEN_1, 'First Platypus Bank')
+        gateway.script_pages(
+            TOKEN_1, [sync_page(added=(plaid_txn('big', spend='300.00'),))]
+        )
+
+        result = run(env, 'sync')
+
+        assert result.exit_code == 1
+        assert 'error: 1 alert not sent: bridge down' in result.stderr
+        with database(env).unit_of_work() as uow:
+            assert uow.transactions.get(TransactionId('big')) is not None
+
+    def test_unconfigured_email_warns_but_exits_0(self, env, store, gateway):
+        link(store, 'item-1', TOKEN_1, 'First Platypus Bank')
+        gateway.script_pages(
+            TOKEN_1, [sync_page(added=(plaid_txn('big', spend='300.00'),))]
+        )
+
+        result = run(env, 'sync')
+
+        assert result.exit_code == 0
+        assert 'warning: 1 alert not sent' in result.stderr
 
 
 class TestTransactions:

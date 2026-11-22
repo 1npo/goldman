@@ -132,12 +132,16 @@ class Classifier(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Notification:
-    """One message to the user. `key` is what the sent log dedupes on."""
+    """One message to the user. `key` is what the sent log dedupes on.
+
+    `covers` are further keys the message stands for: once it is sent they are
+    logged as sent too (an alert naming 100% also covers 50% and 80%)."""
 
     subject: str
     text: str
     html: str
     key: SentLogKey
+    covers: tuple[SentLogKey, ...] = ()
 
     @property
     def kind(self) -> str:

@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 
 from goldman.adapters import email as email_adapter
-from goldman.adapters.email import SmtpNotifier, render_report
+from goldman.adapters.email import SmtpNotifier, render_alert, render_report
 from goldman.app.config import EmailConfig
+from goldman.core.alerts import ChargeAlert, ThresholdAlert
 from goldman.core.errors import NotifierError
-from goldman.core.models import SentLogKey
+from goldman.core.models import Budget, Category, SentLogKey
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind, period_containing
 from goldman.core.ports import Notification
@@ -21,6 +22,7 @@ from goldman.core.reports import (
     TransactionLine,
 )
 from goldman.core.secrets import Secret
+from tests import builders
 
 CONFIG = EmailConfig(
     host='bridge.lan',
@@ -141,6 +143,91 @@ class TestRenderReport:
 
         assert '<b>Evil</b>' not in render_report(report).html
         assert '&lt;b&gt;Evil&lt;/b&gt;' in render_report(report).html
+
+
+NOV = period_containing(PeriodKind.MONTH, date(2026, 11, 20))
+GROCERIES = Category('Groceries', category_id=3)
+
+
+def _threshold_alert(**changes) -> ThresholdAlert:
+    base = ThresholdAlert(
+        GROCERIES,
+        Budget(3, PeriodKind.MONTH, Money(60000), date(2026, 1, 1)),
+        NOV,
+        Money(49200),
+        (0.5, 0.8),
+        builders.transaction('txn-9', spend='84.10', pending=True),
+    )
+    return replace(base, **changes)
+
+
+def _charge_alert(**changes) -> ChargeAlert:
+    base = ChargeAlert(
+        builders.transaction('txn-7', spend='312.40', merchant_name='Best Buy'),
+        'Plaid Checking',
+        None,
+        Money(25000),
+    )
+    return replace(base, **changes)
+
+
+class TestRenderAlert:
+    def test_threshold_text_matches_snapshot(self, snapshot):
+        assert render_alert(_threshold_alert()).text == snapshot
+
+    def test_threshold_html_matches_snapshot(self, snapshot):
+        assert render_alert(_threshold_alert()).html == snapshot
+
+    def test_charge_text_matches_snapshot(self, snapshot):
+        assert render_alert(_charge_alert()).text == snapshot
+
+    def test_threshold_subject_names_category_use_cap_and_period(self):
+        subject = render_alert(_threshold_alert()).subject
+
+        assert subject == 'Groceries at 82% of $600 (2026-11)'
+
+    def test_threshold_subject_keeps_cents_of_an_uneven_cap(self):
+        alert = _threshold_alert(
+            budget=Budget(3, PeriodKind.MONTH, Money(60050), date(2026, 1, 1))
+        )
+
+        assert 'of $600.50' in render_alert(alert).subject
+
+    def test_threshold_without_a_transaction_omits_the_latest_charge(self):
+        alert = _threshold_alert(transaction=None)
+
+        assert 'Latest charge' not in render_alert(alert).text
+
+    def test_threshold_keys_come_from_the_alert(self):
+        alert = _threshold_alert()
+
+        notification = render_alert(alert)
+
+        assert (notification.key, notification.covers) == (alert.key, alert.covers)
+
+    def test_charge_subject_names_amount_and_merchant(self):
+        subject = render_alert(_charge_alert()).subject
+
+        assert subject == 'Large charge: $312.40 at Best Buy'
+
+    def test_pending_charge_says_so(self):
+        alert = _charge_alert(
+            transaction=builders.transaction('txn-7', spend='312.40', pending=True)
+        )
+
+        assert render_alert(alert).subject.endswith('(pending)')
+
+    def test_charge_names_its_category(self):
+        alert = _charge_alert(category=GROCERIES)
+
+        assert 'Groceries' in render_alert(alert).text
+
+    def test_html_escapes_merchant(self):
+        alert = _charge_alert(
+            transaction=builders.transaction('t', spend='300', merchant_name='<i>x</i>')
+        )
+
+        assert '<i>x</i>' not in render_alert(alert).html
 
 
 class TestSmtpNotifier:

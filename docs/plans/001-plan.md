@@ -1199,7 +1199,20 @@ uv run goldman alerts list                     # budget_threshold Dining 0.8, 1.
 
 ### Phase 8 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on `feat/alerts`: `core/alerts.py` (`ThresholdAlert`, `ChargeAlert`, `crossed_thresholds`, `is_large_charge`, `recent_periods`, `evaluate_alerts`, `unsent`, `send_alerts`, `AlertRun`, `RECENT_DAYS`), `Notification.covers` and its handling in `send_once`/`force_send`, `adapters/email.render_alert` with `alert.txt.j2`/`alert.html.j2`, `app/alerts_cli.py` (`goldman alerts check [--dry-run]|list [--since]|test`, `check_alerts`, `AlertCheck`), alert checks after `sync`, `categorize`, `review`, and `reclassify`, `SMTP_PASSWORD` added to `goldman-sync.service`, and the docs (user guide Alerts and reference, README, developer guide Alerts). 1072 tests (3 `sandbox`, deselected); `core/alerts.py` 100% covered. `alerts list` shipped. **Cut to Phase 12:** per-category single-charge limits (no config shape for them yet; one global `alerts.single_charge_over`).
+
+Acceptance, run on a scratch copy of the user's `goldman-sandbox.db` (the real one was not touched, and no real email was sent): `alerts check --dry-run` listed 4 large charges; after `budget set Dining 50 --period month --now` it listed 5 (`Dining at 1033% of $50 (2026-11)` plus the 4). A run with a recording notifier in place of SMTP sent 5, a second run printed `No new alerts`, and `alerts list` showed the three Dining threshold rows and four charge rows. `goldman sync` itself wasn't run against Plaid sandbox; sync wiring is covered by `TestSyncAlerts`. Not done, left for the user: `goldman alerts test` through the real Bridge, and recopying `goldman-sync.service` to the server if the units are installed.
+
+Decisions and deviations (later phases rely on these):
+
+- **Evaluation is stateless and covers all budgets**, not just the categories a sync touched: `evaluate_alerts(db, today, thresholds=, single_charge_over=, week_start=)` returns everything that applies now and the sent log filters. So an alert that failed to send is found again by the next check with no retry bookkeeping, and a budget changed with `--now` alerts at once. The plan's `threshold_alerts(changed_categories, ...)` and `single_charge_alerts(transactions, ...)` signatures were not used.
+- **Recent only:** `RECENT_DAYS = 7`. Charges alert only when `period_date` is within 7 days of today; budgets are checked for every period (any kind) that overlaps that window, so the previous month is checked during a month's first week. This stops a new Item's two years of history from flooding the inbox.
+- **Two thresholds at once:** one email names the highest; the lower keys are logged as sent through `Notification.covers`. The rule that follows: once a threshold (or a higher one) was sent in a period, it never re-sends that period, even after a refund dips below it.
+- **Charge key is `('single_charge', None, None, None, lineage_id)`**, without the limit or category (the plan had both). With a single global limit, keying on it would re-alert recent charges whenever the config changed, and keying on category would re-alert on reclassification. Per-category limits (Phase 12) will need to revisit this.
+- **Which charges alert:** spend strictly over the limit, same currency, current, in a category that counts toward spend or not categorized yet (the Phase 6 note: unclassified charges alert). Sync checks alerts after classification, so rule-categorized transfers and card payments stay quiet. The sandbox's `AUTOMATIC PAYMENT - THANK` ($2,078.50) does alert, because no PFC rule covers it.
+- **Failure handling:** `send_alerts` stops at the first `NotifierError`. `check_alerts` returns `OK`, `NOT_CONFIGURED` (notifier couldn't be built: a warning), or `FAILED` (a send failed: an error). `sync` exits 1 only for `FAILED`, so a server without email doesn't fail every sync; `alerts check` exits 1 for both; `categorize`/`review`/`reclassify` only print.
+- **For Phase 10:** `listen` should call `check_alerts(config, db, clock, quiet=True)` after classifying, as `sync_cli.sync` does, and treat `AlertCheck.FAILED` as non-fatal for acking: the data is committed and the next check resends.
+
 
 ---
 
@@ -1426,7 +1439,7 @@ _Filled in by the session._
 
 ### Steps
 
-1. Collect the backlog: read every phase's Results and the "moved to Phase 12" items; `git log --oneline` since `v0.9.0`. List them in this phase's Results and **ask the user** which stretch goals to include and whether this phase should end at `1.0.0`.
+1. Collect the backlog: read every phase's Results and the "moved to Phase 12" items (so far: per-category single-charge limits, from Phase 8); `git log --oneline` since `v0.9.0`. List them in this phase's Results and **ask the user** which stretch goals to include and whether this phase should end at `1.0.0`.
 2. Moved work first, one `feat/` or `fix/` branch per item, each merged when green.
 3. Hardening (always): `goldman doctor` (checks config, secrets present and `0600`, token file readable, DB migrated and in WAL, Items' status, SMTP reachable, Pub/Sub permission), log review for any secret leakage (`journalctl --user -u 'goldman-*' | grep -E 'access-(sandbox|production)'` prints nothing), backup docs (`sqlite3 goldman.db ".backup ..."` on a timer, optional unit `goldman-backup.timer`), a DLQ check in the daily report.
 4. Stretch goals, each only if the user picks it:

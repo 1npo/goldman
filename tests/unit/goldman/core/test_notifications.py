@@ -4,7 +4,7 @@ import pytest
 
 from goldman.core.errors import NotifierError
 from goldman.core.models import SentLogKey, SentStatus
-from goldman.core.notifications import CLAIM_TTL, SendOutcome, send_once
+from goldman.core.notifications import CLAIM_TTL, SendOutcome, force_send, send_once
 from goldman.core.ports import Notification
 from tests.builders import T0
 from tests.fakes.clock import FixedClock
@@ -12,6 +12,8 @@ from tests.fakes.notifier import FakeNotifier
 from tests.fakes.repositories import InMemoryDatabase
 
 KEY = SentLogKey('report-daily', date(2026, 11, 21))
+LOWER = SentLogKey('budget_threshold', date(2026, 11, 1), 1, 0.5)
+OTHER = SentLogKey('budget_threshold', date(2026, 11, 1), 1, 0.8)
 
 
 @pytest.fixture
@@ -29,9 +31,9 @@ def notification() -> Notification:
     return Notification('Subject', 'text', '<p>html</p>', KEY)
 
 
-def _status(db: InMemoryDatabase):
+def _status(db: InMemoryDatabase, key: SentLogKey = KEY):
     with db.unit_of_work() as uow:
-        entry = uow.sent_log.get(KEY)
+        entry = uow.sent_log.get(key)
     return entry.status if entry else None
 
 
@@ -105,3 +107,55 @@ class TestSendOnce:
         outcome = send_once(db.unit_of_work, notifier, notification, clock)
 
         assert outcome is SendOutcome.SENT
+
+    def test_covered_keys_are_marked_sent(self, db, clock):
+        notifier = FakeNotifier()
+        notification = Notification('S', 't', 'h', KEY, covers=(LOWER, OTHER))
+
+        send_once(db.unit_of_work, notifier, notification, clock)
+
+        assert [_status(db, k) for k in (KEY, LOWER, OTHER)] == [SentStatus.SENT] * 3
+
+    def test_covered_key_already_sent_keeps_its_sent_time(self, db, clock):
+        with db.unit_of_work() as uow:
+            uow.sent_log.claim(LOWER, clock.now())
+            uow.sent_log.mark_sent(LOWER, clock.now())
+            uow.commit()
+        sent_at = clock.now()
+        clock.advance(timedelta(hours=1))
+        notification = Notification('S', 't', 'h', KEY, covers=(LOWER,))
+
+        send_once(db.unit_of_work, FakeNotifier(), notification, clock)
+
+        with db.unit_of_work() as uow:
+            assert uow.sent_log.get(LOWER).sent_at == sent_at
+
+    def test_failed_send_leaves_covered_keys_unlogged(self, db, clock):
+        notification = Notification('S', 't', 'h', KEY, covers=(LOWER,))
+        notifier = FakeNotifier(fail_with=NotifierError('down'))
+
+        with pytest.raises(NotifierError):
+            send_once(db.unit_of_work, notifier, notification, clock)
+
+        assert _status(db, LOWER) is None
+
+
+class TestForceSend:
+    def test_sends_even_when_already_sent(self, db, clock, notification):
+        notifier = FakeNotifier()
+        send_once(db.unit_of_work, notifier, notification, clock)
+
+        force_send(db.unit_of_work, notifier, notification, clock)
+
+        assert len(notifier.sent) == 2
+        assert _status(db) is SentStatus.SENT
+
+    def test_marks_a_claimed_key_and_its_covers_sent(self, db, clock):
+        with db.unit_of_work() as uow:
+            uow.sent_log.claim(KEY, clock.now())
+            uow.commit()
+        notification = Notification('S', 't', 'h', KEY, covers=(LOWER,))
+
+        force_send(db.unit_of_work, FakeNotifier(), notification, clock)
+
+        assert [_status(db, k) for k in (KEY, LOWER)] == [SentStatus.SENT] * 2

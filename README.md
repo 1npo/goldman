@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, and emailed reports work; alerts are not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work; real-time webhooks are not written yet.
 
 ## Usage
 
@@ -50,6 +50,14 @@ goldman budget set Groceries 600 --period month --now
 goldman budget status
 # CATEGORY       CAP  SPENT  REMAINING  USED
 # Groceries  $600.00  $0.00    $600.00    0%
+```
+
+Get an email when a budget passes 50%, 80%, or 100%, or a single charge is over $250. `goldman sync` sends them; to check by hand:
+
+```sh
+goldman alerts check
+# Sent 1 alert:
+#   Dining at 1033% of $50 (2026-11)
 ```
 
 See the [user guide](docs/user-guide.md) for setup and everything that works today.
