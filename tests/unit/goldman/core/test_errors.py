@@ -4,11 +4,14 @@ from goldman.core.errors import (
     ClassificationError,
     ConfigError,
     CurrencyMismatchError,
+    DuplicateError,
     GoldmanError,
     InvalidAmountError,
     ItemLoginRequiredError,
+    NotFoundError,
     NotifierError,
     PlaidError,
+    RepositoryError,
     SecretError,
     TokenStoreError,
 )
@@ -27,6 +30,9 @@ class TestGoldmanError:
             ItemLoginRequiredError,
             ClassificationError,
             NotifierError,
+            RepositoryError,
+            NotFoundError,
+            DuplicateError,
         ],
         ids=lambda cls: cls.__name__,
     )
@@ -35,6 +41,10 @@ class TestGoldmanError:
 
     def test_invalid_amount_is_also_a_value_error(self):
         assert issubclass(InvalidAmountError, ValueError)
+
+    def test_not_found_is_a_repository_error_and_lookup_error(self):
+        assert issubclass(NotFoundError, RepositoryError)
+        assert issubclass(NotFoundError, LookupError)
 
 
 class TestPlaidError:

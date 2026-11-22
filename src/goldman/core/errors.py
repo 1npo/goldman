@@ -55,3 +55,15 @@ class ClassificationError(GoldmanError):
 
 class NotifierError(GoldmanError):
     """A notification (email) could not be sent."""
+
+
+class RepositoryError(GoldmanError):
+    """The database refused or failed an operation."""
+
+
+class NotFoundError(RepositoryError, LookupError):
+    """A record, or a record it refers to, does not exist."""
+
+
+class DuplicateError(RepositoryError):
+    """A record with the same unique key (such as a category name) already exists."""

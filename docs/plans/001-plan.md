@@ -783,7 +783,7 @@ Must ship: unit of work, all repositories needed by Phases 4–5 (items, account
 ```sh
 uv run pytest -q tests/integration/conformance      # N passed (each test runs for memory and sqlite)
 GOLDMAN_DATABASE=/tmp/g.db uv run goldman db migrate   # Migrated /tmp/g.db to version 2
-sqlite3 /tmp/g.db 'PRAGMA journal_mode; PRAGMA user_version; .tables'
+sqlite3 /tmp/g.db 'PRAGMA journal_mode' 'PRAGMA user_version' '.tables'
 # wal
 # 2
 # accounts budgets categories classifications items rules sent_log sync_cursors transactions ...
@@ -799,7 +799,25 @@ sqlite3 /tmp/g.db 'PRAGMA journal_mode; PRAGMA user_version; .tables'
 
 ### Phase 3 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on `feat/repositories`: `core/models.py`, `core/repositories.py` (protocols with docstring contracts), `tests/fakes/repositories.py` (`InMemoryDatabase`), `adapters/sqlite/` (`connection.py`, `mappers.py`, `repositories.py`, `analytics.py`, `migrations/001_initial.sql`, `002_views.sql`), `goldman db migrate|path|shell` (`app/db_cli.py`), the conformance suite (`tests/integration/conformance/`, 89 tests × 2 backends), and the docs (user guide "Querying your data" and `db` reference; developer guide "Database" and recipes). 683 tests; `core/` and `adapters/sqlite/` 99% covered, overall 98%. Nothing was cut: all repositories, including classifications and rules, and all four views shipped. No work moved to later phases. Six hand mutations of the SQLite code (`<=`→`<` in the budget rule, dropping `is_current`/`removed_at` filters from `v_transactions`, not keeping `first_seen_at`, a claim that overwrites) each failed the suite.
+
+Decisions and refinements (later phases rely on these):
+
+- **`Database` protocol** (`unit_of_work()`, `analytics()`) is what callers hold; `UnitOfWorkFactory` is `db.unit_of_work`. `container.build_database(config)` opens and migrates the SQLite file.
+- **Unit of work:** `commit()` ends it; any use afterwards raises `RepositoryError`. Multi-step protocols (Phase 7 `send_once`) use one unit of work per step. Every `SqliteUnitOfWork` opens its own connection and runs `BEGIN IMMEDIATE`; the in-memory one takes a lock (5 s timeout). Analytics reads committed data on separate short connections.
+- **Ids:** domain objects carry `category_id`/`budget_id`/`rule_id`/`classification_id = None` until `add`/`add_version` returns the stored copy. Plaid ids are `ItemId`/`AccountId`/`TransactionId` newtypes.
+- **Errors:** new `RepositoryError`, `NotFoundError` (also a `LookupError`) for missing parent or target records, and `DuplicateError` for unique keys. SQLite `IntegrityError`s are translated in `translate_errors`.
+- **Repository shapes that differ from the plan sketch:** `CategoryRepository.update(category)` replaces `rename`/`archive` (Phase 4 builds those on it; names are unique ignoring ASCII case). `ItemRepository.set_status(item_id, status, error_code, at)`. `AccountRepository.retire(item_id, at) -> int` (for Phase 5's `replaces`). `TransactionRepository.list(TransactionFilter(since, until, account_id, include_removed, limit))` filters on `period_date`, newest first. `SentLogRepository` adds `reclaim(key, at, stale_before)` for Phase 7's stale-claim retry, plus `get` and `list(since)`.
+- **Budget rule:** `BudgetRepository.in_effect(category_id, period)` returns the latest version with `effective_from <= period.start` (later `budget_id` wins a tie), of **any** period kind, or None if the latest one ended the budget. One budget per category at a time. `budget_status(period)` shows only versions whose kind is `period.kind`. Phase 4's `budget end CATEGORY` therefore needs no `--period`. Phase 7's quarterly roll-up reads monthly versions per month.
+- **Analytics rules:** removed transactions are excluded; the category is the current classification's; spend = `-amount`; `counts_toward_spend = 0` categories are excluded; unclassified transactions count under `category_id = None`, name `UNCLASSIFIED` (`'Unclassified'`). Archived categories still show in `spend_by_category` but not in `budget_status`. Aggregates assume one currency (USD).
+- **Schema additions beyond the data-model table:** `currency` columns on `budgets` and `rules` (so caps and rule bounds round-trip as `Money`); all tables `STRICT`; `classifications_one_current` partial unique index. `sent_log` key columns are `TEXT NOT NULL DEFAULT ''`, with thresholds stored as `repr(float)`. `SentLogKey` turns `subject_id=''` into `None` and int thresholds into floats.
+- **Timestamps** are stored as UTC ISO text with microseconds and come back in UTC; naive datetimes raise `ValueError` in the models and the mappers.
+- **Views:** `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (the host's current local month, monthly budgets only), `v_review_queue`. There is no `v_spend_by_category_period`: `SqliteAnalytics` runs parameterized queries instead.
+- **SQLite connections** use `autocommit=True` (not `isolation_level=None`), so `executescript` doesn't commit the migration's `BEGIN IMMEDIATE`. Migrations re-read `user_version` under the lock, so concurrent `migrate` calls are safe. A database newer than the code raises `RepositoryError`.
+- **For Phase 5:** `v_transactions` doesn't yet exclude retired accounts' transactions after the replacement Item's first transaction; add that with a migration if Phase 5 implements replacement retirement.
+- **For Phase 6:** `classifications` has no column for the classifier's suggestion on queued (`category_id = NULL`) rows; add `suggested_category_id` in migration `003` (update `v_review_queue` too).
+- **Docs:** the DuckDB example in the user guide follows DuckDB's documented `sqlite` extension syntax but was not run: DuckDB's Python wheel dies with an illegal instruction (exit 132) on this machine. The `sqlite3 -readonly` and Datasette examples were run. The acceptance criterion's `sqlite3` line was changed to pass each command as its own argument, because sqlite3 3.46 rejects `.tables` inside an SQL string.
+- Stale editable-install metadata made `uv run goldman --version` print 0.1.0 after the 0.2.0 bump; `uv sync --reinstall-package goldman` fixes it (in the developer guide's Gotchas).
 
 ---
 

@@ -2,8 +2,10 @@
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from goldman.adapters.sqlite import SqliteDatabase, open_and_migrate, open_database
 from goldman.adapters.token_store import PassBackend, TokenStore, default_lock_path
 from goldman.app.config import Config, resolve_secret
 from goldman.core.clock import SystemClock
@@ -42,3 +44,14 @@ def build_plaid_gateway(
 
 def build_clock(config: Config) -> SystemClock:
     return SystemClock(config.zone)
+
+
+def build_database(config: Config) -> SqliteDatabase:
+    """The configured database, created and migrated if needed."""
+    return open_database(config.database)
+
+
+def migrate_database(path: Path) -> tuple[int, int]:
+    """Create and migrate the database at `path`; returns `(before, after)` versions."""
+    _, versions = open_and_migrate(path)
+    return versions
