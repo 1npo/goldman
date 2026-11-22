@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, and categorizing transactions work; reports and alerts are not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, and emailed reports work; alerts are not written yet.
 
 ## Usage
 

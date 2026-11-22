@@ -14,6 +14,7 @@ from goldman.app.config import Config, load_config, render_config
 from goldman.app.db_cli import db_app
 from goldman.app.link.cli import link_app
 from goldman.app.logging import configure_logging
+from goldman.app.report_cli import email_app, report
 from goldman.app.sync_cli import sync, transactions
 from goldman.core.errors import GoldmanError
 
@@ -29,6 +30,8 @@ app.add_typer(budget_app, name='budget')
 app.add_typer(link_app, name='link')
 app.add_typer(db_app, name='db')
 app.add_typer(rules_app, name='rules')
+app.add_typer(email_app, name='email')
+app.command('report')(report)
 app.command('categorize')(categorize)
 app.command('review')(review)
 app.command('reclassify')(reclassify)

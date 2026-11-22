@@ -34,6 +34,11 @@
   - [Correct a category](#correct-a-category)
   - [Run the pipeline again](#run-the-pipeline-again)
   - [What is sent to Jev](#what-is-sent-to-jev)
+- [Reports](#reports)
+  - [What a report contains](#what-a-report-contains)
+  - [Preview a report](#preview-a-report)
+  - [Send a report](#send-a-report)
+  - [Email setup](#email-setup)
 - [Querying your data](#querying-your-data)
   - [The database](#the-database)
   - [Views](#views)
@@ -69,6 +74,8 @@
   - [`goldman budget list`](#goldman-budget-list)
   - [`goldman budget history`](#goldman-budget-history)
   - [`goldman budget status`](#goldman-budget-status)
+  - [`goldman report`](#goldman-report)
+  - [`goldman email test`](#goldman-email-test)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
@@ -87,7 +94,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports and alerts are not written yet. Several config keys below are read now but only take effect once those features exist.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); alerts are not written yet. Several config keys below are read now but only take effect once those features exist.
 
 ## Installation
 
@@ -499,6 +506,76 @@ goldman reclassify
 ### What is sent to Jev
 
 Only for transactions no rule matched, and only when `TYPESAFE_API_KEY` is set. goldman sends the category names (and descriptions, when a category has one) and, for the transaction: merchant name, name as the bank shows it, whether it is spending or income, the amount in whole dollars, Plaid's category, and the account type (such as `depository / checking`). It sends no ids, dates, account names, or account numbers.
+
+## Reports
+
+A report is an email summarizing the period that just ended: yesterday, last week, last month, last quarter, or last year. goldman sends each report once, however often you run the command.
+
+### What a report contains
+
+| Section | What it shows |
+|---|---|
+| Totals | Money in, spent, and the change in spending from the period before. |
+| Spending by category | Each category's spend, and for categories with a monthly budget the cap, what is left, and the share used. |
+| Top merchants | The five merchants you spent most at. |
+| Largest transactions | The five biggest purchases. |
+| Review queue | How many transactions still wait for a category (`goldman review`). |
+| Needs attention | Linked Items that need a new login. |
+
+Transfers, card payments, and other categories that don't count toward spend are left out of every total. Money in counts deposits and refunds, plus anything categorized as Income.
+
+Budgets are monthly. A monthly report shows that month's budgets. A quarterly or annual report adds up the monthly caps and spend over its months. A daily or weekly report shows the budget status for the month so far and says so. Categories with a budget show even when nothing was spent.
+
+Each report arrives as HTML with a plain-text alternative. This is the text part of a monthly report:
+
+```text
+Monthly report
+2026-10: 2026-10-01 to 2026-10-31
+
+Money in:    $5,000.00
+Spent:       $1,200.00
+Vs previous: +$200.00
+
+Spending by category
+Groceries                    $600.00  of $800.00 (75%), $200.00 left
+Dining & drinks              $250.00
+
+Top merchants
+Trader Joe's                 $400.00  (8)
+```
+
+### Preview a report
+
+`--dry-run` builds the report and writes the HTML without sending anything or touching the record of what was sent:
+
+```sh
+goldman report monthly --dry-run --out /tmp/m.html
+xdg-open /tmp/m.html
+```
+
+Without `--out` the HTML goes to standard output. `--period-of DATE` picks the period that contains a date, so `goldman report monthly --dry-run --period-of 2026-10-15` previews October.
+
+### Send a report
+
+```sh
+goldman report daily
+# Sent daily report for 2026-11-21
+goldman report daily
+# Daily report for 2026-11-21 already sent; skipping
+```
+
+goldman records each report it sends, keyed by kind and period, so a timer that fires twice, or a rerun after a restart, sends nothing new. If sending fails (Bridge is down), nothing is recorded as sent, the command exits 1, and the next run tries again. A run that crashed between sending and recording is retried after 30 minutes, so in that rare case you may get the same report twice. `--force` sends again even if the report was sent (it asks first on a terminal). To send reports on a schedule, see [Running on a server](#running-on-a-server).
+
+### Email setup
+
+Reports go out through Proton Bridge's SMTP server. Fill in the `[email]` section of config.toml (see [Config keys](#config-keys)) and set `SMTP_PASSWORD` to the Bridge password (not your Proton password; Bridge shows it under your account's settings).
+
+Bridge serves STARTTLS with a self-signed certificate. In the Bridge app, open Settings, then Advanced, then Export TLS certificates, copy `cert.pem` to the machine that runs goldman, and set `email.ca_file` to it. Then check the setup:
+
+```sh
+goldman email test
+# Sent a test email to you@proton.me
+```
 
 ## Querying your data
 
@@ -938,6 +1015,31 @@ goldman budget status [--period week|month|quarter|year] [--date YYYY-MM-DD] [--
 ```
 
 Cap, spent, remaining, and share used for each budget of that period kind. With `--json`: `category`, `cap_cents`, `spent_cents`, `remaining_cents`, and `fraction`.
+
+### `goldman report`
+
+```sh
+goldman report KIND [--period-of DATE] [--dry-run [--out FILE]] [--force]
+```
+
+Emails the `daily`, `weekly`, `monthly`, `quarterly`, or `annual` report for the period that just ended (a week starts on `week_start`), once per period. Prints `Sent daily report for 2026-11-21`, or `Daily report for 2026-11-21 already sent; skipping`. See [Reports](#reports).
+
+| Option | Description |
+|---|---|
+| `--period-of DATE` | Report the period that contains `DATE` (`YYYY-MM-DD`) instead. |
+| `--dry-run` | Write the HTML to standard output instead of sending. Sends nothing and records nothing. |
+| `--out FILE` | With `--dry-run`, write the HTML to `FILE`. |
+| `--force` | Send even if already sent, and record it. Asks first on a terminal. Can't be combined with `--dry-run`. |
+
+Exits 1 for an unknown kind, a bad date, an unset `SMTP_PASSWORD`, an incomplete `[email]` section, or a send failure.
+
+### `goldman email test`
+
+```sh
+goldman email test
+```
+
+Sends a one-line message to the `email.to` addresses and prints `Sent a test email to ...`. Exits 1 if email isn't configured or sending fails.
 
 ### `goldman db migrate`
 

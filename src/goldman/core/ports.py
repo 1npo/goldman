@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-from goldman.core.models import Account, Category, Transaction
+from goldman.core.models import Account, Category, SentLogKey, Transaction
 from goldman.core.money import Money
 from goldman.core.secrets import Secret
 
@@ -127,4 +127,24 @@ class Classifier(Protocol):
     ) -> ClassifierResult:
         """Raises `ClassificationError` when no usable answer comes back. The answer's
         `category_id` is one of `categories`."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Notification:
+    """One message to the user. `key` is what the sent log dedupes on."""
+
+    subject: str
+    text: str
+    html: str
+    key: SentLogKey
+
+    @property
+    def kind(self) -> str:
+        return self.key.kind
+
+
+class Notifier(Protocol):  # implemented by adapters/email.py and tests/fakes
+    def send(self, notification: Notification) -> None:
+        """Deliver `notification`. Raises `NotifierError` when it can't be sent."""
         ...

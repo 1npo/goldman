@@ -1,0 +1,104 @@
+# serializer version: 1
+# name: TestRenderReport.test_daily_text_matches_snapshot
+  '''
+  Daily report
+  Tuesday, October 20, 2026
+  
+  Money in:    $5,000.00
+  Spent:       $1,200.00
+  Vs previous: +$200.00
+  
+  Spending by category
+  No spending in this period.
+  
+  Budgets are month to date (2026-10).
+  
+  '''
+# ---
+# name: TestRenderReport.test_html_matches_snapshot
+  '''
+  <!doctype html>
+  <html lang="en">
+  <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goldman monthly report: 2026-10</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;">
+  <tr><td align="center" style="padding:16px;">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;">
+  <tr><td style="padding:24px;font-size:15px;line-height:1.5;">
+  <h1 style="margin:0 0 4px;font-size:22px;">Monthly report</h1>
+  <p style="margin:0 0 20px;color:#52525b;">2026-10: 2026-10-01 to 2026-10-31</p>
+  
+  <p style="margin:0 0 16px;padding:10px 12px;background:#fef3c7;border-radius:6px;">
+  <strong>Needs attention:</strong> Bank Two: login_required
+  </p>
+  
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
+  <tr>
+  <td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">Money in</div><div style="font-size:20px;">$5,000.00</div></td>
+  <td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">Spent</div><div style="font-size:20px;">$1,200.00</div></td>
+  <td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">vs previous</div><div style="font-size:20px;">+$200.00</div></td>
+  </tr>
+  </table>
+  
+  <h2 style="margin:0 0 6px;font-size:17px;">Spending by category</h2>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+  <tr><th align="left" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">Category</th><th align="right" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">Spent</th><th align="right" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">Budget</th><th align="right" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">Left</th><th align="right" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">Used</th></tr>
+  <tr>
+  <td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">Groceries</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$600.00</td>
+  <td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$800.00</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$200.00</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">75%</td>
+  </tr>
+  <tr>
+  <td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">Dining &amp; drinks</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$250.00</td>
+  <td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;"></td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;"></td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;"></td>
+  </tr>
+  </table>
+  
+  <h2 style="margin:0 0 6px;font-size:17px;">Top merchants</h2>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+  <tr><td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">Trader Joe&#39;s</td><td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">8 purchases</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$400.00</td></tr>
+  </table>
+  
+  <h2 style="margin:0 0 6px;font-size:17px;">Largest transactions</h2>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+  <tr><td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">2026-10-03</td><td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">Trader Joe&#39;s</td><td align="left" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">Groceries</td><td align="right" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">$150.00</td></tr>
+  </table>
+  
+  <p style="margin:0;color:#52525b;">2 transactions waiting for a category. Run <code>goldman review</code>.</p>
+  </td></tr>
+  </table>
+  </td></tr>
+  </table>
+  </body>
+  </html>
+  
+  '''
+# ---
+# name: TestRenderReport.test_text_matches_snapshot
+  '''
+  Monthly report
+  2026-10: 2026-10-01 to 2026-10-31
+  
+  NEEDS ATTENTION: Bank Two: login_required
+  
+  Money in:    $5,000.00
+  Spent:       $1,200.00
+  Vs previous: +$200.00
+  
+  Spending by category
+  Groceries                    $600.00  of $800.00 (75%), $200.00 left
+  Dining & drinks              $250.00
+  
+  Top merchants
+  Trader Joe's                 $400.00  (8)
+  
+  Largest transactions
+  2026-10-03  Trader Joe's                 $150.00  Groceries
+  
+  2 transactions waiting for a category. Run: goldman review
+  
+  '''
+# ---
