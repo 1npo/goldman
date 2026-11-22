@@ -84,7 +84,6 @@ class TestLink:
         assert result.exit_code == 1
         assert 'plaid-client-id is not set' in result.stderr
         assert 'PLAID_CLIENT_ID' in result.stderr
-        assert 'secrets.plaid_client_id_command' in result.stderr
 
     def test_missing_secret_exits_1(self, env, monkeypatch):
         def no_secret(config, environ):

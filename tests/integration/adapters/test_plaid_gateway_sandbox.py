@@ -1,7 +1,6 @@
 """Calls the real Plaid sandbox. Opt-in: `uv run pytest -m sandbox`.
 
-Credentials come from goldman's normal secret lookup: `PLAID_CLIENT_ID` and
-`PLAID_SECRET`, or their `*_COMMAND` variables or `[secrets]` commands.
+Credentials come from the environment variables `PLAID_CLIENT_ID` and `PLAID_SECRET`.
 """
 
 import os
@@ -9,7 +8,7 @@ import os
 import pytest
 
 from goldman.adapters.plaid_gateway import PlaidSdkGateway, build_plaid_api
-from goldman.app.config import load_config, locate_secret, resolve_secret
+from goldman.app.config import load_config, resolve_secret, secret_is_set
 
 pytestmark = [pytest.mark.sandbox, pytest.mark.enable_socket]
 
@@ -18,9 +17,9 @@ pytestmark = [pytest.mark.sandbox, pytest.mark.enable_socket]
 def gateway() -> PlaidSdkGateway:
     config = load_config(None, os.environ)
     names = ('plaid-client-id', 'plaid-secret')
-    if any(locate_secret(name, config, os.environ) is None for name in names):
+    if not all(secret_is_set(name, os.environ) for name in names):
         pytest.skip('Plaid sandbox credentials are not configured')
-    client_id, secret = (resolve_secret(name, config, os.environ) for name in names)
+    client_id, secret = (resolve_secret(name, os.environ) for name in names)
     return PlaidSdkGateway(
         build_plaid_api('sandbox', client_id, secret),
         environment='sandbox',
