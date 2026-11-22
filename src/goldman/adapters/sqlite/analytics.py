@@ -40,7 +40,7 @@ WITH
     )
 SELECT e.budget_id, e.category_id, e.period_kind, e.cap_cents, e.currency,
        e.effective_from, e.thresholds_json,
-       c.name, c.counts_toward_spend, c.archived_at,
+       c.name, c.counts_toward_spend, c.archived_at, c.description,
        coalesce(s.cents, 0) AS spent_cents
 FROM in_effect AS e
 JOIN categories AS c ON c.category_id = e.category_id

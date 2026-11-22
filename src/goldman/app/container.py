@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING
 
 from goldman.adapters.sqlite import SqliteDatabase, open_and_migrate
 from goldman.adapters.token_store import PassBackend, TokenStore, default_lock_path
-from goldman.app.config import Config, resolve_secret
+from goldman.app.config import Config, resolve_secret, secret_is_set
 from goldman.core.clock import SystemClock
 
 if TYPE_CHECKING:
+    from goldman.adapters.jev import JevClassifier
     from goldman.adapters.plaid_gateway import PlaidSdkGateway
 
 
@@ -40,6 +41,17 @@ def build_plaid_gateway(
         webhook_url=plaid.webhook_url,
         redirect_uri=plaid.redirect_uri,
     )
+
+
+def build_classifier(
+    config: Config, environ: Mapping[str, str] = os.environ
+) -> 'JevClassifier | None':
+    """Jev, or None when `TYPESAFE_API_KEY` is unset (rules still run, the rest queue)."""
+    if not secret_is_set('typesafe-api-key', environ):
+        return None
+    from goldman.adapters.jev import JevClassifier  # slow
+
+    return JevClassifier(resolve_secret('typesafe-api-key', environ))
 
 
 def build_clock(config: Config) -> SystemClock:

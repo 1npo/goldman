@@ -27,6 +27,13 @@
   - [Set and change a budget](#set-and-change-a-budget)
   - [See where you stand](#see-where-you-stand)
   - [End a budget or archive a category](#end-a-budget-or-archive-a-category)
+- [Categorizing transactions](#categorizing-transactions)
+  - [How a category is chosen](#how-a-category-is-chosen)
+  - [Rules](#rules)
+  - [Review what is left](#review-what-is-left)
+  - [Correct a category](#correct-a-category)
+  - [Run the pipeline again](#run-the-pipeline-again)
+  - [What is sent to Jev](#what-is-sent-to-jev)
 - [Querying your data](#querying-your-data)
   - [The database](#the-database)
   - [Views](#views)
@@ -50,6 +57,10 @@
   - [`goldman link reset-login`](#goldman-link-reset-login)
   - [`goldman sync`](#goldman-sync)
   - [`goldman transactions`](#goldman-transactions)
+  - [`goldman rules`](#goldman-rules)
+  - [`goldman categorize`](#goldman-categorize)
+  - [`goldman review`](#goldman-review)
+  - [`goldman reclassify`](#goldman-reclassify)
   - [`goldman budget init`](#goldman-budget-init)
   - [`goldman budget categories`](#goldman-budget-categories)
   - [`goldman budget category`](#goldman-budget-category)
@@ -76,7 +87,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). Transactions are not sorted into categories yet, so budgets still show $0.00 spent; reports and alerts are not written yet either. Several config keys below are read now but only take effect once those features exist.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports and alerts are not written yet. Several config keys below are read now but only take effect once those features exist.
 
 ## Installation
 
@@ -269,7 +280,7 @@ goldman sync
 # First Platypus Bank: +0 ~0 -0
 ```
 
-Each line is one Item: `+` new transactions, `~` changed ones, `-` removed ones. The first sync of an Item downloads all the history the bank provides (up to `plaid.days_requested` days; many banks give about 90 days at first). Use `--item ITEM_ID` (from `goldman link list`) to sync one Item.
+Each Item line: `+` new transactions, `~` changed ones, `-` removed ones. The first sync of an Item downloads all the history the bank provides (up to `plaid.days_requested` days; many banks give about 90 days at first). Use `--item ITEM_ID` (from `goldman link list`) to sync one Item.
 
 ### See your transactions
 
@@ -395,9 +406,103 @@ goldman budget category archive Pets
 
 `end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget categories` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first.
 
+## Categorizing transactions
+
+Every new transaction gets a category so budgets and reports have something to add up. `goldman sync` does this right after it downloads, and prints one more line:
+
+```sh
+goldman sync
+# First Platypus Bank: +48 ~0 -0
+# Classified 48: 40 rule, 5 jev, 3 queued for review
+```
+
+You need the default categories first (`goldman budget init`) and, for rules from Plaid's own categories, `goldman rules init`.
+
+### How a category is chosen
+
+For each transaction, in order:
+
+1. **Your choice.** A category you set by hand is never changed.
+2. **A rule.** The first enabled rule that matches wins. Rules are tried by priority, lowest number first.
+3. **Jev.** If no rule matches and `TYPESAFE_API_KEY` is set, Jev (TypeSafe's classifier) picks a category. goldman keeps the answer when Jev's confidence is at least `classification.min_confidence` (default 0.7).
+4. **The review queue.** Anything else, such as a low-confidence answer or a Jev error, waits for you with no category. Jev's best guess is saved as a suggestion.
+
+Without `TYPESAFE_API_KEY`, only rules run. Transactions no rule matches stay uncategorized, show up in the review queue, and are counted as left for lack of a classifier when something else was classified in the same run.
+
+A posted transaction keeps the category of the pending one it replaces, so you categorize a purchase once.
+
+### Rules
+
+A rule says: when this field matches this text, use this category.
+
+```sh
+goldman rules init
+# Created 14 rules from Plaid categories
+goldman rules add merchant "Blue Bottle" Dining --kind contains
+# Added rule 15: merchant contains 'Blue Bottle' -> Dining
+goldman rules test "Blue Bottle Coffee"
+# Rule 15 matches: merchant contains 'Blue Bottle' -> Dining
+goldman rules list
+# ID  PRIORITY  FIELD      MATCH     PATTERN                            SPEND  CATEGORY              ON
+# 15       100  merchant   contains  Blue Bottle                               Dining                yes
+# ...
+```
+
+- **Fields:** `merchant` (Plaid's merchant name, or the transaction name when there is none), `name` (the name as the bank shows it), `plaid_pfc` (Plaid's own category, primary or detailed, such as `FOOD_AND_DRINK`), and `account` (the account's name).
+- **Match kinds:** `exact`, `contains`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile.
+- **Spend limits:** `--min` and `--max` keep a rule to purchases of at least or at most an amount (inclusive).
+- **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
+- `goldman rules disable ID` stops using a rule; classifications it already made stay.
+
+`rules init` only creates rules for categories that exist, skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; Jev or you decide.
+
+### Review what is left
+
+```sh
+goldman review --list
+# DATE        ACCOUNT          AMOUNT  DESCRIPTION    SUGGESTION  ID
+# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
+```
+
+On a terminal, `goldman review` walks the queue, oldest first. It lists your categories by number, shows each transaction and Jev's suggestion, and asks:
+
+| Answer | Does |
+|---|---|
+| Enter | Accept the suggestion (when there is one). |
+| A number | Use that category, then offer to make a rule. |
+| `s` | Skip it for now. |
+| `q` | Stop. |
+
+After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's" -> Groceries [y/N/e(dit)]`. `y` saves the rule and applies it to the rest of the queue; `e` lets you change the pattern and match kind first. When input isn't a terminal, `review` prints the list instead; `--interactive` walks the queue anyway (for scripts), and `--list` always prints it.
+
+### Correct a category
+
+```sh
+goldman categorize txn-2 Shopping --rule
+# txn-2 -> Shopping
+# Added rule 16: merchant 'Acme Hardware' -> Shopping
+```
+
+The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected category is never replaced by rules or Jev. `--rule` also adds a rule for that merchant.
+
+### Run the pipeline again
+
+After you add rules, apply them to what is already stored:
+
+```sh
+goldman reclassify
+# Classified 3: 3 rule, 0 jev, 0 queued for review
+```
+
+`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions.
+
+### What is sent to Jev
+
+Only for transactions no rule matched, and only when `TYPESAFE_API_KEY` is set. goldman sends the category names (and descriptions, when a category has one) and, for the transaction: merchant name, name as the bank shows it, whether it is spending or income, the amount in whole dollars, Plaid's category, and the account type (such as `depository / checking`). It sends no ids, dates, account names, or account numbers.
+
 ## Querying your data
 
-goldman keeps everything except secrets in one SQLite file. You can read it with any SQLite tool. Until `goldman sync` exists, the tables are empty.
+goldman keeps everything except secrets in one SQLite file. You can read it with any SQLite tool.
 
 ### The database
 
@@ -436,7 +541,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 | `v_transactions` | Transaction, not removed | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at` |
 | `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`Unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as Transfers. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
-| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
+| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_category_id`, `suggested_category_name` (the classifier's guess when it was not confident enough) |
 
 Views have no order; add `ORDER BY`.
 
@@ -720,7 +825,7 @@ Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login*
 goldman sync [--item ITEM_ID] [--refresh]
 ```
 
-Downloads new, changed, and removed transactions for every Item of the configured Plaid environment and prints `<institution>: +added ~changed -removed` per Item. See [Syncing transactions](#syncing-transactions).
+Downloads new, changed, and removed transactions for every Item of the configured Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Classified N: ...` when it did (see [Categorizing transactions](#categorizing-transactions)). See [Syncing transactions](#syncing-transactions).
 
 | Option | Description |
 |---|---|
@@ -736,6 +841,43 @@ goldman transactions [--since YYYY-MM-DD] [--account NAME] [--limit N]
 ```
 
 Lists stored transactions, newest first: date, account, amount (purchases negative), merchant or description, category, and whether it is still pending. `--limit` defaults to 20. `--account` takes an account name (any case) or account id, and exits 1 if none matches. Prints `No transactions` when there are none.
+
+### `goldman rules`
+
+```sh
+goldman rules init
+goldman rules list [--all]
+goldman rules add FIELD PATTERN CATEGORY [--kind exact|contains|regex] [--priority N] [--min AMOUNT] [--max AMOUNT]
+goldman rules disable ID
+goldman rules enable ID
+goldman rules test TEXT
+```
+
+Manage classification rules; see [Rules](#rules). `init` creates a rule per Plaid category that maps to an existing default category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
+
+### `goldman categorize`
+
+```sh
+goldman categorize TRANSACTION_ID CATEGORY [--rule]
+```
+
+Sets the transaction's category by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). Exits 1 for an unknown transaction, or a category that is unknown or archived.
+
+### `goldman review`
+
+```sh
+goldman review [--interactive | --list]
+```
+
+Walks the transactions that have no category, oldest first; see [Review what is left](#review-what-is-left). Prints `Nothing to review` when the queue is empty. On a terminal it is interactive; otherwise it prints the queue. Ending the input (Ctrl-D) quits.
+
+### `goldman reclassify`
+
+```sh
+goldman reclassify [--since YYYY-MM-DD] [--source rule|jev]
+```
+
+Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`. Exits 2 for a bad date.
 
 ### `goldman budget init`
 

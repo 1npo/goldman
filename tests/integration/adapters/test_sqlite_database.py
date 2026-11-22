@@ -264,3 +264,9 @@ class TestViews:
         rows = conn.execute('SELECT transaction_id FROM v_review_queue').fetchall()
 
         assert [r[0] for r in rows] == ['u1']
+
+    def test_v_review_queue_shows_the_suggestion(self, conn):
+        conn, _ = conn
+        columns = [c[1] for c in conn.execute('PRAGMA table_info(v_review_queue)')]
+
+        assert columns[-2:] == ['suggested_category_id', 'suggested_category_name']
