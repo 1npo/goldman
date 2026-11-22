@@ -966,7 +966,23 @@ uv run goldman budget status            # spent is non-zero only for categorized
 
 ### Phase 5 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on `feat/plaid-sync`: `PlaidTransaction` and `SyncPage` in `core/ports.py`; `sync_transactions` and `refresh_transactions` on `PlaidGateway`, `PlaidSdkGateway`, and `FakePlaidGateway` (`script_pages`/`script_sync`); `adapters/plaid_gateway.sync_page(response)`; `core/sync.py` (`LinkedItem`, `SyncResult`, `ItemOutcome`, `SyncError`, `sync_item`, `sync_items`); `app/sync_cli.py` (`goldman sync [--item] [--refresh]`, `goldman transactions [--since] [--account] [--limit]`); `app/output.py` (the table printer, moved out of `budget_cli.py`); fixtures (14 recorded sandbox pages, `sync_pending_page.json`, `sync_mixed_page.json`); the sandbox recorder test; docs (user guide "Syncing transactions" and reference, README, developer guide "Sync" and fixtures). 822 tests (2 of them `sandbox`); `core/sync.py` 100% covered, overall 97%. Nothing was cut: `--refresh`, Item replacement retirement, and all `goldman transactions` filters shipped. No work moved to later phases.
+
+Acceptance, run for real: `PLAID_ENV=sandbox goldman sync` printed `First Platypus Bank: +48 ~0 -0`, then `+0 ~0 -0`, against a scratch database (`GOLDMAN_DATABASE`). One sandbox Item (`user_good`, 14 accounts) was added to `goldman/token.json` for this, with the user's go-ahead. At the user's request, one production sync of the Ally Item ran into the default database: `Ally Bank: +169 ~0 -0` (2026-08-24 to 2026-11-21, 3 accounts), then `+0 ~0 -0`.
+
+Decisions and refinements (later phases rely on these):
+
+- **Gateway shape:** the adapter returns `PlaidTransaction` (Plaid's fields in goldman's sign, `raw_json` = the SDK record's `to_dict()` with ISO dates, sorted keys), not `Transaction`; `core/sync.py` builds `Transaction`s, because `lineage_id`, `first_seen_at`, and `removed_at` depend on what is stored. Currency is `iso_currency_code`, else USD with a warning. `get_accounts` already existed from Phase 2.
+- **Atomicity:** cursor read (short UoW) → fetch all pages with no UoW open → one UoW that applies every page and the cursor. Before applying, the stored cursor is compared with the start cursor; if another sync moved it, the fetch restarts from the new one (optimistic concurrency, so `listen` and the timer can't apply the same pages twice). Mutation restarts and these races share the 3-restart budget; then `SyncError` (`transient=True`). An empty `next_cursor` (no data yet) is not stored.
+- **Retries:** transient errors retry the same page, 3 tries, 2 s then 4 s (`sleep=` is injected). `sync_items` catches `PlaidError` per Item; database errors propagate. `ItemLoginRequiredError` sets `login_required` (creating the `items` row if needed); a later good sync sets it back to `ok`. `pending_disconnect` is left alone by sync.
+- **Lineage:** a posted transaction's `lineage_id` is the stored pending one's `lineage_id`, else the `pending_transaction_id` itself. Existing rows keep `lineage_id`, `first_seen_at`, and `removed_at` (a removed transaction never comes back, even if Plaid modifies it). An added-then-modified id in one sync counts once, as new. Unknown removed ids are ignored and not counted; `-N` counts removals of stored transactions, including pending ones goldman already removed on posting.
+- **Inheritance, not a hook:** sync itself copies the pending transaction's current category to the posted one (`source='inherited'`, same confidence, `rule_id`/`model` None), skipping "needs review" classifications. There is no `on_new` callback; later phases use `SyncResult.new_transaction_ids` / `modified_transaction_ids`.
+- **Replacement:** for `TokenEntry.replaces`, the old Item becomes `removed`, its accounts `retired_at`, and its transactions dated (`date`, not `period_date`) on or after the new Item's earliest transaction are soft-removed (`removed_at`), on every sync. This replaced the planned `v_transactions` change: no migration was needed.
+- **CLI:** `sync` with no Items exits 0 with a hint (so a timer doesn't fail before anything is linked); any failed Item or refresh → exit 1 after trying all. `--refresh` without `plaid.refresh_enabled` exits 1 before any Plaid call. `transactions` shows `period_date` as DATE, merchant name else name, the current category, and `--limit` defaults to 20; `--account` matches an id or a case-insensitive name.
+- **Sandbox facts found:** sandbox raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` for real while loading history, and can report `HISTORICAL_UPDATE_COMPLETE` before any transactions exist (the recorder waits for both). `/transactions/refresh` on a `user_transactions_dynamic` Item produced no changes within 90 s, so no real pending→posted pair was recorded; the hand-written fixtures cover it.
+- **Open:** the database has no environment column, so sandbox and production syncs into the same file mix. The docs say to use a separate `GOLDMAN_DATABASE` for sandbox; see [Open decisions](#open-decisions).
+- **For Phase 6:** classify `SyncResult.new_transaction_ids` (and decide whether `modified_transaction_ids` are reclassified), skipping transactions that already have a current classification, such as inherited ones. `sync_items` returns `ItemOutcome.result` for that.
+- **For Phase 8/10:** alerts should key on `lineage_id` so a pending and its posted transaction alert once. `listen` can call `sync_item` directly; the cursor check makes overlapping syncs safe.
 
 ---
 
@@ -977,7 +993,7 @@ _Filled in by the session._
 ### Read first and skills
 
 - [Shared context](#shared-context), especially the `classifications` and `rules` tables.
-- `src/goldman/core/sync.py` (`SyncResult`, the inherited-classification hook).
+- `src/goldman/core/sync.py` (`SyncResult`; sync already copies a pending transaction's category to its posted one, see [Phase 5 Results](#phase-5-results)).
 - `~/dev/projects/jev-gmail-labeler/src/jev_gmail_labeler/typesafe_api/classifier.py` for the `typesafe-sdk` call pattern and error mapping.
 - Skills: the shared list, plus `git-release`.
 
@@ -1465,5 +1481,6 @@ Defaults are in force; the user can change any of them, and the affected phase r
 | CI deploys to home server | No; manual | — |
 | Issuer-email fast path and mailbox | Not built; Phase 12 stretch via IMAP on a separate mailbox | User picks a mailbox. |
 | `/transactions/refresh` | Off (`plaid.refresh_enabled = false`) | User decides the add-on is worth its fee. |
+| Sandbox and production in one database | No environment column; use a separate `GOLDMAN_DATABASE` for sandbox (user guide says so) | Before Phase 7, if the user wants goldman to enforce it (for example a default database per environment, or refusing to sync a database holding the other environment's Items). |
 | GitHub repo visibility | Private | Phase 0 asks. |
 | 1.0.0 timing | End of Phase 12, if the user agrees | Phase 12 step 1. |

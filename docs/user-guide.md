@@ -13,6 +13,14 @@
   - [Import Items from the Plaid Quickstart](#import-items-from-the-plaid-quickstart)
   - [Banks that use OAuth](#banks-that-use-oauth)
   - [Where tokens are stored](#where-tokens-are-stored)
+- [Syncing transactions](#syncing-transactions)
+  - [Run a sync](#run-a-sync)
+  - [See your transactions](#see-your-transactions)
+  - [How often new transactions arrive](#how-often-new-transactions-arrive)
+  - [Pending and posted transactions](#pending-and-posted-transactions)
+  - [When an Item needs attention](#when-an-item-needs-attention)
+  - [Relinked accounts](#relinked-accounts)
+  - [Sandbox and production data](#sandbox-and-production-data)
 - [Budgets](#budgets)
   - [Concepts](#concepts)
   - [Set up categories](#set-up-categories)
@@ -40,6 +48,8 @@
   - [`goldman link import`](#goldman-link-import)
   - [`goldman link remove`](#goldman-link-remove)
   - [`goldman link reset-login`](#goldman-link-reset-login)
+  - [`goldman sync`](#goldman-sync)
+  - [`goldman transactions`](#goldman-transactions)
   - [`goldman budget init`](#goldman-budget-init)
   - [`goldman budget categories`](#goldman-budget-categories)
   - [`goldman budget category`](#goldman-budget-category)
@@ -66,7 +76,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and create the SQLite database that holds your data (`goldman db`). The commands that download transactions and send reports and alerts are not written yet, so every budget shows $0.00 spent. Several config keys below are read now but only take effect once those commands exist.
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). Transactions are not sorted into categories yet, so budgets still show $0.00 spent; reports and alerts are not written yet either. Several config keys below are read now but only take effect once those features exist.
 
 ## Installation
 
@@ -244,6 +254,67 @@ goldman keeps the access token for every linked Item in one [`pass`](https://www
 
 If the token for an Item is lost, the Item can't be used or removed through goldman: remove it in the Plaid dashboard and link the account again.
 
+## Syncing transactions
+
+`goldman sync` downloads what changed since the last sync for every linked Item in the configured environment: new transactions, changed ones, and ones the bank removed. It keeps one position (a cursor) per Item and saves it in the same database transaction as the changes, so an interrupted sync loses nothing and running it again is always safe.
+
+It needs the same secrets as `goldman link` (`PLAID_CLIENT_ID`, `PLAID_SECRET`), and the password store unlocked to read the access tokens.
+
+### Run a sync
+
+```sh
+goldman sync
+# First Platypus Bank: +48 ~0 -0
+goldman sync
+# First Platypus Bank: +0 ~0 -0
+```
+
+Each line is one Item: `+` new transactions, `~` changed ones, `-` removed ones. The first sync of an Item downloads all the history the bank provides (up to `plaid.days_requested` days; many banks give about 90 days at first). Use `--item ITEM_ID` (from `goldman link list`) to sync one Item.
+
+### See your transactions
+
+```sh
+goldman transactions --limit 3
+# DATE        ACCOUNT                AMOUNT  DESCRIPTION                CATEGORY  PENDING
+# 2026-11-20  Plaid Credit Card    -$500.00  Tectra Inc
+# 2026-11-19  Plaid Credit Card  -$2,078.50  AUTOMATIC PAYMENT - THANK
+# 2026-11-19  Plaid Credit Card    -$500.00  Madison Bicycle Center
+```
+
+Amounts are as your bank statement shows them: purchases negative, deposits and refunds positive. `DATE` is the day the purchase was made when the bank reports it, else the day it posted; it is also the day that decides which budget period a transaction counts in. `--since YYYY-MM-DD` and `--account NAME` narrow the list. Removed transactions are not shown. For anything more, query the database (see [Querying your data](#querying-your-data)).
+
+### How often new transactions arrive
+
+Plaid checks each bank for new transactions about 1 to 4 times a day, so a purchase usually appears within a few hours, not instantly. Running `goldman sync` more often than that only finds nothing new.
+
+`goldman sync --refresh` first asks Plaid to check the bank right away (`/transactions/refresh`). That is a separately billed Plaid add-on, so it is refused unless you set `refresh_enabled = true` under `[plaid]` in `config.toml`. The new data arrives a little later; run `goldman sync` again after a minute or two.
+
+### Pending and posted transactions
+
+A card purchase usually shows up first as pending, then posts a day or two later, sometimes with a different amount (a tip, a hotel deposit released). Plaid reports the posted transaction as a new one that points to the pending one. goldman keeps them linked: the posted transaction replaces the pending one (which is removed, so the purchase counts once), and any category the pending one had carries over.
+
+### When an Item needs attention
+
+```text
+First Platypus Bank: needs a new login; run goldman link and choose Fix login
+```
+
+The bank wants you to log in again (a changed password, expired consent). goldman records this and syncs the other Items. Run `goldman link`, choose Fix login for that Item (see [Fix a login](#fix-a-login)), then run `goldman sync` again.
+
+Any other failure prints `<institution>: failed: <reason>` and the rest still sync. `goldman sync` exits 1 if any Item failed, so a scheduled run shows up as failed.
+
+### Relinked accounts
+
+If you linked an account again and chose Replace (see [Link an account](#link-an-account)), the new Item downloads the same history again. On its sync, goldman retires the old Item and its accounts, and hides the old Item's transactions from the new Item's earliest transaction date on, so nothing is counted twice. Older history from the old Item stays.
+
+### Sandbox and production data
+
+The database does not record which Plaid environment a transaction came from. Use a separate database for sandbox experiments, so they don't mix with your real data:
+
+```sh
+PLAID_ENV=sandbox GOLDMAN_DATABASE=/tmp/goldman-sandbox.db goldman sync
+```
+
 ## Budgets
 
 ### Concepts
@@ -306,7 +377,7 @@ goldman budget status
 # Groceries  $600.00  $0.00    $600.00    0%
 ```
 
-`--period week|month|quarter|year` shows budgets of that kind (default `month`); `--date YYYY-MM-DD` shows the period holding that day. Only budgets whose period matches are listed. Until `goldman sync` exists, spend is always $0.00.
+`--period week|month|quarter|year` shows budgets of that kind (default `month`); `--date YYYY-MM-DD` shows the period holding that day. Only budgets whose period matches are listed. Spending counts only transactions sorted into the category; that arrives in a later release, so for now spend is always $0.00.
 
 On a terminal the tables are drawn with borders; piped, they are plain aligned text. `list`, `history`, and `status` take `--json` for scripts, with amounts as integer cents.
 
@@ -487,7 +558,7 @@ max_wait_seconds = 60
 | `plaid.days_requested` | integer 1-730 | `730` | Days of history requested when an account is linked. It cannot change for an Item after linking. |
 | `plaid.webhook_url` | `https://` URL or `""` | `""` | Webhook URL registered on new Items. |
 | `plaid.redirect_uri` | `https://` URL or `""` | `""` | OAuth redirect URI. `http://localhost` or `http://127.0.0.1` is accepted only in sandbox. |
-| `plaid.refresh_enabled` | boolean | `false` | Allows on-demand transaction refresh. |
+| `plaid.refresh_enabled` | boolean | `false` | Allows `goldman sync --refresh`, which uses Plaid's separately billed refresh add-on. |
 | `link.port` | integer 1-65535 | `8765` | Port of the local linking page. |
 | `classification.min_confidence` | number 0-1 | `0.7` | Minimum classifier confidence to accept a category. |
 | `alerts.thresholds` | list of numbers > 0 | `[0.5, 0.8, 1.0]` | Budget fractions that trigger an alert. Order does not matter; duplicates are dropped. |
@@ -633,6 +704,29 @@ goldman link reset-login ITEM_ID
 
 Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login**. Exits 1 with `reset-login works only with plaid.environment = "sandbox"` in production.
 
+### `goldman sync`
+
+```sh
+goldman sync [--item ITEM_ID] [--refresh]
+```
+
+Downloads new, changed, and removed transactions for every Item of the configured Plaid environment and prints `<institution>: +added ~changed -removed` per Item. See [Syncing transactions](#syncing-transactions).
+
+| Option | Description |
+|---|---|
+| `--item ITEM_ID` | Sync only this Item. Exits 1 if it isn't linked in this environment. |
+| `--refresh` | Ask Plaid to check the banks first. Exits 1 unless `plaid.refresh_enabled` is true. |
+
+With nothing linked it prints `No linked Items for the sandbox environment; run goldman link to add one.` and exits 0. Exits 1 if any Item failed (after trying every Item), or if the Plaid secrets are unset or the password store is locked.
+
+### `goldman transactions`
+
+```sh
+goldman transactions [--since YYYY-MM-DD] [--account NAME] [--limit N]
+```
+
+Lists stored transactions, newest first: date, account, amount (purchases negative), merchant or description, category, and whether it is still pending. `--limit` defaults to 20. `--account` takes an account name (any case) or account id, and exits 1 if none matches. Prints `No transactions` when there are none.
+
 ### `goldman budget init`
 
 Creates the default categories that don't exist yet. Prints `Created N categories` or `Categories already exist`.
@@ -748,6 +842,12 @@ Empty environment variables are ignored.
 
 **`Plaid link/token/create failed (INVALID_API_KEYS)`.** The client ID and secret don't match each other or the environment. Sandbox and production have different secrets.
 
+
+**`<institution>: needs a new login; run goldman link and choose Fix login`** from `goldman sync`. See [When an Item needs attention](#when-an-item-needs-attention).
+
+**`--refresh calls Plaid /transactions/refresh, a separately billed add-on`.** Set `refresh_enabled = true` under `[plaid]` in `config.toml` if you want to pay for it, or run `goldman sync` without `--refresh`.
+
+**`goldman sync` prints `+0 ~0 -0` right after linking.** Plaid may still be loading the Item's history. Try again in a few minutes.
 
 **`the database is busy; try again`.** Another program held a write lock on the database for more than 5 seconds. A long-running `sqlite3` session with an open transaction (`BEGIN` without `COMMIT`) is the usual cause; end it.
 

@@ -1,19 +1,16 @@
 """`goldman budget`: categories, budgets, and budget status."""
 
-import json
-import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from typing import Annotated, Any
 
 import typer
-from rich.console import Console
-from rich.table import Table
 
 from goldman.app import container
 from goldman.app.config import Config
+from goldman.app.output import print_json, table
 from goldman.core import budgets
 from goldman.core.clock import Clock
 from goldman.core.errors import GoldmanError, InvalidAmountError
@@ -107,29 +104,6 @@ def _percent(fraction: float) -> str:
     return f'{round(fraction * 100)}%'
 
 
-def _table(headers: Sequence[str], rows: Sequence[Sequence[str]], right: Sequence[int]):
-    """Print a table: a rich table on a terminal, aligned plain text otherwise."""
-    if sys.stdout.isatty():
-        table = Table()
-        for i, header in enumerate(headers):
-            table.add_column(header, justify='right' if i in right else 'left')
-        for row in rows:
-            table.add_row(*row)
-        Console().print(table)
-        return
-    widths = [max(len(r[i]) for r in [headers, *rows]) for i in range(len(headers))]
-    for row in [headers, *rows]:
-        cells = [
-            cell.rjust(w) if i in right else cell.ljust(w)
-            for i, (cell, w) in enumerate(zip(row, widths, strict=True))
-        ]
-        typer.echo('  '.join(cells).rstrip())
-
-
-def _json(data: Any) -> None:
-    typer.echo(json.dumps(data, indent=2))
-
-
 def _money(m: Money | None) -> str:
     return 'ended' if m is None else m.format()
 
@@ -185,7 +159,7 @@ def budget_categories(
         if show_all:
             row.append('yes' if c.archived_at else 'no')
         rows.append(row)
-    _table(headers, rows, right=())
+    table(headers, rows, right=())
 
 
 @category_app.command('add')
@@ -346,7 +320,7 @@ def budget_list(
 
     current = _run(ctx, action)
     if as_json:
-        _json([_budget_json(cat.name, b) for cat, b in current])
+        print_json([_budget_json(cat.name, b) for cat, b in current])
     elif not current:
         typer.echo('No budgets set')
     else:
@@ -354,7 +328,7 @@ def budget_list(
             [cat.name, _money(b.cap), b.period_kind.value, b.effective_from.isoformat()]
             for cat, b in current
         ]
-        _table(['CATEGORY', 'CAP', 'PERIOD', 'EFFECTIVE'], rows, right=(1,))
+        table(['CATEGORY', 'CAP', 'PERIOD', 'EFFECTIVE'], rows, right=(1,))
 
 
 @budget_app.command('history')
@@ -371,7 +345,7 @@ def budget_history(
 
     history = _run(ctx, action)
     if as_json:
-        _json([_budget_json(category.strip(), b) for b in history])
+        print_json([_budget_json(category.strip(), b) for b in history])
     elif not history:
         typer.echo(f'{category.strip()} has never had a budget')
     else:
@@ -379,7 +353,7 @@ def budget_history(
             [b.effective_from.isoformat(), _money(b.cap), b.period_kind.value]
             for b in history
         ]
-        _table(['EFFECTIVE', 'CAP', 'PERIOD'], rows, right=(1,))
+        table(['EFFECTIVE', 'CAP', 'PERIOD'], rows, right=(1,))
 
 
 @budget_app.command('status')
@@ -409,7 +383,7 @@ def budget_status(
 
     statuses = _run(ctx, action)
     if as_json:
-        _json(
+        print_json(
             [
                 {
                     'category': s.category.name,
@@ -434,6 +408,4 @@ def budget_status(
             ]
             for s in statuses
         ]
-        _table(
-            ['CATEGORY', 'CAP', 'SPENT', 'REMAINING', 'USED'], rows, right=(1, 2, 3, 4)
-        )
+        table(['CATEGORY', 'CAP', 'SPENT', 'REMAINING', 'USED'], rows, right=(1, 2, 3, 4))

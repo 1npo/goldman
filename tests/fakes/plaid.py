@@ -1,10 +1,11 @@
 """Fake Plaid values and a recording `PlaidGateway`. Tokens here are obviously fake."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from goldman.core.errors import PlaidError
-from goldman.core.ports import AccountInfo, ItemInfo
+from goldman.core.ports import AccountInfo, ItemInfo, SyncPage
 from goldman.core.secrets import Secret
 
 FAKE_ACCESS_TOKEN = 'access-sandbox-00000000-test'
@@ -30,6 +31,9 @@ class FakePlaidGateway:
     `exchange_results` maps a public token to the Item it creates. `failures` maps a
     method name to the `PlaidError` it raises. Every call is appended to `calls` as
     `(method, kwargs)`, with `Secret`s revealed so tests can assert on them.
+
+    `/transactions/sync` answers come from `script_sync`: for each (access token,
+    cursor) a queue of pages or errors, served in order; the last one repeats.
     """
 
     def __init__(self) -> None:
@@ -38,7 +42,28 @@ class FakePlaidGateway:
         self.failures: dict[str, PlaidError] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.removed: list[str] = []
+        self.refreshed: list[str] = []
+        self._sync: dict[tuple[str, str | None], list[SyncPage | PlaidError]] = {}
         self._link_tokens = 0
+
+    def script_sync(
+        self,
+        access_token: str,
+        cursor: str | None,
+        *answers: SyncPage | PlaidError,
+    ) -> None:
+        """Answer `sync_transactions(access_token, cursor)` with `answers` in order."""
+        self._sync[(access_token, cursor)] = list(answers)
+
+    def script_pages(
+        self, access_token: str, pages: Sequence[SyncPage], start: str | None = None
+    ) -> None:
+        """Chain `pages`: the first answers `start`, each next one the previous
+        page's `next_cursor`."""
+        cursor = start
+        for page in pages:
+            self.script_sync(access_token, cursor, page)
+            cursor = page.next_cursor
 
     def add_item(
         self, access_token: str, item: FakeItem, public_token: str | None = None
@@ -104,3 +129,20 @@ class FakePlaidGateway:
     def sandbox_reset_login(self, access_token: Secret) -> None:
         self._record('sandbox_reset_login', access_token=access_token)
         self._item(access_token).error_code = 'ITEM_LOGIN_REQUIRED'
+
+    def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:
+        self._record('sync_transactions', access_token=access_token, cursor=cursor)
+        answers = self._sync.get((access_token.reveal(), cursor))
+        if not answers:
+            raise PlaidError(
+                f'Plaid transactions/sync failed: no fake page for cursor {cursor!r}',
+                code='INVALID_FIELD',
+            )
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, PlaidError):
+            raise answer
+        return answer
+
+    def refresh_transactions(self, access_token: Secret) -> None:
+        self._record('refresh_transactions', access_token=access_token)
+        self.refreshed.append(self._item(access_token).item_id)

@@ -36,12 +36,14 @@ uv run goldman --version  # goldman 0.2.0
 src/goldman/
   core/          pure domain code: money, periods, clock, errors, secrets, ports,
                  models (domain records), repositories (persistence protocols),
-                 budgets (categories and effective-dated budgets)
+                 budgets (categories and effective-dated budgets),
+                 sync (apply /transactions/sync pages to the repositories)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python)
     sqlite/      the SQLite backend: connection.py, mappers.py, repositories.py,
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
-                 db_cli.py (goldman db), budget_cli.py (goldman budget)
+                 db_cli.py (goldman db), budget_cli.py (goldman budget),
+                 sync_cli.py (goldman sync, goldman transactions), output.py (tables)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
@@ -49,8 +51,10 @@ tests/
                  client, multi-process token store, opt-in Plaid sandbox tests
   fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway;
                  repositories.py: InMemoryDatabase)
-  builders.py    domain objects with defaults: builders.item(), .account(), .transaction()
-  helpers.py     plain() (strip ANSI) and CLEARED_ENV for CLI tests
+  fixtures/plaid/  Plaid responses as JSON: recorded sandbox pages and hand-written ones
+  builders.py    domain objects with defaults: builders.item(), .account(), .transaction(),
+                 .plaid_txn(), .sync_page()
+  helpers.py     plain() (strip ANSI), CLEARED_ENV for CLI tests, plaid_fixture(name)
   conftest.py    shared fixtures (autouse: restores root logging after each test)
 docs/            user guide, developer guide, plans/
 _version.py      the single source of the version
@@ -87,7 +91,8 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/models.py`](../src/goldman/core/models.py) | The records repositories store: `Item`, `Account`, `Transaction` (`period_date`, `spend`), `SyncCursor`, `Category`, `Budget`, `Classification`, `Rule`, `SentLogKey`/`SentLogEntry`, and the analytics results `CategorySpend`, `BudgetStatus`, `MonthSpend`. Timestamps must be timezone-aware (`ValueError` otherwise). Local ids are `None` until `add` returns the stored copy. |
 | [`core/repositories.py`](../src/goldman/core/repositories.py) | The persistence protocols: one repository per table, `UnitOfWork`, `AnalyticsRepository`, and `Database` (hands out both). Each method's docstring is its contract; see [Database](#database). |
 | [`core/budgets.py`](../src/goldman/core/budgets.py) | The logic behind `goldman budget`: `init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`. Functions take the unit of work (or analytics) and the dates they need, so tests use `InMemoryDatabase` and fixed dates. Budgets are never edited: each change adds a version, and `BudgetRepository.in_effect` picks the one that applies to a period. Refusals raise `BudgetError`. |
-| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link and Item calls) with `ItemInfo` and `AccountInfo`. |
+| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`. |
+| [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
 | [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
 
 ### `adapters/`
@@ -96,7 +101,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 |---|---|
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
 | [`adapters/sqlite/`](../src/goldman/adapters/sqlite/) | `open_database(path)` returns a migrated `SqliteDatabase` implementing `Database`. See [Database](#database). |
-| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. |
+| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. `sync_transactions` asks for 500 per page; `sync_page(response)` turns an SDK response or a plain JSON dict into a `SyncPage` (used by the fixtures too). |
 
 ### `app/`
 
@@ -107,12 +112,14 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `load_or_exit(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
 | [`app/container.py`](../src/goldman/app/container.py) | Builds adapters from `Config`: `build_token_store`, `build_plaid_gateway` (calls `require` and `resolve_secret`; imports the Plaid SDK lazily because it takes about a second), `build_clock`, `build_database` (opens and migrates), `migrate_database(path)`. |
 | [`app/db_cli.py`](../src/goldman/app/db_cli.py) | `goldman db migrate`, `path`, `shell`. |
-| [`app/budget_cli.py`](../src/goldman/app/budget_cli.py) | `goldman budget …`. Each command parses its input (bad input is `typer.BadParameter`, exit 2), then calls `_run(ctx, action)`, which builds the database and clock and turns a `GoldmanError` into exit 1. All logic lives in `core/budgets.py`; the CLI only formats. `_table` prints a rich table on a TTY and aligned plain text otherwise. |
+| [`app/budget_cli.py`](../src/goldman/app/budget_cli.py) | `goldman budget …`. Each command parses its input (bad input is `typer.BadParameter`, exit 2), then calls `_run(ctx, action)`, which builds the database and clock and turns a `GoldmanError` into exit 1. All logic lives in `core/budgets.py`; the CLI only formats. |
+| [`app/sync_cli.py`](../src/goldman/app/sync_cli.py) | `goldman sync` (maps each `TokenEntry` of the configured environment to a `LinkedItem`, calls `sync_items`, prints one summary line per Item, exits 1 if any failed) and `goldman transactions`. |
+| [`app/output.py`](../src/goldman/app/output.py) | `table(headers, rows, right=)` prints a rich table on a TTY and aligned plain text otherwise; `print_json`. |
 | [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
 Why secrets register themselves: adapters (for example the token store) build `Secret`s but must not import `app`. Putting the registry in `core/secrets.py` means any `Secret`, created in any layer, is redacted from logs without extra wiring.
 
-Later phases add sync, classification, and the rest; see the plan for the design decisions and their reasons.
+Later phases add classification and the rest; see the plan for the design decisions and their reasons.
 
 ### Database
 
@@ -159,6 +166,37 @@ Views (`migrations/002_views.sql`) are the contract for outside tools and are do
 Analytics rules (shared by every backend): removed transactions are left out, a transaction's category is its current classification's, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id = None` / `Unclassified`. Aggregates assume one currency (USD).
 
 Migrations: `migrate(conn)` compares `PRAGMA user_version` with the numbered files and applies each newer one in its own `BEGIN IMMEDIATE` transaction, re-reading the version under the lock, so concurrent processes can't apply one twice. A database newer than the code raises `RepositoryError`. `open_database` migrates on every open.
+
+### Sync
+
+`core/sync.py` `sync_item` for one Item:
+
+1. Read the cursor (a short unit of work).
+2. Fetch pages with `gateway.sync_transactions(token, cursor)` until `has_more` is false, with no unit of work open. A transient `PlaidError` is retried on the same page, 3 tries in all, waiting 2 s then 4 s. On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the whole fetch starts again from the cursor read in step 1, never the last page's, up to 3 restarts (then `SyncError`). The sandbox raises this for real while it is still loading history.
+3. Apply everything in **one** unit of work: ensure the `items` row (a good sync clears `login_required`), upsert the accounts from the pages (keeping `retired_at`), apply each page's added, modified, then removed, retire replaced Items, store `next_cursor` (skipped when Plaid returns `''`, which it does before an Item has data), commit. If the stored cursor is no longer the one from step 1 (another sync won the race), nothing is applied and the fetch restarts from the new cursor.
+
+Any error before the commit leaves the old cursor, so a re-run is always safe.
+
+Rules inside step 3:
+
+| Case | What happens |
+|---|---|
+| Sign | `PlaidTransaction.amount` is already goldman's sign: `Money.from_plaid` in the adapter is the only flip. |
+| Added, `pending_transaction_id` set | `lineage_id` = the pending transaction's `lineage_id` if stored, else the pending id itself. The posted one inherits the pending one's current category (`source='inherited'`, same confidence), unless that was "needs review". The pending one is soft-removed if Plaid hasn't removed it. |
+| Added or modified, already stored | Fields are replaced; `lineage_id`, `first_seen_at`, and `removed_at` are kept, and classifications are untouched. Counted as modified, unless it was added in the same sync. |
+| Modified, not stored | Stored as new. |
+| Removed | Soft delete (`removed_at`). Ids goldman never stored are ignored and not counted. |
+| Replaced Items (`TokenEntry.replaces`) | The old Item gets `status='removed'` and its accounts `retired_at`. Its transactions dated on or after the new Item's earliest transaction are soft-removed, so the re-downloaded history isn't counted twice; this runs on every sync because a later historical update can move that date earlier. It makes the view change Phase 3 suggested for `v_transactions` unnecessary. |
+
+`sync_items` catches `PlaidError` per Item: `ItemLoginRequiredError` sets `status='login_required'` with the error code in its own unit of work; others are logged. Database errors propagate.
+
+**Plaid fixtures.** `tests/fixtures/plaid/sandbox_sync_initial_*.json` are real sandbox pages (25 transactions each, so there are several), with account ids, transaction ids, and cursors replaced by `acct-N`, `txn-N`, and `cursor-N`, and `request_id` by `req-fixture`. `sync_pending_page.json` and `sync_mixed_page.json` are hand-written: a pending purchase, then the same purchase posted at a different amount (with the pending one removed), a modified pending coffee, and a deposit. To re-record (the recorder links a throwaway sandbox Item and removes it afterwards):
+
+```sh
+GOLDMAN_RECORD_FIXTURES=1 PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m sandbox tests/integration/adapters/test_plaid_sync_sandbox.py
+```
+
+Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/transactions/refresh` against the sandbox.
 
 ### Link server
 
@@ -240,10 +278,11 @@ Security checks, all in `create_app`:
 
 - The repository conformance suite (`tests/integration/conformance/`) runs every test once per backend through the parametrized `db` fixture (`memory`, `sqlite`): `uv run pytest -q tests/integration/conformance`. Build records with `tests/builders.py` (`builders.transaction('t1', spend='12.34')` is a $12.34 purchase; `T0` is a fixed instant).
 - `InMemoryDatabase` (`tests/fakes/repositories.py`) is the backend for unit tests of domain logic. It copies its state on entry to a unit of work and swaps it in on commit, and serializes units of work with a lock (5 s timeout, then `RepositoryError`), as SQLite does.
+- `core/sync.py` is tested in `tests/unit/goldman/core/test_sync.py` over `InMemoryDatabase`, and again on SQLite with the recorded fixtures in `tests/integration/core/test_sync_sqlite.py`.
 - Unit tests of SQLite code are pure (`mappers`, migration-name parsing); anything that opens a database, even `:memory:`, is an integration test (`tests/integration/adapters/test_sqlite_database.py`: migrations, pragmas, busy timeout, WAL readers, views).
 - Integration tests (`tests/integration/`) use real files in `tmp_path`, the Flask test client with `FakePlaidGateway`, `multiprocessing` for token-store locking, and a throwaway GnuPG keyring and password store (`test_token_store_pass.py`, skipped without `gpg`).
 - Token-store tests use `FakeTokenBackend` / `fake_token_store(tmp_path)` (`tests/fakes/token_backend.py`), which keeps the document as a plain file; `PassBackend` unit tests inject a fake gpg through `run=`. CLI tests monkeypatch `container.build_token_store`.
-- `FakePlaidGateway` (`tests/fakes/plaid.py`) records every call in `calls` (with `Secret`s revealed, so tests can assert which token was sent), serves Items added with `add_item`, and raises whatever is in `failures[method]`. Fake tokens come from `FAKE_ACCESS_TOKEN` / `fake_access_token(n)`, so `grep -rn "access-" src tests` finds only that constant, the `access-token` config-key test, and `access-` assertions.
+- `FakePlaidGateway` (`tests/fakes/plaid.py`) records every call in `calls` (with `Secret`s revealed, so tests can assert which token was sent), serves Items added with `add_item`, and raises whatever is in `failures[method]`. For `sync_transactions`, `script_pages(token, pages, start=None)` chains pages by cursor, and `script_sync(token, cursor, *answers)` queues pages or `PlaidError`s for one cursor (the last answer repeats). Load JSON fixtures with `adapters.plaid_gateway.sync_page(helpers.plaid_fixture('sync_mixed_page'))`. Fake tokens come from `FAKE_ACCESS_TOKEN` / `fake_access_token(n)`, so `grep -rn "access-" src tests` finds only that constant, the `access-token` config-key test, and `access-` assertions.
 - Unit tests never read the real clock, `$HOME`, or files outside `tmp_path`. Pass `environ` (with `HOME` and `TZ`) to `load_config`, a `source` to `SystemClock`, and use `FixedClock` elsewhere.
 - Secrets in tests are obviously fake (`access-sandbox-00000000-test`). Values must be at least 6 characters to be redacted.
 - Coverage: `uv run coverage run -m pytest && uv run coverage report`. Target: `core/` at 95% or more (`--include='src/goldman/core/*'`), overall 85% or more.
@@ -303,6 +342,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - `COLLATE NOCASE` folds ASCII only, so `Café` and `CAFÉ` are different category names. The in-memory fake folds the same way.
 - A `SentLogKey` with `subject_id=''` is the same key as `None`, and an `int` threshold equals the `float` one; `SentLogKey` normalizes both, so the memory and SQLite backends agree.
 - After a version bump, `uv run goldman --version` can still print the old version, because the editable install's metadata is stale. Refresh it with `uv sync --reinstall-package goldman`.
+- Plaid sandbox can report `HISTORICAL_UPDATE_COMPLETE` for a new Item before any transactions exist, and raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` while history is still loading. The sandbox recorder waits for data and restarts; `sync_item` restarts too.
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts

@@ -5,8 +5,10 @@ an SDK: values cross the boundary as goldman dataclasses and `Secret`s.
 """
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Protocol
 
+from goldman.core.money import Money
 from goldman.core.secrets import Secret
 
 
@@ -29,6 +31,40 @@ class AccountInfo:
     mask: str | None
     type: str
     subtype: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PlaidTransaction:
+    """One transaction as `/transactions/sync` reports it, in goldman's sign
+    (`amount` positive = money in). `raw_json` is Plaid's whole record as JSON."""
+
+    transaction_id: str
+    account_id: str
+    pending_transaction_id: str | None
+    amount: Money
+    date: date
+    authorized_date: date | None
+    name: str
+    merchant_name: str | None
+    pfc_primary: str | None
+    pfc_detailed: str | None
+    pending: bool
+    raw_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class SyncPage:
+    """One page of `/transactions/sync`. `removed` holds transaction ids.
+
+    `next_cursor` is empty when Plaid has no data for the Item yet.
+    """
+
+    added: tuple[PlaidTransaction, ...]
+    modified: tuple[PlaidTransaction, ...]
+    removed: tuple[str, ...]
+    accounts: tuple[AccountInfo, ...]
+    next_cursor: str
+    has_more: bool
 
 
 class PlaidGateway(Protocol):
@@ -56,4 +92,17 @@ class PlaidGateway(Protocol):
 
     def sandbox_reset_login(self, access_token: Secret) -> None:
         """Sandbox only: force the Item into `ITEM_LOGIN_REQUIRED` to try update mode."""
+        ...
+
+    def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:
+        """One page of `/transactions/sync` after `cursor` (None: from the start).
+
+        Fails with code `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` when the data
+        changed between pages; the caller restarts from its first cursor.
+        """
+        ...
+
+    def refresh_transactions(self, access_token: Secret) -> None:
+        """Ask Plaid to fetch new transactions now (`/transactions/refresh`, a paid
+        add-on). New data arrives on a later sync."""
         ...

@@ -1,15 +1,20 @@
 import json
+from datetime import date
 from typing import Any
 
 import plaid
 import pytest
 import urllib3
+from plaid.model.transactions_sync_response import TransactionsSyncResponse
+from plaid.model_utils import validate_and_convert_types
 
 from goldman.adapters.plaid_gateway import PlaidSdkGateway, build_plaid_api
 from goldman.core.errors import ItemLoginRequiredError, PlaidError
-from goldman.core.ports import AccountInfo, ItemInfo
+from goldman.core.money import Money
+from goldman.core.ports import AccountInfo, ItemInfo, PlaidTransaction
 from goldman.core.secrets import Secret
 from tests.fakes.plaid import FAKE_ACCESS_TOKEN
+from tests.helpers import plaid_fixture
 
 
 class StubApi:
@@ -225,6 +230,126 @@ class TestSandboxResetLogin:
             gateway(api, environment='production').sandbox_reset_login(TOKEN)
 
         assert api.calls == []
+
+
+def sdk_model(model: type, data: dict[str, Any]) -> Any:
+    """`data` deserialized into an SDK model, as the real client would return it."""
+    return validate_and_convert_types(
+        data, (model,), ['received_data'], True, True, plaid.Configuration()
+    )
+
+
+def sync_api(name: str = 'sync_mixed_page') -> StubApi:
+    response = sdk_model(TransactionsSyncResponse, plaid_fixture(name))
+    return StubApi({'transactions_sync': response})
+
+
+class TestSyncTransactions:
+    def test_first_call_sends_no_cursor_and_500_per_page(self):
+        api = sync_api()
+
+        gateway(api).sync_transactions(TOKEN, None)
+
+        request = api.request('transactions_sync')
+        assert request['access_token'] == FAKE_ACCESS_TOKEN
+        assert request['count'] == 500
+        assert 'cursor' not in request
+
+    def test_later_call_sends_the_cursor(self):
+        api = sync_api()
+
+        gateway(api).sync_transactions(TOKEN, 'cursor-1')
+
+        assert api.request('transactions_sync')['cursor'] == 'cursor-1'
+
+    def test_purchase_becomes_negative_money_with_dates_and_pfc(self):
+        page = gateway(sync_api()).sync_transactions(TOKEN, None)
+
+        purchase = page.added[0]
+        assert purchase == PlaidTransaction(
+            transaction_id='txn-posted-1',
+            account_id='acct-checking',
+            pending_transaction_id='txn-pending-1',
+            amount=Money(-1234),
+            date=date(2026, 11, 20),
+            authorized_date=date(2026, 11, 19),
+            name='TRADER JOES #123',
+            merchant_name="Trader Joe's",
+            pfc_primary='FOOD_AND_DRINK',
+            pfc_detailed='FOOD_AND_DRINK_GROCERIES',
+            pending=False,
+            raw_json=purchase.raw_json,
+        )
+
+    def test_deposit_becomes_positive_money_and_missing_fields_none(self):
+        page = gateway(sync_api()).sync_transactions(TOKEN, None)
+
+        deposit = page.added[1]
+        assert deposit.amount == Money(50000)
+        assert deposit.authorized_date is None
+        assert deposit.merchant_name is None
+        assert deposit.pfc_primary is None
+        assert deposit.pfc_detailed is None
+
+    def test_raw_json_is_the_whole_record_with_iso_dates(self):
+        page = gateway(sync_api()).sync_transactions(TOKEN, None)
+
+        raw = json.loads(page.added[0].raw_json)
+        assert raw['date'] == '2026-11-20'
+        assert raw['authorized_date'] == '2026-11-19'
+        assert raw['amount'] == 12.34
+        assert raw['payment_channel'] == 'in store'
+
+    def test_modified_removed_accounts_and_paging_fields(self):
+        page = gateway(sync_api()).sync_transactions(TOKEN, None)
+
+        assert [t.transaction_id for t in page.modified] == ['txn-coffee-1']
+        assert page.modified[0].pending is True
+        assert page.removed == ('txn-pending-1',)
+        assert page.accounts == (
+            AccountInfo(
+                account_id='acct-checking',
+                name='Plaid Checking',
+                official_name='Plaid Gold Standard 0% Interest Checking',
+                mask='0000',
+                type='depository',
+                subtype='checking',
+            ),
+        )
+        assert page.next_cursor == 'cursor-after-mixed-page'
+        assert page.has_more is False
+
+    def test_other_currency_is_kept(self):
+        data = plaid_fixture('sync_mixed_page')
+        data['added'][0]['iso_currency_code'] = 'CAD'
+        api = StubApi({'transactions_sync': sdk_model(TransactionsSyncResponse, data)})
+
+        page = gateway(api).sync_transactions(TOKEN, None)
+
+        assert page.added[0].amount == Money(-1234, 'CAD')
+
+    def test_mutation_during_pagination_keeps_plaid_code(self):
+        body = {
+            'error_type': 'TRANSACTIONS_ERROR',
+            'error_code': 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION',
+            'error_message': 'Underlying transaction data changed',
+        }
+        api = StubApi(error=api_exception(400, body))
+
+        with pytest.raises(PlaidError) as info:
+            gateway(api).sync_transactions(TOKEN, 'cursor-1')
+
+        assert info.value.code == 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION'
+        assert info.value.transient is False
+
+
+class TestRefreshTransactions:
+    def test_sends_the_access_token(self):
+        api = StubApi()
+
+        gateway(api).refresh_transactions(TOKEN)
+
+        assert api.request('transactions_refresh') == {'access_token': FAKE_ACCESS_TOKEN}
 
 
 class TestErrorMapping:
