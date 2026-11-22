@@ -3,7 +3,8 @@
 Settings: environment overrides beat the config file, which beats built-in defaults.
 Secrets (API keys and the Plaid client ID) come only from environment variables
 (`PLAID_SECRET`, ...). Secret values and IDs are never allowed in config.toml.
-Access tokens live only in token.json (see `adapters/token_store.py`).
+Access tokens live only in the `pass` entry `token_entry` (see
+`adapters/token_store.py`).
 """
 
 import json
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 APP_NAME = 'goldman'
 WEEKDAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
 PLAID_ENVIRONMENTS = ('sandbox', 'production')
+DEFAULT_TOKEN_ENTRY = 'goldman/token.json'
 
 
 # --- Dataclasses -------------------------------------------------------------------
@@ -83,7 +85,7 @@ class Config:
     config_file_found: bool
     timezone: str
     database: Path
-    token_file: Path
+    token_entry: str
     week_start: int = MONDAY
     plaid: PlaidConfig = field(default_factory=PlaidConfig)
     link: LinkConfig = field(default_factory=LinkConfig)
@@ -157,7 +159,7 @@ SECRETS: dict[str, str] = {
 _SECRET_KEY = re.compile(
     r'(secret|password|passwd|api_?key|token|private_key|credential)', re.IGNORECASE
 )
-_SECRET_SAFE_SUFFIXES = ('_file',)
+_SECRET_SAFE_SUFFIXES = ('_file', '_entry')
 
 
 def secret_is_set(name: str, environ: Mapping[str, str]) -> bool:
@@ -225,6 +227,14 @@ def _str(value: Any) -> str:
     if not isinstance(value, str) or not value:
         raise _Invalid('must be a non-empty string')
     return value
+
+
+def _pass_entry(value: Any) -> str:
+    name = _str(value).strip('/')
+    parts = name.split('/')
+    if not name or any(part in ('', '.', '..') for part in parts):
+        raise _Invalid('must be a pass entry name such as "goldman/token.json"')
+    return name
 
 
 def _str_or_empty(value: Any) -> str:
@@ -424,9 +434,7 @@ def load_config(
     timezone = top.get('timezone', None, _timezone) or system_timezone(environ, localtime)
     week_start = top.get('week_start', MONDAY, _week_start)
     database = top.get('database', data_dir(environ) / 'goldman.db', _path(base, environ))
-    token_file = top.get(
-        'token_file', config_dir(environ) / 'token.json', _path(base, environ)
-    )
+    token_entry = top.get('token_entry', DEFAULT_TOKEN_ENTRY, _pass_entry)
     top.finish()
 
     t = _section(data, 'plaid', where, base, errors)
@@ -489,8 +497,11 @@ def load_config(
     cwd = Path.cwd()
     if environ.get('GOLDMAN_DATABASE'):
         database = cwd / _expand(environ['GOLDMAN_DATABASE'], environ)
-    if environ.get('GOLDMAN_TOKEN_FILE'):
-        token_file = cwd / _expand(environ['GOLDMAN_TOKEN_FILE'], environ)
+    if environ.get('GOLDMAN_TOKEN_ENTRY'):
+        try:
+            token_entry = _pass_entry(environ['GOLDMAN_TOKEN_ENTRY'])
+        except _Invalid as e:
+            errors.append(f'GOLDMAN_TOKEN_ENTRY {e}')
     overrides: dict[str, Any] = {}
     if environ.get('PLAID_ENV'):
         env_value = environ['PLAID_ENV'].lower()
@@ -516,7 +527,7 @@ def load_config(
         timezone=timezone,
         week_start=week_start,
         database=database,
-        token_file=token_file,
+        token_entry=token_entry,
         plaid=plaid,
         link=link,
         classification=classification,
@@ -530,7 +541,7 @@ def load_config(
 
 _ENV_FOR_KEY = {
     'database': 'GOLDMAN_DATABASE',
-    'token_file': 'GOLDMAN_TOKEN_FILE',
+    'token_entry': 'GOLDMAN_TOKEN_ENTRY',
     'plaid.environment': 'PLAID_ENV',
 }
 
@@ -607,7 +618,7 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
             ('timezone', config.timezone),
             ('week_start', WEEKDAYS[config.week_start]),
             ('database', config.database),
-            ('token_file', config.token_file),
+            ('token_entry', config.token_entry),
         ]
     )
     sections: list[tuple[str, list[tuple[str, Any]]]] = [

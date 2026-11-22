@@ -9,7 +9,7 @@ CLEARED_ENV = (
     'XDG_DATA_HOME',
     'GOLDMAN_CONFIG',
     'GOLDMAN_DATABASE',
-    'GOLDMAN_TOKEN_FILE',
+    'GOLDMAN_TOKEN_ENTRY',
     'GOLDMAN_LOG_LEVEL',
     'PLAID_ENV',
     'PLAID_CLIENT_ID',
@@ -17,7 +17,10 @@ CLEARED_ENV = (
     'SMTP_PASSWORD',
     'TYPESAFE_API_KEY',
     'GCP_HOME_KEY',
-    'CREDENTIALS_DIRECTORY',
+    'PASSWORD_STORE_DIR',
+    'PASSWORD_STORE_KEY',
+    'PASSWORD_STORE_GPG_OPTS',
+    'XDG_RUNTIME_DIR',
 )
 """Variables a CLI test sets to None, so the real environment cannot leak in."""
 

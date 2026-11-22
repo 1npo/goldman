@@ -16,6 +16,7 @@ from tests.fakes.plaid import (
     FakePlaidGateway,
     fake_access_token,
 )
+from tests.fakes.token_backend import fake_token_store
 from tests.helpers import CLEARED_ENV, plain
 
 runner = CliRunner()
@@ -24,21 +25,23 @@ CHECKING = AccountInfo('acc-1', 'Plaid Checking', None, '0000', 'depository', 'c
 
 
 @pytest.fixture
-def env(tmp_path) -> dict[str, str | None]:
+def store(tmp_path, monkeypatch) -> TokenStore:
+    fake = fake_token_store(tmp_path)
+    monkeypatch.setattr(container, 'build_token_store', lambda config, environ: fake)
+    return fake
+
+
+@pytest.fixture
+def env(tmp_path, store) -> dict[str, str | None]:
     home = tmp_path / 'home'
     home.mkdir()
     config = tmp_path / 'config.toml'
-    config.write_text(f'token_file = "{tmp_path / "token.json"}"\n')
+    config.write_text('')
     return (
         {'HOME': str(home), 'TZ': 'UTC'}
         | dict.fromkeys(CLEARED_ENV)
         | {'GOLDMAN_CONFIG': str(config)}
     )
-
-
-@pytest.fixture
-def store(tmp_path) -> TokenStore:
-    return TokenStore(tmp_path / 'token.json')
 
 
 @pytest.fixture

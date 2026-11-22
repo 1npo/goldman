@@ -1,9 +1,10 @@
-"""`token.json`: the only place access tokens live.
+"""Plaid access tokens: one JSON document in the `pass` entry `goldman/token.json`.
 
-Writes are read-modify-write under an exclusive `flock` on `<path>.lock`, go to a
-`0600` temp file that is fsynced and renamed over the original, and then fsync the
-directory, so a crash leaves either the old file or the new one. Under systemd,
-`$CREDENTIALS_DIRECTORY/token.json` is read instead and the store is read-only.
+`TokenStore` does read-modify-write under an exclusive `flock` on a lock file, so
+concurrent writers never lose each other's changes. The document lives in a
+`TokenBackend`; `PassBackend` keeps it encrypted in the user's password store,
+decrypting with `gpg` and writing a new ciphertext beside the entry and renaming it
+over the old one, so a crash leaves either the old document or the new one.
 
 The Quickstart's `tokens.json` (no `version`, no `accounts`) is read as-is and
 upgraded to version 1 on the next write.
@@ -13,13 +14,13 @@ import fcntl
 import json
 import logging
 import os
-import stat
-from collections.abc import Callable, Iterator
+import subprocess
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from goldman.core.errors import TokenStoreError
 from goldman.core.secrets import Secret, redact
@@ -28,7 +29,6 @@ log = logging.getLogger(__name__)
 
 VERSION = 1
 ENVIRONMENTS = ('sandbox', 'production')
-FILE_NAME = 'token.json'
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +131,7 @@ def _entry(item_id: str, data: Any) -> TokenEntry:
     )
 
 
-def parse_token_file(text: str, where: Path) -> TokenFile:
+def parse_token_file(text: str, where: str | Path) -> TokenFile:
     """Parse `token.json` (version 1 or the Quickstart shape). Never echoes content."""
     try:
         data = json.loads(text)
@@ -187,50 +187,179 @@ def _dump(tokens: TokenFile) -> str:
     return json.dumps({'version': VERSION, 'items': items}, indent=2) + '\n'
 
 
+# --- Backends ------------------------------------------------------------------------
+
+UNLOCK_HINT = (
+    'If the password store is locked, run `encamp secrets unlock` and try again.'
+)
+
+
+class TokenBackend(Protocol):
+    """Where the token document is kept. `read` returns None when it doesn't exist."""
+
+    def describe(self, entry: str) -> str: ...
+
+    def read(self, entry: str) -> str | None: ...
+
+    def write(self, entry: str, text: str) -> None: ...
+
+
+Runner = Callable[..., 'subprocess.CompletedProcess[str]']
+
+
+def _run(
+    argv: Sequence[str], *, input: str | None, env: Mapping[str, str]
+) -> 'subprocess.CompletedProcess[str]':
+    """Run gpg with no shell in `env`. stderr is captured and never shown."""
+    return subprocess.run(
+        list(argv),
+        input=input,
+        env=dict(env),
+        stdin=None if input is not None else subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+class PassBackend:
+    """A `pass` (password-store) entry, read and written with `gpg` directly.
+
+    Honours `PASSWORD_STORE_DIR`, `PASSWORD_STORE_KEY`, and `PASSWORD_STORE_GPG_OPTS`
+    like `pass` does. `pass insert` writes straight over the entry, so writes go to
+    `<entry>.gpg.tmp` first and are renamed into place.
+    """
+
+    def __init__(self, environ: Mapping[str, str], *, run: Runner = _run):
+        self._environ = environ
+        self._run = run
+        home = Path(environ['HOME']) if environ.get('HOME') else Path.home()
+        self.store_dir = Path(
+            environ.get('PASSWORD_STORE_DIR') or home / '.password-store'
+        )
+
+    def describe(self, entry: str) -> str:
+        return f'pass entry {entry}'
+
+    def path(self, entry: str) -> Path:
+        return self.store_dir / f'{entry}.gpg'
+
+    def _gpg(self) -> list[str]:
+        opts = self._environ.get('PASSWORD_STORE_GPG_OPTS', '').split()
+        return [
+            'gpg',
+            *opts,
+            '--quiet',
+            '--yes',
+            '--compress-algo=none',
+            '--no-encrypt-to',
+        ]
+
+    def read(self, entry: str) -> str | None:
+        path = self.path(entry)
+        if not path.exists():
+            return None
+        result = self._call([*self._gpg(), '--decrypt', str(path)], entry, 'read')
+        return result.stdout
+
+    def write(self, entry: str, text: str) -> None:
+        path = self.path(entry)
+        tmp = path.with_name(path.name + '.tmp')
+        recipients = [arg for r in self._recipients(entry) for arg in ('-r', r)]
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp.unlink(missing_ok=True)
+            self._call(
+                [*self._gpg(), '--encrypt', *recipients, '--output', str(tmp)],
+                entry,
+                'write',
+                input=text,
+            )
+            with tmp.open('rb') as f:
+                os.fchmod(f.fileno(), 0o600)  # like pass's umask 077
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except OSError as e:
+            raise TokenStoreError(
+                f'Cannot write the pass entry {entry}: {redact(e.strerror or str(e))}'
+            ) from None
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _recipients(self, entry: str) -> list[str]:
+        if self._environ.get('PASSWORD_STORE_KEY'):
+            return self._environ['PASSWORD_STORE_KEY'].split()
+        directory = self.path(entry).parent
+        while True:
+            gpg_id = directory / '.gpg-id'
+            if gpg_id.is_file():
+                ids = [
+                    line.split('#', 1)[0].strip()
+                    for line in gpg_id.read_text().splitlines()
+                ]
+                if ids := [i for i in ids if i]:
+                    return ids
+            if directory == self.store_dir or directory == directory.parent:
+                break
+            directory = directory.parent
+        raise TokenStoreError(
+            f'No .gpg-id found for the pass entry {entry} in {self.store_dir}. '
+            'Run `pass init <gpg-id>` first.'
+        )
+
+    def _call(
+        self, argv: list[str], entry: str, verb: str, *, input: str | None = None
+    ) -> 'subprocess.CompletedProcess[str]':
+        try:
+            result = self._run(argv, input=input, env=self._environ)
+        except FileNotFoundError:
+            raise TokenStoreError(
+                f'Cannot {verb} the pass entry {entry}: gpg is not installed'
+            ) from None
+        except subprocess.TimeoutExpired:
+            raise TokenStoreError(
+                f'Timed out trying to {verb} the pass entry {entry}. {UNLOCK_HINT}'
+            ) from None
+        if result.returncode != 0:
+            raise TokenStoreError(f'Cannot {verb} the pass entry {entry}. {UNLOCK_HINT}')
+        return result
+
+
 # --- Store ---------------------------------------------------------------------------
 
 
-def _os_message(e: OSError) -> str:
-    return redact(e.strerror or str(e))
+def default_lock_path(environ: Mapping[str, str]) -> Path:
+    """`$XDG_RUNTIME_DIR/goldman/token.lock`, else under `~/.local/state/goldman/`."""
+    runtime = environ.get('XDG_RUNTIME_DIR', '')
+    if runtime and Path(runtime).is_absolute():
+        return Path(runtime) / 'goldman' / 'token.lock'
+    home = Path(environ['HOME']) if environ.get('HOME') else Path.home()
+    return home / '.local' / 'state' / 'goldman' / 'token.lock'
 
 
 class TokenStore:
-    """Read and write `token.json` at `path`.
+    """Read and write the token document `entry` in `backend`."""
 
-    If `credentials_dir/token.json` exists (systemd `LoadCredential=`), it is read
-    instead and every write raises `TokenStoreError`.
-    """
-
-    def __init__(self, path: Path, *, credentials_dir: Path | None = None):
-        self.path = path
-        credential = credentials_dir / FILE_NAME if credentials_dir else None
-        self._credential = credential if credential and credential.exists() else None
+    def __init__(self, entry: str, backend: TokenBackend, *, lock_path: Path):
+        self.entry = entry
+        self.backend = backend
+        self.lock_path = lock_path
 
     @property
-    def source(self) -> Path:
-        """The file reads come from."""
-        return self._credential or self.path
-
-    @property
-    def read_only(self) -> bool:
-        return self._credential is not None
+    def location(self) -> str:
+        """Where the tokens live, for messages (`pass entry goldman/token.json`)."""
+        return self.backend.describe(self.entry)
 
     def load(self) -> TokenFile:
-        """The whole file; an empty `TokenFile` if it doesn't exist yet."""
-        if not self.read_only:
-            self._tighten_mode()
-        try:
-            text = self.source.read_text()
-        except FileNotFoundError:
+        """The whole document; an empty `TokenFile` if it doesn't exist yet."""
+        text = self.backend.read(self.entry)
+        if text is None:
             return TokenFile()
-        except OSError as e:
-            raise TokenStoreError(
-                f'Cannot read {self.source}: {_os_message(e)}'
-            ) from None
-        return parse_token_file(text, self.source)
+        return parse_token_file(text, self.location)
 
     def items(self, environment: str) -> list[TokenEntry]:
-        """Entries for one Plaid environment, in file order."""
+        """Entries for one Plaid environment, in document order."""
         return [e for e in self.load().items.values() if e.environment == environment]
 
     def get(self, item_id: str) -> TokenEntry | None:
@@ -258,84 +387,24 @@ class TokenStore:
     # --- internals ---
 
     def _modify(self, change: Callable[[dict[str, TokenEntry]], None]) -> None:
-        if self.read_only:
-            raise TokenStoreError(
-                f'token.json is read-only here (loaded from {self._credential}). '
-                'Run goldman link outside the service to change linked Items.'
-            )
-        self._ensure_directory()
         with self._locked():
             current = self.load()
             items = dict(current.items)
             change(items)
-            self._write(replace(current, items=items))
-
-    def _ensure_directory(self) -> None:
-        directory = self.path.parent
-        if directory.is_dir():
-            return
-        try:
-            directory.mkdir(mode=0o700, parents=True)
-            directory.chmod(0o700)
-        except OSError as e:
-            raise TokenStoreError(
-                f'Cannot create {directory}: {_os_message(e)}'
-            ) from None
+            self.backend.write(self.entry, _dump(replace(current, items=items)))
+        log.debug('Wrote %d Items to %s', len(items), self.location)
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        lock_path = self.path.with_name(self.path.name + '.lock')
         try:
-            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            self.lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError as e:
-            raise TokenStoreError(f'Cannot open {lock_path}: {_os_message(e)}') from None
+            raise TokenStoreError(
+                f'Cannot open the lock file {self.lock_path}: {e.strerror}'
+            ) from None
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
             os.close(fd)  # closing releases the lock
-
-    def _write(self, tokens: TokenFile) -> None:
-        tmp = self.path.with_name(self.path.name + '.tmp')
-        try:
-            fd = os.open(
-                tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
-            )
-            with os.fdopen(fd, 'w') as f:
-                os.fchmod(f.fileno(), 0o600)  # a leftover tmp keeps its own mode
-                f.write(_dump(tokens))
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.path)
-            self._fsync_directory()
-        except OSError as e:
-            tmp.unlink(missing_ok=True)
-            raise TokenStoreError(f'Cannot write {self.path}: {_os_message(e)}') from None
-        log.debug('Wrote %d Items to %s', len(tokens.items), self.path)
-
-    def _fsync_directory(self) -> None:
-        fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def _tighten_mode(self) -> None:
-        try:
-            mode = stat.S_IMODE(self.path.stat().st_mode)
-        except FileNotFoundError:
-            return
-        except OSError as e:
-            raise TokenStoreError(f'Cannot read {self.path}: {_os_message(e)}') from None
-        if mode & 0o077:
-            log.warning(
-                '%s was readable by other users (mode %o); changing it to 600',
-                self.path,
-                mode,
-            )
-            try:
-                self.path.chmod(0o600)
-            except OSError as e:
-                raise TokenStoreError(
-                    f'Cannot chmod {self.path}: {_os_message(e)}'
-                ) from None
