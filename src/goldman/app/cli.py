@@ -1,7 +1,16 @@
+import os
 import sys
+from dataclasses import dataclass
+from enum import StrEnum
 from importlib.metadata import version
+from pathlib import Path
+from typing import Annotated
 
 import typer
+
+from goldman.app.config import Config, load_config, render_config
+from goldman.app.logging import configure_logging
+from goldman.core.errors import GoldmanError
 
 app = typer.Typer(
     name='goldman',
@@ -9,6 +18,20 @@ app = typer.Typer(
     invoke_without_command=True,
     add_completion=False,
 )
+config_app = typer.Typer(help='Inspect the configuration.', no_args_is_help=True)
+app.add_typer(config_app, name='config')
+
+
+class LogLevel(StrEnum):
+    DEBUG = 'DEBUG'
+    INFO = 'INFO'
+    WARNING = 'WARNING'
+    ERROR = 'ERROR'
+
+
+@dataclass(slots=True)
+class State:
+    config_path: Path | None
 
 
 def _show_version(value: bool) -> None:
@@ -17,22 +40,68 @@ def _show_version(value: bool) -> None:
         raise typer.Exit()
 
 
+def _fail(error: GoldmanError) -> typer.Exit:
+    typer.echo(f'error: {error}', err=True)
+    return typer.Exit(1)
+
+
+def _load(ctx: typer.Context) -> Config:
+    state: State = ctx.find_object(State) or State(None)
+    try:
+        return load_config(state.config_path, os.environ)
+    except GoldmanError as e:
+        raise _fail(e) from None
+
+
 @app.callback()
 def root(
     ctx: typer.Context,
-    show_version: bool = typer.Option(
-        False,
-        '--version',
-        callback=_show_version,
-        is_eager=True,
-        help='Show the version and exit.',
-    ),
+    show_version: Annotated[
+        bool,
+        typer.Option(
+            '--version',
+            callback=_show_version,
+            is_eager=True,
+            help='Show the version and exit.',
+        ),
+    ] = False,
+    config_path: Annotated[
+        Path | None,
+        typer.Option(
+            '--config',
+            metavar='PATH',
+            envvar='GOLDMAN_CONFIG',
+            help='Config file (default: ~/.config/goldman/config.toml).',
+            show_default=False,
+        ),
+    ] = None,
+    log_level: Annotated[
+        LogLevel,
+        typer.Option(
+            '--log-level',
+            envvar='GOLDMAN_LOG_LEVEL',
+            case_sensitive=False,
+            help='Log verbosity on stderr.',
+        ),
+    ] = LogLevel.WARNING,
 ) -> None:
+    configure_logging(log_level.value)
+    ctx.obj = State(config_path)
     if ctx.invoked_subcommand is not None:
         return
     if sys.stdout.isatty():
         typer.echo('The interactive TUI is not built yet. Showing help instead.\n')
     typer.echo(ctx.get_help())
+
+
+@config_app.command('show')
+def config_show(ctx: typer.Context) -> None:
+    """Print the effective configuration as TOML. Secrets show as *** or unset."""
+    config = _load(ctx)
+    try:
+        typer.echo(render_config(config, os.environ), nl=False)
+    except GoldmanError as e:
+        raise _fail(e) from None
 
 
 def main() -> None:

@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Only `--version` and `--help` exist so far.
+> Experimental: under active development. Only `--version`, `--help`, and `goldman config show` exist so far.
 
 ## Usage
 
@@ -34,11 +34,13 @@ For users, in the [user guide](docs/user-guide.md):
 
 - [Overview](docs/user-guide.md#overview)
 - [Installation](docs/user-guide.md#installation)
+- [Configuration](docs/user-guide.md#configuration)
 - [Reference](docs/user-guide.md#reference)
 
 For contributors, in the [developer guide](docs/developer-guide.md):
 
 - [Getting started](docs/developer-guide.md#getting-started)
+- [How to make changes](docs/developer-guide.md#how-to-make-changes)
 - [Testing](docs/developer-guide.md#testing)
 - [Code conventions](docs/developer-guide.md#code-conventions)
 
