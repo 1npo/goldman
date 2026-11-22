@@ -7,7 +7,8 @@ and with any secret value in Plaid's message redacted.
 
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime
 from typing import Any
 
 import plaid
@@ -27,9 +28,12 @@ from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUse
 from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
 from plaid.model.sandbox_item_reset_login_request import SandboxItemResetLoginRequest
+from plaid.model.transactions_refresh_request import TransactionsRefreshRequest
+from plaid.model.transactions_sync_request import TransactionsSyncRequest
 
 from goldman.core.errors import ItemLoginRequiredError, PlaidError
-from goldman.core.ports import AccountInfo, ItemInfo
+from goldman.core.money import Money
+from goldman.core.ports import AccountInfo, ItemInfo, PlaidTransaction, SyncPage
 from goldman.core.secrets import Secret, redact
 
 log = logging.getLogger(__name__)
@@ -42,6 +46,8 @@ CLIENT_NAME = 'goldman'
 TRANSIENT_ERROR_TYPES = frozenset(
     {'RATE_LIMIT_EXCEEDED', 'API_ERROR', 'INSTITUTION_ERROR'}
 )
+SYNC_PAGE_SIZE = 500
+"""Transactions per `/transactions/sync` page (Plaid's maximum)."""
 
 
 def build_plaid_api(
@@ -62,6 +68,71 @@ def _text(value: Any) -> str | None:
     if value is None:
         return None
     return str(getattr(value, 'value', value))
+
+
+def _as_dict(response: Any) -> Mapping[str, Any]:
+    """A plain mapping from an SDK model (dates stay `date`s) or a dict."""
+    return response.to_dict() if hasattr(response, 'to_dict') else response
+
+
+def _json_default(value: Any) -> str:
+    if isinstance(value, date | datetime):
+        return value.isoformat()
+    return str(getattr(value, 'value', value))
+
+
+def _day(value: Any) -> date | None:
+    if value is None or isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value))
+
+
+def _account_info(a: Mapping[str, Any]) -> AccountInfo:
+    return AccountInfo(
+        account_id=str(a['account_id']),
+        name=str(a['name']),
+        official_name=_text(a.get('official_name')),
+        mask=_text(a.get('mask')),
+        type=str(_text(a['type'])),
+        subtype=_text(a.get('subtype')),
+    )
+
+
+def _transaction(t: Mapping[str, Any]) -> PlaidTransaction:
+    pfc = t.get('personal_finance_category') or {}
+    currency = _text(t.get('iso_currency_code'))
+    if currency is None:
+        log.warning(
+            'Transaction %s has no ISO currency code; assuming USD', t['transaction_id']
+        )
+        currency = 'USD'
+    return PlaidTransaction(
+        transaction_id=str(t['transaction_id']),
+        account_id=str(t['account_id']),
+        pending_transaction_id=_text(t.get('pending_transaction_id')),
+        amount=Money.from_plaid(t['amount'], currency),
+        date=_day(t['date']),  # type: ignore[arg-type]
+        authorized_date=_day(t.get('authorized_date')),
+        name=str(t['name']),
+        merchant_name=_text(t.get('merchant_name')),
+        pfc_primary=_text(pfc.get('primary')),
+        pfc_detailed=_text(pfc.get('detailed')),
+        pending=bool(t['pending']),
+        raw_json=json.dumps(t, default=_json_default, sort_keys=True),
+    )
+
+
+def sync_page(response: Any) -> SyncPage:
+    """A `SyncPage` from a `/transactions/sync` response (SDK model or JSON dict)."""
+    data = _as_dict(response)
+    return SyncPage(
+        added=tuple(_transaction(t) for t in data.get('added', ())),
+        modified=tuple(_transaction(t) for t in data.get('modified', ())),
+        removed=tuple(str(r['transaction_id']) for r in data.get('removed', ())),
+        accounts=tuple(_account_info(a) for a in data.get('accounts', ())),
+        next_cursor=str(data.get('next_cursor') or ''),
+        has_more=bool(data.get('has_more', False)),
+    )
 
 
 def _error_body(error: plaid.ApiException) -> dict[str, Any]:
@@ -86,7 +157,7 @@ def _plaid_error(operation: str, error: plaid.ApiException) -> PlaidError:
 
 
 class PlaidSdkGateway:
-    """The Link and Item calls of `PlaidGateway`, through a `PlaidApi` client."""
+    """`PlaidGateway` through a `PlaidApi` client."""
 
     def __init__(
         self,
@@ -181,17 +252,7 @@ class PlaidSdkGateway:
             self._api.accounts_get,
             AccountsGetRequest(access_token=access_token.reveal()),
         )
-        return [
-            AccountInfo(
-                account_id=str(a['account_id']),
-                name=str(a['name']),
-                official_name=_text(a.get('official_name')),
-                mask=_text(a.get('mask')),
-                type=str(_text(a['type'])),
-                subtype=_text(a.get('subtype')),
-            )
-            for a in response['accounts']
-        ]
+        return [_account_info(a) for a in response['accounts']]
 
     def get_institution_name(self, institution_id: str) -> str | None:
         response = self._call(
@@ -217,4 +278,25 @@ class PlaidSdkGateway:
             'sandbox/item/reset_login',
             self._api.sandbox_item_reset_login,
             SandboxItemResetLoginRequest(access_token=access_token.reveal()),
+        )
+
+    def sync_transactions(self, access_token: Secret, cursor: str | None) -> SyncPage:
+        options: dict[str, Any] = {
+            'access_token': access_token.reveal(),
+            'count': SYNC_PAGE_SIZE,
+        }
+        if cursor:
+            options['cursor'] = cursor
+        response = self._call(
+            'transactions/sync',
+            self._api.transactions_sync,
+            TransactionsSyncRequest(**options),
+        )
+        return sync_page(response)
+
+    def refresh_transactions(self, access_token: Secret) -> None:
+        self._call(
+            'transactions/refresh',
+            self._api.transactions_refresh,
+            TransactionsRefreshRequest(access_token=access_token.reveal()),
         )
