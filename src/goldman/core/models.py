@@ -130,6 +130,8 @@ class Category:
     counts_toward_spend: bool = True
     archived_at: datetime | None = None
     category_id: int | None = None
+    description: str | None = None
+    """A short hint for the classifier about what belongs here."""
 
     def __post_init__(self) -> None:
         if not self.name.strip():
@@ -167,7 +169,8 @@ class ClassificationSource(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Classification:
-    """A category decision for a transaction. `category_id is None` means review it."""
+    """A category decision for a transaction. `category_id is None` means review it,
+    and `suggested_category_id` then holds the classifier's best guess, if any."""
 
     transaction_id: TransactionId
     category_id: int | None
@@ -178,6 +181,7 @@ class Classification:
     model: str | None = None
     is_current: bool = True
     classification_id: int | None = None
+    suggested_category_id: int | None = None
 
     def __post_init__(self) -> None:
         _require_aware(self, created_at=self.created_at)

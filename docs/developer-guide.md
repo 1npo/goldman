@@ -37,20 +37,23 @@ src/goldman/
   core/          pure domain code: money, periods, clock, errors, secrets, ports,
                  models (domain records), repositories (persistence protocols),
                  budgets (categories and effective-dated budgets),
-                 sync (apply /transactions/sync pages to the repositories)
-  adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python)
+                 sync (apply /transactions/sync pages to the repositories),
+                 classification (rules, the pipeline, review queue), pfc (Plaid category seeds)
+  adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python),
+                 jev.py (typesafe-sdk behind Classifier)
     sqlite/      the SQLite backend: connection.py, mappers.py, repositories.py,
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
                  db_cli.py (goldman db), budget_cli.py (goldman budget),
-                 sync_cli.py (goldman sync, goldman transactions), output.py (tables)
+                 sync_cli.py (goldman sync, goldman transactions), output.py (tables),
+                 classify_cli.py (goldman rules, categorize, review, reclassify)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
   integration/   conformance/ (repository suite, every backend), SQLite files, Flask test
                  client, multi-process token store, opt-in Plaid sandbox tests
   fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway;
-                 repositories.py: InMemoryDatabase)
+                 repositories.py: InMemoryDatabase; classifier.py: FakeClassifier)
   fixtures/plaid/  Plaid responses as JSON: recorded sandbox pages and hand-written ones
   builders.py    domain objects with defaults: builders.item(), .account(), .transaction(),
                  .plaid_txn(), .sync_page()
@@ -91,8 +94,10 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/models.py`](../src/goldman/core/models.py) | The records repositories store: `Item`, `Account`, `Transaction` (`period_date`, `spend`), `SyncCursor`, `Category`, `Budget`, `Classification`, `Rule`, `SentLogKey`/`SentLogEntry`, and the analytics results `CategorySpend`, `BudgetStatus`, `MonthSpend`. Timestamps must be timezone-aware (`ValueError` otherwise). Local ids are `None` until `add` returns the stored copy. |
 | [`core/repositories.py`](../src/goldman/core/repositories.py) | The persistence protocols: one repository per table, `UnitOfWork`, `AnalyticsRepository`, and `Database` (hands out both). Each method's docstring is its contract; see [Database](#database). |
 | [`core/budgets.py`](../src/goldman/core/budgets.py) | The logic behind `goldman budget`: `init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`. Functions take the unit of work (or analytics) and the dates they need, so tests use `InMemoryDatabase` and fixed dates. Budgets are never edited: each change adds a version, and `BudgetRepository.in_effect` picks the one that applies to a period. Refusals raise `BudgetError`. |
-| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`. |
+| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`). |
 | [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
+| [`core/classification.py`](../src/goldman/core/classification.py) | See [Classification](#classification). |
+| [`core/pfc.py`](../src/goldman/core/pfc.py) | `PfcSeed(pfc, category, priority)` and `DEFAULT_PFC_SEEDS`: Plaid's personal-finance categories (names from Plaid's published taxonomy CSV) mapped to default category names. Detailed names get priority 900, primaries 1000. |
 | [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
 
 ### `adapters/`
@@ -101,6 +106,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 |---|---|
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
 | [`adapters/sqlite/`](../src/goldman/adapters/sqlite/) | `open_database(path)` returns a migrated `SqliteDatabase` implementing `Database`. See [Database](#database). |
+| [`adapters/jev.py`](../src/goldman/adapters/jev.py) | `JevClassifier(api_key: Secret, model=, timeout=, client=)` implements `Classifier` with `typesafe-sdk`: one `Choice` question (`category`) whose criteria are the category names mapped to their descriptions; `build_state` is everything Jev sees (merchant, name, direction, whole-dollar amount, Plaid category, account type; never ids or dates). Authentication errors become a non-transient `ClassificationError` that doesn't echo the key; rate limits, 5xx, and connection errors are transient; an answer that isn't a category name is permanent. `container.build_classifier` returns None when `TYPESAFE_API_KEY` is unset. |
 | [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. `sync_transactions` asks for 500 per page; `sync_page(response)` turns an SDK response or a plain JSON dict into a `SyncPage` (used by the fixtures too). |
 
 ### `app/`
@@ -150,9 +156,9 @@ Schema (`migrations/001_initial.sql`; all tables `STRICT`):
 | `items` | `item_id` PK, `status` (`ok`, `login_required`, `pending_disconnect`, `removed`). No secrets. |
 | `accounts` | `account_id` PK, `item_id` FK, `retired_at`. |
 | `transactions` | `transaction_id` PK, `account_id` FK, `lineage_id`, `amount_cents` (positive = in) and `currency`, `period_date` (authorized date, else date; stored so SQL can filter on it), `removed_at` (soft delete). `upsert` keeps `first_seen_at`. |
-| `categories` | `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`. |
+| `categories` | `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`, `description` (migration 003; a hint for Jev). |
 | `budgets` | `budget_id` PK, `category_id` FK, `period_kind`, `cap_cents` (NULL ends the budget; otherwise > 0), `currency`, `effective_from`, `thresholds_json`. |
-| `classifications` | `id` PK, `transaction_id` FK, `category_id` FK (NULL = needs review), `source`, `is_current`; a partial unique index allows one current row per transaction. |
+| `classifications` | `id` PK, `transaction_id` FK, `category_id` FK (NULL = needs review), `suggested_category_id` FK (migration 003: the classifier's guess on a queued row), `source`, `is_current`; a partial unique index allows one current row per transaction. |
 | `rules` | `rule_id` PK, `priority`, `field`, `pattern`, `match_kind`, `min_cents`/`max_cents` and `currency` (bounds on spend), `category_id` FK, `created_from`, `enabled`. |
 | `sync_cursors` | `item_id` PK and FK, `cursor`, `last_synced_at`. |
 | `sent_log` | UNIQUE(`kind`, `period_start`, `category_id`, `threshold`, `subject_id`), all `TEXT NOT NULL` with `''` for "not applicable", because SQLite treats NULLs in a unique key as distinct. `status` `claimed`/`sent`. |
@@ -197,6 +203,17 @@ GOLDMAN_RECORD_FIXTURES=1 PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m 
 ```
 
 Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/transactions/refresh` against the sandbox.
+
+### Classification
+
+`core/classification.py` holds the rules engine and the pipeline; `app/classify_cli.py` is the CLI over it.
+
+- `rule_matches(rule, txn, account_name, check_spend=True)`: case-insensitive `exact`/`contains`/`regex` against the field's text (`merchant` falls back to `name`; `plaid_pfc` tries primary and detailed; `account` is the account name). Spend bounds are inclusive and don't match across currencies. Regexes are compiled once (`lru_cache`); `validate_rule` rejects a bad one (`RuleError`) and `add_rule` validates before storing.
+- `classify(txn, account, rules, classifier, categories, min_confidence, now)` decides one transaction and touches nothing. `rules` must already be in `RuleRepository.list()` order. It returns None only when no rule matched and there is no classifier. A classifier error or a low-confidence answer returns a queued classification (`category_id=None`, `source='jev'`; the low-confidence answer is kept as `suggested_category_id`), so a transaction isn't asked about again on every sync.
+- `classify_transactions(db, ids, classifier, clock, min_confidence, redo=())` reads in one unit of work, calls the classifier with none open, then writes in a second one that re-checks for a `manual` classification made meanwhile. It skips removed transactions and ones with a current classification, unless that classification's source is in `redo`. `manual` is never replaced. Returns `ClassifySummary(rule, jev, queued, unclassified)`; `describe()` is the `Classified N: ...` line.
+- `goldman sync` classifies `new_transaction_ids` and `modified_transaction_ids` after the sync commits. A modified transaction that already has a classification keeps it; reclassifying is `goldman reclassify`. Pending to posted inheritance stays in `core/sync.py` (`source='inherited'`), so the pipeline never asks Jev about it.
+- The review queue is `review_queue(uow)` (current transactions whose current classification is missing or has no category, oldest first), not the `v_review_queue` view, which exists for outside tools and has the same rows. `categorize` and `review` use `correct` (a `manual` classification with confidence 1.0) and `rule_for_correction`.
+- `init_rules(uow)` seeds `plaid_pfc` rules from `DEFAULT_PFC_SEEDS`, skipping categories that don't exist and rules that already exist.
 
 ### Link server
 
@@ -252,6 +269,13 @@ Security checks, all in `create_app`:
 3. Update the domain type in `core/models.py`, the mapper pair in `adapters/sqlite/mappers.py` (and its round-trip test), the repository protocol's docstring, `tests/fakes/repositories.py`, and the SQLite repository.
 4. Add or change tests in `tests/integration/conformance/`; they run against both backends.
 5. Update the schema table in [Database](#database).
+
+**Add a rule field**
+
+1. Add the value to `RuleField` in `core/models.py` and to the `CHECK` on `rules.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename).
+2. Return the text to match from `_texts` in `core/classification.py`; pass in anything it needs through `rule_matches` (as `account_name` is).
+3. Add the choice to `FieldChoice` in `app/classify_cli.py` and the field to the user guide's [Rules](user-guide.md#rules) list.
+4. Add cases to `TestRuleMatches` in `tests/unit/goldman/core/test_classification.py`.
 
 **Add a repository method**
 

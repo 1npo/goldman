@@ -11,9 +11,10 @@ from goldman.adapters.token_store import TokenEntry
 from goldman.app import container
 from goldman.app.config import Config
 from goldman.app.output import table
+from goldman.core.classification import classify_transactions
 from goldman.core.errors import GoldmanError, ItemLoginRequiredError, PlaidError
 from goldman.core.models import Account, ItemId, Transaction
-from goldman.core.repositories import TransactionFilter, UnitOfWork
+from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
 from goldman.core.sync import ItemOutcome, LinkedItem, sync_items
 
 REFRESH_REFUSED = (
@@ -110,8 +111,35 @@ def sync(
         raise _fail(str(e)) from None
     for outcome in outcomes:
         typer.echo(_summary(outcome))
+    _classify_synced(config, db, outcomes)
     if failed or not all(o.ok for o in outcomes):
         raise typer.Exit(1)
+
+
+def _classify_synced(
+    config: Config, db: Database, outcomes: Sequence[ItemOutcome]
+) -> None:
+    """Classify what the sync added or changed (those not yet classified)."""
+    ids = [
+        tid
+        for o in outcomes
+        if o.result is not None
+        for tid in (*o.result.new_transaction_ids, *o.result.modified_transaction_ids)
+    ]
+    if not ids:
+        return
+    try:
+        summary = classify_transactions(
+            db,
+            ids,
+            container.build_classifier(config, os.environ),
+            container.build_clock(config),
+            config.classification.min_confidence,
+        )
+    except GoldmanError as e:
+        raise _fail(f'classifying failed: {e}') from None
+    if summary.total:
+        typer.echo(summary.describe())
 
 
 def _parse_date(text: str | None) -> date | None:

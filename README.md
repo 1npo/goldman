@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, and budgets work; categorizing transactions, reports, and alerts are not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, and categorizing transactions work; reports and alerts are not written yet.
 
 ## Usage
 
@@ -26,6 +26,20 @@ goldman sync
 goldman transactions --limit 1
 # DATE        ACCOUNT              AMOUNT  DESCRIPTION  CATEGORY  PENDING
 # 2026-11-20  Plaid Credit Card  -$500.00  Tectra Inc
+```
+
+Sort them into categories with rules and Jev, and review what is left:
+
+```sh
+goldman rules init
+# Created 14 rules from Plaid categories
+goldman sync
+# First Platypus Bank: +0 ~0 -0
+goldman review --list
+# DATE        ACCOUNT          AMOUNT  DESCRIPTION    SUGGESTION  ID
+# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
+goldman categorize txn-2 Shopping --rule
+# txn-2 -> Shopping
 ```
 
 Set budgets and see where you stand:
@@ -64,6 +78,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Linking accounts](docs/user-guide.md#linking-accounts)
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
 - [Budgets](docs/user-guide.md#budgets)
+- [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
 - [Querying your data](docs/user-guide.md#querying-your-data)
 - [Configuration](docs/user-guide.md#configuration)
 - [Reference](docs/user-guide.md#reference)

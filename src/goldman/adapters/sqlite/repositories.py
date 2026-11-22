@@ -245,7 +245,8 @@ class _Categories(_Repo):
         cur = self._run(
             f'Updating category {category.name!r}',
             'UPDATE categories SET name = :name,'
-            ' counts_toward_spend = :counts_toward_spend, archived_at = :archived_at'
+            ' counts_toward_spend = :counts_toward_spend, archived_at = :archived_at,'
+            ' description = :description'
             ' WHERE category_id = :category_id',
             m.category_row(category),
         )

@@ -170,6 +170,7 @@ def category_row(category: Category) -> dict[str, Any]:
         'name': category.name,
         'counts_toward_spend': int(category.counts_toward_spend),
         'archived_at': ts(category.archived_at),
+        'description': category.description,
     }
 
 
@@ -179,6 +180,7 @@ def to_category(row: Row) -> Category:
         counts_toward_spend=bool(row['counts_toward_spend']),
         archived_at=to_ts(row['archived_at']),
         category_id=row['category_id'],
+        description=row['description'],
     )
 
 
@@ -219,6 +221,7 @@ def classification_row(c: Classification) -> dict[str, Any]:
         'model': c.model,
         'created_at': ts(c.created_at),
         'is_current': int(c.is_current),
+        'suggested_category_id': c.suggested_category_id,
     }
 
 
@@ -233,6 +236,7 @@ def to_classification(row: Row) -> Classification:
         model=row['model'],
         is_current=bool(row['is_current']),
         classification_id=row['id'],
+        suggested_category_id=row['suggested_category_id'],
     )
 
 

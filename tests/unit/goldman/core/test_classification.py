@@ -1,0 +1,462 @@
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from goldman.core.classification import (
+    PfcSeed,
+    add_rule,
+    classify,
+    classify_transactions,
+    correct,
+    init_rules,
+    review_queue,
+    rule_for_correction,
+    rule_matches,
+    validate_rule,
+)
+from goldman.core.errors import ClassificationError, NotFoundError, RuleError
+from goldman.core.models import (
+    Category,
+    Classification,
+    ClassificationSource,
+    MatchKind,
+    Rule,
+    RuleField,
+    RuleOrigin,
+    TransactionId,
+)
+from goldman.core.money import Money
+from goldman.core.ports import ClassifierResult
+from tests import builders
+from tests.builders import T0
+from tests.fakes.classifier import FakeClassifier
+from tests.fakes.clock import FixedClock
+from tests.fakes.repositories import InMemoryDatabase
+
+ACCOUNT = builders.account()
+
+
+def rule(**changes) -> Rule:
+    base = dict(
+        priority=100,
+        field=RuleField.MERCHANT,
+        pattern="trader joe's",
+        match_kind=MatchKind.EXACT,
+        category_id=1,
+        created_from=RuleOrigin.USER,
+    )
+    return Rule(**(base | changes))
+
+
+class TestRuleMatches:
+    def test_exact_merchant_ignores_case(self):
+        assert rule_matches(rule(), builders.transaction(), ACCOUNT.name)
+
+    def test_exact_does_not_match_a_longer_merchant(self):
+        txn = builders.transaction(merchant_name="Trader Joe's East")
+
+        assert not rule_matches(rule(), txn, ACCOUNT.name)
+
+    def test_contains_matches_inside_the_text(self):
+        r = rule(pattern='joe', match_kind=MatchKind.CONTAINS)
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    def test_regex_searches_the_text(self):
+        r = rule(pattern=r'^trader joe.s$', match_kind=MatchKind.REGEX)
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    def test_merchant_field_falls_back_to_the_name(self):
+        txn = builders.transaction(merchant_name=None, name='TRADER JOES #123')
+        r = rule(pattern='trader joes #123')
+
+        assert rule_matches(r, txn, ACCOUNT.name)
+
+    def test_name_field_matches_the_raw_name(self):
+        r = rule(field=RuleField.NAME, pattern='joes #', match_kind=MatchKind.CONTAINS)
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    @pytest.mark.parametrize('pattern', ['food_and_drink', 'food_and_drink_groceries'])
+    def test_pfc_matches_primary_or_detailed(self, pattern):
+        r = rule(field=RuleField.PLAID_PFC, pattern=pattern)
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    def test_pfc_without_a_category_does_not_match(self):
+        txn = builders.transaction(pfc_primary=None, pfc_detailed=None)
+        r = rule(field=RuleField.PLAID_PFC, pattern='food_and_drink')
+
+        assert not rule_matches(r, txn, ACCOUNT.name)
+
+    def test_account_field_matches_the_account_name(self):
+        r = rule(field=RuleField.ACCOUNT, pattern='plaid checking')
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    def test_disabled_rule_never_matches(self):
+        assert not rule_matches(rule(enabled=False), builders.transaction(), 'x')
+
+    @pytest.mark.parametrize(
+        ('spend', 'matches'),
+        [('9.99', False), ('10.00', True), ('50.00', True), ('50.01', False)],
+    )
+    def test_spend_bounds_are_inclusive(self, spend, matches):
+        r = rule(min_spend=Money.parse('10'), max_spend=Money.parse('50'))
+        txn = builders.transaction(spend=spend)
+
+        assert rule_matches(r, txn, ACCOUNT.name) is matches
+
+    def test_bounds_in_another_currency_do_not_match(self):
+        r = rule(min_spend=Money(100, 'CAD'))
+
+        assert not rule_matches(r, builders.transaction(), ACCOUNT.name)
+
+    def test_bounds_can_be_skipped(self):
+        r = rule(min_spend=Money.parse('500'))
+
+        assert rule_matches(r, builders.transaction(), ACCOUNT.name, check_spend=False)
+
+
+class TestValidateRule:
+    def test_bad_regex_raises_rule_error(self):
+        with pytest.raises(RuleError, match='regular expression'):
+            validate_rule(rule(pattern='(', match_kind=MatchKind.REGEX))
+
+    def test_blank_pattern_raises_rule_error(self):
+        with pytest.raises(RuleError, match='pattern'):
+            validate_rule(rule(pattern='  '))
+
+    def test_inverted_bounds_raise_rule_error(self):
+        with pytest.raises(RuleError, match='minimum'):
+            validate_rule(rule(min_spend=Money(500), max_spend=Money(100)))
+
+    def test_good_rule_passes(self):
+        validate_rule(rule(pattern='a.*b', match_kind=MatchKind.REGEX))
+
+
+class TestClassify:
+    CATEGORIES = [Category('Groceries', category_id=1), Category('Dining', category_id=2)]
+
+    def run(self, txn=None, rules=(), classifier=None, min_confidence=0.7):
+        return classify(
+            txn or builders.transaction(),
+            ACCOUNT,
+            rules,
+            classifier,
+            self.CATEGORIES,
+            min_confidence,
+            T0,
+        )
+
+    def test_first_rule_by_order_wins(self):
+        rules = [rule(rule_id=7, category_id=2), rule(rule_id=8, category_id=1)]
+
+        result = self.run(rules=rules)
+
+        assert (result.category_id, result.source, result.confidence, result.rule_id) == (
+            2,
+            ClassificationSource.RULE,
+            1.0,
+            7,
+        )
+
+    def test_rule_match_does_not_ask_the_classifier(self):
+        classifier = FakeClassifier()
+
+        self.run(rules=[rule(rule_id=1)], classifier=classifier)
+
+        assert classifier.asked == []
+
+    def test_confident_answer_is_a_jev_classification(self):
+        classifier = FakeClassifier(default=ClassifierResult(2, 0.9, model='jev-latest'))
+
+        result = self.run(classifier=classifier)
+
+        assert (result.category_id, result.source, result.confidence, result.model) == (
+            2,
+            ClassificationSource.JEV,
+            0.9,
+            'jev-latest',
+        )
+
+    def test_confidence_at_the_threshold_is_accepted(self):
+        classifier = FakeClassifier(default=ClassifierResult(2, 0.7))
+
+        result = self.run(classifier=classifier, min_confidence=0.7)
+
+        assert result.category_id == 2
+
+    def test_low_confidence_queues_with_a_suggestion(self):
+        classifier = FakeClassifier(default=ClassifierResult(2, 0.4, model='m'))
+
+        result = self.run(classifier=classifier)
+
+        assert (result.category_id, result.suggested_category_id, result.confidence) == (
+            None,
+            2,
+            0.4,
+        )
+        assert result.source is ClassificationSource.JEV
+
+    def test_classifier_error_queues_without_a_suggestion(self):
+        classifier = FakeClassifier(default=ClassificationError('down', transient=True))
+
+        result = self.run(classifier=classifier)
+
+        assert (result.category_id, result.suggested_category_id, result.confidence) == (
+            None,
+            None,
+            None,
+        )
+
+    def test_no_rule_and_no_classifier_returns_none(self):
+        assert self.run() is None
+
+
+@pytest.fixture
+def db():
+    db = InMemoryDatabase()
+    with db.unit_of_work() as uow:
+        uow.items.upsert(builders.item())
+        uow.accounts.upsert(builders.account())
+        uow.categories.add(Category('Groceries'))
+        uow.categories.add(Category('Dining'))
+        for n, merchant in enumerate(["Trader Joe's", 'Blue Bottle', 'Mystery']):
+            uow.transactions.upsert(
+                builders.transaction(f'txn-{n}', merchant_name=merchant)
+            )
+        uow.commit()
+    return db
+
+
+def category_id(db, name: str) -> int:
+    with db.unit_of_work() as uow:
+        return uow.categories.by_name(name).category_id
+
+
+def current(db, n: int) -> Classification | None:
+    with db.unit_of_work() as uow:
+        return uow.classifications.current(TransactionId(f'txn-{n}'))
+
+
+IDS = [TransactionId(f'txn-{n}') for n in range(3)]
+CLOCK = FixedClock(T0)
+
+
+class TestClassifyTransactions:
+    def test_runs_rules_then_classifier_then_queue(self, db):
+        groceries, dining = category_id(db, 'Groceries'), category_id(db, 'Dining')
+        with db.unit_of_work() as uow:
+            add_rule(uow, rule(category_id=groceries))
+            uow.commit()
+        classifier = FakeClassifier(
+            {'Blue Bottle': ClassifierResult(dining, 0.95, 'jev-latest')},
+            default=ClassifierResult(groceries, 0.2),
+        )
+
+        summary = classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+
+        assert (summary.rule, summary.jev, summary.queued, summary.unclassified) == (
+            1,
+            1,
+            1,
+            0,
+        )
+        assert classifier.asked == ['Blue Bottle', 'Mystery']
+        assert current(db, 0).source is ClassificationSource.RULE
+        assert current(db, 1).category_id == dining
+        assert current(db, 2).category_id is None
+        assert current(db, 2).suggested_category_id == groceries
+
+    def test_without_a_classifier_only_rules_apply(self, db):
+        groceries = category_id(db, 'Groceries')
+        with db.unit_of_work() as uow:
+            add_rule(uow, rule(category_id=groceries))
+            uow.commit()
+
+        summary = classify_transactions(db, IDS, None, CLOCK, 0.7)
+
+        assert (summary.rule, summary.unclassified) == (1, 2)
+        assert current(db, 1) is None
+
+    def test_already_classified_transactions_are_left_alone(self, db):
+        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        classifier.asked.clear()
+
+        summary = classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+
+        assert classifier.asked == []
+        assert summary.total == 0
+
+    def test_manual_classification_sticks_even_when_redoing(self, db):
+        groceries = category_id(db, 'Groceries')
+        with db.unit_of_work() as uow:
+            correct(uow, IDS[1], uow.categories.get(groceries), T0)
+            uow.commit()
+        classifier = FakeClassifier(default=ClassifierResult(2, 0.9))
+
+        classify_transactions(
+            db,
+            IDS,
+            classifier,
+            CLOCK,
+            0.7,
+            redo=frozenset(ClassificationSource),
+        )
+
+        assert current(db, 1).source is ClassificationSource.MANUAL
+        assert 'Blue Bottle' not in classifier.asked
+
+    def test_redo_replaces_only_the_chosen_sources(self, db):
+        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        with db.unit_of_work() as uow:
+            uow.classifications.add(
+                Classification(IDS[0], 1, ClassificationSource.INHERITED, T0)
+            )
+            uow.commit()
+        redo = FakeClassifier(default=ClassifierResult(2, 0.9))
+
+        classify_transactions(
+            db, IDS, redo, CLOCK, 0.7, redo=frozenset({ClassificationSource.JEV})
+        )
+
+        assert current(db, 0).source is ClassificationSource.INHERITED
+        assert current(db, 1).category_id == 2
+
+    def test_classifier_runs_with_no_unit_of_work_open(self, db):
+        class Probe(FakeClassifier):
+            def classify(self, txn, categories, account):
+                with db.unit_of_work():
+                    pass
+                return ClassifierResult(1, 0.9)
+
+        summary = classify_transactions(db, IDS[:1], Probe(), CLOCK, 0.7)
+
+        assert summary.jev == 1
+
+    def test_skips_removed_and_unknown_transactions(self, db):
+        with db.unit_of_work() as uow:
+            uow.transactions.mark_removed(IDS[0], T0)
+            uow.commit()
+
+        summary = classify_transactions(
+            db, [*IDS[:1], TransactionId('nope')], None, CLOCK, 0.7
+        )
+
+        assert summary.total == 0
+
+
+class TestCorrect:
+    def test_records_a_manual_classification(self, db):
+        with db.unit_of_work() as uow:
+            groceries = uow.categories.by_name('Groceries')
+
+            result = correct(uow, IDS[0], groceries, T0 + timedelta(hours=1))
+
+            assert (result.category_id, result.source, result.confidence) == (
+                groceries.category_id,
+                ClassificationSource.MANUAL,
+                1.0,
+            )
+            assert uow.classifications.current(IDS[0]) == result
+
+    def test_unknown_transaction_raises_not_found(self, db):
+        with db.unit_of_work() as uow, pytest.raises(NotFoundError):
+            correct(uow, TransactionId('nope'), uow.categories.by_name('Dining'), T0)
+
+
+class TestRuleForCorrection:
+    def test_uses_the_merchant_when_there_is_one(self):
+        result = rule_for_correction(builders.transaction(), 3)
+
+        assert (result.field, result.pattern, result.match_kind, result.category_id) == (
+            RuleField.MERCHANT,
+            "Trader Joe's",
+            MatchKind.EXACT,
+            3,
+        )
+        assert result.created_from is RuleOrigin.MANUAL_CORRECTION
+
+    def test_falls_back_to_the_name(self):
+        txn = builders.transaction(merchant_name=None)
+
+        assert rule_for_correction(txn, 3).field is RuleField.NAME
+
+
+class TestAddRule:
+    def test_invalid_rule_is_refused_and_not_stored(self, db):
+        with db.unit_of_work() as uow:
+            with pytest.raises(RuleError):
+                add_rule(uow, rule(pattern='(', match_kind=MatchKind.REGEX))
+
+            assert uow.rules.list() == []
+
+
+class TestInitRules:
+    SEEDS = (
+        PfcSeed('FOOD_AND_DRINK', 'Dining', 1000),
+        PfcSeed('FOOD_AND_DRINK_GROCERIES', 'Groceries', 900),
+        PfcSeed('TRAVEL', 'Travel', 1000),
+    )
+
+    def test_creates_rules_for_existing_categories_only(self, db):
+        with db.unit_of_work() as uow:
+            created, skipped = init_rules(uow, self.SEEDS)
+
+            assert [(r.pattern, r.priority) for r in created] == [
+                ('FOOD_AND_DRINK', 1000),
+                ('FOOD_AND_DRINK_GROCERIES', 900),
+            ]
+            assert skipped == ['Travel']
+
+    def test_second_run_creates_nothing(self, db):
+        with db.unit_of_work() as uow:
+            init_rules(uow, self.SEEDS)
+
+            created, _ = init_rules(uow, self.SEEDS)
+
+            assert created == []
+
+    def test_a_grocery_purchase_beats_the_dining_primary(self, db):
+        with db.unit_of_work() as uow:
+            init_rules(uow, self.SEEDS)
+            uow.commit()
+        classify_transactions(db, IDS[:1], None, CLOCK, 0.7)
+
+        assert current(db, 0).category_id == category_id(db, 'Groceries')
+
+
+class TestReviewQueue:
+    def test_lists_unclassified_and_queued_oldest_first(self, db):
+        with db.unit_of_work() as uow:
+            uow.transactions.upsert(
+                replace(
+                    uow.transactions.get(IDS[2]),
+                    date=builders.transaction().date.replace(day=1),
+                )
+            )
+            uow.classifications.add(
+                Classification(
+                    IDS[1],
+                    None,
+                    ClassificationSource.JEV,
+                    T0,
+                    0.3,
+                    suggested_category_id=1,
+                )
+            )
+            uow.classifications.add(
+                Classification(IDS[0], 1, ClassificationSource.RULE, T0)
+            )
+
+            queue = review_queue(uow)
+
+            assert [(q.transaction.transaction_id, q.suggestion) for q in queue] == [
+                (IDS[2], None),
+                (IDS[1], uow.categories.get(1)),
+            ]

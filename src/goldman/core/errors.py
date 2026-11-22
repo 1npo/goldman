@@ -50,7 +50,14 @@ class ItemLoginRequiredError(PlaidError):
 
 
 class ClassificationError(GoldmanError):
-    """The classifier failed to return a usable category."""
+    """The classifier failed to return a usable category.
+
+    `transient` is true when asking again later may succeed.
+    """
+
+    def __init__(self, message: str, *, transient: bool = False):
+        super().__init__(message)
+        self.transient = transient
 
 
 class NotifierError(GoldmanError):
@@ -71,3 +78,7 @@ class DuplicateError(RepositoryError):
 
 class BudgetError(GoldmanError):
     """A category or budget change was refused (unknown category, no budget to end)."""
+
+
+class RuleError(GoldmanError):
+    """A classification rule is invalid (empty pattern, regex that doesn't compile)."""

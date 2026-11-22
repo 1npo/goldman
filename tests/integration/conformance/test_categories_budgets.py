@@ -25,6 +25,14 @@ def monthly(category_id: int, cap: str | None, effective: date, **changes) -> Bu
 
 
 class TestCategoryRepositoryAdd:
+    def test_description_round_trips_and_updates(self, uow):
+        added = uow.categories.add(Category('Dining', description='Restaurants, coffee'))
+
+        uow.categories.update(replace(added, description='Eating out'))
+
+        assert added.description == 'Restaurants, coffee'
+        assert uow.categories.get(added.category_id).description == 'Eating out'
+
     def test_assigns_an_id_and_round_trips(self, uow):
         added = uow.categories.add(Category('Transfers', counts_toward_spend=False))
 

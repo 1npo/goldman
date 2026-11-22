@@ -136,6 +136,30 @@ class TestClassificationRepositoryAdd:
         assert uow.classifications.current(TXN) == first
         assert uow.classifications.history(TXN) == [first]
 
+    def test_queued_classification_round_trips_the_suggestion(self, uow, groceries):
+        added = uow.classifications.add(
+            Classification(
+                TXN,
+                None,
+                ClassificationSource.JEV,
+                T0,
+                0.4,
+                model='jev-latest',
+                suggested_category_id=groceries,
+            )
+        )
+
+        assert uow.classifications.current(TXN) == added
+        assert added.suggested_category_id == groceries
+
+    def test_missing_suggested_category_raises_not_found(self, uow):
+        with pytest.raises(NotFoundError):
+            uow.classifications.add(
+                Classification(
+                    TXN, None, ClassificationSource.JEV, T0, suggested_category_id=999
+                )
+            )
+
     def test_unclassified_transaction_has_no_current(self, uow):
         assert uow.classifications.current(TXN) is None
         assert uow.classifications.history(TXN) == []

@@ -4,10 +4,12 @@ Adapters implement these; tests use fakes from `tests/fakes/`. Nothing here impo
 an SDK: values cross the boundary as goldman dataclasses and `Secret`s.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
+from goldman.core.models import Account, Category, Transaction
 from goldman.core.money import Money
 from goldman.core.secrets import Secret
 
@@ -105,4 +107,24 @@ class PlaidGateway(Protocol):
     def refresh_transactions(self, access_token: Secret) -> None:
         """Ask Plaid to fetch new transactions now (`/transactions/refresh`, a paid
         add-on). New data arrives on a later sync."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ClassifierResult:
+    """The classifier's pick: a category id, how sure it is (0 to 1), and the model."""
+
+    category_id: int
+    confidence: float
+    model: str | None = None
+
+
+class Classifier(Protocol):
+    """Picks a category for a transaction (Jev, or a fake)."""
+
+    def classify(
+        self, txn: Transaction, categories: Sequence[Category], account: Account
+    ) -> ClassifierResult:
+        """Raises `ClassificationError` when no usable answer comes back. The answer's
+        `category_id` is one of `categories`."""
         ...
