@@ -707,6 +707,7 @@ Do these in order on a new branch (`feat/token-store-pass`), then finish the pha
 - Lock: `$XDG_RUNTIME_DIR/goldman/token.lock`, else `~/.local/state/goldman/token.lock`.
 - `token_entry` is validated as a pass name (no empty, `.` or `..` parts); config keys ending `_entry` are exempt from the secret-name check.
 - The Ally production Item was moved into `goldman/token.json` with `goldman link import` (run with `PLAID_ENV=sandbox`, so no production calls); its entry, token included, matched the old file exactly. `PLAID_ENV=production goldman link list` shows it.
+- Released `0.2.0` (2026-11-22). The `@pytest.mark.sandbox` test passed against Plaid sandbox. Step 9's manual browser run was not done (the user declined it). The old `~/.config/goldman/token.json` is left for the user to shred (auto mode blocked `shred -u`).
 
 **Quickstart import (step 10, done 2026-11-22):** The file was `~/dev/sandbox/quickstart/node/tokens.json` (the Node server's, same shape), not `python/tokens.json`. One production Item (Ally Bank, linked 2026-11-20) was imported with `goldman link import --yes`; its accounts are not recorded yet (lookups only run for the configured environment, sandbox). `~/.config/goldman/` is `700`, `token.json` is `600`.
 
