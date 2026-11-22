@@ -1128,7 +1128,18 @@ journalctl --user -u goldman-sync -n 20     # a summary line per Item, no secret
 
 ### Phase 7 Results
 
-_Filled in by the session, including the locked/unlocked `pass` check from a user unit._
+Shipped (2026-11-22) on `feat/reports-email` and `feat/systemd-deploy`: `core/reports.py` (`build_report`, `due_report`, `ReportData`, `REPORT_KINDS`), `core/notifications.py` (`send_once`, `force_send`, `SendOutcome`, `CLAIM_TTL`), the `Notifier` port and `Notification` in `core/ports.py`, `adapters/email.py` (`render_report`, `SmtpNotifier`), templates in `src/goldman/templates/email/`, `app/report_cli.py` (`goldman report`, `goldman email test`), `container.build_notifier`, `tests/fakes/notifier.py`, and `deploy/systemd/` (sync service and timer, `goldman-report@.service`, five report timers). All five report kinds shipped; nothing was cut. Docs: user guide Reports, Running on a server, reference entries; developer guide Reports and email, deploy; README.
+
+Decisions and deviations (later phases rely on these):
+
+- **`build_report(period, database)`** takes the `Database`, not the analytics and budgets repositories: it also needs transactions, classifications, items, and the review queue. The report kind is derived from the period's kind (`ReportData.name`).
+- **Money in and out** are gross sums from transactions, leaving out categories that don't count toward spend, except `Income`, which counts toward money in (`INCOME_CATEGORY`). The analytics `spend` is net of refunds and, as before, counts unclassified income as negative spend until it is categorized.
+- **Budgets in reports:** monthly caps and spend are summed over the report's months; daily and weekly reports show month to date and say so. A budgeted category with no spend still shows.
+- **`Notification.key` is a `SentLogKey`**, so `kind` is derived from it. Report keys are `SentLogKey('report-<name>', period.start)`. `send_once` returns `SendOutcome` (`SENT`, `ALREADY_SENT`, `IN_PROGRESS`); a `NotifierError` leaves the claim in place. `--force` uses `force_send` (send, then claim if missing and mark sent).
+- **Unit secrets:** `ExecStart` is `/bin/sh -c 'set -e; X="$$(pass show ENTRY)"; ...; export ...; exec goldman ...'`. The entry names match the user's store: `plaid/client_id`, `plaid/secret`, `typesafe-api`, `proton-bridge-smtp`. The user wasn't asked to confirm the wrapper (they declined the question); it is the plan's example. The wrapper assumes single-line entries and production Plaid (`plaid/secret_sandbox` would be needed for a sandbox server).
+- **Skills:** the user dropped `mattpocock-skills:tdd` for this project, so it was removed from the shared skills list and no test seams were confirmed. Tests still follow `py-unit-tests`.
+- **Unlocked `pass` check:** on diatom, a transient user unit (`systemd-run --user`) with `Environment=PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` read the `test` entry with `pass show` and exited 0 while the store was unlocked.
+- **Not done, left for the user:** the locked check (`gpgconf --reload gpg-agent`, which would drop the cached passphrase and need `encamp secrets unlock` afterward), installing the units on the server, `systemctl --user list-timers`, and a real `goldman email test` through Bridge. Each needs the user's go-ahead. `systemd-analyze verify --user` passed on every unit and `systemd-analyze calendar` accepted every `OnCalendar`.
 
 ---
 
