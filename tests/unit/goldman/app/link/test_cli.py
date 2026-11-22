@@ -78,11 +78,13 @@ def quickstart_item(token: str, environment: str = 'sandbox') -> dict:
 
 
 class TestLink:
-    def test_missing_client_id_exits_1_naming_the_key(self, env):
+    def test_missing_client_id_exits_1_saying_how_to_set_it(self, env):
         result = runner.invoke(app, ['link'], env=env)
 
         assert result.exit_code == 1
-        assert 'plaid.client_id is not set' in result.stderr
+        assert 'plaid-client-id is not set' in result.stderr
+        assert 'PLAID_CLIENT_ID' in result.stderr
+        assert 'secrets.plaid_client_id_command' in result.stderr
 
     def test_missing_secret_exits_1(self, env, monkeypatch):
         def no_secret(config, environ):

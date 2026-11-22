@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from goldman.adapters.token_store import TokenStore
-from goldman.app.config import Config, require, resolve_secret
+from goldman.app.config import Config, resolve_secret
 from goldman.core.clock import SystemClock
 
 if TYPE_CHECKING:
@@ -27,14 +27,15 @@ def build_token_store(
 def build_plaid_gateway(
     config: Config, environ: Mapping[str, str] = os.environ
 ) -> 'PlaidSdkGateway':
-    """A gateway for the configured environment. Raises `ConfigError`/`SecretError`."""
+    """A gateway for the configured environment. Raises `SecretError` when the Plaid
+    client ID or secret is unset or its command fails."""
     from goldman.adapters.plaid_gateway import PlaidSdkGateway, build_plaid_api  # slow
 
-    require(config, 'plaid.client_id')
+    client_id = resolve_secret('plaid-client-id', config, environ)
     secret = resolve_secret('plaid-secret', config, environ)
     plaid = config.plaid
     return PlaidSdkGateway(
-        build_plaid_api(plaid.environment, plaid.client_id or '', secret),
+        build_plaid_api(plaid.environment, client_id, secret),
         environment=plaid.environment,
         country_codes=plaid.country_codes,
         days_requested=plaid.days_requested,

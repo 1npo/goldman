@@ -1,18 +1,21 @@
 """Load `config.toml` and env overrides into frozen dataclasses; resolve secrets.
 
 Settings: environment overrides beat the config file, which beats built-in defaults.
-Secrets: the first one found wins, checked in this order: the environment variable,
-then `[secrets] <name>_file` (or the default file in `secrets_dir`), then
-`$CREDENTIALS_DIRECTORY/<file>`. Secret values are never allowed in config.toml.
+Secrets (API keys and the Plaid client ID) come only from the environment: the
+variable itself (`PLAID_SECRET`), or the output of a command (`PLAID_SECRET_COMMAND`,
+else `[secrets] plaid_secret_command`), such as `pass show plaid/secret`. Secret
+values and IDs are never allowed in config.toml, and goldman never reads them from
+files. Access tokens live only in token.json (see `adapters/token_store.py`).
 """
 
 import json
 import logging
 import os
 import re
-import stat
+import shlex
+import subprocess
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -35,7 +38,6 @@ PLAID_ENVIRONMENTS = ('sandbox', 'production')
 
 @dataclass(frozen=True, slots=True)
 class PlaidConfig:
-    client_id: str | None = None
     environment: str = 'sandbox'
     country_codes: tuple[str, ...] = ('US',)
     days_requested: int = 730
@@ -80,11 +82,15 @@ class PubSubConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class SecretFilesConfig:
-    plaid_secret_file: Path | None = None
-    smtp_password_file: Path | None = None
-    typesafe_api_key_file: Path | None = None
-    gcp_home_key_file: Path | None = None
+class SecretCommandsConfig:
+    """Commands that print a secret, from `[secrets]`. Each is split like a shell would
+    (`shlex`) but run without one."""
+
+    plaid_client_id_command: str | None = None
+    plaid_secret_command: str | None = None
+    smtp_password_command: str | None = None
+    typesafe_api_key_command: str | None = None
+    gcp_home_key_command: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +100,6 @@ class Config:
     timezone: str
     database: Path
     token_file: Path
-    secrets_dir: Path
     week_start: int = MONDAY
     plaid: PlaidConfig = field(default_factory=PlaidConfig)
     link: LinkConfig = field(default_factory=LinkConfig)
@@ -102,7 +107,7 @@ class Config:
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     email: EmailConfig = field(default_factory=EmailConfig)
     pubsub: PubSubConfig = field(default_factory=PubSubConfig)
-    secrets: SecretFilesConfig = field(default_factory=SecretFilesConfig)
+    secrets: SecretCommandsConfig = field(default_factory=SecretCommandsConfig)
 
     @property
     def zone(self) -> ZoneInfo:
@@ -161,119 +166,134 @@ def system_timezone(
 class SecretSpec:
     name: str
     env: str
-    filename: str
     config_key: str  # key in the [secrets] table
+    multiline: bool = False  # keep all output, not just the first line
+
+    @property
+    def command_env(self) -> str:
+        return f'{self.env}_COMMAND'
 
 
 SECRETS: dict[str, SecretSpec] = {
     spec.name: spec
     for spec in (
-        SecretSpec('plaid-secret', 'PLAID_SECRET', 'plaid-secret', 'plaid_secret_file'),
-        SecretSpec(
-            'smtp-password', 'SMTP_PASSWORD', 'smtp-password', 'smtp_password_file'
-        ),
-        SecretSpec(
-            'typesafe-api-key',
-            'TYPESAFE_API_KEY',
-            'typesafe-api-key',
-            'typesafe_api_key_file',
-        ),
-        SecretSpec(
-            'gcp-home-key', 'GCP_HOME_KEY', 'gcp-home-key.json', 'gcp_home_key_file'
-        ),
+        SecretSpec('plaid-client-id', 'PLAID_CLIENT_ID', 'plaid_client_id_command'),
+        SecretSpec('plaid-secret', 'PLAID_SECRET', 'plaid_secret_command'),
+        SecretSpec('smtp-password', 'SMTP_PASSWORD', 'smtp_password_command'),
+        SecretSpec('typesafe-api-key', 'TYPESAFE_API_KEY', 'typesafe_api_key_command'),
+        SecretSpec('gcp-home-key', 'GCP_HOME_KEY', 'gcp_home_key_command', True),
     )
 }
 
-SecretSource = Literal['env', 'file', 'credential']
+SECRET_COMMAND_TIMEOUT = 120
+"""Seconds to wait for a secret command; long enough to type a passphrase."""
+
+SecretSource = Literal['env', 'command']
+Runner = Callable[[Sequence[str]], 'subprocess.CompletedProcess[str]']
 
 
 @dataclass(frozen=True, slots=True)
-class ResolvedSecret:
+class SecretLocation:
+    """Where a secret comes from. Never holds the value."""
+
     name: str
-    secret: Secret
     source: SecretSource
-    location: str  # env var name or file path; never the value
+    location: str  # the env var, or the config key, that supplied it
+    command: str | None = None
 
 
 _SECRET_KEY = re.compile(
     r'(secret|password|passwd|api_?key|token|private_key|credential)', re.IGNORECASE
 )
-_SECRET_SAFE_SUFFIXES = ('_file', '_dir', '_path')
+_SECRET_SAFE_SUFFIXES = ('_file', '_dir', '_path', '_command')
 
 
-def _read_secret_file(name: str, path: Path) -> Secret:
-    try:
-        mode = path.stat().st_mode
-        value = path.read_text().strip()
-    except OSError as e:
-        raise SecretError(f'Cannot read {name} from {path}: {e.strerror}') from None
-    if not value:
-        raise SecretError(f'{name} file {path} is empty')
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
-        log.warning(
-            '%s file %s is readable by other users; run chmod 600 on it', name, path
-        )
-    return Secret(value)
+def run_command(argv: Sequence[str]) -> 'subprocess.CompletedProcess[str]':
+    """Run `argv` with no shell. stdin and stderr stay on the terminal (for pinentry)."""
+    return subprocess.run(
+        list(argv),
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=SECRET_COMMAND_TIMEOUT,
+        check=False,
+    )
 
 
-def find_secret(
-    name: str,
-    config: Config,
-    environ: Mapping[str, str],
-    credentials_dir: Path | None = None,
-) -> ResolvedSecret | None:
-    """Find secret `name`: env var, then file, then systemd credential. None if unset.
+def locate_secret(
+    name: str, config: Config, environ: Mapping[str, str]
+) -> SecretLocation | None:
+    """Where secret `name` would come from, without running anything. None if unset.
 
-    The file step uses `[secrets] <name>_file` when set (it must exist), otherwise
-    `<secrets_dir>/<file>` if it exists. `credentials_dir` defaults to
-    `$CREDENTIALS_DIRECTORY`.
+    Order: the env var, then the `<ENV>_COMMAND` env var, then `[secrets] <key>`.
     """
     spec = SECRETS[name]
-    value = environ.get(spec.env, '').strip()
-    if value:
-        return ResolvedSecret(name, Secret(value), 'env', spec.env)
-
-    configured: Path | None = getattr(config.secrets, spec.config_key)
-    if configured is not None:
-        if not configured.exists():
-            raise SecretError(
-                f'secrets.{spec.config_key} points at {configured}, which does not exist'
-            )
-        return ResolvedSecret(
-            name, _read_secret_file(name, configured), 'file', str(configured)
-        )
-    default = config.secrets_dir / spec.filename
-    if default.exists():
-        return ResolvedSecret(
-            name, _read_secret_file(name, default), 'file', str(default)
-        )
-
-    if credentials_dir is None and environ.get('CREDENTIALS_DIRECTORY'):
-        credentials_dir = Path(environ['CREDENTIALS_DIRECTORY'])
-    if credentials_dir is not None:
-        credential = credentials_dir / spec.filename
-        if credential.exists():
-            secret = _read_secret_file(name, credential)
-            return ResolvedSecret(name, secret, 'credential', str(credential))
+    if environ.get(spec.env, '').strip():
+        return SecretLocation(name, 'env', spec.env)
+    command = environ.get(spec.command_env, '').strip()
+    if command:
+        return SecretLocation(name, 'command', spec.command_env, command)
+    configured: str | None = getattr(config.secrets, spec.config_key)
+    if configured:
+        return SecretLocation(name, 'command', f'secrets.{spec.config_key}', configured)
     return None
+
+
+def _run_secret_command(
+    spec: SecretSpec, location: SecretLocation, run: Runner
+) -> Secret:
+    command = location.command or ''
+    what = f'{spec.name} command `{command}` ({location.location})'
+    try:
+        argv = shlex.split(command)
+    except ValueError as e:
+        raise SecretError(f'{what} cannot be parsed: {e}') from None
+    if not argv:
+        raise SecretError(f'{what} is empty')
+    try:
+        result = run(argv)
+    except FileNotFoundError:
+        raise SecretError(f'{what} failed: {argv[0]} not found') from None
+    except subprocess.TimeoutExpired:
+        raise SecretError(
+            f'{what} timed out after {SECRET_COMMAND_TIMEOUT} seconds'
+        ) from None
+    except OSError as e:
+        raise SecretError(f'{what} failed: cannot run {argv[0]}: {e.strerror}') from None
+    if result.returncode != 0:
+        raise SecretError(f'{what} exited with status {result.returncode}')
+    output = result.stdout or ''
+    if spec.multiline:
+        value = output.strip()
+    else:
+        lines = output.strip().splitlines()
+        value = lines[0].strip() if lines else ''
+    if not value:
+        raise SecretError(f'{what} printed nothing')
+    return Secret(value)
 
 
 def resolve_secret(
     name: str,
     config: Config,
     environ: Mapping[str, str],
-    credentials_dir: Path | None = None,
+    *,
+    run: Runner = run_command,
 ) -> Secret:
-    """Like `find_secret`, but raise `SecretError` explaining how to set it when unset."""
-    found = find_secret(name, config, environ, credentials_dir)
-    if found is None:
-        spec = SECRETS[name]
+    """The value of secret `name`, from its env var or by running its command.
+
+    Raises `SecretError`, saying how to set it, when it is unset or the command fails.
+    """
+    spec = SECRETS[name]
+    location = locate_secret(name, config, environ)
+    if location is None:
         raise SecretError(
-            f'{name} is not set. Set {spec.env}, put it in '
-            f'{config.secrets_dir / spec.filename}, or point secrets.{spec.config_key} '
-            'at a file.'
+            f'{name} is not set. Set {spec.env}, or set {spec.command_env} or '
+            f'secrets.{spec.config_key} in {config.config_file} to a command that '
+            'prints it (for example "pass show ...").'
         )
-    return found.secret
+    if location.source == 'env':
+        return Secret(environ[spec.env].strip())
+    return _run_secret_command(spec, location, run)
 
 
 # --- Parsing -----------------------------------------------------------------------
@@ -293,6 +313,7 @@ class _Table:
         self.data, self.prefix, self.where, self.base = data, prefix, where, base
         self.errors = errors
         self.used: set[str] = set()
+        self.removed: dict[str, str] = {}  # key -> what to do instead
 
     def key(self, name: str) -> str:
         return f'{self.prefix}{name}'
@@ -312,7 +333,9 @@ class _Table:
 
     def finish(self) -> None:
         for name in self.data:
-            if name not in self.used:
+            if name in self.removed:
+                self.errors.append(f'{self.where}: {self.key(name)} {self.removed[name]}')
+            elif name not in self.used:
                 self.errors.append(f'{self.where}: unknown key {self.key(name)}')
 
 
@@ -324,6 +347,17 @@ def _str(value: Any) -> str:
     if not isinstance(value, str) or not value:
         raise _Invalid('must be a non-empty string')
     return value
+
+
+def _command(value: Any) -> str:
+    command = _str(value)
+    try:
+        argv = shlex.split(command)
+    except ValueError as e:
+        raise _Invalid(f'cannot be split into a command: {e}') from None
+    if not argv:
+        raise _Invalid('must name a command')
+    return command
 
 
 def _str_or_empty(value: Any) -> str:
@@ -465,8 +499,8 @@ def _reject_secrets(data: Mapping[str, Any], prefix: str, where: str) -> None:
             env_vars = ', '.join(spec.env for spec in SECRETS.values())
             raise SecretError(
                 f'{where}: {prefix}{key} looks like a secret. Secret values never go in '
-                f'config.toml; set an environment variable ({env_vars}) or a file under '
-                '[secrets] instead.'
+                f'config.toml; set an environment variable ({env_vars}) or a command '
+                'under [secrets] instead.'
             )
 
 
@@ -527,14 +561,18 @@ def load_config(
     token_file = top.get(
         'token_file', config_dir(environ) / 'token.json', _path(base, environ)
     )
-    secrets_dir = top.get(
-        'secrets_dir', config_dir(environ) / 'secrets', _path(base, environ)
+    top.removed['secrets_dir'] = (
+        'is no longer supported: secrets come from environment variables or commands '
+        'under [secrets]'
     )
     top.finish()
 
     t = _section(data, 'plaid', where, base, errors)
+    t.removed['client_id'] = (
+        'is not read from config.toml: set PLAID_CLIENT_ID, or set '
+        'secrets.plaid_client_id_command to a command that prints it'
+    )
     plaid = PlaidConfig(
-        client_id=t.get('client_id', None, _str),
         environment=t.get('environment', 'sandbox', _choice(PLAID_ENVIRONMENTS)),
         country_codes=t.get(
             'country_codes',
@@ -591,9 +629,14 @@ def load_config(
     t.finish()
 
     t = _section(data, 'secrets', where, base, errors)
-    secret_files = SecretFilesConfig(
+    for spec in SECRETS.values():
+        t.removed[spec.config_key.removesuffix('_command') + '_file'] = (
+            f'is no longer supported: secrets are never read from files. Set {spec.env}'
+            f', or secrets.{spec.config_key} to a command that prints it'
+        )
+    secret_commands = SecretCommandsConfig(
         **{
-            spec.config_key: t.get(spec.config_key, None, _path(base, environ))
+            spec.config_key: t.get(spec.config_key, None, _command)
             for spec in SECRETS.values()
         }
     )
@@ -605,8 +648,6 @@ def load_config(
     if environ.get('GOLDMAN_TOKEN_FILE'):
         token_file = cwd / _expand(environ['GOLDMAN_TOKEN_FILE'], environ)
     overrides: dict[str, Any] = {}
-    if environ.get('PLAID_CLIENT_ID'):
-        overrides['client_id'] = environ['PLAID_CLIENT_ID']
     if environ.get('PLAID_ENV'):
         env_value = environ['PLAID_ENV'].lower()
         if env_value in PLAID_ENVIRONMENTS:
@@ -632,14 +673,13 @@ def load_config(
         week_start=week_start,
         database=database,
         token_file=token_file,
-        secrets_dir=secrets_dir,
         plaid=plaid,
         link=link,
         classification=classification,
         alerts=alerts,
         email=email,
         pubsub=pubsub,
-        secrets=secret_files,
+        secrets=secret_commands,
     )
 
 
@@ -648,7 +688,6 @@ def load_config(
 _ENV_FOR_KEY = {
     'database': 'GOLDMAN_DATABASE',
     'token_file': 'GOLDMAN_TOKEN_FILE',
-    'plaid.client_id': 'PLAID_CLIENT_ID',
     'plaid.environment': 'PLAID_ENV',
 }
 
@@ -706,27 +745,23 @@ def _toml_lines(pairs: list[tuple[str, Any]]) -> list[str]:
     return lines
 
 
-def _secret_status(
-    spec: SecretSpec,
-    config: Config,
-    environ: Mapping[str, str],
-    credentials_dir: Path | None,
-) -> str:
-    try:
-        found = find_secret(spec.name, config, environ, credentials_dir)
-    except SecretError as e:
-        return f'# {spec.name}: error: {e}'
+def _secret_status(spec: SecretSpec, config: Config, environ: Mapping[str, str]) -> str:
+    found = locate_secret(spec.name, config, environ)
     if found is None:
         return f'# {spec.name}: unset'
-    return f'# {spec.name}: *** ({found.source} {found.location})'
+    if found.source == 'env':
+        return f'# {spec.name}: *** (env {found.location})'
+    where = (
+        f'env {found.location}' if found.location == spec.command_env else found.location
+    )
+    return f'# {spec.name}: from command ({where}); not run by config show'
 
 
-def render_config(
-    config: Config, environ: Mapping[str, str], credentials_dir: Path | None = None
-) -> str:
+def render_config(config: Config, environ: Mapping[str, str]) -> str:
     """The effective config as TOML that loads back to the same settings.
 
-    Unset values and secret status are comments; secret values never appear.
+    Unset values and secret status are comments; secret values never appear, and
+    secret commands are listed but not run.
     """
     state = 'found' if config.config_file_found else 'not found; defaults'
     lines = [f'# Config file: {config.config_file} ({state})', '']
@@ -736,14 +771,12 @@ def render_config(
             ('week_start', WEEKDAYS[config.week_start]),
             ('database', config.database),
             ('token_file', config.token_file),
-            ('secrets_dir', config.secrets_dir),
         ]
     )
     sections: list[tuple[str, list[tuple[str, Any]]]] = [
         (
             'plaid',
             [
-                ('client_id', config.plaid.client_id),
                 ('environment', config.plaid.environment),
                 ('country_codes', config.plaid.country_codes),
                 ('days_requested', config.plaid.days_requested),
@@ -792,5 +825,5 @@ def render_config(
         if configured is not None:
             lines.append(f'{spec.config_key} = {_toml_value(configured)}')
     for spec in SECRETS.values():
-        lines.append(_secret_status(spec, config, environ, credentials_dir))
+        lines.append(_secret_status(spec, config, environ))
     return '\n'.join(lines) + '\n'

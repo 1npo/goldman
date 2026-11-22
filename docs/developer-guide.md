@@ -84,13 +84,13 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | Module | What it holds |
 |---|---|
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(path, credentials_dir=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `token.json.lock`, re-reads, writes `token.json.tmp` (`0600`, fsync), `os.replace`s, and fsyncs the directory. If `credentials_dir/token.json` exists it is read instead and writes raise `TokenStoreError`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
-| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id, secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. |
+| [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. |
 
 ### `app/`
 
 | Module | What it holds |
 |---|---|
-| [`app/config.py`](../src/goldman/app/config.py) | `load_config(path, environ)` reads TOML into frozen dataclasses (`Config`, `PlaidConfig`, `LinkConfig`, `ClassificationConfig`, `AlertsConfig`, `EmailConfig`, `PubSubConfig`, `SecretFilesConfig`). `require(config, 'plaid.client_id', ...)` raises `ConfigError` for unset keys. `find_secret` / `resolve_secret` implement env, then file, then `$CREDENTIALS_DIRECTORY`. `render_config` produces the TOML for `goldman config show`. |
+| [`app/config.py`](../src/goldman/app/config.py) | `load_config(path, environ)` reads TOML into frozen dataclasses (`Config`, `PlaidConfig`, `LinkConfig`, `ClassificationConfig`, `AlertsConfig`, `EmailConfig`, `PubSubConfig`, `SecretCommandsConfig`). `require(config, 'email.host', ...)` raises `ConfigError` for unset keys. Secrets come only from the environment: `locate_secret` says where one would come from without running anything (env var, then `<ENV>_COMMAND`, then `[secrets] <key>_command`); `resolve_secret(name, config, environ, run=)` returns the value, running the command through `run` (default `run_command`: no shell, `shlex.split`, stdin and stderr inherited, 120 s timeout, first line of stdout unless the spec is `multiline`). Removed keys (`secrets_dir`, `plaid.client_id`, `[secrets] *_file`) are errors that say what to use instead (`_Table.removed`). `render_config` produces the TOML for `goldman config show` and never runs commands. | |
 | [`app/logging.py`](../src/goldman/app/logging.py) | `configure_logging(level)`: one stderr handler with `RedactingFilter`, which renders each record's message, traceback, and stack and runs them through `redact()`. |
 | [`app/cli.py`](../src/goldman/app/cli.py) | The typer app. The root callback takes `--config` and `--log-level`, configures logging, and stores a `State` in `ctx.obj`; commands load config with `load_or_exit(ctx)`, which turns a `GoldmanError` into `error: ...` on stderr and exit 1. |
 | [`app/container.py`](../src/goldman/app/container.py) | Builds adapters from `Config`: `build_token_store`, `build_plaid_gateway` (calls `require` and `resolve_secret`; imports the Plaid SDK lazily because it takes about a second), `build_clock`. |
@@ -136,8 +136,8 @@ Security checks, all in `create_app`:
 
 **Add a secret**
 
-1. Add a `SecretSpec(name, env, filename, config_key)` to `SECRETS` and a matching `<name>_file` field to `SecretFilesConfig` in `src/goldman/app/config.py`.
-2. Get the value with `resolve_secret('<name>', config, os.environ)`; pass the `Secret` along and call `.reveal()` only at the library call that needs the plain value.
+1. Add a `SecretSpec(name, env, config_key)` (`config_key` ends in `_command`; pass `multiline=True` if the value spans lines) to `SECRETS` and a matching field to `SecretCommandsConfig` in `src/goldman/app/config.py`.
+2. Get the value with `resolve_secret('<name>', config, os.environ)` in `app/container.py`; pass the `Secret` along and call `.reveal()` only at the library call that needs the plain value.
 3. Add the row to the user guide's [Secrets](user-guide.md#secrets) table.
 
 **Add a CLI command**
@@ -153,7 +153,7 @@ Security checks, all in `create_app`:
 - Unit tests live in `tests/unit/` and mirror `src/`. Each unit gets a `Test<Unit>` class; methods are named `test_<scenario>_<expected result>`.
 - Shared scaffolding (fixtures, fakes) lives at the `tests/` root.
 - Unit tests never touch the network: `pytest-socket` enforces this through `--disable-socket`.
-- Tests that call Plaid sandbox or GCP carry `@pytest.mark.sandbox` (and `@pytest.mark.enable_socket`) and are skipped by default. Run them with `uv run pytest -m sandbox`. They read credentials like goldman does (`PLAID_CLIENT_ID` and `PLAID_SECRET`, or your config and secrets directory) and skip when none are set:
+- Tests that call Plaid sandbox or GCP carry `@pytest.mark.sandbox` (and `@pytest.mark.enable_socket`) and are skipped by default. Run them with `uv run pytest -m sandbox`. They read credentials like goldman does (`PLAID_CLIENT_ID` and `PLAID_SECRET`, or their `*_COMMAND` variables or `[secrets]` commands) and skip when none are set:
 
   ```sh
   PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m sandbox
@@ -194,7 +194,7 @@ uv run goldman config show
 uv run goldman --config ./dev.toml config show
 ```
 
-For development, keep a sandbox config outside the repo (or in an ignored path) and put the Plaid sandbox secret in `~/.config/goldman/secrets/plaid-secret` (mode `0600`) or `PLAID_SECRET`. `.gitignore` already excludes `token.json`, `*.db`, `secrets/`, `.env`, `*.pem`, and `*-key.json`.
+For development, keep a sandbox config outside the repo (or in an ignored path) and get the Plaid client ID and sandbox secret from `pass` through `PLAID_CLIENT_ID_COMMAND` / `PLAID_SECRET_COMMAND` (or `[secrets]` commands), or export `PLAID_CLIENT_ID` / `PLAID_SECRET`. goldman never reads secrets from files. `.gitignore` already excludes `token.json`, `*.db`, `secrets/`, `.env`, `*.pem`, and `*-key.json`.
 
 ## Build, release, and deploy
 
@@ -216,6 +216,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - Flask's `request.host` includes the port, and the Link page's host check compares it exactly. An SSH tunnel must use the same port on both ends.
 - `import plaid` takes about a second. Keep it out of module-level imports on the CLI path (`app/container.py` imports it inside `build_plaid_gateway`), so `goldman --version` stays fast.
 - `flock` locks belong to the open file description, so two threads that each open `token.json.lock` exclude each other as well as two processes. The Link server is threaded and relies on this.
+- Secret-command tests inject `run=` (see `FakeRunner` in `tests/unit/goldman/app/test_config.py`), so unit tests never start a process. `tests/integration/app/test_secret_commands.py` runs real commands (`printf`, `false`).
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts
