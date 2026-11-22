@@ -41,10 +41,12 @@ src/goldman/
                  sync (apply /transactions/sync pages to the repositories),
                  classification (rules, the pipeline, review queue), pfc (Plaid category seeds),
                  reports (ReportData, build_report, due_report),
-                 notifications (send_once: the sent-log protocol)
+                 notifications (send_once: the sent-log protocol),
+                 alerts (threshold and large-charge alerts), webhooks (parse, action_for)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python),
                  jev.py (typesafe-sdk behind Classifier),
-                 email.py (render_report, SmtpNotifier)
+                 email.py (render_report, render_alert, render_item_status, SmtpNotifier),
+                 pubsub.py (google-cloud-pubsub pull behind MessageSource)
     sqlite/      the SQLite backend: connection.py, mappers.py, repositories.py,
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
@@ -52,7 +54,8 @@ src/goldman/
                  sync_cli.py (goldman sync, goldman transactions), output.py (tables),
                  classify_cli.py (goldman rules, categorize, review, reclassify),
                  report_cli.py (goldman report, goldman email test),
-                 alerts_cli.py (goldman alerts), items_cli.py (goldman items)
+                 alerts_cli.py (goldman alerts), items_cli.py (goldman items),
+                 listen.py (the listen loop), listen_cli.py (goldman listen)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
   templates/email/  report emails: base.html.j2, report.html.j2, report.txt.j2
 tests/
@@ -61,7 +64,8 @@ tests/
                  client, multi-process token store, opt-in Plaid sandbox tests
   fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway;
                  repositories.py: InMemoryDatabase; classifier.py: FakeClassifier;
-                 notifier.py: FakeNotifier)
+                 notifier.py: FakeNotifier; messages.py: FakeMessageSource;
+                 listen.py: FakeListenHandler)
   fixtures/plaid/  Plaid responses as JSON: recorded sandbox pages and hand-written ones
   builders.py    domain objects with defaults: builders.item(), .account(), .transaction(),
                  .plaid_txn(), .sync_page()
@@ -77,7 +81,7 @@ _version.py      the single source of the version
 
 ## Architecture
 
-Data flow (the relay and Pub/Sub are built; `goldman listen` is planned):
+Data flow:
 
 ```text
 Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub ──pull──▶ goldman listen
@@ -105,7 +109,8 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/models.py`](../src/goldman/core/models.py) | The records repositories store: `Item`, `Account`, `Transaction` (`period_date`, `spend`), `SyncCursor`, `Category`, `Budget`, `Classification`, `Rule`, `SentLogKey`/`SentLogEntry`, and the analytics results `CategorySpend`, `BudgetStatus`, `MonthSpend`. Timestamps must be timezone-aware (`ValueError` otherwise). Local ids are `None` until `add` returns the stored copy. |
 | [`core/repositories.py`](../src/goldman/core/repositories.py) | The persistence protocols: one repository per table, `UnitOfWork`, `AnalyticsRepository`, and `Database` (hands out both). Each method's docstring is its contract; see [Database](#database). |
 | [`core/budgets.py`](../src/goldman/core/budgets.py) | The logic behind `goldman budget`: `init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`. Functions take the unit of work (or analytics) and the dates they need, so tests use `InMemoryDatabase` and fixed dates. Budgets are never edited: each change adds a version, and `BudgetRepository.in_effect` picks the one that applies to a period. Refusals raise `BudgetError`. |
-| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`); and `Notifier` (`send(Notification)`, raising `NotifierError`) with `Notification(subject, text, html, key, covers=())`. |
+| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`); and `Notifier` (`send(Notification)`, raising `NotifierError`) with `Notification(subject, text, html, key, covers=())`; and `MessageSource` (`pull(max_messages, timeout_s)`, `ack(ids)`, `extend(ids, seconds)`, raising `MessageSourceError(transient=)`) with `InboundMessage(ack_id, data, attributes, message_id, delivery_attempt)`. |
+| [`core/webhooks.py`](../src/goldman/core/webhooks.py) | `parse_webhook(attributes, data) -> Webhook` (attributes first, the JSON body as a fallback; `InvalidWebhookError` without a type and code) and `action_for(webhook)`, which maps each webhook to `SyncItem`, `SetItemStatus(status, error_code)`, or `Ignore(reason, warn)`. See [Listen loop](#listen-loop). |
 | [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
 | [`core/classification.py`](../src/goldman/core/classification.py) | See [Classification](#classification). |
 | [`core/reports.py`](../src/goldman/core/reports.py), [`core/notifications.py`](../src/goldman/core/notifications.py) | See [Reports and email](#reports-and-email). |
@@ -119,6 +124,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 |---|---|
 | [`adapters/email.py`](../src/goldman/adapters/email.py) | See [Reports and email](#reports-and-email) and [Alerts](#alerts). |
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
+| [`adapters/pubsub.py`](../src/goldman/adapters/pubsub.py) | `PubSubMessageSource(client, path)` implements `MessageSource` with unary `pull` (`retry=None`, so the loop controls waiting; `DeadlineExceeded` is an empty batch), `acknowledge`, and `modify_ack_deadline`. API errors become `MessageSourceError`, transient for 5xx-like and retry exhaustion, permanent for `PermissionDenied` and `NotFound`. `resolve_credentials(key)` takes credentials and project from the `GCP_HOME_KEY` JSON (`project_id`), else `google.auth.default()`; errors never include the key. `build_message_source(subscription, key)`. |
 | [`adapters/sqlite/`](../src/goldman/adapters/sqlite/) | `open_database(path)` returns a migrated `SqliteDatabase` implementing `Database`. See [Database](#database). |
 | [`adapters/jev.py`](../src/goldman/adapters/jev.py) | `JevClassifier(api_key: Secret, model=, timeout=, client=)` implements `Classifier` with `typesafe-sdk`: one `Choice` question (`category`) whose criteria are the category names mapped to their descriptions; `build_state` is everything Jev sees (merchant, name, direction, whole-dollar amount, Plaid category, account type; never ids or dates). Authentication errors become a non-transient `ClassificationError` that doesn't echo the key; rate limits, 5xx, and connection errors are transient; an answer that isn't a category name is permanent. `container.build_classifier` returns None when `TYPESAFE_API_KEY` is unset. |
 | [`adapters/plaid_gateway.py`](../src/goldman/adapters/plaid_gateway.py) | `PlaidSdkGateway` implements `PlaidGateway` over `plaid-python`; `build_plaid_api(environment, client_id: Secret, secret: Secret)`. Every call goes through `_call`, which maps `ApiException` (by the JSON body's `error_code`/`error_type`) to `PlaidError` or `ItemLoginRequiredError`, marks 429/5xx/`RATE_LIMIT_EXCEEDED`/`API_ERROR`/`INSTITUTION_ERROR` and network errors `transient`, redacts secrets, and raises `from None` so the request (which holds secrets) is not chained. Update-mode link tokens send `access_token` and `update.account_selection_enabled`, never `products` or `transactions`. `sandbox_reset_login` and `sandbox_fire_webhook` refuse outside the sandbox before calling Plaid. `sync_transactions` asks for 500 per page; `sync_page(response)` turns an SDK response or a plain JSON dict into a `SyncPage` (used by the fixtures too). |
@@ -133,9 +139,11 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`app/container.py`](../src/goldman/app/container.py) | Builds adapters from `Config`: `build_token_store`, `build_plaid_gateway` (calls `require` and `resolve_secret`; imports the Plaid SDK lazily because it takes about a second), `build_clock`, `build_database` (migrates both environments' databases and returns `config.active_database`'s), `database_paths(config)` (production, then sandbox), `migrate_database(path)`. |
 | [`app/db_cli.py`](../src/goldman/app/db_cli.py) | `goldman db migrate`, `path`, `shell`. |
 | [`app/budget_cli.py`](../src/goldman/app/budget_cli.py) | `goldman budget …`. Each command parses its input (bad input is `typer.BadParameter`, exit 2), then calls `_run(ctx, action)`, which builds the database and clock and turns a `GoldmanError` into exit 1. All logic lives in `core/budgets.py`; the CLI only formats. |
-| [`app/sync_cli.py`](../src/goldman/app/sync_cli.py) | `goldman sync` (maps each `TokenEntry` of the configured environment to a `LinkedItem`, calls `sync_items`, prints one summary line per Item, classifies, checks alerts, exits 1 if any Item or alert send failed) and `goldman transactions`. |
+| [`app/sync_cli.py`](../src/goldman/app/sync_cli.py) | `goldman sync` (maps each `TokenEntry` of the configured environment to a `LinkedItem` with `linked_item`, calls `sync_items`, prints one summary line per Item, classifies, checks alerts, exits 1 if any Item or alert send failed) and `goldman transactions`. |
 | [`app/alerts_cli.py`](../src/goldman/app/alerts_cli.py) | `goldman alerts check|list|test`, and `check_alerts(config, db, clock, dry_run=, quiet=) -> AlertCheck`, which `sync`, `categorize`, `review`, and `reclassify` call after they change data. See [Alerts](#alerts). |
 | [`app/items_cli.py`](../src/goldman/app/items_cli.py) | `goldman items set-webhook` (`PlaidGateway.update_webhook` per Item with `plaid.webhook_url`; continues past failures, exits 1 if any) and `fire-webhook` (sandbox only, `sandbox_fire_webhook` with a `TRANSACTIONS` code). Items come from the token store for the configured environment; unknown ids fail before any Plaid call. |
+| [`app/listen.py`](../src/goldman/app/listen.py) | `Listener`, the `goldman listen` loop, over a `ListenHandler` protocol (`sync`, `after_sync`, `set_item_status`, `linked_items`). No goldman wiring: tests drive it with `FakeMessageSource` and `FakeListenHandler`. See [Listen loop](#listen-loop). |
+| [`app/listen_cli.py`](../src/goldman/app/listen_cli.py) | `GoldmanListenHandler` (token store, `sync_item`, `classify_synced`, `check_alerts`, Item-status emails through `send_once`) and the `listen` command (signal handlers, INFO logging unless `--log-level` was given). |
 | [`app/output.py`](../src/goldman/app/output.py) | `table(headers, rows, right=)` prints a rich table on a TTY and aligned plain text otherwise; `print_json`. |
 | [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
@@ -310,6 +318,33 @@ Tests (`relay/tests/unit/test_main.py`) sign JWTs with a fresh ES256 key pair fr
 uv run --directory relay pytest -q   # 59 passed
 ```
 
+### Listen loop
+
+`goldman listen` is one thread running `Listener.step()` until `stop()`:
+
+1. **Pull** up to 50 messages, with a timeout of at most 10 s, shorter when an Item is due or a deadline needs extending sooner. A transient `MessageSourceError` backs off (5 s, doubling to 60 s); a permanent one ends the command with exit 1.
+2. **Receive** each message: `parse_webhook`, drop other environments, then `action_for`. `SyncItem` adds the ack id to the Item's held group (`first_seen`, `last_seen`, `deadline`). `SetItemStatus` calls the handler at once and acks if it returns true. Everything else is acked at once.
+3. **Extend** groups whose deadline is within 20 s, by 60 s (the subscription's ack deadline).
+4. **Sync** each due group: `now ≥ min(last_seen + debounce, first_seen + max_wait)`, and not before `retry_at`. Before each sync, held groups are leased for 300 s, so a slow sync doesn't let any message redeliver. Then `handler.sync(item_id)`:
+
+   | Outcome | Ack | Then |
+   |---|---|---|
+   | `SYNCED` | yes, after the handler returns (the sync has committed) | the result goes to `after_sync` (classify, then `check_alerts`), once per step |
+   | `SKIPPED` (not linked here, needs a new login) | yes | nothing; a retry wouldn't help |
+   | `FAILED` | no | the group stays held, `retry_at` = now + 60 s × 2^(failures−1), at most 30 min |
+
+5. **Idle sync**: with nothing held and no message for 6 hours, sync every `linked_items()`.
+
+`stop()` (SIGTERM or SIGINT) lets the current `handler.sync` finish and ack, starts no other, and `run()` then releases every held message with `extend(ids, 0)` so another run gets it at once.
+
+Why failures hold instead of letting messages redeliver: the usual failures (a locked password store, a Plaid outage) last longer than the 5 deliveries Pub/Sub allows before dead-lettering, which would be about 5 minutes. Held, the webhooks wait as long as needed and the dead-letter queue only collects messages from a `listen` that crashed repeatedly. A webhook carries no data, so even a lost one costs only latency: the next sync of the Item fetches everything since its cursor.
+
+Ack rules, in short: never before the Item's sync commit; always for messages that need no sync; never on shutdown. An ack that fails is logged and the group dropped; Pub/Sub redelivers, and the next sync is a harmless no-op.
+
+`GoldmanListenHandler` reads the token store on every sync (so new Items need no restart) and logs a `TokenStoreError` once until reads work again. Item status: `_record_status` does nothing for a `removed` Item or an unchanged status; otherwise, for `login_required` and `pending_disconnect`, it emails first (`render_item_status`, key `('item_status', today, None, None, '<item_id>:<status>')` through `send_once`) and only then stores the status. A failed send returns false, so the message isn't acked and the email is retried on redelivery; email that isn't configured logs a warning and stores the status anyway.
+
+Tests: the loop in `tests/unit/goldman/app/test_listen.py` (bursts, debounce, max wait, backoff, extensions, leases, shutdown, idle sync), the handler in `test_listen_cli.py`, the command end to end in `tests/integration/app/test_listen_cli.py` (a fake source that sends the process SIGTERM), the adapter in `tests/unit/goldman/adapters/test_pubsub.py`, and one opt-in pull from the real subscription in `tests/integration/adapters/test_pubsub_sandbox.py` (needs `GCP_HOME_KEY`; acks nothing).
+
 ## How to make changes
 
 **Add a config key**
@@ -423,7 +458,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
   - `release.yaml` runs on push to `main`: it calls integration, then tags `vX.Y.Z` if that tag does not exist. Publishing is a no-op for now.
 - Release: branch `chore/release-X.Y.Z` from `main`, bump, commit `Bump version to X.Y.Z`, merge `--no-ff`, push. Never create tags by hand; CI does.
 - Deployment to the home server is manual (`uv tool install`, `systemctl --user`); the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server).
-- `deploy/systemd/` holds the user units: `goldman-sync.service` and `.timer`, `goldman-report@.service` (the instance name is the report kind), and one `goldman-report-<kind>.timer` per kind. Each service sets `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` and fills its secrets as env vars from `pass` in `ExecStart`: `/bin/sh -c 'set -e; X="$$(pass show ...)"; export X; exec goldman ...'`. `$$` is systemd's escape for `$`, and `set -e` makes a locked store stop the run before goldman starts. The sync service loads `SMTP_PASSWORD` too, because sync sends alerts.
+- `deploy/systemd/` holds the user units: `goldman-sync.service` and `.timer`, `goldman-report@.service` (the instance name is the report kind), one `goldman-report-<kind>.timer` per kind, and `goldman-listen.service` (`Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min with `RestartSteps`/`RestartMaxDelaySec` so a locked store at boot doesn't log every 30 s all day; `TimeoutStopSec=2min` lets a sync finish on stop). Each service sets `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` and fills its secrets as env vars from `pass` in `ExecStart`: `/bin/sh -c 'set -e; X="$$(pass show ...)"; export X; exec goldman ...'`. `$$` is systemd's escape for `$`, and `set -e` makes a locked store stop the run before goldman starts. The sync and listen services load `SMTP_PASSWORD` too, because they send alerts; listen also loads `GCP_HOME_KEY`.
 - `tests/unit/deploy/systemd/test_units.py` parses the units with configparser, so a typo fails CI. After editing a unit, also run `systemd-analyze verify --user deploy/systemd/*` and `systemd-analyze calendar '<expr>'` locally, since CI may not have systemd.
 
 ## GCP infrastructure

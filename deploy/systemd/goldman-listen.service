@@ -1,0 +1,20 @@
+[Unit]
+Description=goldman: sync Items as Plaid webhooks arrive
+Documentation=https://github.com/1npo/goldman
+
+[Service]
+Type=simple
+Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"
+ExecStart=/bin/sh -c 'set -e; PLAID_CLIENT_ID="$$(pass show plaid/client_id)"; PLAID_SECRET="$$(pass show plaid/secret)"; TYPESAFE_API_KEY="$$(pass show typesafe-api)"; SMTP_PASSWORD="$$(pass show proton-bridge-smtp)"; GCP_HOME_KEY="$$(pass show gcp/home-key.json)"; export PLAID_CLIENT_ID PLAID_SECRET TYPESAFE_API_KEY SMTP_PASSWORD GCP_HOME_KEY; exec %h/.local/bin/goldman listen'
+Restart=on-failure
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=15min
+TimeoutStopSec=2min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/goldman
+
+[Install]
+WantedBy=default.target

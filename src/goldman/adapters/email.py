@@ -7,6 +7,7 @@ the certificate exported from the Bridge app.
 import smtplib
 import ssl
 from collections.abc import Callable
+from datetime import date
 from email.message import EmailMessage
 from typing import Any
 
@@ -15,7 +16,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescap
 from goldman.app.config import EmailConfig
 from goldman.core.alerts import ChargeAlert, ThresholdAlert
 from goldman.core.errors import NotifierError
-from goldman.core.models import SentLogKey, Transaction
+from goldman.core.models import ItemStatus, SentLogKey, Transaction
 from goldman.core.money import Money
 from goldman.core.ports import Notification
 from goldman.core.reports import REPORT_KINDS, ReportData
@@ -171,6 +172,50 @@ def render_alert(alert: ThresholdAlert | ChargeAlert) -> Notification:
         html=env.get_template('alert.html.j2').render(context),
         key=alert.key,
         covers=alert.covers,
+    )
+
+
+ITEM_STATUS_KIND = 'item_status'
+_FIX_LOGIN = (
+    'Run goldman link, open the page it prints, and choose Fix login for this bank.'
+)
+
+
+def item_status_key(item_id: str, status: ItemStatus, day: date) -> SentLogKey:
+    """One email per Item, status, and day the status was reported."""
+    return SentLogKey(ITEM_STATUS_KIND, day, None, None, f'{item_id}:{status.value}')
+
+
+def render_item_status(
+    label: str, item_id: str, status: ItemStatus, error_code: str | None, day: date
+) -> Notification:
+    """The email saying an Item needs attention (a new login, or renewed consent)."""
+    if status is ItemStatus.LOGIN_REQUIRED:
+        title = f'{label} needs you to log in again'
+        headline = (
+            f'Plaid can no longer reach {label}: the bank wants you to log in again. '
+            'goldman gets no new transactions from it until you do.'
+        )
+    elif status is ItemStatus.PENDING_DISCONNECT:
+        title = f'{label} will disconnect soon'
+        headline = (
+            f'Plaid says the connection to {label} will stop working soon, usually '
+            'because its consent expires. Renew it to keep transactions arriving.'
+        )
+    else:
+        raise ValueError(f'No email for Item status {status.value!r}')
+    context = {
+        'title': title,
+        'headline': headline,
+        'rows': [('Bank', label), ('Item', item_id), ('Plaid code', error_code or '')],
+        'note': _FIX_LOGIN,
+    }
+    env = _environment()
+    return Notification(
+        subject=title,
+        text=env.get_template('alert.txt.j2').render(context),
+        html=env.get_template('alert.html.j2').render(context),
+        key=item_status_key(item_id, status, day),
     )
 
 

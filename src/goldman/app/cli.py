@@ -15,6 +15,7 @@ from goldman.app.config import Config, load_config, render_config
 from goldman.app.db_cli import db_app
 from goldman.app.items_cli import items_app
 from goldman.app.link.cli import link_app
+from goldman.app.listen_cli import listen
 from goldman.app.logging import configure_logging
 from goldman.app.report_cli import email_app, report
 from goldman.app.sync_cli import sync, transactions
@@ -41,6 +42,7 @@ app.command('review')(review)
 app.command('reclassify')(reclassify)
 app.command('sync')(sync)
 app.command('transactions')(transactions)
+app.command('listen')(listen)
 
 
 class LogLevel(StrEnum):
@@ -53,6 +55,8 @@ class LogLevel(StrEnum):
 @dataclass(slots=True)
 class State:
     config_path: Path | None
+    log_level_set: bool = False
+    """Whether `--log-level` (or `GOLDMAN_LOG_LEVEL`) was given."""
 
 
 def _show_version(value: bool) -> None:
@@ -64,6 +68,11 @@ def _show_version(value: bool) -> None:
 def fail(error: GoldmanError) -> typer.Exit:
     typer.echo(f'error: {error}', err=True)
     return typer.Exit(1)
+
+
+def log_level_is_default(ctx: typer.Context) -> bool:
+    state: State | None = ctx.find_object(State)
+    return state is None or not state.log_level_set
 
 
 def load_or_exit(ctx: typer.Context) -> Config:
@@ -97,17 +106,18 @@ def root(
         ),
     ] = None,
     log_level: Annotated[
-        LogLevel,
+        LogLevel | None,
         typer.Option(
             '--log-level',
             envvar='GOLDMAN_LOG_LEVEL',
             case_sensitive=False,
-            help='Log verbosity on stderr.',
+            help='Log verbosity on stderr [default: WARNING; INFO for listen].',
+            show_default=False,
         ),
-    ] = LogLevel.WARNING,
+    ] = None,
 ) -> None:
-    configure_logging(log_level.value)
-    ctx.obj = State(config_path)
+    configure_logging((log_level or LogLevel.WARNING).value)
+    ctx.obj = State(config_path, log_level_set=log_level is not None)
     if ctx.invoked_subcommand is not None:
         return
     if sys.stdout.isatty():

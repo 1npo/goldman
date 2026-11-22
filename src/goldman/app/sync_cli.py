@@ -12,11 +12,11 @@ from goldman.app import container
 from goldman.app.alerts_cli import AlertCheck, check_alerts
 from goldman.app.config import Config
 from goldman.app.output import table
-from goldman.core.classification import classify_transactions
+from goldman.core.classification import ClassifySummary, classify_transactions
 from goldman.core.errors import GoldmanError, ItemLoginRequiredError, PlaidError
 from goldman.core.models import Account, ItemId, Transaction
 from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
-from goldman.core.sync import ItemOutcome, LinkedItem, sync_items
+from goldman.core.sync import ItemOutcome, LinkedItem, SyncResult, sync_items
 
 REFRESH_REFUSED = (
     '--refresh calls Plaid /transactions/refresh, a separately billed add-on. '
@@ -35,7 +35,7 @@ def _fail(message: str) -> typer.Exit:
     return typer.Exit(1)
 
 
-def _linked(entry: TokenEntry) -> LinkedItem:
+def linked_item(entry: TokenEntry) -> LinkedItem:
     return LinkedItem(
         item_id=ItemId(entry.item_id),
         access_token=entry.access_token,
@@ -95,7 +95,7 @@ def sync(
         db = container.build_database(config)
     except GoldmanError as e:
         raise _fail(str(e)) from None
-    items = [_linked(e) for e in entries]
+    items = [linked_item(e) for e in entries]
     failed = False
     if refresh:
         for item in items:
@@ -112,7 +112,7 @@ def sync(
         raise _fail(str(e)) from None
     for outcome in outcomes:
         typer.echo(_summary(outcome))
-    _classify_synced(config, db, outcomes)
+    _classify_synced_cli(config, db, outcomes)
     try:
         alerts = check_alerts(config, db, container.build_clock(config), quiet=True)
     except GoldmanError as e:
@@ -123,29 +123,36 @@ def sync(
         raise typer.Exit(1)
 
 
-def _classify_synced(
-    config: Config, db: Database, outcomes: Sequence[ItemOutcome]
-) -> None:
-    """Classify what the sync added or changed (those not yet classified)."""
+def classify_synced(
+    config: Config, db: Database, results: Sequence[SyncResult]
+) -> ClassifySummary | None:
+    """Classify what syncs added or changed (those not yet classified). None when
+    there was nothing to classify. Raises `GoldmanError`."""
     ids = [
         tid
-        for o in outcomes
-        if o.result is not None
-        for tid in (*o.result.new_transaction_ids, *o.result.modified_transaction_ids)
+        for r in results
+        for tid in (*r.new_transaction_ids, *r.modified_transaction_ids)
     ]
     if not ids:
-        return
+        return None
+    return classify_transactions(
+        db,
+        ids,
+        container.build_classifier(config, os.environ),
+        container.build_clock(config),
+        config.classification.min_confidence,
+    )
+
+
+def _classify_synced_cli(
+    config: Config, db: Database, outcomes: Sequence[ItemOutcome]
+) -> None:
+    results = [o.result for o in outcomes if o.result is not None]
     try:
-        summary = classify_transactions(
-            db,
-            ids,
-            container.build_classifier(config, os.environ),
-            container.build_clock(config),
-            config.classification.min_confidence,
-        )
+        summary = classify_synced(config, db, results)
     except GoldmanError as e:
         raise _fail(f'classifying failed: {e}') from None
-    if summary.total:
+    if summary is not None and summary.total:
         typer.echo(summary.describe())
 
 

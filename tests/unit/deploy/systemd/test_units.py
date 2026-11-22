@@ -57,6 +57,32 @@ class TestServices:
         assert 'SMTP_PASSWORD="$$(pass show proton-bridge-smtp)"' in command
         assert command.endswith("exec %h/.local/bin/goldman report %i'")
 
+    def test_listen_runs_continuously_and_restarts_with_backoff(self):
+        unit = load('goldman-listen.service')
+        service = unit['Service']
+
+        assert service['Type'] == 'simple'
+        assert service['Environment'] == PASS_ENV
+        assert (service['Restart'], service['RestartSec']) == ('on-failure', '30')
+        assert service['RestartMaxDelaySec'] == '15min'
+        assert unit['Install']['WantedBy'] == 'default.target'
+
+    def test_listen_is_hardened(self):
+        service = load('goldman-listen.service')['Service']
+
+        assert {k: service[k] for k in HARDENING} == HARDENING
+
+    def test_listen_fills_every_secret_including_the_gcp_key(self):
+        command = load('goldman-listen.service')['Service']['ExecStart']
+
+        assert command.startswith("/bin/sh -c 'set -e;")
+        assert 'GCP_HOME_KEY="$$(pass show gcp/home-key.json)"' in command
+        assert (
+            'export PLAID_CLIENT_ID PLAID_SECRET TYPESAFE_API_KEY SMTP_PASSWORD '
+            'GCP_HOME_KEY;'
+        ) in command
+        assert command.endswith("exec %h/.local/bin/goldman listen'")
+
     def test_secret_values_are_not_in_any_unit(self):
         text = ''.join(p.read_text() for p in UNITS.iterdir())
 

@@ -73,7 +73,6 @@ class EmailConfig:
 
 @dataclass(frozen=True, slots=True)
 class PubSubConfig:
-    project: str | None = None
     subscription: str = 'goldman-plaid'
     debounce_seconds: int = 15
     max_wait_seconds: int = 60
@@ -501,7 +500,6 @@ def load_config(
 
     t = _section(data, 'pubsub', where, base, errors)
     pubsub = PubSubConfig(
-        project=t.get('project', None, _str),
         subscription=t.get('subscription', 'goldman-plaid', _str),
         debounce_seconds=t.get('debounce_seconds', 15, _int(0)),
         max_wait_seconds=t.get('max_wait_seconds', 60, _int(0)),
@@ -674,7 +672,6 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
         (
             'pubsub',
             [
-                ('project', config.pubsub.project),
                 ('subscription', config.pubsub.subscription),
                 ('debounce_seconds', config.pubsub.debounce_seconds),
                 ('max_wait_seconds', config.pubsub.max_wait_seconds),

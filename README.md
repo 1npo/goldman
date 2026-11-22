@@ -2,7 +2,7 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work; Plaid webhooks reach a Pub/Sub queue through a Cloud Run relay, but `goldman listen`, which acts on them, is not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work, and `goldman listen` syncs as Plaid webhooks arrive (through a Cloud Run relay and Pub/Sub). The terminal UI is not written yet.
 
 ## Usage
 
@@ -58,6 +58,15 @@ Get an email when a budget passes 50%, 80%, or 100%, or a single charge is over 
 goldman alerts check
 # Sent 1 alert:
 #   Dining at 1033% of $50 (2026-11)
+```
+
+Sync as soon as Plaid announces new transactions, instead of on a timer (needs the Google Cloud setup in the user guide):
+
+```sh
+goldman listen
+# INFO goldman.app.listen: received TRANSACTIONS/SYNC_UPDATES_AVAILABLE item=nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ
+# INFO goldman.app.listen_cli: synced First Platypus Bank +0 ~0 -0
+# INFO goldman.app.listen: acked 1
 ```
 
 See the [user guide](docs/user-guide.md) for setup and everything that works today.

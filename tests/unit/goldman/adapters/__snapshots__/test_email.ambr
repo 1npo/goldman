@@ -75,6 +75,18 @@
   
   '''
 # ---
+# name: TestRenderItemStatus.test_login_required_text_matches_snapshot
+  '''
+  Plaid can no longer reach First Platypus Bank: the bank wants you to log in again. goldman gets no new transactions from it until you do.
+  
+  Bank:           First Platypus Bank
+  Item:           item-1
+  Plaid code:     ITEM_LOGIN_REQUIRED
+  
+  Run goldman link, open the page it prints, and choose Fix login for this bank.
+  
+  '''
+# ---
 # name: TestRenderReport.test_daily_text_matches_snapshot
   '''
   Daily report
