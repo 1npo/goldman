@@ -91,7 +91,9 @@ def ok(env, *args: str) -> str:
 
 
 def database(env):
-    return open_database(Path(env['GOLDMAN_DATABASE']))
+    """The sandbox database the CLI uses (`GOLDMAN_DATABASE` names production)."""
+    path = Path(env['GOLDMAN_DATABASE'])
+    return open_database(path.with_name(f'{path.stem}-sandbox{path.suffix}'))
 
 
 class TestSync:

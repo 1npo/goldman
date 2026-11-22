@@ -400,6 +400,52 @@ class TestConfigZone:
         assert config.zone.key == 'America/New_York'
 
 
+class TestConfigDatabaseFor:
+    def test_default_sandbox_database_sits_beside_production(self, home, environ):
+        config = load_config(environ=environ)
+
+        assert config.database_for('production') == (
+            home / '.local/share/goldman/goldman.db'
+        )
+        assert config.database_for('sandbox') == (
+            home / '.local/share/goldman/goldman-sandbox.db'
+        )
+
+    def test_sandbox_path_follows_an_overridden_database(self, home, environ):
+        environ['GOLDMAN_DATABASE'] = '~/money/g.db'
+
+        config = load_config(environ=environ)
+
+        assert config.database_for('sandbox') == home / 'money/g-sandbox.db'
+
+    def test_name_without_suffix_still_gets_a_sibling(self, home, environ):
+        environ['GOLDMAN_DATABASE'] = '~/money/ledger'
+
+        config = load_config(environ=environ)
+
+        assert config.database_for('sandbox') == home / 'money/ledger-sandbox'
+
+    def test_unknown_environment_raises(self, environ):
+        config = load_config(environ=environ)
+
+        with pytest.raises(ValueError):
+            config.database_for('development')
+
+
+class TestConfigActiveDatabase:
+    @pytest.mark.parametrize(
+        ('plaid_env', 'name'),
+        [('sandbox', 'goldman-sandbox.db'), ('production', 'goldman.db')],
+        ids=['sandbox', 'production'],
+    )
+    def test_follows_the_plaid_environment(self, home, environ, plaid_env, name):
+        environ['PLAID_ENV'] = plaid_env
+
+        config = load_config(environ=environ)
+
+        assert config.active_database == home / '.local/share/goldman' / name
+
+
 class TestSystemTimezone:
     def test_tz_env_wins(self, tmp_path):
         assert system_timezone({'TZ': 'Asia/Tokyo'}, tmp_path / 'none') == 'Asia/Tokyo'
@@ -526,6 +572,16 @@ class TestResolveSecret:
         assert 'plaid-secret is not set' in message
         assert 'PLAID_SECRET' in message
         assert 'command' not in message
+
+
+class TestRenderConfigDatabases:
+    def test_names_the_sandbox_database_in_a_comment(self, home, environ):
+        config = load_config(environ=environ)
+
+        text = render_config(config, environ)
+
+        sandbox = home / '.local/share/goldman/goldman-sandbox.db'
+        assert f'# sandbox database (derived): {sandbox}' in text.splitlines()
 
 
 class TestRenderConfig:

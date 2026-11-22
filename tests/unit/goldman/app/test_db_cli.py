@@ -24,31 +24,38 @@ def env(tmp_path) -> dict[str, str | None]:
 
 @pytest.fixture
 def migrations(monkeypatch) -> list[Path]:
-    """Replaces the real migration with a recorder that reports (0, 2)."""
+    """Replaces the real migration with a recorder: (0, 2) the first time a path is
+    seen, (2, 2) after that."""
     calls: list[Path] = []
 
     def fake(path: Path) -> tuple[int, int]:
         calls.append(path)
-        return (0, 2) if len(calls) == 1 else (2, 2)
+        return (0, 2) if calls.count(path) == 1 else (2, 2)
 
     monkeypatch.setattr(container, 'migrate_database', fake)
     return calls
 
 
 class TestDbMigrate:
-    def test_reports_the_new_version(self, tmp_path, env, migrations):
+    def test_migrates_production_and_sandbox(self, tmp_path, env, migrations):
         result = runner.invoke(app, ['db', 'migrate'], env=env)
 
         assert result.exit_code == 0
-        assert result.stdout == f'Migrated {tmp_path / "g.db"} to version 2\n'
-        assert migrations == [tmp_path / 'g.db']
+        assert result.stdout == (
+            f'Migrated {tmp_path / "g.db"} to version 2 (production)\n'
+            f'Migrated {tmp_path / "g-sandbox.db"} to version 2 (sandbox)\n'
+        )
+        assert migrations == [tmp_path / 'g.db', tmp_path / 'g-sandbox.db']
 
-    def test_up_to_date_database_says_so(self, tmp_path, env, migrations):
+    def test_up_to_date_databases_say_so(self, tmp_path, env, migrations):
         runner.invoke(app, ['db', 'migrate'], env=env)
 
         result = runner.invoke(app, ['db', 'migrate'], env=env)
 
-        assert result.stdout == f'{tmp_path / "g.db"} is up to date (version 2)\n'
+        assert result.stdout == (
+            f'{tmp_path / "g.db"} is up to date (version 2, production)\n'
+            f'{tmp_path / "g-sandbox.db"} is up to date (version 2, sandbox)\n'
+        )
 
     def test_repository_error_exits_1_with_message(self, env, monkeypatch):
         def broken(path):
@@ -63,10 +70,17 @@ class TestDbMigrate:
 
 
 class TestDbPath:
-    def test_prints_the_configured_path(self, tmp_path, env):
+    def test_sandbox_prints_the_sandbox_database(self, tmp_path, env):
         result = runner.invoke(app, ['db', 'path'], env=env)
 
         assert result.exit_code == 0
+        assert result.stdout == f'{tmp_path / "g-sandbox.db"}\n'
+
+    def test_production_prints_the_configured_path(self, tmp_path, env):
+        env['PLAID_ENV'] = 'production'
+
+        result = runner.invoke(app, ['db', 'path'], env=env)
+
         assert result.stdout == f'{tmp_path / "g.db"}\n'
 
 
@@ -90,7 +104,7 @@ class TestDbShell:
         result = runner.invoke(app, ['db', 'shell'], env=env)
 
         assert result.exit_code == 0
-        assert migrations == [tmp_path / 'g.db']
+        assert migrations == [tmp_path / 'g.db', tmp_path / 'g-sandbox.db']
         assert execs == [
-            ('/usr/bin/sqlite3', ['/usr/bin/sqlite3', str(tmp_path / 'g.db')])
+            ('/usr/bin/sqlite3', ['/usr/bin/sqlite3', str(tmp_path / 'g-sandbox.db')])
         ]

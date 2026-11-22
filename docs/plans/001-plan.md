@@ -87,6 +87,7 @@ These answer the "Open decisions" of the request. Each has a one-line reason. Ph
 | `/transactions/refresh` | **Off.** `goldman sync --refresh` exists behind config `plaid.refresh_enabled = false`. | It's a separately billed add-on; webhooks plus a 4-hourly sync are enough to start. |
 | Money sign | goldman stores **signed cents, positive = money in**, converted once from Plaid (`-plaid_amount`). Views expose `spend_cents` (positive outflow). | Matches bank statements; the flip happens in exactly one function. |
 | Period date | A transaction belongs to the period containing **`authorized_date` if present, else `date`**. | Pending and posted versions then land in the same period, so alerts don't flip. |
+| Database per environment | **Two SQLite files side by side:** `database` (production) and the same name with `-sandbox` before the suffix. Commands use the one for `plaid.environment`, and the first command to touch either creates and migrates both. | The user's rule: there is always a sandbox database alongside the production one, so sandbox data can never mix with real data. (Set after Phase 5.) |
 | Item status | A DB `items` table holds non-secret Item state (institution, status, error code); secrets stay in `token.json`. | `listen` must record `ITEM_LOGIN_REQUIRED` etc. without writing the secret file. |
 | Plaid amounts | Parse with `Decimal(str(amount)).quantize(Decimal('0.01'))` at the Plaid adapter boundary. | The SDK deserializes amounts as `float`; `str()` of a 2-decimal float round-trips exactly. |
 | Time | An injected `Clock` protocol, not `freezegun`. | Explicit, works across threads, no monkeypatching. |
@@ -268,7 +269,7 @@ Views (the names and column shapes are the contract every backend must provide):
 |---|---|---|
 | Config | `~/.config/goldman/config.toml` | Override with `--config` or `GOLDMAN_CONFIG`. |
 | Tokens | `pass` entry `goldman/token.json` | Read with `pass show`, written with `pass insert --multiline --force`, read-modify-write under `fcntl.flock` on `$XDG_RUNTIME_DIR/goldman/token.lock`. Config `token_entry`, env `GOLDMAN_TOKEN_ENTRY`. |
-| Database | `~/.local/share/goldman/goldman.db` | `$XDG_DATA_HOME`. |
+| Database | `~/.local/share/goldman/goldman.db` (production) and `goldman-sandbox.db` beside it | `$XDG_DATA_HOME`. One file per Plaid environment; the first command to use either creates both. |
 | Secrets | None on disk | Each comes only from its env var. |
 
 Secret resolution, for every secret (`plaid-client-id`, `plaid-secret`, `smtp-password`, `typesafe-api-key`, `gcp-home-key`): its env var (`PLAID_SECRET`, …), nothing else. Secrets are loaded into `Secret` (repr `Secret('***')`) and registered with the redaction filter. Never put a secret value or an ID in config.toml; the loader rejects keys named like secrets.
@@ -278,7 +279,7 @@ Annotated config (Phase 1 writes the real example into the user guide):
 ```toml
 timezone = "America/New_York"     # default: system zone
 week_start = "monday"
-database = "~/.local/share/goldman/goldman.db"
+database = "~/.local/share/goldman/goldman.db"   # production; sandbox: goldman-sandbox.db beside it
 token_entry = "goldman/token.json"      # pass entry; holds no secret itself
 
 [plaid]
@@ -980,7 +981,7 @@ Decisions and refinements (later phases rely on these):
 - **Replacement:** for `TokenEntry.replaces`, the old Item becomes `removed`, its accounts `retired_at`, and its transactions dated (`date`, not `period_date`) on or after the new Item's earliest transaction are soft-removed (`removed_at`), on every sync. This replaced the planned `v_transactions` change: no migration was needed.
 - **CLI:** `sync` with no Items exits 0 with a hint (so a timer doesn't fail before anything is linked); any failed Item or refresh → exit 1 after trying all. `--refresh` without `plaid.refresh_enabled` exits 1 before any Plaid call. `transactions` shows `period_date` as DATE, merchant name else name, the current category, and `--limit` defaults to 20; `--account` matches an id or a case-insensitive name.
 - **Sandbox facts found:** sandbox raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` for real while loading history, and can report `HISTORICAL_UPDATE_COMPLETE` before any transactions exist (the recorder waits for both). `/transactions/refresh` on a `user_transactions_dynamic` Item produced no changes within 90 s, so no real pending→posted pair was recorded; the hand-written fixtures cover it.
-- **Open:** the database has no environment column, so sandbox and production syncs into the same file mix. The docs say to use a separate `GOLDMAN_DATABASE` for sandbox; see [Open decisions](#open-decisions).
+- **Follow-up (`feat/sandbox-database`, same day):** at the user's request there is now one database per Plaid environment, side by side (see [Decisions](#decisions)): `Config.database_for(env)`, `Config.active_database`, `container.database_paths`. `build_database` and `goldman db migrate` create and migrate both; `db path` and `db shell` use the active one; `config show` names the sandbox path in a comment. The user's existing `goldman.db` held only the production Ally data (169 transactions, no categories), so it stayed as the production database; `PLAID_ENV=sandbox goldman sync` then created `goldman-sandbox.db` and filled it (`+48`), leaving production at 169.
 - **For Phase 6:** classify `SyncResult.new_transaction_ids` (and decide whether `modified_transaction_ids` are reclassified), skipping transactions that already have a current classification, such as inherited ones. `sync_items` returns `ItemOutcome.result` for that.
 - **For Phase 8/10:** alerts should key on `lineage_id` so a pending and its posted transaction alert once. `listen` can call `sync_item` directly; the cursor check makes overlapping syncs safe.
 
@@ -1481,6 +1482,5 @@ Defaults are in force; the user can change any of them, and the affected phase r
 | CI deploys to home server | No; manual | — |
 | Issuer-email fast path and mailbox | Not built; Phase 12 stretch via IMAP on a separate mailbox | User picks a mailbox. |
 | `/transactions/refresh` | Off (`plaid.refresh_enabled = false`) | User decides the add-on is worth its fee. |
-| Sandbox and production in one database | No environment column; use a separate `GOLDMAN_DATABASE` for sandbox (user guide says so) | Before Phase 7, if the user wants goldman to enforce it (for example a default database per environment, or refusing to sync a database holding the other environment's Items). |
 | GitHub repo visibility | Private | Phase 0 asks. |
 | 1.0.0 timing | End of Phase 12, if the user agrees | Phase 12 step 1. |

@@ -309,11 +309,14 @@ If you linked an account again and chose Replace (see [Link an account](#link-an
 
 ### Sandbox and production data
 
-The database does not record which Plaid environment a transaction came from. Use a separate database for sandbox experiments, so they don't mix with your real data:
+Sandbox and production data never share a database. goldman keeps two files side by side, and uses the one for `plaid.environment` (or `PLAID_ENV`):
 
-```sh
-PLAID_ENV=sandbox GOLDMAN_DATABASE=/tmp/goldman-sandbox.db goldman sync
-```
+| Environment | Database |
+|---|---|
+| `production` | `~/.local/share/goldman/goldman.db` |
+| `sandbox` | `~/.local/share/goldman/goldman-sandbox.db` |
+
+The first goldman command that uses a database creates both, so you can switch environments at any time. Categories, budgets, and transactions are separate in each. See [The database](#the-database).
 
 ## Budgets
 
@@ -398,21 +401,27 @@ goldman keeps everything except secrets in one SQLite file. You can read it with
 
 ### The database
 
-The file is `~/.local/share/goldman/goldman.db` by default (`$XDG_DATA_HOME/goldman/goldman.db`). Change it with the `database` config key or `GOLDMAN_DATABASE`. Print the path in use:
+There are two databases, one per Plaid environment. The production one is `~/.local/share/goldman/goldman.db` by default (`$XDG_DATA_HOME/goldman/goldman.db`); change it with the `database` config key or `GOLDMAN_DATABASE`. The sandbox one is always beside it, with `-sandbox` added to the name: `goldman-sandbox.db` (or `money-sandbox.db` for `database = "~/money.db"`). goldman uses the one for the configured environment. Print its path:
 
 ```sh
 goldman db path
+# /home/you/.local/share/goldman/goldman-sandbox.db
+PLAID_ENV=production goldman db path
 # /home/you/.local/share/goldman/goldman.db
 ```
 
-Every goldman command that uses the database creates it and brings its schema up to date. To do only that:
+Every goldman command that uses a database creates both (if either is missing) and brings their schemas up to date. To do only that:
 
 ```sh
 goldman db migrate
-# Migrated /home/you/.local/share/goldman/goldman.db to version 2
+# Migrated /home/you/.local/share/goldman/goldman.db to version 2 (production)
+# Migrated /home/you/.local/share/goldman/goldman-sandbox.db to version 2 (sandbox)
 goldman db migrate
-# /home/you/.local/share/goldman/goldman.db is up to date (version 2)
+# /home/you/.local/share/goldman/goldman.db is up to date (version 2, production)
+# /home/you/.local/share/goldman/goldman-sandbox.db is up to date (version 2, sandbox)
 ```
+
+The examples below use the production file; put `goldman-sandbox.db` in their place for sandbox data.
 
 The database uses WAL mode: you can read it while goldman is writing, and goldman waits up to 5 seconds for another goldman process that is writing.
 
@@ -551,7 +560,7 @@ max_wait_seconds = 60
 |---|---|---|---|
 | `timezone` | IANA zone name | system zone | Decides what "today" is and where day, week, and month boundaries fall. |
 | `week_start` | weekday name | `"monday"` | First day of a budget week. Case does not matter. |
-| `database` | path | `~/.local/share/goldman/goldman.db` | SQLite database. Override: `GOLDMAN_DATABASE`. |
+| `database` | path | `~/.local/share/goldman/goldman.db` | The production SQLite database. The sandbox one is the same path with `-sandbox` before the suffix. Override: `GOLDMAN_DATABASE`. |
 | `token_entry` | pass entry name | `"goldman/token.json"` | The `pass` entry holding Plaid access tokens. Override: `GOLDMAN_TOKEN_ENTRY`. |
 | `plaid.environment` | `"sandbox"` or `"production"` | `"sandbox"` | Which Plaid environment to use. Override: `PLAID_ENV`. |
 | `plaid.country_codes` | list of 2-letter codes | `["US"]` | Countries whose institutions Link offers. |
@@ -609,6 +618,7 @@ Output with no config file (paths shortened):
 timezone = "America/New_York"
 week_start = "monday"
 database = "/home/you/.local/share/goldman/goldman.db"
+# sandbox database (derived): /home/you/.local/share/goldman/goldman-sandbox.db
 ...
 # Secrets (environment variables only)
 # plaid-client-id: unset (env PLAID_CLIENT_ID)
@@ -793,15 +803,15 @@ Cap, spent, remaining, and share used for each budget of that period kind. With 
 goldman db migrate
 ```
 
-Creates the database (and its directory, mode `700`) if it doesn't exist and applies any schema updates. Prints `Migrated <path> to version N`, or `<path> is up to date (version N)`. Safe to run any time, including while other goldman commands run. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
+Creates the production and sandbox databases (and their directory, mode `700`) if they don't exist and applies any schema updates. Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time, including while other goldman commands run. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
 
 ### `goldman db path`
 
-Prints the database path from the `database` key or `GOLDMAN_DATABASE`. Doesn't create the file.
+Prints the database path for the configured Plaid environment (see [The database](#the-database)). Doesn't create the file.
 
 ### `goldman db shell`
 
-Migrates the database, then replaces itself with `sqlite3 <path>`. Exits 1 with `sqlite3 is not installed` if `sqlite3` isn't on `PATH` (on Debian: `sudo apt install sqlite3`).
+Migrates both databases, then replaces itself with `sqlite3 <path>` on the configured environment's database. Exits 1 with `sqlite3 is not installed` if `sqlite3` isn't on `PATH` (on Debian: `sudo apt install sqlite3`).
 
 ### Environment variables
 
@@ -809,7 +819,7 @@ Migrates the database, then replaces itself with `sqlite3 <path>`. Exits 1 with 
 |---|---|
 | `GOLDMAN_CONFIG` | Config file path, when `--config` is not given. |
 | `GOLDMAN_LOG_LEVEL` | Default for `--log-level`. |
-| `GOLDMAN_DATABASE` | Overrides `database`. |
+| `GOLDMAN_DATABASE` | Overrides `database` (the production path; the sandbox path follows it). |
 | `GOLDMAN_TOKEN_ENTRY` | Overrides `token_entry`. |
 | `PLAID_ENV` | Overrides `plaid.environment` (`sandbox` or `production`, any case). |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `SMTP_PASSWORD`, `TYPESAFE_API_KEY`, `GCP_HOME_KEY` | Secret values (see [Secrets](#secrets)). |

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from goldman.adapters.sqlite import SqliteDatabase, open_and_migrate, open_database
+from goldman.adapters.sqlite import SqliteDatabase, open_and_migrate
 from goldman.adapters.token_store import PassBackend, TokenStore, default_lock_path
 from goldman.app.config import Config, resolve_secret
 from goldman.core.clock import SystemClock
@@ -46,9 +46,17 @@ def build_clock(config: Config) -> SystemClock:
     return SystemClock(config.zone)
 
 
+def database_paths(config: Config) -> list[tuple[str, Path]]:
+    """Every environment's database, production first."""
+    return [(env, config.database_for(env)) for env in ('production', 'sandbox')]
+
+
 def build_database(config: Config) -> SqliteDatabase:
-    """The configured database, created and migrated if needed."""
-    return open_database(config.database)
+    """The configured environment's database. Creates and migrates the production
+    and sandbox databases both, so each always has the other beside it."""
+    for _, path in database_paths(config):
+        migrate_database(path)
+    return SqliteDatabase(config.active_database)
 
 
 def migrate_database(path: Path) -> tuple[int, int]:
