@@ -11,6 +11,7 @@ from goldman.app.config import Config, resolve_secret, secret_is_set
 from goldman.core.clock import SystemClock
 
 if TYPE_CHECKING:
+    from goldman.adapters.email import SmtpNotifier
     from goldman.adapters.jev import JevClassifier
     from goldman.adapters.plaid_gateway import PlaidSdkGateway
 
@@ -52,6 +53,17 @@ def build_classifier(
     from goldman.adapters.jev import JevClassifier  # slow
 
     return JevClassifier(resolve_secret('typesafe-api-key', environ))
+
+
+def build_notifier(
+    config: Config, environ: Mapping[str, str] = os.environ
+) -> 'SmtpNotifier':
+    """The email notifier. Raises `SecretError` when `SMTP_PASSWORD` is unset and
+    `NotifierError` when `[email]` isn't filled in."""
+    password = resolve_secret('smtp-password', environ)
+    from goldman.adapters.email import SmtpNotifier
+
+    return SmtpNotifier(config.email, password)
 
 
 def build_clock(config: Config) -> SystemClock:

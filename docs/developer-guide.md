@@ -38,22 +38,28 @@ src/goldman/
                  models (domain records), repositories (persistence protocols),
                  budgets (categories and effective-dated budgets),
                  sync (apply /transactions/sync pages to the repositories),
-                 classification (rules, the pipeline, review queue), pfc (Plaid category seeds)
+                 classification (rules, the pipeline, review queue), pfc (Plaid category seeds),
+                 reports (ReportData, build_report, due_report),
+                 notifications (send_once: the sent-log protocol)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python),
-                 jev.py (typesafe-sdk behind Classifier)
+                 jev.py (typesafe-sdk behind Classifier),
+                 email.py (render_report, SmtpNotifier)
     sqlite/      the SQLite backend: connection.py, mappers.py, repositories.py,
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
                  db_cli.py (goldman db), budget_cli.py (goldman budget),
                  sync_cli.py (goldman sync, goldman transactions), output.py (tables),
-                 classify_cli.py (goldman rules, categorize, review, reclassify)
+                 classify_cli.py (goldman rules, categorize, review, reclassify),
+                 report_cli.py (goldman report, goldman email test)
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
+  templates/email/  report emails: base.html.j2, report.html.j2, report.txt.j2
 tests/
   unit/          mirrors src/ (src/goldman/app/cli.py -> tests/unit/goldman/app/test_cli.py)
   integration/   conformance/ (repository suite, every backend), SQLite files, Flask test
                  client, multi-process token store, opt-in Plaid sandbox tests
   fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway;
-                 repositories.py: InMemoryDatabase; classifier.py: FakeClassifier)
+                 repositories.py: InMemoryDatabase; classifier.py: FakeClassifier;
+                 notifier.py: FakeNotifier)
   fixtures/plaid/  Plaid responses as JSON: recorded sandbox pages and hand-written ones
   builders.py    domain objects with defaults: builders.item(), .account(), .transaction(),
                  .plaid_txn(), .sync_page()
@@ -94,9 +100,10 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/models.py`](../src/goldman/core/models.py) | The records repositories store: `Item`, `Account`, `Transaction` (`period_date`, `spend`), `SyncCursor`, `Category`, `Budget`, `Classification`, `Rule`, `SentLogKey`/`SentLogEntry`, and the analytics results `CategorySpend`, `BudgetStatus`, `MonthSpend`. Timestamps must be timezone-aware (`ValueError` otherwise). Local ids are `None` until `add` returns the stored copy. |
 | [`core/repositories.py`](../src/goldman/core/repositories.py) | The persistence protocols: one repository per table, `UnitOfWork`, `AnalyticsRepository`, and `Database` (hands out both). Each method's docstring is its contract; see [Database](#database). |
 | [`core/budgets.py`](../src/goldman/core/budgets.py) | The logic behind `goldman budget`: `init_categories`, `add_category`, `rename_category`, `archive_category`, `set_budget`, `end_budget`, `current_budgets`, `budget_history`, `budget_status`. Functions take the unit of work (or analytics) and the dates they need, so tests use `InMemoryDatabase` and fixed dates. Budgets are never edited: each change adds a version, and `BudgetRepository.in_effect` picks the one that applies to a period. Refusals raise `BudgetError`. |
-| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`). |
+| [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo`, `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`); and `Notifier` (`send(Notification)`, raising `NotifierError`) with `Notification(subject, text, html, key)`. |
 | [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
 | [`core/classification.py`](../src/goldman/core/classification.py) | See [Classification](#classification). |
+| [`core/reports.py`](../src/goldman/core/reports.py), [`core/notifications.py`](../src/goldman/core/notifications.py) | See [Reports and email](#reports-and-email). |
 | [`core/pfc.py`](../src/goldman/core/pfc.py) | `PfcSeed(pfc, category, priority)` and `DEFAULT_PFC_SEEDS`: Plaid's personal-finance categories (names from Plaid's published taxonomy CSV) mapped to default category names. Detailed names get priority 900, primaries 1000. |
 | [`core/secrets.py`](../src/goldman/core/secrets.py) | `Secret`: `repr`/`str` are `Secret('***')`, `.reveal()` returns the value, equality by value in constant time, unhashable. Every `Secret` registers its value on creation; `redact(text)` replaces registered values (6+ characters) with `***`. |
 
@@ -104,6 +111,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 
 | Module | What it holds |
 |---|---|
+| [`adapters/email.py`](../src/goldman/adapters/email.py) | See [Reports and email](#reports-and-email). |
 | [`adapters/token_store.py`](../src/goldman/adapters/token_store.py) | `TokenStore(entry, backend, lock_path=)` with `load`, `items(environment)`, `get`, `upsert`, `remove`, `location`; `TokenEntry` (access token as a `Secret`), `TokenAccount`, `parse_token_file`. Every write takes `fcntl.flock` on `lock_path` (`default_lock_path`: `$XDG_RUNTIME_DIR/goldman/token.lock`), re-reads, and writes the whole document. `TokenBackend` is the seam: `PassBackend(environ, run=)` decrypts `<store>/<entry>.gpg` with `gpg --decrypt`, and writes by encrypting to the nearest `.gpg-id` (or `PASSWORD_STORE_KEY`) into `<entry>.gpg.tmp`, then `fchmod 0600`, fsync, `os.replace` (`pass insert` writes in place, so it isn't used). gpg's output is never put in errors; failures say to run `encamp secrets unlock`. Reads the Quickstart shape (no `version`, no `accounts`) and writes version 1. |
 | [`adapters/sqlite/`](../src/goldman/adapters/sqlite/) | `open_database(path)` returns a migrated `SqliteDatabase` implementing `Database`. See [Database](#database). |
 | [`adapters/jev.py`](../src/goldman/adapters/jev.py) | `JevClassifier(api_key: Secret, model=, timeout=, client=)` implements `Classifier` with `typesafe-sdk`: one `Choice` question (`category`) whose criteria are the category names mapped to their descriptions; `build_state` is everything Jev sees (merchant, name, direction, whole-dollar amount, Plaid category, account type; never ids or dates). Authentication errors become a non-transient `ClassificationError` that doesn't echo the key; rate limits, 5xx, and connection errors are transient; an answer that isn't a category name is permanent. `container.build_classifier` returns None when `TYPESAFE_API_KEY` is unset. |
@@ -214,6 +222,14 @@ Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/tra
 - `goldman sync` classifies `new_transaction_ids` and `modified_transaction_ids` after the sync commits. A modified transaction that already has a classification keeps it; reclassifying is `goldman reclassify`. Pending to posted inheritance stays in `core/sync.py` (`source='inherited'`), so the pipeline never asks Jev about it.
 - The review queue is `review_queue(uow)` (current transactions whose current classification is missing or has no category, oldest first), not the `v_review_queue` view, which exists for outside tools and has the same rows. `categorize` and `review` use `correct` (a `manual` classification with confidence 1.0) and `rule_for_correction`.
 - `init_rules(uow)` seeds `plaid_pfc` rules from `DEFAULT_PFC_SEEDS`, skipping categories that don't exist and rules that already exist.
+
+### Reports and email
+
+- `core/reports.py`: `build_report(period, database) -> ReportData` reads through the analytics and repositories and decides what a report says; it renders nothing. `due_report(kind, today, week_start)` is the period that just ended. Budget lines come from `budget_status` per calendar month and are summed, so a quarterly report adds up its months' caps (and a daily or weekly one shows the month so far). Money in and out are gross sums from transactions, leaving out categories that don't count toward spend (but keeping `Income` for money in); `spend` is the analytics net figure, so it can differ from money out when refunds exist.
+- `adapters/email.py`: `render_report(report)` fills `templates/email/report.html.j2` (extends `base.html.j2`, inline CSS) and `report.txt.j2` with Jinja (`StrictUndefined`, autoescape for HTML) and returns a `Notification` whose `key` is `SentLogKey('report-<name>', period.start)`. `SmtpNotifier` sends `text/plain` plus `text/html`, STARTTLS with `ssl.create_default_context(cafile=email.ca_file)`, login with `SMTP_PASSWORD`, 30 second timeout; smtplib and OS errors become `NotifierError`.
+- `core/notifications.py`: `send_once` claims the key (commit), sends with no unit of work open, then marks it sent (commit). A claim that is `sent` skips; a claim older than `CLAIM_TTL` (30 minutes) is taken over with `reclaim` and sent again (at-least-once); a younger one is left (`IN_PROGRESS`). A `NotifierError` leaves the claim in place. `force_send` backs `--force`.
+- Tests: `FakeNotifier` records notifications; `tests/unit/goldman/adapters/test_email.py` snapshots the rendered HTML and text with syrupy (`uv run pytest --snapshot-update` after a deliberate template change, then read the diff) and drives `SmtpNotifier` with a fake `smtplib.SMTP`.
+- To add a report section: add a field to `ReportData`, fill it in `build_report`, render it in both templates, and update the snapshots and the user guide.
 
 ### Link server
 
