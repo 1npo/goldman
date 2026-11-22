@@ -50,7 +50,7 @@ Load these at the start of every phase and follow them: `py-projects`, `py-unit-
 
 - **Claude writes the code; the user reviews.** Work test-first where it fits (`mattpocock-skills:tdd`): write a failing test, make it pass, refactor. Pure logic (money, periods, classification, alerts, sync merging) is always test-first.
 - **Ask before outward-facing actions.** Confirm with the user before: creating or pushing to a GitHub remote, creating or changing any GCP resource, calling Plaid production, sending real email, installing systemd units, or `/item/remove` on a real Item. Steps only the user can do (dashboards, logins, entering secrets) go through the `mattpocock-skills:wizard` skill.
-- **Secrets never leave their stores.** API keys live in the user's environment or `pass`; access tokens live only in `token.json`. Never print, log, commit, or paste into this plan an access token, Plaid secret, SMTP password, TypeSafe key, or GCP key. Never `cat` `token.json` or the Quickstart's `tokens.json`; inspect them only through code that redacts. If a test needs a token, use an obviously fake one (`access-sandbox-00000000-test`).
+- **Secrets never leave their stores.** API keys and Plaid access tokens live only in the user's `pass` store (access tokens in the one entry `goldman/token.json`). Never print, log, commit, or paste into this plan an access token, Plaid secret, SMTP password, TypeSafe key, or GCP key. Never `cat` `token.json` or the Quickstart's `tokens.json`; inspect them only through code that redacts. If a test needs a token, use an obviously fake one (`access-sandbox-00000000-test`).
 - **Keep `main` green and releasable.** Every phase ends with `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pytest` passing, docs updated, and the branch merged.
 - **Docs move with the code.** Each phase updates `README.md`, `docs/user-guide.md`, and `docs/developer-guide.md` for whatever it changed, in the same branch. A feature isn't done until the user guide documents it.
 - **Record results.** At the end of a phase, fill in that phase's "Results" subsection: what shipped, decisions made, deviations from the plan, what was cut and which phase it moved to (also add it to that phase's step 1 list). Commit the plan update on the phase branch.
@@ -74,7 +74,7 @@ These answer the "Open decisions" of the request. Each has a one-line reason. Ph
 | CLI library | **`typer`** | Type-hinted commands, nested sub-apps (`budget …`), good help output, and `invoke_without_command` gives the "no subcommand → TUI" behavior for free. |
 | Link web server | **Flask**, served with `werkzeug.serving.make_server` on `127.0.0.1` | Matches the Quickstart, has a test client for integration tests, and is already a dependency of the reference code; a lighter server saves nothing that matters. |
 | Link front end | **One static HTML page** (Jinja template) loading `https://cdn.plaid.com/link/v2/stable/link-initialize.js` | No Node build in a Python project; the React app's extra products aren't needed. |
-| `token.json` location | **`~/.config/goldman/token.json`** (`$XDG_CONFIG_HOME/goldman/`), directory `0700`, file `0600` | Outside any repo; next to the config that points at it; `LoadCredential=` copies it into services. |
+| `token.json` location | **The `pass` entry `goldman/token.json`** (config `token_entry`), one JSON object holding every Item. | Every secret lives in one store the user already manages (`pass`, set up by `encamp secrets`); CLI and services read it the same way. Replaces the Phase 2 file at `~/.config/goldman/token.json` (see [Phase 2 Results](#phase-2-results)). |
 | `token.json` shape | Keep the Quickstart's `items` map keyed by `item_id`, add `version`, `accounts`, and timestamps (see [Files, config, and secrets](#files-config-and-secrets)) | Lets `goldman link import` read the Quickstart's existing `tokens.json`, so already-linked Items aren't relinked against the Item cap. |
 | OAuth institutions | **No `redirect_uri` by default.** Plaid's OAuth guide says OAuth works on desktop web without one (Link opens the bank in a pop-up). Optional fallback: an HTTPS redirect URI from `tailscale serve`, registered in the Plaid dashboard. | Production redirect URIs must be HTTPS and allowlisted; `http://localhost` is sandbox-only. The pop-up flow avoids needing any HTTPS endpoint. Details in [Phase 2](#phase-2-plaid-link-server-and-tokenjson). |
 | First database backend | **Stdlib `sqlite3`, hand-written SQL** | Small schema, full control of pragmas and views, no ORM in the domain; SQLAlchemy Core would only pay off for a second backend. |
@@ -90,8 +90,8 @@ These answer the "Open decisions" of the request. Each has a one-line reason. Ph
 | Item status | A DB `items` table holds non-secret Item state (institution, status, error code); secrets stay in `token.json`. | `listen` must record `ITEM_LOGIN_REQUIRED` etc. without writing the secret file. |
 | Plaid amounts | Parse with `Decimal(str(amount)).quantize(Decimal('0.01'))` at the Plaid adapter boundary. | The SDK deserializes amounts as `float`; `str()` of a 2-decimal float round-trips exactly. |
 | Time | An injected `Clock` protocol, not `freezegun`. | Explicit, works across threads, no monkeypatching. |
-| Secret sources | **Environment variable, or a command that prints the value** (`PLAID_SECRET`, else `PLAID_SECRET_COMMAND`, else `[secrets] plaid_secret_command`, e.g. `pass show plaid/secret`). The Plaid client ID is handled the same way. No secret values or IDs in config.toml. Plaid access tokens live only in `token.json`. | Keeps every API key in the user's own secret store (`pass`); config.toml holds no secrets or account identifiers. |
-| systemd | **User units** (`systemctl --user`, `loginctl enable-linger`). `LoadCredential=` only for `token.json`; how services get API keys is an open decision for Phase 7 (see [Open decisions](#open-decisions)). Phase 7 verifies `LoadCredential=` works in user units on the server's systemd; if not, it switches to system units with `User=` and records why. | No root needed, `%h` resolves to the user's home. |
+| Secret sources | **Environment variable, or a command that prints the value** (`PLAID_SECRET`, else `PLAID_SECRET_COMMAND`, else `[secrets] plaid_secret_command`, e.g. `pass show plaid/secret`). The Plaid client ID is handled the same way. No secret values or IDs in config.toml. Plaid access tokens live only in the `pass` entry `goldman/token.json`. | Keeps every API key in the user's own secret store (`pass`); config.toml holds no secrets or account identifiers. |
+| systemd | **User units** (`systemctl --user`, `loginctl enable-linger`). No `LoadCredential=`: units read secrets through `pass` with the user's GnuPG key, using the passphrase gpg-agent caches (up to 400 days, from encamp's stowed `gpg-agent.conf`) after the user runs `encamp secrets unlock` once per boot. Every unit sets `Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"`, so a locked store fails at once with `No pinentry` instead of waiting on a pinentry. | No root needed, `%h` resolves to the user's home. One key and one store for every secret; verified on diatom (2026-11-22): a user unit reads `pass` while unlocked and fails in under 0.1 s while locked. |
 
 ### Architecture and package layout
 
@@ -102,7 +102,7 @@ home server (systemd --user)                                                    
   goldman listen  ── pull → debounce per Item → sync Item → classify → alerts → commit → ack
   goldman sync    ── timer every 4h: sync all Items (safety net)
   goldman report  ── timers: daily / weekly / monthly / quarterly / annual
-  goldman link    ── on demand: Flask on 127.0.0.1 → token.json
+  goldman link    ── on demand: Flask on 127.0.0.1 → pass entry goldman/token.json
   goldman (TUI) / sqlite3 / DuckDB / Datasette ──▶ SQLite (WAL) views
   email ── smtplib → Proton Bridge SMTP (LAN)
 ```
@@ -128,7 +128,7 @@ src/goldman/
   adapters/
     sqlite/                 # backend: connection, migrations/NNN_*.sql, repositories, views
     plaid_gateway.py        # plaid-python behind PlaidGateway
-    token_store.py          # token.json read/write (atomic, 0600, locked)
+    token_store.py          # goldman/token.json in pass: read/write through `pass`, locked
     jev.py                  # typesafe-sdk behind Classifier
     email.py                # SMTP + Jinja2 behind Notifier
     pubsub.py               # google-cloud-pubsub explicit pull behind MessageSource
@@ -267,7 +267,7 @@ Views (the names and column shapes are the contract every backend must provide):
 | What | Default path | Notes |
 |---|---|---|
 | Config | `~/.config/goldman/config.toml` | Override with `--config` or `GOLDMAN_CONFIG`. |
-| Tokens | `~/.config/goldman/token.json` | `0600`, atomic write, `fcntl.flock` on `token.json.lock` for read-modify-write. Under systemd, read from `$CREDENTIALS_DIRECTORY/token.json` first. |
+| Tokens | `pass` entry `goldman/token.json` | Read with `pass show`, written with `pass insert --multiline --force`, read-modify-write under `fcntl.flock` on `$XDG_RUNTIME_DIR/goldman/token.lock`. Config `token_entry`, env `GOLDMAN_TOKEN_ENTRY`. |
 | Database | `~/.local/share/goldman/goldman.db` | `$XDG_DATA_HOME`. |
 | Secrets | None on disk | Each comes from its env var or a command (`pass`). |
 
@@ -279,7 +279,7 @@ Annotated config (Phase 1 writes the real example into the user guide):
 timezone = "America/New_York"     # default: system zone
 week_start = "monday"
 database = "~/.local/share/goldman/goldman.db"
-token_file = "~/.config/goldman/token.json"
+token_entry = "goldman/token.json"      # pass entry; holds no secret itself
 
 [plaid]
 environment = "sandbox"           # or "production"; env PLAID_ENV overrides
@@ -362,6 +362,7 @@ Read-only references. Never copy secrets out of them; never copy them wholesale.
 |---|---|
 | `~/dev/sandbox/quickstart/python/server.py` | `/api/create_link_token` (`LinkTokenCreateRequest` with `products`, `country_codes`, `user.client_user_id`, optional `redirect_uri`), `/api/set_access_token` (`ItemPublicTokenExchangeRequest`), the local `save_item_token` (persist first, print as last resort, best-effort institution lookup with `ItemGetRequest` + `InstitutionsGetByIdRequest`), the `PLAID_ENV` → `plaid.Environment` mapping, the `/transactions/sync` loop. Its local changes are also in `quickstart-save-tokens-update.patch`. Its `tokens.json` holds real tokens: never read it directly. |
 | `~/dev/sandbox/quickstart/frontend/src/Components/Link/index.tsx` | How `receivedRedirectUri` is set when the page URL has `oauth_state_id` (only needed for the optional redirect flow). |
+| `~/dev/projects/encamp/docs/guides/secrets.md` | How the user's secrets work: one `pass` store encrypted to their GnuPG key, `encamp secrets init` / `unlock` / `status`, gpg-agent caching, and the unit settings (`PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`). goldman's docs link to it instead of repeating it. |
 | `~/dev/sandbox/vibecoded/plaid-test/link_account.py` | A minimal single-page Link flow with `Plaid.create({token, onSuccess, onExit})`: the closest model for goldman's page. Its habit of printing the token to the browser is exactly what goldman must not do. |
 | `~/dev/sandbox/vibecoded/plaid-test/client.py`, `storage.py`, `transactions.py` | Client construction; a SQLite upsert. It uses `/transactions/get` and `REAL` amounts; goldman uses neither. |
 | `~/dev/projects/jev-gmail-labeler/src/jev_gmail_labeler/typesafe_api/classifier.py` | How Jev is called: `typesafe_sdk.TypeSafeClient(api_key, model='jev-latest', timeout, retry=RetryPolicy(...))`, `client.system_one(state=..., questions={'category': Choice(instructions=..., criteria={...})})`, `response.choices['category'].choice/.confidence/.probabilities`, error mapping into auth/transient/permanent. Reuse the pattern, not the code or its API key. |
@@ -374,7 +375,7 @@ Versions current when this plan was written (2026-11-21): `plaid-python` 47.0.0 
 | Term | Meaning |
 |---|---|
 | Item | One login at one institution in Plaid; has an `item_id` and an access token, covers one or more accounts. |
-| Access token | Permanent per-Item secret from `/item/public_token/exchange`. Lives only in `token.json`. |
+| Access token | Permanent per-Item secret from `/item/public_token/exchange`. Lives only in the `pass` entry `goldman/token.json`. |
 | Link token | Short-lived token from `/link/token/create` that opens Link. With an `access_token` it opens update mode. |
 | Public token | Short-lived token Link returns on success; exchanged once for the access token. |
 | Update mode | Link opened with an existing Item's access token to repair login or renew consent; the access token doesn't change. |
@@ -614,7 +615,7 @@ Fallback, only if an institution fails in pop-up mode: set `plaid.redirect_uri` 
 
 ### Steps
 
-1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–1 Results, and work moved into Phase 2 (_none yet_). Do moved work first.
+1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–1 Results, and work moved into Phase 2: the [remaining work](#phase-2-remaining-work) in Phase 2 Results (move `token.json` into `pass`). Do moved work first.
 2. Branch `feat/link-token-store`.
 3. `adapters/token_store.py`, test-first (unit tests in `tmp_path`):
    - `TokenStore(path)`, `load() -> TokenFile`, `upsert(entry)`, `remove(item_id)`, `items(environment) -> list[TokenEntry]`. `TokenEntry.access_token` is a `Secret`; `TokenEntry.__repr__` never shows it.
@@ -649,7 +650,7 @@ Fallback, only if an institution fails in pop-up mode: set `plaid.redirect_uri` 
 
 | Deliverable | Check |
 |---|---|
-| `TokenStore` | Unit and integration tests; `0600`; atomic; Quickstart import. |
+| `TokenStore` | Unit and integration tests; backed by the `pass` entry `goldman/token.json`; locked read-modify-write; Quickstart import. |
 | `PlaidGateway` Link subset + fake | Unit tests with the fake; one sandbox test. |
 | Flask app | Integration tests listed in step 7. |
 | `goldman link` and subcommands | Manual sandbox run in step 9. |
@@ -669,7 +670,8 @@ PLAID_ENV=sandbox uv run goldman link
 uv run goldman link list
 # ITEM            INSTITUTION           ACCOUNTS                    LINKED
 # 8Rq...          First Platypus Bank   Plaid Checking (0000), ...  2026-11-22
-stat -c '%a' ~/.config/goldman/token.json          # 600
+pass show goldman/token.json > /dev/null && echo ok   # ok (never print it)
+test ! -e ~/.config/goldman/token.json && echo gone # gone
 uv run pytest -q                                    # N passed
 ```
 
@@ -685,7 +687,21 @@ uv run pytest -q                                    # N passed
 
 Shipped (2026-11-21), on two branches merged in order (`feat/link-token-store`, `feat/link-server`): `adapters/token_store.py`, `core/ports.py` (`PlaidGateway` Link subset, `ItemInfo`, `AccountInfo`), `adapters/plaid_gateway.py`, `app/container.py`, `app/link/` (`service.py`, `server.py`, `cli.py`, `templates/link.html`), `goldman link` with `list`, `import`, `remove`, and `reset-login`, `tests/fakes/plaid.py` (`FakePlaidGateway`), and the user guide "Linking accounts" section, command reference, and developer guide Link section. 418 tests; overall coverage 95% of `src/` (the untested lines are mostly the `serve_forever` loop in `app/link/cli.py`). Nothing from the cut line was cut: `/oauth-return`, `import`, and `--open` all shipped.
 
-**Not yet done (needs the user):** step 9's manual sandbox run (needs `PLAID_CLIENT_ID` and `PLAID_SECRET`, or their `pass` commands), the one `@pytest.mark.sandbox` test (skips without credentials), and so the `0.2.0` release (step 12).
+#### Phase 2 remaining work
+
+Do these in order on a new branch (`feat/token-store-pass`), then finish the phase:
+
+1. **Store tokens in `pass`.** Replace the file-backed `TokenStore` with one backed by the `pass` entry `goldman/token.json` (same version-1 JSON object):
+   - Config: replace `token_file` (and `GOLDMAN_TOKEN_FILE`) with `token_entry` (default `goldman/token.json`, env `GOLDMAN_TOKEN_ENTRY`); update `config show`.
+   - Read: `pass show <entry>`; a missing entry is an empty store. Write: under `fcntl.flock` on `$XDG_RUNTIME_DIR/goldman/token.lock`, read, modify, then `pass insert --multiline --force <entry>` with the JSON on stdin (never on the command line). Check first whether `pass insert` replaces the file atomically; if it doesn't, write the ciphertext beside it with `gpg --encrypt` to the store's `.gpg-id` recipients and rename.
+   - Errors: a locked store (gpg `No pinentry`, or any `pass` failure) raises `TokenStoreError` saying to run `encamp secrets unlock`; never include `pass` output.
+   - Remove the file-specific code: `credentials_dir` / `$CREDENTIALS_DIRECTORY`, `0600`/`0700` handling, `O_NOFOLLOW` temp files, directory fsync.
+   - Keep everything else: persist-first exchange, the one-time terminal print if the write fails, `parse_token_file` (Quickstart and version 1), `goldman link import`.
+   - Tests: inject the `pass` runner (like `resolve_secret(run=)`), keep the multi-process locking test against a fake `pass`, and one integration test against a real throwaway store (temp `GNUPGHOME`, passphrase-less key).
+2. **Move the existing Item.** `goldman link import ~/.config/goldman/token.json` into the new entry (the imported production Ally Item), check `goldman link list` with `PLAID_ENV=production`, then `shred -u ~/.config/goldman/token.json` and remove `~/.config/goldman/token.json.lock`. Ask the user before shredding.
+3. **Use the user's `pass` entries** in their config (the user creates `~/.config/goldman/config.toml` or approves Claude writing it): `[secrets] plaid_client_id_command = "pass show plaid/client_id"` and `plaid_secret_command = "pass show plaid/secret_sandbox"`; production uses `PLAID_SECRET_COMMAND="pass show plaid/secret"`.
+4. **Docs:** user guide "What token.json holds" becomes "Where tokens are stored" (the `pass` entry, `encamp secrets unlock`, link to the encamp secrets guide); `token_entry` in the config reference; developer guide token store section.
+5. Then the steps still outstanding from the original list: step 9's manual sandbox run (`encamp secrets unlock` first), the one `@pytest.mark.sandbox` test, and the `0.2.0` release (step 12).
 
 **Quickstart import (step 10, done 2026-11-22):** The file was `~/dev/sandbox/quickstart/node/tokens.json` (the Node server's, same shape), not `python/tokens.json`. One production Item (Ally Bank, linked 2026-11-20) was imported with `goldman link import --yes`; its accounts are not recorded yet (lookups only run for the configured environment, sandbox). `~/.config/goldman/` is `700`, `token.json` is `600`.
 
@@ -700,7 +716,7 @@ The OAuth redirect fallback was not tested end to end. A smoke run of the real s
 Decisions and refinements (later phases rely on these):
 
 - **token.json:** `TokenEntry(item_id, access_token: Secret, environment, institution_id, institution_name, accounts: tuple[TokenAccount, ...], linked_at, updated_at, replaces: tuple[str, ...])`. `TokenAccount(account_id, name, mask, type, subtype, official_name)`. Version 1 always writes every key (`null` when unknown). `parse_token_file(text, where)` is public (used by `link import`). Malformed files raise `TokenStoreError` naming the file and Item but never echoing content. A loosened file mode is fixed (and warned about) on any load, not only on writes. `O_NOFOLLOW` on the tmp and lock files; `fchmod 0600` on the tmp in case a stale one exists. The parent directory is created `0700` only if missing; an existing directory's mode is left alone.
-- **`TokenStore(path, credentials_dir=)`** decides at construction whether `credentials_dir/token.json` exists; `app/container.py` passes `$CREDENTIALS_DIRECTORY`. Phase 5's sync should use `TokenStore.items(config.plaid.environment)` and `TokenEntry.replaces` to retire old accounts.
+- **`TokenStore(path, credentials_dir=)`** (the file-backed version that shipped first; [remaining work](#phase-2-remaining-work) replaces it with the `pass`-backed one, dropping `credentials_dir`). Phase 5's sync should use `TokenStore.items(config.plaid.environment)` and `TokenEntry.replaces` to retire old accounts.
 - **`PlaidGateway`** gained `sandbox_reset_login(access_token)` (for `goldman link reset-login`; the adapter refuses outside sandbox). Phase 5 adds `sync_transactions`, `update_webhook`, `refresh_transactions` to the protocol, the adapter, and the fake.
 - **Update mode** sends `update.account_selection_enabled = true`, so Fix login also lets the user add new accounts; `/api/update_done` re-reads accounts with `/accounts/get`.
 - **Plaid errors:** `_call` maps `ApiException` by the body's `error_code`/`error_type`; transient = HTTP 429, any 5xx, `RATE_LIMIT_EXCEEDED`, `API_ERROR`, `INSTITUTION_ERROR`, or a `urllib3` network error. Raised `from None` so the SDK request (which holds secrets) is never chained.
@@ -988,13 +1004,13 @@ _Filled in by the session._
 
 - [Shared context](#shared-context), especially `sent_log`, the email config, the systemd decision, and secret resolution.
 - `src/goldman/core/periods.py`, the analytics repository.
-- Python docs: `smtplib`, `email.message.EmailMessage`, `ssl.create_default_context(cafile=...)`. systemd docs: `systemd.exec` (`LoadCredential=`), `systemd.timer` (`OnCalendar=`, `Persistent=`).
+- Python docs: `smtplib`, `email.message.EmailMessage`, `ssl.create_default_context(cafile=...)`. systemd docs: `systemd.exec` (`Environment=`), `systemd.timer` (`OnCalendar=`, `Persistent=`).
 - Proton Bridge SMTP notes: the Bridge serves STARTTLS with a self-signed certificate; the user exports it from the Bridge app for `email.ca_file`.
 - Skills: the shared list, plus `git-release`, and `mattpocock-skills:wizard` for the server install steps.
 
 ### Steps
 
-1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–6 Results, moved work (_e.g. analytics views from Phase 3, if moved_). Do moved work first. Moved here from Phase 2: **decide with the user how unattended services get API keys** (see [Open decisions](#open-decisions), "Secrets for systemd services"), before writing any unit file.
+1. Check what earlier phases recorded: `git log --oneline -20`, Phase 0–6 Results, moved work (_e.g. analytics views from Phase 3, if moved_). Do moved work first. Services read secrets through `pass` (see the systemd row in [Decisions](#decisions)): no credentials step is needed.
 2. Branch `feat/reports-email`.
 3. `core/reports.py`, test-first: `build_report(kind, period, analytics, budgets) -> ReportData`: totals in/out, spend by category with budget, remaining, and % (for budgets whose period kind matches or rolls up: a monthly report shows monthly budgets; a quarterly report sums its months' caps), top merchants, largest transactions, change vs the previous period, review-queue count, Items needing attention. `due_report(kind, today)` returns the period that just ended (daily → yesterday; weekly → last full week; …).
 4. `core/notifications.py`: `Notification(subject, text, html, kind, key)`; `send_once(uow_factory, notifier, notification, clock)` implements the sent-log protocol: claim the key (commit), send, mark sent (commit). If the claim exists and is `sent`, skip. If it's `claimed` and older than 30 minutes, retry (at-least-once; a rare duplicate beats a lost alert). Unit tests with `FakeNotifier`, including a crash between send and mark.
@@ -1002,10 +1018,10 @@ _Filled in by the session._
 6. CLI: `goldman report KIND [--period-of DATE] [--dry-run] [--force]`. `--dry-run` writes the HTML to stdout (or `--out file.html`) without sending or touching the sent log; `--force` sends even if already sent (asks for confirmation on a TTY). Default: send the due report once.
 7. `goldman email test` sends a one-line test email (ask the user before running it against the real Bridge).
 8. Deployment files in `deploy/systemd/` (user units):
-   - `goldman-sync.service` (`Type=oneshot`, `ExecStart=%h/.local/bin/goldman sync`, `LoadCredential=token.json:%h/.config/goldman/token.json`, API keys supplied the way the user chose in step 1 (env vars or commands), hardening that works in user units: `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ReadWritePaths=%h/.local/share/goldman`) and `goldman-sync.timer` (`OnCalendar=*-*-* 00/4:15:00`, `Persistent=true`, `RandomizedDelaySec=5m`).
+   - `goldman-sync.service` (`Type=oneshot`, `ExecStart=%h/.local/bin/goldman sync`, `Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"`, secrets read through the user's `pass` commands in config.toml, hardening that works in user units: `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ReadWritePaths=%h/.local/share/goldman`) and `goldman-sync.timer` (`OnCalendar=*-*-* 00/4:15:00`, `Persistent=true`, `RandomizedDelaySec=5m`).
    - `goldman-report@.service` (`ExecStart=%h/.local/bin/goldman report %i`) and five timers: `goldman-report-daily.timer` (`OnCalendar=*-*-* 07:00`, `Unit=goldman-report@daily.service`), weekly (`Mon *-*-* 07:05`), monthly (`*-*-01 07:10`), quarterly (`*-01,04,07,10-01 07:15`), annual (`*-01-01 07:20`), all `Persistent=true`. Check every `OnCalendar` with `systemd-analyze calendar`.
-   - Verify on the server first: `systemd --version`, then a throwaway user unit with `LoadCredential=` that `cat`s `$CREDENTIALS_DIRECTORY/x` from a dummy file. If user units can't load credentials, switch to system units with `User=`/`Group=` and absolute paths, and record the decision here.
-9. Deployment docs and dry run: the user guide "Running on a server" section: `uv tool install --from <checkout> goldman` (or `uv tool install git+https://github.com/1npo/goldman@vX.Y.Z` if the repo is reachable), place config and `token.json` (modes) and set up the secret commands, copy units to `~/.config/systemd/user/`, `systemctl --user daemon-reload`, `systemctl --user enable --now goldman-sync.timer goldman-report-*.timer`, `loginctl enable-linger $USER`, logs with `journalctl --user -u goldman-sync`. Note that `goldman link` runs interactively, outside systemd, and writes the real `token.json`. **Ask the user before installing anything on the server**; walk them through it with the wizard skill if they prefer to run it themselves.
+   - Verify on the server first: with the store unlocked, a throwaway user unit with the same `Environment=` reads a test entry with `pass show`; after `gpgconf --reload gpg-agent` it fails at once with `No pinentry`. Record both in Results.
+9. Deployment docs and dry run: the user guide "Running on a server" section: `uv tool install --from <checkout> goldman` (or `uv tool install git+https://github.com/1npo/goldman@vX.Y.Z` if the repo is reachable), place config.toml with its `[secrets]` commands, run `encamp secrets init` (then `encamp secrets unlock` after each reboot), copy units to `~/.config/systemd/user/`, `systemctl --user daemon-reload`, `systemctl --user enable --now goldman-sync.timer goldman-report-*.timer`, `loginctl enable-linger $USER`, logs with `journalctl --user -u goldman-sync`. Note that `goldman link` runs interactively, outside systemd, and writes the `goldman/token.json` entry; services see new Items on their next run. **Ask the user before installing anything on the server**; walk them through it with the wizard skill if they prefer to run it themselves.
 10. Tests for the unit files: a unit test that parses each `.service`/`.timer` with `configparser` (strict=False) and checks required keys, so typos fail CI. `systemd-analyze verify` runs locally only (CI may not have systemd).
 11. Docs: user guide Reports (what each contains, sample screenshot or text output, `--dry-run`), Running on a server, Email configuration (Bridge cert export); developer guide: notifications and sent log, templates and snapshots, deploy files.
 12. Lint, test, merge, push, CI green. Release `0.6.0`. Fill in Results.
@@ -1043,7 +1059,7 @@ journalctl --user -u goldman-sync -n 20     # a summary line per Item, no secret
 
 ### Phase 7 Results
 
-_Filled in by the session, including the `LoadCredential=` user-unit check result._
+_Filled in by the session, including the locked/unlocked `pass` check from a user unit._
 
 ---
 
@@ -1212,7 +1228,7 @@ _Filled in by the session (project id, region, relay URL; never secrets)._
    - Tests: burst of 5 messages for one Item → one sync, 5 acks after commit; sync failure → no acks; two Items → independent; deadline extension; shutdown mid-wait leaves messages unacked.
 5. `adapters/pubsub.py`: `PubSubMessageSource` wrapping `pubsub_v1.SubscriberClient` (`pull(request={'subscription', 'max_messages'}, timeout=...)`, `acknowledge`, `modify_ack_deadline`). Credentials: if the `gcp-home-key` secret resolves (env `GCP_HOME_KEY` or its command), use `service_account.Credentials.from_service_account_info(json.loads(key.reveal()))`; else Application Default Credentials. Treat `DeadlineExceeded` on pull as an empty batch. A `@pytest.mark.sandbox` test pulls from the real subscription.
 6. A safety net in `listen`: if no message arrives for 6 hours, run a full sync anyway (the timer also covers this; this keeps `listen` useful if timers are off).
-7. `deploy/systemd/goldman-listen.service`: `Type=simple`, `ExecStart=%h/.local/bin/goldman listen`, `Restart=on-failure`, `RestartSec=30`, the same `token.json` credential and API-key setup as sync, plus `gcp-home-key`, hardening as in Phase 7. Document that after `goldman link` the service must be restarted (`systemctl --user restart goldman-listen`) because `LoadCredential=` copies `token.json` at start; `goldman link` prints that reminder when the service is active.
+7. `deploy/systemd/goldman-listen.service`: `Type=simple`, `ExecStart=%h/.local/bin/goldman listen`, `Restart=on-failure`, `RestartSec=30`, the same `Environment=` and `pass` setup as sync, plus `gcp-home-key`, hardening as in Phase 7. It reads `goldman/token.json` on every sync, so new Items from `goldman link` need no restart. While the store is locked each sync fails fast and the messages stay unacked; log one clear line (`pass store locked: run encamp secrets unlock`) rather than one per message.
 8. Production cutover, with the user: redeploy the relay with `PLAID_ENV=production`, `goldman items set-webhook --all` in production, start `goldman-listen`, make a small real purchase or wait for the next Plaid update, watch `journalctl --user -u goldman-listen -f`. Record observed latency (webhook received vs transaction date/time) in Results.
 9. Docs: user guide Real-time updates (how it works end to end, expected latency, Item status emails, restarting after link), Running on a server (listen unit), Troubleshooting (DLQ inspection with `gcloud pubsub subscriptions pull goldman-plaid-dlq`, permission errors); developer guide listen loop and its ack rules.
 10. Lint, test, merge, push, CI green. Release `0.8.0`. Fill in Results.
@@ -1383,16 +1399,14 @@ _Filled in by the session._
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Period and time-zone bugs (week starts, quarters, DST, local vs UTC "today") | Wrong budget status, missed or duplicate reports | Phase 1 builds `periods.py` first with data-driven tests; injected `Clock`; `period_date` rule fixed in Shared context. |
-| Leaking an access token or secret (logs, exceptions, page, git) | Account data exposure | `Secret` type, redacting log filter, page-render and log tests, `.gitignore` from day one, tokens only in `token.json` (`0600`). |
+| Leaking an access token or secret (logs, exceptions, page, git) | Account data exposure | `Secret` type, redacting log filter, page-render and log tests, `.gitignore` from day one, tokens only in the `pass` entry `goldman/token.json`, encrypted to the user's key. |
 | Losing a token after exchange (write fails) | Item counts against the cap with no token | Persist-first and terminal-only fallback print, as in the Quickstart; tested. |
 | OAuth institutions failing in pop-up mode | Can't link some banks | `tailscale serve` HTTPS redirect fallback, built in Phase 2; production OAuth prerequisites (Chase questionnaire etc.) flagged to the user early. |
 | Plaid latency (bank polling 1–4×/day) disappoints "real-time" expectations | Alerts arrive hours after the swipe | Documented; `/transactions/refresh` and the issuer-email path are the levers (Phase 12). |
 | Relinking the same institution creates new transaction ids | Double-counted history | Page prefers update mode; replacement retires old accounts with a date cut-over (Phase 5). |
 | `/transactions/sync` mutation during pagination | Partial or inconsistent data | Restart from the original cursor; cursor committed with the data in one UoW. |
 | SQLite contention between `listen`, timers, and the TUI | `database is locked` errors | WAL, `busy_timeout=5000`, `BEGIN IMMEDIATE`, short write transactions, no transactions held across network calls or user input. |
-| `LoadCredential=` behavior in user units | Services can't read `token.json` | Verified on the server in Phase 7, with system units as the recorded fallback. |
-| Secret commands under systemd | `pass` needs an unlocked gpg-agent; an unattended service can't prompt for a passphrase | Decided with the user at the start of Phase 7 (Open decisions). |
-| Stale `token.json` copy in `goldman-listen` after linking | New Item ignored until restart | Documented, and `goldman link` prints the restart reminder. |
+| Store locked after a reboot | Services can't read secrets until the user runs `encamp secrets unlock`; syncs and alerts stop meanwhile | Accepted (user's choice). Units fail fast (`--pinentry-mode=error`); `listen` keeps messages unacked so nothing is lost; the user guide's "Running on a server" says to unlock after each reboot. |
 | Relay is unauthenticated on the internet | Forged webhooks, cost | Full JWT verification, 401 on failure, `--max-instances=2`; forged messages at worst trigger a harmless sync. |
 | Jev cost or downtime | Classification stalls | Rules first, review queue fallback, rules grow from corrections. |
 | Plaid SDK model names change between versions | Adapter breaks on upgrade | SDK confined to `adapters/plaid_gateway.py`; fixtures test conversion; lock file pins the version. |
@@ -1405,8 +1419,7 @@ Defaults are in force; the user can change any of them, and the affected phase r
 |---|---|---|
 | Sync vs threads vs `asyncio` | Synchronous; single-threaded `listen` loop | Webhook volume or sync time grows enough that pulling blocks noticeably. |
 | CLI library | `typer` | — |
-| Link server and `token.json` location | Flask on `127.0.0.1`; `~/.config/goldman/token.json` | — |
-| Secrets for systemd services | Undecided; being discussed with the user (2026-11-22) as part of centralizing all secrets. | Start of Phase 7, with the user. |
+| Link server and `token.json` location | Flask on `127.0.0.1`; the `pass` entry `goldman/token.json` | — |
 | Other IDs in config.toml | `pubsub.project` (GCP project ID) and `email.username`/`from`/`to` are still config keys. The user ruled out IDs in config; unclear whether these count. | Ask the user before Phase 7 (email) and Phase 9 (GCP). |
 | OAuth institutions | No `redirect_uri` (desktop pop-up); `tailscale serve` HTTPS fallback | An institution fails in pop-up mode (Phase 2 or later linking). |
 | SQLite driver | Stdlib `sqlite3` | A second backend is built. |
