@@ -6,21 +6,25 @@ unit of work; nothing is held open while the user decides.
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
+from goldman.core import budgets as bud
 from goldman.core import classification as cls
 from goldman.core.clock import Clock
 from goldman.core.models import (
     AccountId,
+    Budget,
     BudgetStatus,
     Category,
     CategorySpend,
     ClassificationSource,
     Item,
     ItemStatus,
+    MatchKind,
     MonthSpend,
     Rule,
+    RuleField,
     Transaction,
     TransactionId,
 )
@@ -89,6 +93,14 @@ class StatusInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class RuleOption:
+    """One way to turn a correction into a rule; `rule` is None for "no rule"."""
+
+    label: str
+    rule: Rule | None
+
+
+@dataclass(frozen=True, slots=True)
 class Recategorized:
     category: Category
     rule: Rule | None
@@ -116,8 +128,8 @@ class TuiService:
 
     # --- periods ---------------------------------------------------------------
 
-    def current_period(self) -> Period:
-        return period_containing(PeriodKind.MONTH, self._clock.today(), self._week_start)
+    def current_period(self, kind: PeriodKind = PeriodKind.MONTH) -> Period:
+        return period_containing(kind, self._clock.today(), self._week_start)
 
     @staticmethod
     def previous(period: Period) -> Period:
@@ -228,6 +240,50 @@ class TuiService:
         return StatusInfo(self.environment, last, attention, review)
 
     # --- writes ----------------------------------------------------------------
+
+    def set_budget(self, category: Category, kind: PeriodKind, cap: str) -> Budget:
+        """Set `category`'s `kind` budget to `cap` ("250.00"), from the start of the
+        current period. Raises `GoldmanError` for a bad amount or an archived category."""
+        amount = Money.parse(cap)
+        with self._db.unit_of_work() as uow:
+            budget = bud.set_budget(
+                uow,
+                category.name,
+                kind,
+                amount,
+                today=self._clock.today(),
+                now=True,
+                week_start=self._week_start,
+            )
+            uow.commit()
+        return budget
+
+    def rule_options(
+        self, transaction_id: TransactionId, category: Category
+    ) -> list[RuleOption]:
+        """The rules the TUI offers after a correction, "no rule" first."""
+        assert category.category_id is not None
+        with self._db.unit_of_work() as uow:
+            txn = uow.transactions.get(transaction_id)
+        assert txn is not None
+        base = cls.rule_for_correction(txn, category.category_id)
+        options = [RuleOption('No rule', None)]
+        label = 'merchant' if base.field is RuleField.MERCHANT else 'name'
+        options.append(RuleOption(f'Exact {label} {base.pattern!r}', base))
+        options.append(
+            RuleOption(
+                f'{label.capitalize()} contains {base.pattern!r}',
+                replace(base, match_kind=MatchKind.CONTAINS),
+            )
+        )
+        if base.field is RuleField.MERCHANT:
+            options.append(
+                RuleOption(
+                    f'Exact name {txn.name!r}',
+                    replace(base, field=RuleField.NAME, pattern=txn.name),
+                )
+            )
+        return options
 
     def proposed_rule(self, transaction_id: TransactionId, category: Category) -> Rule:
         with self._db.unit_of_work() as uow:

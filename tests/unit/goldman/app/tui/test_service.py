@@ -4,8 +4,9 @@ from datetime import date
 import pytest
 
 from goldman.app.tui.service import TransactionQuery
-from goldman.core.errors import RuleError
-from goldman.core.models import ClassificationSource, ItemStatus, RuleField
+from goldman.core.errors import BudgetError, InvalidAmountError, RuleError
+from goldman.core.models import ClassificationSource, ItemStatus, MatchKind, RuleField
+from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
 from tests import builders
 from tests.fakes.tui import seeded_service
@@ -165,3 +166,76 @@ class TestRecategorize:
 
         with db.unit_of_work() as uow:
             assert uow.classifications.current('t4') is None
+
+
+class TestSetBudget:
+    def test_edit_applies_from_the_start_of_this_period(self, service):
+        dining = next(c for c in service.categories() if c.name == 'Dining')
+
+        service.set_budget(dining, PeriodKind.MONTH, '150.00')
+
+        statuses = {s.category.name: s for s in service.budgets(service.current_period())}
+        assert statuses['Dining'].budget.cap == Money(15000)
+
+    def test_adds_a_budget_of_another_kind(self, service):
+        dining = next(c for c in service.categories() if c.name == 'Dining')
+
+        service.set_budget(dining, PeriodKind.WEEK, '30')
+
+        week = service.current_period(PeriodKind.WEEK)
+        assert [s.category.name for s in service.budgets(week)] == ['Dining']
+
+    def test_bad_amount_raises(self, service):
+        dining = next(c for c in service.categories() if c.name == 'Dining')
+
+        with pytest.raises(InvalidAmountError):
+            service.set_budget(dining, PeriodKind.MONTH, 'lots')
+
+    def test_zero_cap_raises(self, service):
+        dining = next(c for c in service.categories() if c.name == 'Dining')
+
+        with pytest.raises(BudgetError):
+            service.set_budget(dining, PeriodKind.MONTH, '0')
+
+
+class TestRuleOptions:
+    def test_merchant_transaction_offers_exact_contains_and_name(self, service):
+        travel = next(c for c in service.categories() if c.name == 'Travel')
+
+        options = service.rule_options('t4', travel)
+
+        assert [o.label for o in options] == [
+            'No rule',
+            "Exact merchant 'Mystery Shop'",
+            "Merchant contains 'Mystery Shop'",
+            "Exact name 'Mystery Shop'",
+        ]
+        assert options[0].rule is None
+        assert [o.rule.match_kind for o in options[1:]] == [
+            MatchKind.EXACT,
+            MatchKind.CONTAINS,
+            MatchKind.EXACT,
+        ]
+
+    def test_transaction_without_a_merchant_offers_name_rules_only(self, service):
+        travel = next(c for c in service.categories() if c.name == 'Travel')
+        with service._db.unit_of_work() as uow:
+            uow.transactions.upsert(
+                builders.transaction('t9', merchant_name=None, name='ACH PAYMENT')
+            )
+            uow.commit()
+
+        options = service.rule_options('t9', travel)
+
+        assert [o.label for o in options] == [
+            'No rule',
+            "Exact name 'ACH PAYMENT'",
+            "Name contains 'ACH PAYMENT'",
+        ]
+
+
+class TestCurrentPeriodKinds:
+    def test_week_period_starts_on_the_week_start(self, service):
+        period = service.current_period(PeriodKind.WEEK)
+
+        assert period.start == date(2026, 11, 16)

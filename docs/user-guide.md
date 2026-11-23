@@ -719,22 +719,26 @@ When input or output is not a terminal (a pipe, a script, cron), plain `goldman`
 | Transactions | Date, account, merchant, amount, category, source (`rule`, `jev`, `manual`, `inherited`), and pending flag, newest first, up to 500 rows. |
 | Analytics | Spend by category and the top 10 merchants for the month, and a 12-month spend trend. |
 
-`[` and `]` move the Budgets and Analytics tabs to the previous and next month. The bottom line shows the environment, the last sync time of each Item, any Item that needs attention (see [When an Item needs attention](#when-an-item-needs-attention)), and the number of transactions waiting for a category. `R` reloads the data, which the TUI otherwise reads when it opens and after each change you make.
+`[` and `]` move the Budgets and Analytics tabs to the previous and next period, and `k` cycles the period kind through week, month, quarter, and year (back to the current period each time). The Budgets tab shows the budgets of that kind. The bottom line shows the environment, the last sync time of each Item, any Item that needs attention (see [When an Item needs attention](#when-an-item-needs-attention)), and the number of transactions waiting for a category. `R` reloads the data, which the TUI otherwise reads when it opens and after each change you make.
 
 On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `x` clears every filter. The line above the table lists the active filters.
 
 ### Re-categorize a transaction
 
-Select a transaction and press `Enter`. Pick a category; the TUI then offers to make a rule from the merchant, as `goldman review` does. Type `y` and `Enter` to add the rule, or just `Enter` to skip it. A manual choice is never overwritten. If you add a rule, it also categorizes other waiting transactions that match. Budget alerts are checked after each change, as for `goldman categorize`.
+Select a transaction and press `Enter`. Pick a category; the TUI then offers to make a rule, as `goldman review` does: no rule (the first choice, so `Enter` skips it), an exact match on the merchant, a match on merchants containing that text, or an exact match on the transaction name. Other rule shapes (regex, spend range) are added with `goldman rules add`. A manual choice is never overwritten. If you add a rule, it also categorizes other waiting transactions that match. Budget alerts are checked after each change, as for `goldman categorize`.
 
-Editing budget caps from the TUI is not built yet; use `goldman budget set`.
+### Edit budgets
+
+On the Budgets tab, `e` edits the cap of the selected budget and `a` adds a budget for a category that has none of the shown kind. Type the cap (`250.00`) and press `Enter`. The new cap applies from the start of the shown period, as `goldman budget set --now` does. Ending a budget, per-budget thresholds, and per-category single-charge alert limits (`[alerts.category_limits]`) stay in `goldman budget` and `config.toml`.
 
 ### Keys
 
 | Key | Where | Action |
 |---|---|---|
 | `Tab`, `Shift+Tab` | everywhere | Next, previous tab. `1`, `2`, `3` jump to a tab. |
-| `[`, `]` | everywhere | Previous, next month. |
+| `[`, `]` | everywhere | Previous, next period. |
+| `k` | everywhere | Cycle the period kind: week, month, quarter, year. |
+| `e`, `a` | Budgets | Edit the selected budget's cap; add a budget. |
 | `R` | everywhere | Reload the data. |
 | `?` | everywhere | Show the key help. |
 | `q` | everywhere | Quit. |
@@ -742,7 +746,7 @@ Editing budget caps from the TUI is not built yet; use `goldman budget set`.
 | `c`, `a`, `d` | Transactions | Filter by category, account, date range. |
 | `r` | Transactions | Toggle "no category" only. |
 | `x` | Transactions | Clear all filters. |
-| `Enter` | Transactions | Re-categorize the selected transaction. |
+| `Enter` | Transactions | Re-categorize the selected transaction, then pick a rule or none. |
 
 ## Real-time updates
 
