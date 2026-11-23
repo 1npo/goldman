@@ -4,7 +4,8 @@ from textual.widgets import DataTable, Input, OptionList, TabbedContent
 
 from goldman.app.tui.app import GoldmanApp, bar, parse_date_range, sparkline
 from goldman.app.tui.screens import PickScreen, PromptScreen
-from goldman.core.models import ClassificationSource
+from goldman.core.models import ClassificationSource, MatchKind
+from goldman.core.periods import PeriodKind
 from tests.fakes.tui import seeded_service
 
 SIZE = (120, 40)
@@ -52,6 +53,93 @@ class TestBudgetsTab:
             assert 'sandbox' in text
             assert 'review queue: 2' in text
             assert 'Second Bank (login_required)' in text
+
+
+class TestBudgetEditing:
+    async def test_e_edits_the_selected_budgets_cap(self):
+        service, db = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('e')  # first row: Dining, $100.00
+            await pilot.pause()
+            assert isinstance(app.screen, PromptScreen)
+            assert app.screen.query_one(Input).value == '100.00'
+            app.screen.query_one(Input).value = '150.50'
+            await pilot.press('enter')
+            await pilot.pause()
+
+            table = app.query_one('#budgets-table', DataTable)
+            assert column(table, 1)[0] == '$150.50'
+
+    async def test_a_adds_a_budget_for_a_category_without_one(self):
+        service, db = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('a')
+            await pilot.pause()
+            assert isinstance(app.screen, PickScreen)
+            await pilot.press('enter')  # only Travel lacks a budget
+            await pilot.pause()
+            app.screen.query_one(Input).value = '300'
+            await pilot.press('enter')
+            await pilot.pause()
+
+            table = app.query_one('#budgets-table', DataTable)
+            assert column(table, 0) == ['Dining', 'Groceries', 'Travel']
+            assert column(table, 1)[2] == '$300.00'
+
+    async def test_invalid_cap_changes_nothing(self):
+        service, db = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('e')
+            await pilot.pause()
+            app.screen.query_one(Input).value = 'lots'
+            await pilot.press('enter')
+            await pilot.pause()
+
+            table = app.query_one('#budgets-table', DataTable)
+            assert column(table, 1)[0] == '$100.00'
+
+    async def test_a_on_the_transactions_tab_still_filters_by_account(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.press('a')
+            await pilot.pause()
+
+            assert isinstance(app.screen, PickScreen)
+
+
+class TestPeriodKind:
+    async def test_k_cycles_week_month_quarter_year(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('k')
+            assert app.kind is PeriodKind.QUARTER
+            await pilot.press('k')
+            assert app.kind is PeriodKind.YEAR
+            await pilot.press('k')
+            assert app.kind is PeriodKind.WEEK
+            await pilot.press('k')
+            assert app.kind is PeriodKind.MONTH
+
+    async def test_budgets_show_only_budgets_of_the_chosen_kind(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('k')
+            await pilot.pause()
+
+            assert app.query_one('#budgets-table', DataTable).row_count == 0
 
 
 class TestNavigation:
@@ -199,8 +287,8 @@ class TestRecategorize:
 
         async with app.run_test(size=SIZE) as pilot:
             await self.pick_travel(app, pilot)
-            assert isinstance(app.screen, PromptScreen)
-            await pilot.press('enter')  # default answer: no rule
+            assert isinstance(app.screen, PickScreen)
+            await pilot.press('enter')  # first option: no rule
             await pilot.pause()
 
         with db.unit_of_work() as uow:
@@ -210,22 +298,39 @@ class TestRecategorize:
         assert current.category_id is not None
         assert rules == []
 
-    async def test_answering_y_also_creates_a_rule(self):
+    async def test_picking_an_exact_rule_also_creates_it(self):
         service, db = seeded_service()
         app = GoldmanApp(service)
 
         async with app.run_test(size=SIZE) as pilot:
             await self.pick_travel(app, pilot)
-            prompt = app.screen.query_one(Input)
-            prompt.value = 'y'
+            app.screen.query_one(OptionList).highlighted = 1
             await pilot.press('enter')
             await pilot.pause()
 
         with db.unit_of_work() as uow:
             rules = uow.rules.list()
             current = uow.classifications.current('t5')
-        assert [r.pattern for r in rules] == ['Corner Deli']
+        assert [(r.pattern, r.match_kind) for r in rules] == [
+            ('Corner Deli', MatchKind.EXACT)
+        ]
         assert current.source is ClassificationSource.MANUAL
+
+    async def test_picking_contains_creates_a_contains_rule(self):
+        service, db = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await self.pick_travel(app, pilot)
+            app.screen.query_one(OptionList).highlighted = 2
+            await pilot.press('enter')
+            await pilot.pause()
+
+        with db.unit_of_work() as uow:
+            rules = uow.rules.list()
+        assert [(r.pattern, r.match_kind) for r in rules] == [
+            ('Corner Deli', MatchKind.CONTAINS)
+        ]
 
     async def test_escape_in_the_picker_changes_nothing(self):
         service, db = seeded_service()

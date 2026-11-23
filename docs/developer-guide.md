@@ -353,7 +353,7 @@ Tests: the loop in `tests/unit/goldman/app/test_listen.py` (bursts, debounce, ma
 
 | Module | Role |
 |---|---|
-| `service.py` | `TuiService`: everything the UI reads and writes, over `Database`, with no Textual import. Each method opens its own short unit of work, so no write transaction is held while the user decides. Reads: `budgets`, `transactions(TransactionQuery)`, `analytics`, `status`, `categories`, `accounts`. Write: `recategorize(transaction_id, category, rule=None)` calls `classification.correct`, adds the rule, re-runs the rules over the review queue, then calls `on_categorized`. |
+| `service.py` | `TuiService`: everything the UI reads and writes, over `Database`, with no Textual import. Each method opens its own short unit of work, so no write transaction is held while the user decides. Reads: `budgets`, `transactions(TransactionQuery)`, `analytics`, `status`, `categories`, `accounts`. Writes: `set_budget(category, kind, cap_text)` (`budgets.set_budget` with `now=True`); `rule_options(transaction_id, category)` lists the `RuleOption`s the app offers (no rule, exact, contains, exact name); `recategorize(transaction_id, category, rule=None)` calls `classification.correct`, adds the rule, re-runs the rules over the review queue, then calls `on_categorized`. |
 | `app.py` | `GoldmanApp(service)`: a `TabbedContent` of three tabs, a status line, and the filter actions. `check_action` hides the filter keys off the Transactions tab. |
 | `screens.py` | Modals: `PickScreen` (a list), `PromptScreen` (one line), `HelpScreen`. |
 | `launch.py` | `build_app(config)` wires the real database, clock, and `on_categorized`, which runs `check_alerts` with its output captured so nothing prints over the screen. |

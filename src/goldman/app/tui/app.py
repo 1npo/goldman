@@ -20,27 +20,33 @@ from textual.widgets import (
 
 from goldman.app.tui.screens import Choice, HelpScreen, PickScreen, PromptScreen
 from goldman.app.tui.service import (
+    RuleOption,
     TransactionQuery,
     TransactionRow,
     TuiService,
 )
 from goldman.core.errors import GoldmanError
-from goldman.core.models import Category, ItemStatus
-from goldman.core.periods import Period
+from goldman.core.models import BudgetStatus, Category, ItemStatus
+from goldman.core.periods import Period, PeriodKind
 
 TABS = ('budgets', 'transactions', 'analytics')
+KINDS = (PeriodKind.WEEK, PeriodKind.MONTH, PeriodKind.QUARTER, PeriodKind.YEAR)
 BAR_WIDTH = 20
 HELP = """Tab / Shift+Tab or 1 2 3   switch tabs
-[  ]                      previous / next month
+[  ]                      previous / next period
+k                         period kind: week, month, quarter, year
 R                         refresh data
 ?                         this help
 q                         quit
+
+Budgets
+e   edit the selected budget's cap   a   add a budget (from this period)
 
 Transactions
 /   filter by text         c   filter by category
 a   filter by account      d   filter by date range
 r   review queue only      x   clear filters
-Enter   re-categorize the selected transaction"""
+Enter   re-categorize the selected transaction, optionally with a rule"""
 
 
 def bar(fraction: float, width: int = BAR_WIDTH) -> str:
@@ -79,6 +85,9 @@ class GoldmanApp(App[None]):
         Binding('shift+tab', 'next_tab(-1)', 'Prev tab', show=False, priority=True),
         Binding('slash', 'filter_text', 'Search'),
         Binding('c', 'filter_category', 'Category'),
+        Binding('k', 'cycle_kind', 'Period kind'),
+        Binding('e', 'edit_budget', 'Edit cap'),
+        Binding('a', 'add_budget', 'Add budget'),
         Binding('a', 'filter_account', 'Account'),
         Binding('d', 'filter_dates', 'Dates'),
         Binding('r', 'toggle_review', 'Review only'),
@@ -91,9 +100,11 @@ class GoldmanApp(App[None]):
     def __init__(self, service: TuiService):
         super().__init__()
         self.service = service
-        self.period: Period = service.current_period()
+        self.kind = PeriodKind.MONTH
+        self.period: Period = service.current_period(self.kind)
         self.filters = TransactionQuery()
         self._rows: list[TransactionRow] = []
+        self._statuses: list[BudgetStatus] = []
         self._accounts_by_name: dict[str, str] = {}
 
     # --- layout ----------------------------------------------------------------
@@ -146,9 +157,10 @@ class GoldmanApp(App[None]):
     def _refresh_budgets(self) -> None:
         table = self.query_one('#budgets-table', DataTable)
         table.clear()
-        statuses = self.service.budgets(self.period)
+        statuses = self._statuses = self.service.budgets(self.period)
         self.query_one('#budgets-title', Static).update(
-            f'Budgets for {self.period.label}  (\\[ and ] change month)'
+            f'{self.kind.value.capitalize()} budgets for {self.period.label}'
+            '  (\\[ and ] change period, k changes kind)'
         )
         for s in statuses:
             over = s.fraction >= 1.0
@@ -270,6 +282,12 @@ class GoldmanApp(App[None]):
         self._refresh_budgets()
         self._refresh_analytics()
 
+    def action_cycle_kind(self) -> None:
+        self.kind = KINDS[(KINDS.index(self.kind) + 1) % len(KINDS)]
+        self.period = self.service.current_period(self.kind)
+        self._refresh_budgets()
+        self._refresh_analytics()
+
     def action_help(self) -> None:
         self.push_screen(HelpScreen(HELP))
 
@@ -287,7 +305,13 @@ class GoldmanApp(App[None]):
             'recategorize',
         }:
             return on_transactions
+        if action in {'edit_budget', 'add_budget'}:
+            return not on_transactions and self._tab == 'budgets'
         return True
+
+    @property
+    def _tab(self) -> str:
+        return self.query_one('#tabs', TabbedContent).active
 
     def action_filter_text(self) -> None:
         box = self.query_one('#filter-text', Input)
@@ -368,6 +392,54 @@ class GoldmanApp(App[None]):
         if event.data_table.id == 'txn-table':
             self.action_recategorize()
 
+    # --- budgets ---------------------------------------------------------------
+
+    def action_edit_budget(self) -> None:
+        table = self.query_one('#budgets-table', DataTable)
+        names = [s.category.name for s in self._statuses]
+        if not names or not 0 <= table.cursor_row < len(names):
+            return
+        status = self._statuses[table.cursor_row]
+        cap = status.budget.cap.format() if status.budget.cap else ''
+        self._ask_cap(status.category, cap.removeprefix('$').replace(',', ''))
+
+    def action_add_budget(self) -> None:
+        have = {s.category.category_id for s in self._statuses}
+        choices = [
+            Choice(c.name, c)
+            for c in self.service.categories()
+            if c.category_id not in have
+        ]
+        if not choices:
+            self.notify(f'Every category has a {self.kind.value} budget')
+            return
+        self.push_screen(
+            PickScreen(f'Add a {self.kind.value} budget for', choices),
+            lambda category: category and self._ask_cap(category, ''),
+        )
+
+    def _ask_cap(self, category: Category, value: str) -> None:
+        self.push_screen(
+            PromptScreen(
+                f'{self.kind.value.capitalize()} cap for {category.name}, '
+                'from the start of this period (e.g. 250.00)',
+                value=value,
+            ),
+            lambda text: self._save_cap(category, text),
+        )
+
+    def _save_cap(self, category: Category, text: str | None) -> None:
+        if text is None or not text.strip():
+            return
+        try:
+            budget = self.service.set_budget(category, self.kind, text.strip())
+        except GoldmanError as e:
+            self.notify(str(e), severity='error')
+            return
+        assert budget.cap is not None
+        self.notify(f'{category.name}: {self.kind.value} cap {budget.cap.format()}')
+        self.action_refresh()
+
     # --- re-categorize ---------------------------------------------------------
 
     def action_recategorize(self) -> None:
@@ -390,25 +462,23 @@ class GoldmanApp(App[None]):
     def _chosen(self, row: TransactionRow, category: Category | None) -> None:
         if category is None:
             return
-        txn_id = row.transaction.transaction_id
-        proposed = self.service.proposed_rule(txn_id, category)
-        question = (
-            f'Make a rule? {proposed.field.value} = {proposed.pattern!r} '
-            f'→ {category.name}   (y = yes, n = no)'
-        )
+        options = self.service.rule_options(row.transaction.transaction_id, category)
         self.push_screen(
-            PromptScreen(question, value='n'),
-            lambda answer: self._apply(row, category, answer),
+            PickScreen(
+                f'Make a rule for {category.name}?',
+                [Choice(o.label, o) for o in options],
+            ),
+            lambda option: self._apply(row, category, option),
         )
 
-    def _apply(self, row: TransactionRow, category: Category, answer: str | None) -> None:
-        if answer is None:
+    def _apply(
+        self, row: TransactionRow, category: Category, option: RuleOption | None
+    ) -> None:
+        if option is None:
             return
-        make_rule = answer.strip().lower() in {'y', 'yes'}
         txn_id = row.transaction.transaction_id
-        rule = self.service.proposed_rule(txn_id, category) if make_rule else None
         try:
-            result = self.service.recategorize(txn_id, category, rule)
+            result = self.service.recategorize(txn_id, category, option.rule)
         except GoldmanError as e:
             self.notify(str(e), severity='error')
             return
