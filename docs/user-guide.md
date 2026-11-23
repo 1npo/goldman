@@ -104,7 +104,9 @@
   - [`goldman items set-webhook`](#goldman-items-set-webhook)
   - [`goldman items fire-webhook`](#goldman-items-fire-webhook)
   - [`goldman listen`](#goldman-listen)
+  - [`goldman doctor`](#goldman-doctor)
   - [`goldman db migrate`](#goldman-db-migrate)
+  - [`goldman db backup`](#goldman-db-backup)
   - [`goldman db path`](#goldman-db-path)
   - [`goldman db shell`](#goldman-db-shell)
   - [Environment variables](#environment-variables)
@@ -905,6 +907,7 @@ After upgrading goldman, restart the listener so it runs the new version: `syste
 | `goldman-report-monthly.timer` | the 1st, 07:10 | last month |
 | `goldman-report-quarterly.timer` | Jan, Apr, Jul, Oct 1st, 07:15 | last quarter |
 | `goldman-report-annual.timer` | Jan 1st, 07:20 | last year |
+| `goldman-backup.timer` | every day, 03:30 | none (see [Back up the database](#back-up-the-database)) |
 
 Times are in the server's time zone. Every timer has `Persistent=true`: a run missed while the machine was off happens at the next boot. Reports are sent once per period, so a catch-up run never duplicates one.
 
@@ -918,7 +921,32 @@ journalctl --user -u goldman-listen -f         # webhooks and syncs as they happ
 systemctl --user start goldman-sync.service    # run a sync now
 ```
 
-Logs never contain secrets. A run that fails because the store is locked shows `No pinentry`; run `encamp secrets unlock` and start the service again, or wait for the next timer.
+Logs never contain secrets. A run that fails because the store is locked shows `No pinentry`; run `encamp secrets unlock` and start the service again, or wait for the next timer. To check that no access token reached the journal, this prints nothing:
+
+```sh
+journalctl --user -u 'goldman-*' | grep -E 'access-(sandbox|production)'
+```
+
+### Check the setup
+
+`goldman doctor` checks everything the units rely on and prints one line per check (`OK`, `WARN`, `FAIL`, or `SKIP`). It exits 1 if any check fails. Secrets come from the environment, so run it the way the units do:
+
+```sh
+PLAID_CLIENT_ID="$(pass show plaid/client_id)" PLAID_SECRET="$(pass show plaid/secret)" \
+  SMTP_PASSWORD="$(pass show proton-bridge-smtp)" goldman doctor
+```
+
+See [`goldman doctor`](#goldman-doctor) for the checks.
+
+### Back up the database
+
+`goldman db backup` copies each database with SQLite's online backup, which is safe while goldman runs, and keeps the newest 14 copies of each in `backups/` beside the database. Enable the nightly timer, which needs no secrets:
+
+```sh
+systemctl --user enable --now goldman-backup.timer
+```
+
+The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers.
 
 ## Querying your data
 
@@ -1453,6 +1481,14 @@ goldman db migrate
 
 Creates the production and sandbox databases (and their directory, mode `700`) if they don't exist and applies any schema updates. Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time, including while other goldman commands run. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
 
+### `goldman db backup`
+
+```sh
+goldman db backup [--to DIR] [--keep N]
+```
+
+Copies each existing database (production and sandbox) to `<name>-YYYYMMDD-HHMMSS.db` in `DIR` (default `backups/` beside the database, mode `700`; the copies are mode `600`), then deletes all but the newest `N` copies of each (default 14). Only files with that exact name pattern are ever deleted. Safe while goldman is running. Exits 1 if there is no database to back up.
+
 ### `goldman db path`
 
 Prints the database path for the configured Plaid environment (see [The database](#the-database)). Doesn't create the file.
@@ -1460,6 +1496,27 @@ Prints the database path for the configured Plaid environment (see [The database
 ### `goldman db shell`
 
 Migrates both databases, then replaces itself with `sqlite3 <path>` on the configured environment's database. Exits 1 with `sqlite3 is not installed` if `sqlite3` isn't on `PATH` (on Debian: `sudo apt install sqlite3`).
+
+### `goldman doctor`
+
+```sh
+goldman doctor
+```
+
+Prints `OK`, `WARN`, `FAIL`, or `SKIP`, a name, and a detail for each check, and exits 1 if any fails:
+
+| Check | Fails when | Warns when |
+|---|---|---|
+| `config` | never (an invalid file stops goldman before any check) | the file doesn't exist and defaults are used |
+| `plaid-client-id`, `plaid-secret` | the environment variable is unset | never |
+| `smtp-password`, `typesafe-api-key`, `gcp-home-key` | never | the variable is unset (the feature that needs it won't work) |
+| `token store` | the `pass` entry can't be read (locked store, damaged entry) | it holds no Items for the configured environment |
+| `database` | the file is missing, not at the newest schema, or not in WAL mode | never |
+| `items` | never | there are no Items, or one needs attention |
+| `smtp` | the server can't be reached, or refuses the login (nothing is sent) | never |
+| `pubsub` | the subscription doesn't exist or can't be pulled (nothing is pulled) | never |
+
+`smtp` is skipped when `[email] host` is unset, and `pubsub` when `GCP_HOME_KEY` is unset. Secret values never print.
 
 ### Environment variables
 

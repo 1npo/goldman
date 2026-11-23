@@ -120,3 +120,24 @@ class TestTimers:
         names = {p.name for p in UNITS.glob('goldman-report-*.timer')}
 
         assert names == {f'goldman-report-{kind}.timer' for kind in REPORT_KINDS}
+
+
+class TestBackup:
+    def test_service_runs_the_backup_without_needing_secrets(self):
+        service = load('goldman-backup.service')['Service']
+
+        assert service['Type'] == 'oneshot'
+        assert service['ExecStart'] == '%h/.local/bin/goldman db backup'
+        assert 'pass show' not in service['ExecStart']
+
+    def test_service_is_hardened(self):
+        service = load('goldman-backup.service')['Service']
+
+        assert {k: service[k] for k in HARDENING} == HARDENING
+
+    def test_timer_runs_nightly_and_catches_up(self):
+        timer = load('goldman-backup.timer')
+
+        assert timer['Timer']['OnCalendar'] == '*-*-* 03:30'
+        assert timer['Timer']['Persistent'] == 'true'
+        assert timer['Install']['WantedBy'] == 'timers.target'

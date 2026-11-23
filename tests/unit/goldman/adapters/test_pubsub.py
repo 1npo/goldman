@@ -260,3 +260,50 @@ class TestResolveCredentials:
 
         with pytest.raises(ConfigError, match='project'):
             resolve_credentials(None, from_info=fake.from_info, default=fake.default)
+
+
+class _Checkable(FakeSubscriber):
+    def __init__(self, permissions=('pubsub.subscriptions.consume',)):
+        super().__init__()
+        self.permissions = list(permissions)
+
+    def get_subscription(self, *, request, **kwargs):
+        self._call('get_subscription', request, **kwargs)
+
+    def test_iam_permissions(self, *, request, **kwargs):
+        self._call('test_iam_permissions', request, **kwargs)
+        return SimpleNamespace(permissions=self.permissions)
+
+
+class TestCheck:
+    def test_passes_when_the_subscription_can_be_consumed(self):
+        client = _Checkable()
+
+        PubSubMessageSource(client, PATH).check()
+
+        assert [c[0] for c in client.calls] == [
+            'get_subscription',
+            'test_iam_permissions',
+        ]
+
+    def test_never_pulls(self):
+        client = _Checkable()
+
+        PubSubMessageSource(client, PATH).check()
+
+        assert 'pull' not in [c[0] for c in client.calls]
+
+    def test_missing_permission_raises(self):
+        client = _Checkable(permissions=())
+
+        with pytest.raises(MessageSourceError, match='pubsub.subscriptions.consume'):
+            PubSubMessageSource(client, PATH).check()
+
+    def test_unknown_subscription_raises_permanent_error(self):
+        client = _Checkable()
+        client.errors['get_subscription'] = exceptions.NotFound('no such subscription')
+
+        with pytest.raises(MessageSourceError) as info:
+            PubSubMessageSource(client, PATH).check()
+
+        assert info.value.transient is False

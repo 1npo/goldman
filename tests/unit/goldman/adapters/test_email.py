@@ -337,3 +337,23 @@ class TestSmtpNotifier:
     def test_unconfigured_email_raises_notifier_error(self):
         with pytest.raises(NotifierError, match='host'):
             SmtpNotifier(EmailConfig(), Secret('hunter2-secret'), FakeSmtp)
+
+
+class TestSmtpNotifierCheck:
+    def notifier(self, fail_on=None):
+        def factory(host, port, timeout):
+            smtp = FakeSmtp(host, port, timeout)
+            smtp.fail_on = fail_on
+            return smtp
+
+        return SmtpNotifier(CONFIG, Secret('pw'), smtp_factory=factory)
+
+    def test_logs_in_without_sending(self):
+        self.notifier().check()
+
+        [smtp] = FakeSmtp.instances
+        assert [c[0] for c in smtp.calls] == ['starttls', 'login']
+
+    def test_refused_login_raises_notifier_error(self):
+        with pytest.raises(NotifierError, match='Could not reach bridge.lan'):
+            self.notifier(fail_on='login').check()

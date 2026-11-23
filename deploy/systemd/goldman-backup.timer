@@ -1,0 +1,9 @@
+[Unit]
+Description=goldman: back up the databases every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
