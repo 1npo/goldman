@@ -18,3 +18,4 @@ tokens.json
 .env
 *.pem
 *-key.json
+snapshot_report.html

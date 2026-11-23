@@ -120,9 +120,26 @@ def root(
     ctx.obj = State(config_path, log_level_set=log_level is not None)
     if ctx.invoked_subcommand is not None:
         return
-    if sys.stdout.isatty():
-        typer.echo('The interactive TUI is not built yet. Showing help instead.\n')
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        run_tui(ctx)
+        return
     typer.echo(ctx.get_help())
+
+
+@app.command('tui')
+def tui(ctx: typer.Context) -> None:
+    """Open the interactive terminal UI (the default on a terminal)."""
+    run_tui(ctx)
+
+
+def run_tui(ctx: typer.Context) -> None:
+    from goldman.app.tui.launch import launch
+
+    config = load_or_exit(ctx)
+    try:
+        launch(config, os.environ)
+    except GoldmanError as e:
+        raise fail(e) from None
 
 
 @config_app.command('show')

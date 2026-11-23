@@ -2,7 +2,9 @@
 
 A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work, and `goldman listen` syncs as Plaid webhooks arrive (through a Cloud Run relay and Pub/Sub). The terminal UI is not written yet.
+> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work, and `goldman listen` syncs as Plaid webhooks arrive (through a Cloud Run relay and Pub/Sub). `goldman` with no command opens a terminal UI for budgets, transactions, and analytics.
+
+![The goldman terminal UI, showing the Transactions tab](docs/images/tui.svg)
 
 ## Usage
 

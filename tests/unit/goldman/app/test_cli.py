@@ -1,4 +1,5 @@
 from importlib.metadata import version
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -29,6 +30,30 @@ class TestMain:
 
         assert result.exit_code == 0
         assert 'Usage: goldman [OPTIONS] COMMAND [ARGS]...' in plain(result.stdout)
+
+    def test_no_subcommand_on_a_tty_opens_the_tui(self, monkeypatch, env):
+        opened = []
+        monkeypatch.setattr(
+            'goldman.app.tui.launch.launch', lambda config, environ: opened.append(config)
+        )
+        tty = SimpleNamespace(isatty=lambda: True)
+        monkeypatch.setattr('goldman.app.cli.sys', SimpleNamespace(stdin=tty, stdout=tty))
+
+        result = runner.invoke(app, [], env=env)
+
+        assert result.exit_code == 0
+        assert len(opened) == 1
+
+    def test_tui_command_opens_the_tui_even_off_a_tty(self, monkeypatch, env):
+        opened = []
+        monkeypatch.setattr(
+            'goldman.app.tui.launch.launch', lambda config, environ: opened.append(config)
+        )
+
+        result = runner.invoke(app, ['tui'], env=env)
+
+        assert result.exit_code == 0
+        assert len(opened) == 1
 
     def test_help_flag_lists_registered_commands(self):
         result = runner.invoke(app, ['--help'])

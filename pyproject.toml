@@ -12,6 +12,7 @@ dependencies = [
     "google-cloud-pubsub>=2.44.0",
     "jinja2>=3.1.6",
     "plaid-python>=47.0.0",
+    "textual>=8.2.8",
     "typer>=0.29.2",
     "typesafe-sdk>=0.7.5",
 ]
@@ -56,12 +57,16 @@ docstring-code-line-length = 70
 dev = [
     "coverage>=7.10.2",
     "pytest>=8.4.1",
+    "pytest-asyncio>=1.5.0",
     "pytest-socket>=0.8.1",
+    "pytest-textual-snapshot>=1.0.0",
     "ruff>=0.12.0",
     "syrupy>=7.0.3",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --import-mode=importlib --disable-socket -m 'not sandbox'"
+addopts = "-ra --import-mode=importlib --disable-socket --allow-unix-socket -m 'not sandbox'"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = ["sandbox: calls Plaid sandbox or GCP; opt-in"]

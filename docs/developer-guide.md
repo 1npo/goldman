@@ -56,6 +56,7 @@ src/goldman/
                  report_cli.py (goldman report, goldman email test),
                  alerts_cli.py (goldman alerts), items_cli.py (goldman items),
                  listen.py (the listen loop), listen_cli.py (goldman listen)
+    tui/         the Textual UI: service.py, app.py, screens.py, launch.py
     link/        goldman link: service.py, server.py (Flask), cli.py, templates/link.html
   templates/email/  report emails: base.html.j2, report.html.j2, report.txt.j2
 tests/
@@ -65,7 +66,7 @@ tests/
   fakes/         shared test doubles (clock.py: FixedClock; plaid.py: FakePlaidGateway;
                  repositories.py: InMemoryDatabase; classifier.py: FakeClassifier;
                  notifier.py: FakeNotifier; messages.py: FakeMessageSource;
-                 listen.py: FakeListenHandler)
+                 listen.py: FakeListenHandler; tui.py: seeded data for TUI tests)
   fixtures/plaid/  Plaid responses as JSON: recorded sandbox pages and hand-written ones
   builders.py    domain objects with defaults: builders.item(), .account(), .transaction(),
                  .plaid_txn(), .sync_page()
@@ -144,6 +145,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`app/items_cli.py`](../src/goldman/app/items_cli.py) | `goldman items set-webhook` (`PlaidGateway.update_webhook` per Item with `plaid.webhook_url`; continues past failures, exits 1 if any) and `fire-webhook` (sandbox only, `sandbox_fire_webhook` with a `TRANSACTIONS` code). Items come from the token store for the configured environment; unknown ids fail before any Plaid call. |
 | [`app/listen.py`](../src/goldman/app/listen.py) | `Listener`, the `goldman listen` loop, over a `ListenHandler` protocol (`sync`, `after_sync`, `set_item_status`, `linked_items`). No goldman wiring: tests drive it with `FakeMessageSource` and `FakeListenHandler`. See [Listen loop](#listen-loop). |
 | [`app/listen_cli.py`](../src/goldman/app/listen_cli.py) | `GoldmanListenHandler` (token store, `sync_item`, `classify_synced`, `check_alerts`, Item-status emails through `send_once`) and the `listen` command (signal handlers, INFO logging unless `--log-level` was given). |
+| [`app/tui/`](../src/goldman/app/tui/) | `goldman` and `goldman tui`; see [TUI](#tui). |
 | [`app/output.py`](../src/goldman/app/output.py) | `table(headers, rows, right=)` prints a rich table on a TTY and aligned plain text otherwise; `print_json`. |
 | [`app/link/`](../src/goldman/app/link/) | `goldman link`; see [Link server](#link-server). |
 
@@ -344,6 +346,31 @@ Ack rules, in short: never before the Item's sync commit; always for messages th
 `GoldmanListenHandler` reads the token store on every sync (so new Items need no restart) and logs a `TokenStoreError` once until reads work again. Item status: `_record_status` does nothing for a `removed` Item or an unchanged status; otherwise, for `login_required` and `pending_disconnect`, it emails first (`render_item_status`, key `('item_status', today, None, None, '<item_id>:<status>')` through `send_once`) and only then stores the status. A failed send returns false, so the message isn't acked and the email is retried on redelivery; email that isn't configured logs a warning and stores the status anyway.
 
 Tests: the loop in `tests/unit/goldman/app/test_listen.py` (bursts, debounce, max wait, backoff, extensions, leases, shutdown, idle sync), the handler in `test_listen_cli.py`, the command end to end in `tests/integration/app/test_listen_cli.py` (a fake source that sends the process SIGTERM), the adapter in `tests/unit/goldman/adapters/test_pubsub.py`, and one opt-in pull from the real subscription in `tests/integration/adapters/test_pubsub_sandbox.py` (needs `GCP_HOME_KEY`; acks nothing).
+
+### TUI
+
+`app/tui/` is the Textual app that `goldman` (on a terminal) and `goldman tui` open.
+
+| Module | Role |
+|---|---|
+| `service.py` | `TuiService`: everything the UI reads and writes, over `Database`, with no Textual import. Each method opens its own short unit of work, so no write transaction is held while the user decides. Reads: `budgets`, `transactions(TransactionQuery)`, `analytics`, `status`, `categories`, `accounts`. Write: `recategorize(transaction_id, category, rule=None)` calls `classification.correct`, adds the rule, re-runs the rules over the review queue, then calls `on_categorized`. |
+| `app.py` | `GoldmanApp(service)`: a `TabbedContent` of three tabs, a status line, and the filter actions. `check_action` hides the filter keys off the Transactions tab. |
+| `screens.py` | Modals: `PickScreen` (a list), `PromptScreen` (one line), `HelpScreen`. |
+| `launch.py` | `build_app(config)` wires the real database, clock, and `on_categorized`, which runs `check_alerts` with its output captured so nothing prints over the screen. |
+
+Gotchas when changing the app:
+
+- Don't name an attribute `query` on the app: it is `DOMNode.query`, and replacing it hangs Textual. The filter state is `self.filters`.
+- Don't focus a widget from a `TabbedContent.TabActivated` handler: focusing inside a tab raises the event again, in a loop. Focus after switching tabs in `action_show_tab`.
+- Escape `[` in `Static` text as `\[`; Rich reads it as markup.
+
+Tests: `tests/unit/goldman/app/tui/test_service.py` covers the service over `InMemoryDatabase`; `tests/integration/tui/test_app.py` drives the app with `App.run_test()` and `Pilot`, and takes SVG snapshots of each tab at 120×40 (`pytest-textual-snapshot`). Data comes from `tests/fakes/tui.py` (`seeded_service()`) with a `FixedClock`. Textual runs on asyncio, so `pyproject.toml` sets `asyncio_mode = "auto"` (`pytest-asyncio`) and `--allow-unix-socket`; network sockets stay blocked. After an intended layout change, refresh the snapshots and review the diff:
+
+```sh
+uv run pytest tests/integration/tui --snapshot-update
+```
+
+The screenshot in the README and user guide, `docs/images/tui.svg`, is `app.export_screenshot()` of the Transactions tab with the same seeded data; regenerate it when the layout changes.
 
 ## How to make changes
 
