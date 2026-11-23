@@ -337,6 +337,8 @@ Plaid checks each bank for new transactions about 1 to 4 times a day, so a purch
 
 `goldman sync --refresh` first asks Plaid to check the bank right away (`/transactions/refresh`). That is a separately billed Plaid add-on, so it is refused unless you set `refresh_enabled = true` under `[plaid]` in `config.toml`. The new data arrives a little later; run `goldman sync` again after a minute or two.
 
+To have fresh data for the daily report, enable `goldman-refresh.timer` (see [Schedules](#schedules)). At 06:45 it runs `goldman sync --refresh`, waits two minutes, and syncs again, so the 07:00 report includes whatever Plaid found. It costs one refresh per Item per day and needs `refresh_enabled = true`; without it the run fails at once with the refusal above, and the regular sync timer is unaffected.
+
 ### Pending and posted transactions
 
 A card purchase usually shows up first as pending, then posts a day or two later, sometimes with a different amount (a tip, a hotel deposit released). Plaid reports the posted transaction as a new one that points to the pending one. goldman keeps them linked: the posted transaction replaces the pending one (which is removed, so the purchase counts once), and any category the pending one had carries over.
@@ -907,6 +909,7 @@ After upgrading goldman, restart the listener so it runs the new version: `syste
 | `goldman-report-monthly.timer` | the 1st, 07:10 | last month |
 | `goldman-report-quarterly.timer` | Jan, Apr, Jul, Oct 1st, 07:15 | last quarter |
 | `goldman-report-annual.timer` | Jan 1st, 07:20 | last year |
+| `goldman-refresh.timer` | every day, 06:45 (optional, billed; see [How often new transactions arrive](#how-often-new-transactions-arrive)) | none |
 | `goldman-backup.timer` | every day, 03:30 | none (see [Back up the database](#back-up-the-database)) |
 
 Times are in the server's time zone. Every timer has `Persistent=true`: a run missed while the machine was off happens at the next boot. Reports are sent once per period, so a catch-up run never duplicates one.
