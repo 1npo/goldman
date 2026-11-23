@@ -18,6 +18,7 @@ from goldman.app.items_cli import items_app
 from goldman.app.link.cli import link_app
 from goldman.app.listen_cli import listen
 from goldman.app.logging import configure_logging
+from goldman.app.recurring_cli import recurring
 from goldman.app.report_cli import email_app, report
 from goldman.app.sync_cli import sync, transactions
 from goldman.core.errors import GoldmanError
@@ -45,6 +46,7 @@ app.command('sync')(sync)
 app.command('transactions')(transactions)
 app.command('listen')(listen)
 app.command('doctor')(doctor)
+app.command('recurring')(recurring)
 
 
 class LogLevel(StrEnum):

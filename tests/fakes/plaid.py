@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from goldman.core.errors import PlaidError
-from goldman.core.ports import AccountInfo, ItemInfo, SyncPage
+from goldman.core.ports import AccountInfo, ItemInfo, RecurringStream, SyncPage
 from goldman.core.secrets import Secret
 
 FAKE_ACCESS_TOKEN = 'access-sandbox-00000000-test'
@@ -44,6 +44,8 @@ class FakePlaidGateway:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.removed: list[str] = []
         self.refreshed: list[str] = []
+        self.recurring: dict[str, list[RecurringStream]] = {}
+        """Streams by revealed access token, for `recurring_transactions`."""
         self._sync: dict[tuple[str, str | None], list[SyncPage | PlaidError]] = {}
         self._link_tokens = 0
 
@@ -157,3 +159,18 @@ class FakePlaidGateway:
     def refresh_transactions(self, access_token: Secret) -> None:
         self._record('refresh_transactions', access_token=access_token)
         self.refreshed.append(self._item(access_token).item_id)
+
+    def recurring_transactions(
+        self, access_token: Secret, account_ids: Sequence[str]
+    ) -> list[RecurringStream]:
+        self._record(
+            'recurring_transactions',
+            access_token=access_token,
+            account_ids=list(account_ids),
+        )
+        self._item(access_token)
+        return [
+            s
+            for s in self.recurring.get(access_token.reveal(), [])
+            if s.account_id in account_ids
+        ]
