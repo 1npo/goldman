@@ -30,13 +30,22 @@ from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
 from plaid.model.sandbox_item_fire_webhook_request import SandboxItemFireWebhookRequest
 from plaid.model.sandbox_item_reset_login_request import SandboxItemResetLoginRequest
+from plaid.model.transactions_recurring_get_request import (
+    TransactionsRecurringGetRequest,
+)
 from plaid.model.transactions_refresh_request import TransactionsRefreshRequest
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
 from plaid.model.webhook_type import WebhookType
 
 from goldman.core.errors import ItemLoginRequiredError, PlaidError
 from goldman.core.money import Money
-from goldman.core.ports import AccountInfo, ItemInfo, PlaidTransaction, SyncPage
+from goldman.core.ports import (
+    AccountInfo,
+    ItemInfo,
+    PlaidTransaction,
+    RecurringStream,
+    SyncPage,
+)
 from goldman.core.secrets import Secret, redact
 
 log = logging.getLogger(__name__)
@@ -123,6 +132,39 @@ def _transaction(t: Mapping[str, Any]) -> PlaidTransaction:
         pending=bool(t['pending']),
         raw_json=json.dumps(t, default=_json_default, sort_keys=True),
     )
+
+
+def _stream(s: Mapping[str, Any], *, inflow: bool) -> RecurringStream:
+    def money(field: str) -> Money:
+        amount = s[field]
+        return Money.from_plaid(
+            amount['amount'], _text(amount.get('iso_currency_code')) or 'USD'
+        )
+
+    return RecurringStream(
+        stream_id=str(s['stream_id']),
+        account_id=str(s['account_id']),
+        description=str(s['description']),
+        merchant_name=_text(s.get('merchant_name')),
+        frequency=str(s['frequency']),
+        average_amount=money('average_amount'),
+        last_amount=money('last_amount'),
+        first_date=_day(s['first_date']),  # type: ignore[arg-type]
+        last_date=_day(s['last_date']),  # type: ignore[arg-type]
+        predicted_next_date=_day(s.get('predicted_next_date')),
+        is_active=bool(s['is_active']),
+        status=str(s.get('status') or 'UNKNOWN'),
+        inflow=inflow,
+    )
+
+
+def recurring_streams(response: Any) -> list[RecurringStream]:
+    """The streams of a `/transactions/recurring/get` response: outflows, then inflows."""
+    data = _as_dict(response)
+    return [
+        *(_stream(s, inflow=False) for s in data.get('outflow_streams', ())),
+        *(_stream(s, inflow=True) for s in data.get('inflow_streams', ())),
+    ]
 
 
 def sync_page(response: Any) -> SyncPage:
@@ -316,6 +358,18 @@ class PlaidSdkGateway:
             TransactionsSyncRequest(**options),
         )
         return sync_page(response)
+
+    def recurring_transactions(
+        self, access_token: Secret, account_ids: Sequence[str]
+    ) -> list[RecurringStream]:
+        response = self._call(
+            'transactions/recurring/get',
+            self._api.transactions_recurring_get,
+            TransactionsRecurringGetRequest(
+                access_token=access_token.reveal(), account_ids=list(account_ids)
+            ),
+        )
+        return recurring_streams(response)
 
     def refresh_transactions(self, access_token: Secret) -> None:
         self._call(

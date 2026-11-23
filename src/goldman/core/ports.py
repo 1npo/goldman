@@ -55,6 +55,34 @@ class PlaidTransaction:
 
 
 @dataclass(frozen=True, slots=True)
+class RecurringStream:
+    """A repeating charge or deposit Plaid found, from `/transactions/recurring/get`.
+
+    Amounts are in goldman's sign (an outflow is negative). `frequency` is Plaid's
+    name: WEEKLY, BIWEEKLY, SEMI_MONTHLY, MONTHLY, ANNUALLY, or UNKNOWN. `status` is
+    MATURE, EARLY_DETECTION, TOMBSTONED, or UNKNOWN.
+    """
+
+    stream_id: str
+    account_id: str
+    description: str
+    merchant_name: str | None
+    frequency: str
+    average_amount: Money
+    last_amount: Money
+    first_date: date
+    last_date: date
+    predicted_next_date: date | None
+    is_active: bool
+    status: str
+    inflow: bool
+
+    @property
+    def name(self) -> str:
+        return self.merchant_name or self.description
+
+
+@dataclass(frozen=True, slots=True)
 class SyncPage:
     """One page of `/transactions/sync`. `removed` holds transaction ids.
 
@@ -117,6 +145,13 @@ class PlaidGateway(Protocol):
     def refresh_transactions(self, access_token: Secret) -> None:
         """Ask Plaid to fetch new transactions now (`/transactions/refresh`, a paid
         add-on). New data arrives on a later sync."""
+        ...
+
+    def recurring_transactions(
+        self, access_token: Secret, account_ids: Sequence[str]
+    ) -> list[RecurringStream]:
+        """Repeating deposits and charges on `account_ids`
+        (`/transactions/recurring/get`; needs about 180 days of history)."""
         ...
 
 

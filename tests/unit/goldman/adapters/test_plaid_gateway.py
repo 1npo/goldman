@@ -5,6 +5,9 @@ from typing import Any
 import plaid
 import pytest
 import urllib3
+from plaid.model.transactions_recurring_get_response import (
+    TransactionsRecurringGetResponse,
+)
 from plaid.model.transactions_sync_response import TransactionsSyncResponse
 from plaid.model_utils import validate_and_convert_types
 
@@ -385,6 +388,61 @@ class TestRefreshTransactions:
         gateway(api).refresh_transactions(TOKEN)
 
         assert api.request('transactions_refresh') == {'access_token': FAKE_ACCESS_TOKEN}
+
+
+def recurring_api() -> StubApi:
+    response = sdk_model(TransactionsRecurringGetResponse, plaid_fixture('recurring_get'))
+    return StubApi({'transactions_recurring_get': response})
+
+
+class TestRecurringTransactions:
+    def test_sends_the_token_and_account_ids(self):
+        api = recurring_api()
+
+        gateway(api).recurring_transactions(TOKEN, ['acct-1', 'acct-2'])
+
+        assert api.request('transactions_recurring_get') == {
+            'access_token': FAKE_ACCESS_TOKEN,
+            'account_ids': ['acct-1', 'acct-2'],
+        }
+
+    def test_returns_outflows_then_inflows(self):
+        streams = gateway(recurring_api()).recurring_transactions(TOKEN, ['acct-1'])
+
+        assert [(s.name, s.inflow) for s in streams] == [
+            ('Netflix', False),
+            ('Allstate', False),
+            ('OLD GYM', False),
+            ('ACME PAYROLL', True),
+        ]
+
+    def test_charge_is_negative_money_and_deposit_is_positive(self):
+        streams = gateway(recurring_api()).recurring_transactions(TOKEN, ['acct-1'])
+
+        by_id = {s.stream_id: s for s in streams}
+        assert by_id['stream-netflix'].average_amount == Money(-1549)
+        assert by_id['stream-pay'].average_amount == Money(240000)
+
+    def test_converts_frequency_status_and_dates(self):
+        streams = gateway(recurring_api()).recurring_transactions(TOKEN, ['acct-1'])
+
+        netflix, _, gym, _ = streams
+        assert netflix.frequency == 'MONTHLY'
+        assert netflix.status == 'MATURE'
+        assert netflix.is_active is True
+        assert netflix.first_date == date(2026, 1, 5)
+        assert netflix.predicted_next_date == date(2026, 12, 5)
+        assert gym.status == 'TOMBSTONED'
+        assert gym.is_active is False
+        assert gym.predicted_next_date is None
+
+    def test_plaid_error_becomes_plaid_error(self):
+        api = StubApi(error=api_exception(400, {'error_code': 'PRODUCTS_NOT_SUPPORTED'}))
+
+        with pytest.raises(PlaidError) as info:
+            gateway(api).recurring_transactions(TOKEN, ['acct-1'])
+
+        assert info.value.code == 'PRODUCTS_NOT_SUPPORTED'
 
 
 class TestErrorMapping:

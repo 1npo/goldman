@@ -17,6 +17,7 @@
   - [Run a sync](#run-a-sync)
   - [See your transactions](#see-your-transactions)
   - [How often new transactions arrive](#how-often-new-transactions-arrive)
+  - [Subscriptions and repeating charges](#subscriptions-and-repeating-charges)
   - [Pending and posted transactions](#pending-and-posted-transactions)
   - [When an Item needs attention](#when-an-item-needs-attention)
   - [Relinked accounts](#relinked-accounts)
@@ -84,6 +85,7 @@
   - [`goldman link reset-login`](#goldman-link-reset-login)
   - [`goldman sync`](#goldman-sync)
   - [`goldman transactions`](#goldman-transactions)
+  - [`goldman recurring`](#goldman-recurring)
   - [`goldman rules`](#goldman-rules)
   - [`goldman categorize`](#goldman-categorize)
   - [`goldman review`](#goldman-review)
@@ -124,7 +126,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). With a small Google Cloud setup, `goldman listen` syncs each Item as soon as Plaid announces new transactions (`goldman items`, see [Real-time updates](#real-time-updates)).
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), list the subscriptions Plaid finds (`goldman recurring`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). With a small Google Cloud setup, `goldman listen` syncs each Item as soon as Plaid announces new transactions (`goldman items`, see [Real-time updates](#real-time-updates)).
 
 ## Installation
 
@@ -338,6 +340,21 @@ Plaid checks each bank for new transactions about 1 to 4 times a day, so a purch
 `goldman sync --refresh` first asks Plaid to check the bank right away (`/transactions/refresh`). That is a separately billed Plaid add-on, so it is refused unless you set `refresh_enabled = true` under `[plaid]` in `config.toml`. The new data arrives a little later; run `goldman sync` again after a minute or two.
 
 To have fresh data for the daily report, enable `goldman-refresh.timer` (see [Schedules](#schedules)). At 06:45 it runs `goldman sync --refresh`, waits two minutes, and syncs again, so the 07:00 report includes whatever Plaid found. It costs one refresh per Item per day and needs `refresh_enabled = true`; without it the run fails at once with the refusal above, and the regular sync timer is unaffected.
+
+### Subscriptions and repeating charges
+
+Plaid looks for charges that repeat (subscriptions, rent, insurance) and deposits that repeat (pay). `goldman recurring` asks it and lists them, largest monthly cost first:
+
+```sh
+goldman recurring
+# NAME      ACCOUNT   EVERY    AMOUNT  PER MONTH        LAST        NEXT
+# Allstate  Checking  yearly  -$1,200.00   -$100.00  2026-06-01  2027-06-01
+# Netflix   Checking  monthly    -$15.49    -$15.49  2026-11-05  2026-12-05
+#
+# 2 charges, about $115.49 a month
+```
+
+`PER MONTH` is the average spread over a month: a yearly charge counts a twelfth, a weekly one 52/12. A stream with an unknown frequency has no monthly amount and is left out of the total. `--inflows` lists repeating deposits instead, `--all` also shows streams Plaid thinks have stopped, and `--json` prints machine-readable output. Plaid needs about 180 days of history to find a pattern, so a newly linked account shows little at first. goldman asks Plaid each time and stores nothing.
 
 ### Pending and posted transactions
 
@@ -1302,6 +1319,14 @@ goldman transactions [--since YYYY-MM-DD] [--account NAME] [--limit N]
 ```
 
 Lists stored transactions, newest first: date, account, amount (purchases negative), merchant or description, category, and whether it is still pending. `--limit` defaults to 20. `--account` takes an account name (any case) or account id, and exits 1 if none matches. Prints `No transactions` when there are none.
+
+### `goldman recurring`
+
+```sh
+goldman recurring [--inflows] [--all] [--json]
+```
+
+Asks Plaid for the repeating charges (or, with `--inflows`, deposits) on every linked account of the configured environment and prints one row per stream: name, account, how often, average amount, average per month, last date, and predicted next date, then a count and a monthly total. See [Subscriptions and repeating charges](#subscriptions-and-repeating-charges). `--all` includes inactive streams. `--json` prints a list of objects with the same fields (amounts as decimal strings). Prints `No repeating charges` (or `deposits`) when there are none. An Item that Plaid rejects is reported on stderr and the rest still print; the exit code is then 1.
 
 ### `goldman rules`
 
