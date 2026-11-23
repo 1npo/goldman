@@ -122,6 +122,36 @@ class TestTimers:
         assert names == {f'goldman-report-{kind}.timer' for kind in REPORT_KINDS}
 
 
+class TestRefresh:
+    def test_service_refreshes_waits_then_syncs(self):
+        exec_start = load('goldman-refresh.service')['Service']['ExecStart']
+
+        assert (
+            '%h/.local/bin/goldman sync --refresh; sleep 120; '
+            'exec %h/.local/bin/goldman sync'
+        ) in exec_start
+
+    def test_service_fills_the_same_secrets_as_sync(self):
+        refresh = load('goldman-refresh.service')['Service']['ExecStart']
+
+        for variable in ('PLAID_CLIENT_ID', 'PLAID_SECRET', 'SMTP_PASSWORD'):
+            assert f'{variable}="$$(pass show' in refresh
+
+    def test_service_is_hardened_and_fails_fast_when_locked(self):
+        service = load('goldman-refresh.service')['Service']
+
+        assert service['Type'] == 'oneshot'
+        assert service['Environment'] == PASS_ENV
+        assert {k: service[k] for k in HARDENING} == HARDENING
+
+    def test_timer_runs_before_the_daily_report(self):
+        timer = load('goldman-refresh.timer')
+
+        assert timer['Timer']['OnCalendar'] == '*-*-* 06:45'
+        assert timer['Timer']['Persistent'] == 'true'
+        assert timer['Install']['WantedBy'] == 'timers.target'
+
+
 class TestBackup:
     def test_service_runs_the_backup_without_needing_secrets(self):
         service = load('goldman-backup.service')['Service']

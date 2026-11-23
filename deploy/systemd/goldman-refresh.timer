@@ -1,0 +1,9 @@
+[Unit]
+Description=goldman: refresh and sync before the daily report
+
+[Timer]
+OnCalendar=*-*-* 06:45
+Persistent=true
+
+[Install]
+WantedBy=timers.target
