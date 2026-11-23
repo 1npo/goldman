@@ -20,7 +20,7 @@ therefore can't flood the inbox.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -155,6 +155,16 @@ def is_large_charge(txn: Transaction, category: Category | None, limit: Money) -
     return txn.spend.cents > limit.cents
 
 
+def limit_for(
+    category: Category | None, default: Money, category_limits: Mapping[str, Money]
+) -> Money:
+    """The single-charge limit for `category`: its own, matched by name ignoring
+    case, else `default`. Uncategorized charges use `default`."""
+    if category is None:
+        return default
+    return category_limits.get(category.name.casefold(), default)
+
+
 def recent_periods(
     kind: PeriodKind, today: date, week_start: int = MONDAY
 ) -> list[Period]:
@@ -226,11 +236,14 @@ def evaluate_alerts(
     *,
     thresholds: Sequence[float],
     single_charge_over: Money,
+    category_limits: Mapping[str, Money] | None = None,
     week_start: int = MONDAY,
 ) -> list[ThresholdAlert | ChargeAlert]:
     """Every alert that applies to committed data as of `today`, sent or not.
 
-    `thresholds` are the defaults for budgets that don't set their own. Threshold
+    `thresholds` are the defaults for budgets that don't set their own.
+    `category_limits` maps casefolded category names to their own single-charge
+    limit, replacing `single_charge_over` for charges in that category. Threshold
     alerts come first (by period kind, period, category), then charges, oldest first.
     """
     since = today - timedelta(days=RECENT_DAYS)
@@ -249,12 +262,13 @@ def evaluate_alerts(
     alerts.extend(_threshold_alerts(db, today, thresholds, week_start, recent))
     charges: dict[SentLogKey, ChargeAlert] = {}
     for txn, category in recent:
-        if is_large_charge(txn, category, single_charge_over):
+        limit = limit_for(category, single_charge_over, category_limits or {})
+        if is_large_charge(txn, category, limit):
             alert = ChargeAlert(
                 txn,
                 accounts.get(txn.account_id, txn.account_id),
                 category,
-                single_charge_over,
+                limit,
             )
             charges[alert.key] = alert  # later (newer) lineage members win
     alerts.extend(charges.values())

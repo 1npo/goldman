@@ -646,6 +646,16 @@ A charge of $312.40 at Best Buy is over your $250.00 single-charge limit.
 
 The body also shows the date, account, and category. Charges in categories that don't count toward spend (Transfers, Credit card payments, Income) never alert. A charge with no category yet does, since an unusual charge is exactly what you want to hear about early. A pending charge alerts once; its posted version doesn't alert again, whatever its amount.
 
+To use a different limit for one category, add it to `[alerts.category_limits]`. The name is the category's name, ignoring case; the amount replaces `single_charge_over` for charges in that category, higher or lower:
+
+```toml
+[alerts.category_limits]
+Groceries = "400.00"
+Dining = "60.00"
+```
+
+Charges with no category yet, and categories not listed, use `single_charge_over`. Changing a limit never re-alerts a charge that was already announced, and reclassifying a charge doesn't either.
+
 ### When alerts are checked
 
 goldman checks alerts after every `goldman sync`, after `goldman categorize`, `goldman review`, and `goldman reclassify` (a new category can push a budget over), and whenever you run `goldman alerts check`.
@@ -1049,6 +1059,9 @@ min_confidence = 0.7                 # below this, a transaction goes to the rev
 thresholds = [0.5, 0.8, 1.0]         # alert at 50%, 80%, and 100% of a budget
 single_charge_over = "250.00"        # alert on any single charge above this; a quoted string
 
+[alerts.category_limits]             # optional per-category limits, by category name
+Groceries = "400.00"
+
 [email]
 host = "192.168.1.10"                # default: unset
 port = 1025
@@ -1082,6 +1095,7 @@ max_wait_seconds = 60
 | `classification.min_confidence` | number 0-1 | `0.7` | Minimum classifier confidence to accept a category. |
 | `alerts.thresholds` | list of numbers > 0 | `[0.5, 0.8, 1.0]` | Budget fractions that trigger an alert. Order does not matter; duplicates are dropped. |
 | `alerts.single_charge_over` | quoted amount > 0 | `"250.00"` | Single-charge alert limit. Must be a string such as `"250.00"` or `"1,000"`, not a TOML number, and have at most two decimal places. |
+| `alerts.category_limits` | table of name = quoted amount > 0 | empty | Per-category single-charge limits, matched by category name ignoring case. Each replaces `alerts.single_charge_over` for that category. |
 | `email.host` | string | unset | SMTP server host. |
 | `email.port` | integer 1-65535 | `1025` | SMTP server port. |
 | `email.starttls` | boolean | `true` | Upgrade the SMTP connection with STARTTLS. |

@@ -136,6 +136,10 @@ min_confidence = 0.85
 thresholds = [1.0, 0.75]
 single_charge_over = "1,000.00"
 
+[alerts.category_limits]
+Dining = "50.00"
+"Eating Out" = "75"
+
 [email]
 host = "192.168.1.10"
 port = 1026
@@ -169,6 +173,10 @@ max_wait_seconds = 30
         assert config.classification.min_confidence == 0.85
         assert config.alerts.thresholds == (0.75, 1.0)
         assert config.alerts.single_charge_over == Money(100000)
+        assert config.alerts.category_limits == {
+            'dining': Money(5000),
+            'eating out': Money(7500),
+        }
         assert config.email.host == '192.168.1.10'
         assert config.email.port == 1026
         assert config.email.starttls is False
@@ -267,6 +275,9 @@ max_wait_seconds = 30
             ('[alerts]\nsingle_charge_over = 250.0\n', 'alerts.single_charge_over'),
             ('[alerts]\nsingle_charge_over = "2.505"\n', 'alerts.single_charge_over'),
             ('[alerts]\nsingle_charge_over = "-5"\n', 'alerts.single_charge_over'),
+            ('[alerts.category_limits]\nDining = 50\n', 'alerts.category_limits'),
+            ('[alerts.category_limits]\nDining = "0"\n', 'alerts.category_limits'),
+            ('[alerts]\ncategory_limits = "x"\n', 'alerts.category_limits'),
             ('[email]\nto = "me@example.com"\n', 'email.to'),
             ('[email]\nto = ["not-an-address"]\n', 'email.to'),
             ('[pubsub]\ndebounce_seconds = -1\n', 'pubsub.debounce_seconds'),
@@ -303,6 +314,9 @@ max_wait_seconds = 30
             'single-charge-as-float',
             'single-charge-three-places',
             'single-charge-negative',
+            'category-limit-as-number',
+            'category-limit-zero',
+            'category-limits-not-a-table',
             'to-not-a-list',
             'to-not-an-address',
             'negative-debounce',
@@ -587,7 +601,9 @@ class TestRenderConfig:
         write_config(
             home,
             'week_start = "sunday"\n'
-            '[alerts]\nsingle_charge_over = "99.50"\n[email]\nfrom = "g@example.com"\n',
+            '[alerts]\nsingle_charge_over = "99.50"\n'
+            '[alerts.category_limits]\n"Eating Out" = "40.00"\n'
+            '[email]\nfrom = "g@example.com"\n',
         )
         config = load_config(environ=environ)
 
