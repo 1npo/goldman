@@ -1,0 +1,11 @@
+[Unit]
+Description=goldman: back up the databases
+Documentation=https://github.com/1npo/goldman
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/goldman db backup
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/goldman

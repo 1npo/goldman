@@ -60,6 +60,10 @@ class PubSubMessageSource:
     def describe(self) -> str:
         return self.path
 
+    def check(self) -> None:
+        """Raise `MessageSourceError` unless the subscription exists and may be pulled."""
+        check_subscription(self._client, self.path)
+
     def pull(self, max_messages: int, timeout_s: float) -> list[InboundMessage]:
         try:
             response = self._client.pull(
@@ -178,3 +182,24 @@ def build_message_source(subscription: str, key: Secret | None) -> PubSubMessage
     credentials, project = resolve_credentials(key)
     client = pubsub_v1.SubscriberClient(credentials=credentials)
     return PubSubMessageSource(client, subscription_path(project, subscription))
+
+
+CONSUME = 'pubsub.subscriptions.consume'
+
+
+def check_subscription(client: Any, path: str) -> None:
+    """Raise `MessageSourceError` unless the subscription exists and the credentials
+    may pull from it. Reads only; nothing is pulled or acknowledged."""
+    try:
+        client.get_subscription(request={'subscription': path}, timeout=15)
+        granted = client.test_iam_permissions(
+            request={'resource': path, 'permissions': [CONSUME]}, timeout=15
+        )
+    except exceptions.GoogleAPIError as e:
+        raise _error('check', path, e) from None
+    if CONSUME not in granted.permissions:
+        raise MessageSourceError(
+            f'The credentials may not pull {path} (missing {CONSUME}). Grant '
+            'roles/pubsub.subscriber on the subscription to goldman-home',
+            transient=False,
+        )

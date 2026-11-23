@@ -13,6 +13,7 @@ from goldman.app.budget_cli import budget_app
 from goldman.app.classify_cli import categorize, reclassify, review, rules_app
 from goldman.app.config import Config, load_config, render_config
 from goldman.app.db_cli import db_app
+from goldman.app.doctor_cli import doctor
 from goldman.app.items_cli import items_app
 from goldman.app.link.cli import link_app
 from goldman.app.listen_cli import listen
@@ -43,6 +44,7 @@ app.command('reclassify')(reclassify)
 app.command('sync')(sync)
 app.command('transactions')(transactions)
 app.command('listen')(listen)
+app.command('doctor')(doctor)
 
 
 class LogLevel(StrEnum):

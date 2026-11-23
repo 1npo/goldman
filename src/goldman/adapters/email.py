@@ -251,6 +251,20 @@ class SmtpNotifier:
         ca_file = self._config.ca_file
         return ssl.create_default_context(cafile=str(ca_file) if ca_file else None)
 
+    def check(self) -> None:
+        """Connect, start TLS, and log in without sending anything.
+        Raises `NotifierError` if the server can't be reached or refuses the login."""
+        config = self._config
+        try:
+            with self._smtp_factory(
+                config.host, config.port, timeout=SMTP_TIMEOUT_SECONDS
+            ) as smtp:
+                if config.starttls:
+                    smtp.starttls(context=self._context())
+                smtp.login(config.username, self._password.reveal())
+        except (smtplib.SMTPException, OSError) as e:
+            raise NotifierError(f'Could not reach {config.host}: {e}') from e
+
     def send(self, notification: Notification) -> None:
         config = self._config
         message = _message(config, notification)
