@@ -58,6 +58,8 @@ class ClassificationConfig:
 class AlertsConfig:
     thresholds: tuple[float, ...] = (0.5, 0.8, 1.0)
     single_charge_over: Money = Money(25000)
+    category_limits: Mapping[str, Money] = field(default_factory=dict)
+    """Single-charge limits by casefolded category name; each replaces the default."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,6 +343,18 @@ def _positive_money(value: Any) -> Money:
     return money
 
 
+def _category_limits(value: Any) -> dict[str, Money]:
+    if not isinstance(value, dict):
+        raise _Invalid('must be a table of category name = "amount" pairs')
+    limits: dict[str, Money] = {}
+    for name, amount in value.items():
+        try:
+            limits[name.strip().casefold()] = _positive_money(amount)
+        except _Invalid as e:
+            raise _Invalid(f'{name!r} {e}') from None
+    return limits
+
+
 def _week_start(value: Any) -> int:
     if not isinstance(value, str) or value.lower() not in WEEKDAYS:
         raise _Invalid(f'must be one of {", ".join(WEEKDAYS)}')
@@ -483,6 +497,7 @@ def load_config(
     alerts = AlertsConfig(
         thresholds=t.get('thresholds', (0.5, 0.8, 1.0), _thresholds),
         single_charge_over=t.get('single_charge_over', Money(25000), _positive_money),
+        category_limits=t.get('category_limits', {}, _category_limits),
     )
     t.finish()
 
@@ -680,6 +695,12 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
     ]
     for name, pairs in sections:
         lines += ['', f'[{name}]', *_toml_lines(pairs)]
+        if name == 'alerts' and config.alerts.category_limits:
+            lines += ['', '[alerts.category_limits]']
+            lines += [
+                f'{json.dumps(name)} = {_toml_value(limit)}'
+                for name, limit in sorted(config.alerts.category_limits.items())
+            ]
 
     lines += ['', '# Secrets (environment variables only)']
     lines += [_secret_status(name, environ) for name in SECRETS]

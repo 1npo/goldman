@@ -254,7 +254,7 @@ Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/tra
 
 `core/alerts.py` decides; `adapters/email.py` `render_alert` renders (`alert.txt.j2`, `alert.html.j2`); `app/alerts_cli.py` `check_alerts` wires them.
 
-- **Stateless evaluation.** `evaluate_alerts(db, today, thresholds=, single_charge_over=, week_start=)` returns every alert that applies to committed data, sent or not. `unsent(db, alerts, now)` drops those whose key is sent or freshly claimed. `send_alerts(db, notifier, alerts, render, clock)` calls `send_once` for each and stops at the first `NotifierError` (`AlertRun(sent, error, not_sent)`), since the mail server is then probably down. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
+- **Stateless evaluation.** `evaluate_alerts(db, today, thresholds=, single_charge_over=, category_limits=, week_start=)` returns every alert that applies to committed data, sent or not. `unsent(db, alerts, now)` drops those whose key is sent or freshly claimed. `send_alerts(db, notifier, alerts, render, clock)` calls `send_once` for each and stops at the first `NotifierError` (`AlertRun(sent, error, not_sent)`), since the mail server is then probably down. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
 - **Keys** (`sent_log` columns `kind, period_start, category_id, threshold, subject_id`):
 
   | Alert | Key | Covers |
@@ -262,7 +262,7 @@ Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/tra
   | `ThresholdAlert` | `('budget_threshold', period.start, category_id, highest crossed, None)` | the same key for each lower crossed threshold |
   | `ChargeAlert` | `('single_charge', None, None, None, lineage_id)` | none |
 
-  Covering the lower thresholds is what stops a refund-then-spend from re-announcing 50% after 80% went out. The charge key has no limit or category, so reclassifying a charge or changing `single_charge_over` never re-alerts it, and the posted version of a pending charge shares its lineage key.
+  Covering the lower thresholds is what stops a refund-then-spend from re-announcing 50% after 80% went out. The charge key has no limit or category, so reclassifying a charge or changing `single_charge_over` or `alerts.category_limits` never re-alerts it (`limit_for` picks the limit by casefolded category name; `ChargeAlert.limit` records the one that applied), and the posted version of a pending charge shares its lineage key.
 - **Threshold math.** `crossed_thresholds(spent, cap, thresholds)` compares `Decimal(str(t)) * cap.cents <= spent.cents`, so 0.7 of $100 is exactly $70. Spend and the budget come from `AnalyticsRepository.budget_status(period)` (pending included, refunds subtracted, the version in effect at the period's start), queried for each `PeriodKind` and each period from `recent_periods`.
 - **Recent only.** `RECENT_DAYS = 7`: periods overlapping `[today - 7, today]` and charges with `period_date` in that range. This keeps a new Item's two years of history from alerting.
 - **Large charges** (`is_large_charge`): current, same currency as the limit, spend strictly over it, and a category that counts toward spend (no category counts).

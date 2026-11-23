@@ -65,6 +65,7 @@ def check_alerts(
             clock.today(),
             thresholds=settings.thresholds,
             single_charge_over=settings.single_charge_over,
+            category_limits=settings.category_limits,
             week_start=config.week_start,
         ),
         clock.now(),

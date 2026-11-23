@@ -12,6 +12,7 @@ from goldman.core.alerts import (
     crossed_thresholds,
     evaluate_alerts,
     is_large_charge,
+    limit_for,
     recent_periods,
     send_alerts,
     unsent,
@@ -449,6 +450,55 @@ class TestEvaluateAlertsCharges:
         world.spend('t1', '300', None, on=TODAY - timedelta(days=RECENT_DAYS))
 
         assert len(world.charges()) == 1
+
+
+class TestLimitFor:
+    def test_category_with_its_own_limit_uses_it(self):
+        limits = {'dining': Money(5000)}
+
+        assert limit_for(Category('Dining'), LIMIT, limits) == Money(5000)
+
+    def test_match_ignores_case(self):
+        limits = {'eating out': Money(5000)}
+
+        assert limit_for(Category('Eating OUT'), LIMIT, limits) == Money(5000)
+
+    def test_category_without_a_limit_uses_the_default(self):
+        assert limit_for(Category('Rent'), LIMIT, {'dining': Money(5000)}) == LIMIT
+
+    def test_uncategorized_uses_the_default(self):
+        assert limit_for(None, LIMIT, {'dining': Money(5000)}) == LIMIT
+
+
+class TestEvaluateAlertsCategoryLimits:
+    def test_lower_category_limit_alerts_a_smaller_charge(self, world):
+        world.spend('t1', '60', world.dining)
+
+        [alert] = world.charges(category_limits={'dining': Money(5000)})
+
+        assert alert.limit == Money(5000)
+
+    def test_higher_category_limit_suppresses_the_global_alert(self, world):
+        world.spend('t1', '300', world.groceries)
+
+        assert world.charges(category_limits={'groceries': Money(50000)}) == []
+
+    def test_other_categories_keep_the_global_limit(self, world):
+        world.spend('t1', '60', world.groceries)
+        world.spend('t2', '300', None)
+
+        [alert] = world.charges(category_limits={'dining': Money(5000)})
+
+        assert alert.transaction.transaction_id == 't2'
+        assert alert.limit == LIMIT
+
+    def test_key_ignores_the_limit(self, world):
+        world.spend('t1', '300', world.dining)
+        [plain] = world.charges()
+
+        [limited] = world.charges(category_limits={'dining': Money(1000)})
+
+        assert limited.key == plain.key
 
 
 class TestUnsent:
