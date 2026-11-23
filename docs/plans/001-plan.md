@@ -1523,7 +1523,36 @@ git ls-remote --tags origin v1.0.0                   # (or v0.10.0) present
 
 ### Phase 12 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on five branches merged in order, then `chore/release-0.10.0`. The user chose, at step 1: stretch goals **recurring view** and **`/transactions/refresh`**; **no** Postgres backend; **no** ntfy or issuer-email; end at **0.10.0**, not 1.0.0.
+
+**Backlog (step 1) and what became of each:**
+
+| Item | Outcome |
+|---|---|
+| Per-category single-charge limits (Phase 8) | Done: `[alerts.category_limits]` (category name → amount, case-insensitive); `limit_for`; charge key unchanged, so a limit change or reclassification never re-alerts. |
+| TUI: edit budget caps (Phase 11) | Done: `e` edits, `a` adds a budget, from the start of the shown period. |
+| TUI: period-kind selector | Done: `k` cycles week, month, quarter, year. |
+| TUI: rule-editing step | Done: after picking a category, a picker offers no rule, exact, contains, or exact name. Regex and spend-range rules stay with `goldman rules add`. |
+| TUI: per-category single-charge limits | Dropped: limits live in `config.toml` like all alert settings; the TUI edits only data in the database. |
+| TUI: per-category trend chart | Not done (the sparkline of total spend stays). Not worth the screen space. |
+| Hardening: `goldman doctor` | Done (checks below). |
+| Hardening: log leak check | Done as documentation (the `journalctl … grep access-` command in "Day to day") and ran clean on this machine. |
+| Hardening: backups | Done: `goldman db backup [--to] [--keep]` (SQLite online backup, `0600` copies, keeps 14) and `goldman-backup.timer` (03:30). |
+| Hardening: DLQ check in the daily report | **Not done.** Reading `goldman-plaid-dlq` needs an IAM grant for `goldman-home` that doesn't exist (it is subscriber on `goldman-plaid` only). Changing GCP IAM needs the user's go-ahead; dead letters remain a manual `gcloud pubsub subscriptions pull` (documented). |
+| Stretch: `/transactions/refresh` schedule | Done: `goldman-refresh.timer` (06:45: `sync --refresh`, wait 120 s, `sync`). Not enabled by default; needs `plaid.refresh_enabled`. |
+| Stretch: recurring view | Done: `goldman recurring [--inflows] [--all] [--json]`; asks Plaid each run, stores nothing. |
+| Stretch: ntfy/Pebble notifier, issuer-email fast path, Postgres | Not chosen; candidates for a follow-up plan. |
+
+**`goldman doctor` checks:** config file, each secret's environment variable (Plaid's required, the rest warn), the token-store entry, the database (exists, newest schema, WAL, opened read-only), Items' status, SMTP (connect, STARTTLS, login; sends nothing), Pub/Sub (`get_subscription` and `test_iam_permissions` for consume; pulls nothing). Exits 1 on any FAIL.
+
+**Decisions and deviations:**
+
+- "Secrets present and `0600`" became "secret environment variables set": secrets live in `pass`, never in files, so there is no file mode to check. Doctor reads the environment, so it must run with the same variables the units fill (the user guide shows the command).
+- Recurring streams are not stored: they are cheap to fetch, change under Plaid's control, and a table would need its own sync logic. A later phase can add one if history matters.
+- Budget edits from the TUI use `now=True` (effective from the start of the shown period) rather than the CLI's default of the next period, because the user is editing what the screen shows.
+- Not verified against the real Plaid API: `goldman recurring` is tested against a fixture shaped like the documented response, not a live sandbox call (no Plaid credentials in this session). Run it once against the sandbox or production Items before relying on it.
+
+1364 tests (4 `sandbox`, deselected); ruff clean.
 
 ---
 

@@ -71,6 +71,13 @@ goldman listen
 # INFO goldman.app.listen: acked 1
 ```
 
+See what repeats, and check that the setup is healthy:
+
+```sh
+goldman recurring    # subscriptions and bills Plaid found, with a monthly total
+goldman doctor       # config, secrets, token store, database, Items, SMTP, Pub/Sub
+```
+
 See the [user guide](docs/user-guide.md) for setup and everything that works today.
 
 ## Install
