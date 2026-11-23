@@ -1453,7 +1453,16 @@ uv run pytest -q tests/integration/tui   # N passed (snapshots match)
 
 ### Phase 11 Results
 
-_Filled in by the session._
+Shipped (2026-11-22) on `feat/tui`: `app/tui/` (`service.py`: `TuiService`, `TransactionQuery`, `TransactionRow`, `AnalyticsView`, `StatusInfo`; `app.py`: `GoldmanApp`; `screens.py`: `PickScreen`, `PromptScreen`, `HelpScreen`; `launch.py`: `build_app`, `launch`), `goldman` on a TTY and `goldman tui` open it, `tests/fakes/tui.py`, 7 service-test classes plus Pilot and snapshot tests (`tests/integration/tui`, 25 tests), and the docs (user guide Using the TUI and `goldman tui` reference, README screenshot, developer guide TUI, `docs/images/tui.svg`). Acceptance: `goldman | cat` prints help; the TUI was driven under `run_test` with seeded data. Not run by hand on a real terminal against the production database in this session.
+
+Decisions and deviations (later phases rely on these):
+
+- **`GoldmanApp(service)`**, not `(uow_factory, analytics, clock, classifier_pipeline)`: `TuiService` takes `Database` and `Clock` and holds the logic, so the widgets stay thin. The Jev classifier isn't used (re-categorizing re-runs the rules only, as `goldman review` does).
+- **Alerts:** after a re-categorize the app calls `on_categorized`, which `launch.build_app` binds to `check_alerts` with stdout and stderr captured and failures logged.
+- **Cut to Phase 12:** budget editing from the TUI (`e`, `a`), a period-kind selector (month only; `[` and `]` step months), and a rule-editing step (the TUI offers the proposed exact merchant rule only; `goldman rules add` covers the rest). The Analytics tab shows the 12-month trend as a one-line sparkline of total spend, not per category. Status bar and Item health shipped.
+- **Dev dependencies:** `pytest-textual-snapshot` and `pytest-asyncio` (`asyncio_mode = "auto"`); `--allow-unix-socket` added to pytest `addopts` because asyncio's event loop needs a socketpair (network sockets stay blocked).
+- **Textual gotchas hit:** an app attribute named `query` replaces `DOMNode.query` and hangs the app; focusing a widget inside a `TabActivated` handler loops. Both are in the developer guide.
+- Snapshots use a `FixedClock` and seeded data; the README screenshot is exported from the same data.
 
 ---
 
@@ -1470,7 +1479,7 @@ _Filled in by the session._
 
 ### Steps
 
-1. Collect the backlog: read every phase's Results and the "moved to Phase 12" items (so far: per-category single-charge limits, from Phase 8); `git log --oneline` since `v0.9.0`. List them in this phase's Results and **ask the user** which stretch goals to include and whether this phase should end at `1.0.0`.
+1. Collect the backlog: read every phase's Results and the "moved to Phase 12" items (so far: per-category single-charge limits, from Phase 8; from Phase 11: editing budget caps in the TUI, a period-kind selector in the TUI, per-category single-charge limits in the TUI); `git log --oneline` since `v0.9.0`. List them in this phase's Results and **ask the user** which stretch goals to include and whether this phase should end at `1.0.0`.
 2. Moved work first, one `feat/` or `fix/` branch per item, each merged when green.
 3. Hardening (always): `goldman doctor` (checks config, secrets present and `0600`, token file readable, DB migrated and in WAL, Items' status, SMTP reachable, Pub/Sub permission), log review for any secret leakage (`journalctl --user -u 'goldman-*' | grep -E 'access-(sandbox|production)'` prints nothing), backup docs (`sqlite3 goldman.db ".backup ..."` on a timer, optional unit `goldman-backup.timer`), a DLQ check in the daily report.
 4. Stretch goals, each only if the user picks it:

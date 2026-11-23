@@ -44,6 +44,11 @@
   - [Large-charge alerts](#large-charge-alerts)
   - [When alerts are checked](#when-alerts-are-checked)
   - [Check and list alerts](#check-and-list-alerts)
+- [Using the TUI](#using-the-tui)
+  - [Open it](#open-it)
+  - [Budgets, Transactions, and Analytics](#budgets-transactions-and-analytics)
+  - [Re-categorize a transaction](#re-categorize-a-transaction)
+  - [Keys](#keys)
 - [Real-time updates](#real-time-updates)
   - [How it works](#how-it-works)
   - [Set up webhooks](#set-up-webhooks)
@@ -70,6 +75,7 @@
   - [Checking your configuration](#checking-your-configuration)
 - [Reference](#reference)
   - [`goldman`](#goldman)
+  - [`goldman tui`](#goldman-tui)
   - [`goldman config show`](#goldman-config-show)
   - [`goldman link`](#goldman-link)
   - [`goldman link list`](#goldman-link-list)
@@ -679,6 +685,55 @@ The one Dining email covers all three thresholds, so `list` shows each.
 
 `goldman alerts test` sends a sample budget alert so you can see how alerts look in your mail client.
 
+## Using the TUI
+
+![The Transactions tab of the goldman TUI](images/tui.svg)
+
+The terminal UI shows your budgets, transactions, and spending in one place, and lets you filter transactions and fix their categories without leaving the keyboard.
+
+### Open it
+
+Run `goldman` with no command on a terminal, or `goldman tui` anywhere:
+
+```sh
+goldman
+```
+
+When input or output is not a terminal (a pipe, a script, cron), plain `goldman` prints help instead. The TUI shows the database for the configured `plaid.environment`; the environment name is in the title bar.
+
+### Budgets, Transactions, and Analytics
+
+| Tab | Shows |
+|---|---|
+| Budgets | Each category's cap, spend, remaining amount, and percent for a month, with a bar that turns yellow at 80% and red at 100%. |
+| Transactions | Date, account, merchant, amount, category, source (`rule`, `jev`, `manual`, `inherited`), and pending flag, newest first, up to 500 rows. |
+| Analytics | Spend by category and the top 10 merchants for the month, and a 12-month spend trend. |
+
+`[` and `]` move the Budgets and Analytics tabs to the previous and next month. The bottom line shows the environment, the last sync time of each Item, any Item that needs attention (see [When an Item needs attention](#when-an-item-needs-attention)), and the number of transactions waiting for a category. `R` reloads the data, which the TUI otherwise reads when it opens and after each change you make.
+
+On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `x` clears every filter. The line above the table lists the active filters.
+
+### Re-categorize a transaction
+
+Select a transaction and press `Enter`. Pick a category; the TUI then offers to make a rule from the merchant, as `goldman review` does. Type `y` and `Enter` to add the rule, or just `Enter` to skip it. A manual choice is never overwritten. If you add a rule, it also categorizes other waiting transactions that match. Budget alerts are checked after each change, as for `goldman categorize`.
+
+Editing budget caps from the TUI is not built yet; use `goldman budget set`.
+
+### Keys
+
+| Key | Where | Action |
+|---|---|---|
+| `Tab`, `Shift+Tab` | everywhere | Next, previous tab. `1`, `2`, `3` jump to a tab. |
+| `[`, `]` | everywhere | Previous, next month. |
+| `R` | everywhere | Reload the data. |
+| `?` | everywhere | Show the key help. |
+| `q` | everywhere | Quit. |
+| `/` | Transactions | Search merchant and name. |
+| `c`, `a`, `d` | Transactions | Filter by category, account, date range. |
+| `r` | Transactions | Toggle "no category" only. |
+| `x` | Transactions | Clear all filters. |
+| `Enter` | Transactions | Re-categorize the selected transaction. |
+
 ## Real-time updates
 
 Instead of waiting for the next scheduled sync, goldman can react when Plaid announces new transactions: `goldman listen` runs all the time and syncs an Item as soon as its webhook arrives. This needs a small Google Cloud setup. Keep the sync timer running too; it catches anything a webhook missed.
@@ -1090,7 +1145,7 @@ database = "/home/you/.local/share/goldman/goldman.db"
 goldman [OPTIONS] [COMMAND]
 ```
 
-With no command, goldman prints its help and exits 0. A terminal TUI will replace this later.
+With no command on a terminal (input and output both), goldman opens the [TUI](#using-the-tui). Otherwise it prints its help and exits 0.
 
 | Option | Default | Description |
 |---|---|---|
@@ -1102,6 +1157,14 @@ With no command, goldman prints its help and exits 0. A terminal TUI will replac
 Global options go before the command: `goldman --config ./test.toml config show`.
 
 Exit codes: `0` success, `1` a goldman error (printed to stderr as `error: ...`), `2` a usage error such as an unknown option.
+
+### `goldman tui`
+
+```sh
+goldman tui
+```
+
+Opens the [TUI](#using-the-tui), also when input or output is not a terminal. Exits 0 when you quit.
 
 ### `goldman config show`
 
