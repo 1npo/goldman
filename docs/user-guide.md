@@ -1263,6 +1263,18 @@ ITEM    INSTITUTION          ACCOUNTS                LINKED
 
 With nothing linked it prints `No sandbox Items are linked. Run goldman link.`
 
+### `goldman accounts`
+
+Lists every account goldman has stored for the configured Plaid environment, one per line, with the id that `--account` accepts. Accounts appear after the first `goldman sync`; accounts retired by a replaced Item are left out.
+
+```text
+ACCOUNT ID  INSTITUTION          NAME           MASK  TYPE      ITEM
+acct-1      First Platypus Bank  Plaid Checking  0000  checking  8RqXyz
+acct-2      First Platypus Bank  Plaid Saving    1111  savings   8RqXyz
+```
+
+With none stored it prints `No accounts. Run goldman sync.`
+
 ### `goldman link import`
 
 ```sh

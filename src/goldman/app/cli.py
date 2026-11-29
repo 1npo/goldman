@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from goldman.app.accounts_cli import accounts
 from goldman.app.alerts_cli import alerts_app
 from goldman.app.budget_cli import budget_app
 from goldman.app.classify_cli import categorize, reclassify, review, rules_app
@@ -47,6 +48,7 @@ app.command('transactions')(transactions)
 app.command('listen')(listen)
 app.command('doctor')(doctor)
 app.command('recurring')(recurring)
+app.command('accounts')(accounts)
 
 
 class LogLevel(StrEnum):
