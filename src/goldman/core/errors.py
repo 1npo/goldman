@@ -97,5 +97,10 @@ class BudgetError(GoldmanError):
     """A category or budget change was refused (unknown category, no budget to end)."""
 
 
+class ExportFormatError(GoldmanError):
+    """An order-history export can't be read: not a zip, a missing file, or a changed
+    header. The message names what is missing."""
+
+
 class RuleError(GoldmanError):
     """A classification rule is invalid (empty pattern, regex that doesn't compile)."""

@@ -74,6 +74,31 @@ class TestRuleMatches:
 
         assert rule_matches(r, txn, ACCOUNT.name)
 
+    def test_merchant_rule_on_amazon_does_not_match_order_lines(self):
+        line = builders.transaction(
+            'amazon:1:B0:1',
+            'amazon-orders',
+            merchant_name='Amazon',
+            name='Test Widget',
+        )
+
+        assert not rule_matches(rule(pattern='amazon'), line, 'Amazon orders')
+
+    def test_merchant_rule_on_a_product_name_matches_an_order_line(self):
+        line = builders.transaction(
+            'amazon:1:B0:1',
+            'amazon-orders',
+            merchant_name='Amazon',
+            name='Test Widget',
+        )
+
+        assert rule_matches(rule(pattern='test widget'), line, 'Amazon orders')
+
+    def test_merchant_rule_on_amazon_still_matches_a_card_charge(self):
+        charge = builders.transaction(merchant_name='Amazon', name='AMZN Mktp US')
+
+        assert rule_matches(rule(pattern='amazon'), charge, ACCOUNT.name)
+
     def test_name_field_matches_the_raw_name(self):
         r = rule(field=RuleField.NAME, pattern='joes #', match_kind=MatchKind.CONTAINS)
 

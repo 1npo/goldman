@@ -18,7 +18,7 @@ from goldman.app.doctor import (
     render,
 )
 from goldman.core.errors import NotifierError, TokenStoreError
-from goldman.core.models import ItemStatus
+from goldman.core.models import ItemSource, ItemStatus
 from tests import builders
 
 
@@ -162,6 +162,11 @@ class TestCheckItems:
 
     def test_no_items_warns(self):
         assert check_items([]).status is Status.WARN
+
+    def test_amazon_item_does_not_count_as_a_linked_item(self):
+        amazon = builders.item('amazon', source=ItemSource.AMAZON)
+
+        assert check_items([amazon]).status is Status.WARN
 
     def test_removed_items_do_not_count(self):
         removed = builders.item('a', status=ItemStatus.REMOVED)

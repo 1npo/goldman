@@ -24,7 +24,9 @@ from goldman.core.models import (
     Classification,
     ClassificationSource,
     ItemId,
+    LinkMethod,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
@@ -40,6 +42,7 @@ TABLES = {
     'rules',
     'sent_log',
     'sync_cursors',
+    'transaction_links',
     'transactions',
 }
 VIEWS = {
@@ -47,6 +50,7 @@ VIEWS = {
     'v_budget_status',
     'v_review_queue',
     'v_spend_by_category_month',
+    'v_transaction_links',
     'v_transactions',
 }
 
@@ -114,6 +118,129 @@ class TestMigrate:
 
             assert schema_version(conn) == 1
             assert names(conn, 'table') == {'a'}
+
+
+class TestMigration006:
+    VIEW_QUERIES = (
+        'SELECT transaction_id, account_id, spend_cents, category_name, name'
+        ' FROM v_transactions ORDER BY transaction_id',
+        'SELECT * FROM v_spend_by_category_month ORDER BY month, category_name',
+        'SELECT * FROM v_budget_status',
+        'SELECT transaction_id, spend_cents FROM v_review_queue ORDER BY transaction_id',
+    )
+
+    def _populate(self, path):
+        db = SqliteDatabase(path)
+        with closing(connect(path)) as conn:
+            today = conn.execute("SELECT date('now', 'localtime')").fetchone()[0]
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item())
+            uow.accounts.upsert(builders.account())
+            groceries = uow.categories.add(Category('groceries')).category_id
+            uow.budgets.add_version(
+                Budget(groceries, PeriodKind.MONTH, Money(10000), date(2000, 1, 1))
+            )
+            for txn_id, spend in (('g1', '25.00'), ('u1', '7.00'), ('g2', '3.50')):
+                uow.transactions.upsert(
+                    builders.transaction(
+                        txn_id, spend=spend, on=date.fromisoformat(today)
+                    )
+                )
+            for txn_id in ('g1', 'g2'):
+                uow.classifications.add(
+                    Classification(
+                        TransactionId(txn_id),
+                        groceries,
+                        ClassificationSource.RULE,
+                        builders.T0,
+                    )
+                )
+            uow.commit()
+
+    def _view_output(self, path):
+        with closing(connect(path)) as conn:
+            return [
+                [tuple(r) for r in conn.execute(sql).fetchall()]
+                for sql in self.VIEW_QUERIES
+            ]
+
+    def test_database_at_005_keeps_every_views_output(self, tmp_path):
+        steps = load_migrations()
+        # Populate through the repositories, which need the newest schema, then copy the
+        # rows into a database at 005 and upgrade it.
+        newest = tmp_path / 'newest.db'
+        open_database(newest)
+        self._populate(newest)
+        expected = self._view_output(newest)
+
+        old = tmp_path / 'old.db'
+        with closing(connect(old)) as conn:
+            migrate(conn, steps[:5])
+            conn.execute(
+                "INSERT INTO items VALUES ('item-1', 'ins_109508', 'First Platypus Bank',"
+                " 'ok', NULL, '2026-11-21T12:00:00.000000+00:00')"
+            )
+        with closing(connect(newest)) as src, closing(connect(old)) as dst:
+            for table in ('accounts', 'transactions', 'categories', 'budgets'):
+                rows = src.execute(f'SELECT * FROM {table}').fetchall()
+                if rows:
+                    marks = ', '.join('?' * len(rows[0]))
+                    dst.executemany(
+                        f'INSERT INTO {table} VALUES ({marks})', [tuple(r) for r in rows]
+                    )
+            rows = src.execute('SELECT * FROM classifications').fetchall()
+            dst.executemany(
+                f'INSERT INTO classifications VALUES ({", ".join("?" * len(rows[0]))})',
+                [tuple(r) for r in rows],
+            )
+        before = self._view_output(old)
+
+        open_and_migrate(old)
+        after = self._view_output(old)
+
+        assert before == after == expected
+
+    def test_existing_items_become_plaid_sources(self, tmp_path):
+        path = tmp_path / 'g.db'
+        with closing(connect(path)) as conn:
+            migrate(conn, load_migrations()[:5])
+            conn.execute(
+                "INSERT INTO items VALUES ('item-1', NULL, NULL, 'ok', NULL,"
+                " '2026-11-21T12:00:00.000000+00:00')"
+            )
+
+        db, _ = open_and_migrate(path)
+
+        with db.unit_of_work() as uow:
+            assert [i.source for i in uow.items.list()] == ['plaid']
+
+    def test_v_transactions_exposes_the_link_and_hides_the_settlement(self, tmp_path):
+        db = open_database(tmp_path / 'g.db')
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item())
+            uow.accounts.upsert(builders.account())
+            uow.transactions.upsert(builders.transaction('charge', spend='25.00'))
+            uow.transactions.upsert(builders.transaction('line', spend='25.00'))
+            uow.links.add(
+                TransactionLink(
+                    TransactionId('line'),
+                    TransactionId('charge'),
+                    LinkMethod.MANUAL,
+                    builders.T0,
+                )
+            )
+            uow.commit()
+
+        with closing(connect(db.path)) as conn:
+            rows = conn.execute(
+                'SELECT transaction_id, linked_settlement_id FROM v_transactions'
+            ).fetchall()
+            links = conn.execute(
+                'SELECT detail_id, settlement_id, method FROM v_transaction_links'
+            ).fetchall()
+
+        assert [tuple(r) for r in rows] == [('line', 'charge')]
+        assert [tuple(r) for r in links] == [('line', 'charge', 'manual')]
 
 
 class TestConnect:

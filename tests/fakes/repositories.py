@@ -33,6 +33,7 @@ from goldman.core.models import (
     SyncCursor,
     Transaction,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.periods import Period, PeriodKind, period_containing, previous_period
@@ -52,6 +53,7 @@ class _State:
     accounts: dict[str, Account] = field(default_factory=dict)
     balances: list[BalanceSnapshot] = field(default_factory=list)
     transactions: dict[str, Transaction] = field(default_factory=dict)
+    links: dict[str, TransactionLink] = field(default_factory=dict)
     categories: dict[int, Category] = field(default_factory=dict)
     budgets: dict[int, Budget] = field(default_factory=dict)
     classifications: dict[int, Classification] = field(default_factory=dict)
@@ -195,10 +197,43 @@ class _Transactions(_Repo):
             and (f.since is None or t.period_date >= f.since)
             and (f.until is None or t.period_date < f.until)
             and (f.account_id is None or t.account_id == f.account_id)
+            and (f.include_superseded or not _is_superseded(self._s, t.transaction_id))
         ]
         found.sort(key=lambda t: t.transaction_id)
         found.sort(key=lambda t: t.period_date, reverse=True)
         return found if f.limit is None else found[: f.limit]
+
+
+def _is_superseded(state: _State, transaction_id: TransactionId) -> bool:
+    """Whether a link points here from a detail that is not removed."""
+    return any(
+        link.settlement_id == transaction_id
+        and state.transactions[link.detail_id].removed_at is None
+        for link in state.links.values()
+    )
+
+
+class _Links(_Repo):
+    def add(self, link: TransactionLink) -> None:
+        for transaction_id in (link.detail_id, link.settlement_id):
+            if transaction_id not in self._s.transactions:
+                raise NotFoundError(f'No transaction {transaction_id}')
+        self._s.links[link.detail_id] = link
+
+    def remove(self, detail_id: TransactionId) -> bool:
+        return self._s.links.pop(detail_id, None) is not None
+
+    def for_detail(self, detail_id: TransactionId) -> TransactionLink | None:
+        return self._s.links.get(detail_id)
+
+    def for_settlement(self, settlement_id: TransactionId) -> list[TransactionLink]:
+        return sorted(
+            (x for x in self._s.links.values() if x.settlement_id == settlement_id),
+            key=lambda x: x.detail_id,
+        )
+
+    def settlements_with_links(self) -> list[TransactionId]:
+        return sorted({x.settlement_id for x in self._s.links.values()})
 
 
 class _Categories(_Repo):
@@ -405,6 +440,7 @@ class InMemoryUnitOfWork:
         self.accounts = _Accounts(self)
         self.balances = _Balances(self)
         self.transactions = _Transactions(self)
+        self.links = _Links(self)
         self.categories = _Categories(self)
         self.budgets = _Budgets(self)
         self.classifications = _Classifications(self)
@@ -444,6 +480,8 @@ class InMemoryAnalytics:
         rows = []
         for t in state.transactions.values():
             if t.removed_at is not None or not period.contains(t.period_date):
+                continue
+            if _is_superseded(state, t.transaction_id):
                 continue
             current = _current_classification(state, t.transaction_id)
             category = (

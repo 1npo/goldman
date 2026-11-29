@@ -5,7 +5,13 @@ import pytest
 
 from goldman.app.tui.service import TransactionQuery
 from goldman.core.errors import BudgetError, InvalidAmountError, RuleError
-from goldman.core.models import ClassificationSource, ItemStatus, MatchKind, RuleField
+from goldman.core.models import (
+    ClassificationSource,
+    ItemSource,
+    ItemStatus,
+    MatchKind,
+    RuleField,
+)
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
 from tests import builders
@@ -254,6 +260,28 @@ class TestCurrentPeriodKinds:
         period = service.current_period(PeriodKind.WEEK)
 
         assert period.start == date(2026, 11, 16)
+
+
+class TestAmazonSource:
+    @pytest.fixture
+    def with_amazon(self):
+        service, db = seeded_service()
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item('amazon', source=ItemSource.AMAZON))
+            uow.accounts.upsert(builders.account('amazon-orders', 'amazon'))
+            uow.commit()
+        return service
+
+    def test_amazon_account_is_not_a_zero_dollar_asset_in_balances(self, with_amazon):
+        view = with_amazon.balances()
+
+        assert 'amazon-orders' not in [r.account.account_id for r in view.rows]
+        assert view.net_worth.net == Money(207000)
+
+    def test_amazon_item_is_not_reported_as_never_synced(self, with_amazon):
+        status = with_amazon.status()
+
+        assert set(status.last_sync) == {'First Platypus Bank', 'Second Bank'}
 
 
 class TestBalances:

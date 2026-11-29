@@ -30,6 +30,17 @@ goldman transactions --limit 1
 # 2026-11-20  Plaid Credit Card  -$500.00  Tectra Inc
 ```
 
+Import your Amazon order history, so each line item gets its own category:
+
+```sh
+goldman import amazon "Your Orders.zip"
+# Read 12 rows (importing orders from 2026-01-01 on)
+# Order lines: 7 added, 0 updated, 0 unchanged
+# Refunds: 1 added, 0 updated, 0 unchanged
+# Skipped 4: 3 before the start date, 1 cancelled order
+# 8 transactions waiting for classification
+```
+
 Sort them into categories with rules and Jev, and review what is left:
 
 ```sh
@@ -103,6 +114,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Installation](docs/user-guide.md#installation)
 - [Linking accounts](docs/user-guide.md#linking-accounts)
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
+- [Importing Amazon orders](docs/user-guide.md#importing-amazon-orders)
 - [Budgets](docs/user-guide.md#budgets)
 - [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
 - [Real-time updates](docs/user-guide.md#real-time-updates)

@@ -289,7 +289,9 @@ def _item_transactions(uow: UnitOfWork, item_id: ItemId) -> list[Transaction]:
     return [
         t
         for account in uow.accounts.list(item_id, include_retired=True)
-        for t in uow.transactions.list(TransactionFilter(account_id=account.account_id))
+        for t in uow.transactions.list(
+            TransactionFilter(account_id=account.account_id, include_superseded=True)
+        )
     ]
 
 

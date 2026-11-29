@@ -1,7 +1,11 @@
 """Builders for domain objects with defaults, so tests state only what matters."""
 
+import csv
+import io
+import zipfile
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 from goldman.core.models import (
@@ -133,3 +137,118 @@ def sync_page(
         next_cursor=next_cursor,
         has_more=has_more,
     )
+
+
+ORDER_HEADER = [
+    'Website',
+    'Order ID',
+    'Order Date',
+    'Purchase Order Number',
+    'Currency',
+    'Unit Price',
+    'Unit Price Tax',
+    'Shipping Charge',
+    'Total Discounts',
+    'Total Owed',
+    'Shipment Item Subtotal',
+    'Shipment Item Subtotal Tax',
+    'ASIN',
+    'Product Condition',
+    'Quantity',
+    'Payment Instrument Type',
+    'Order Status',
+    'Shipment Status',
+    'Ship Date',
+    'Shipping Option',
+    'Shipping Address',
+    'Billing Address',
+    'Carrier Name & Tracking Number',
+    'Product Name',
+    'Gift Message',
+    'Gift Sender Name',
+    'Gift Recipient Contact Details',
+    'Item Serial Number',
+    'Original Quantity',
+    'Total Amount',
+    'Payment Method Type',
+]
+"""The real export's column order, so synthetic files look like it."""
+
+
+def amazon_order_row(**changes: str) -> dict[str, str]:
+    """One synthetic `Order History.csv` row: a shipped $10.00 item paid with a Visa
+    ending 1111. Every name and address is invented."""
+    row = dict.fromkeys(ORDER_HEADER, '')
+    row.update(
+        {
+            'Website': 'Amazon.com',
+            'Order ID': '111-0000001-0000001',
+            'Order Date': '2026-11-10T08:00:00Z',
+            'Currency': 'USD',
+            'Unit Price': '9.26',
+            'Shipping Charge': '0',
+            'Total Discounts': '0',
+            'ASIN': 'B000TEST01',
+            'Order Status': 'Closed',
+            'Shipment Status': 'Shipped',
+            'Ship Date': '2026-11-11T09:00:00Z',
+            'Shipping Address': '1 Example Street, Nowhere',
+            'Product Name': 'Test Widget',
+            'Original Quantity': '1',
+            'Total Amount': '10.00',
+            'Payment Method Type': 'Visa - 1111',
+        }
+    )
+    row.update(changes)
+    return row
+
+
+def amazon_refund_row(**changes: str) -> dict[str, str]:
+    row = {
+        'Order ID': '111-0000001-0000001',
+        'Refund Amount': '10.00',
+        'Refund Date': '2026-11-20T10:00:00Z',
+        'Currency': 'USD',
+    }
+    row.update(changes)
+    return row
+
+
+def _csv_text(header: list[str], rows: list[dict[str, str]]) -> str:
+    out = io.StringIO(newline='')
+    writer = csv.DictWriter(out, fieldnames=header, lineterminator='\n')
+    writer.writeheader()
+    writer.writerows(rows)
+    return '﻿' + out.getvalue()
+
+
+def amazon_export_zip(
+    directory: Path,
+    orders: list[dict[str, str]] | None = None,
+    refunds: list[dict[str, str]] | None = None,
+    *,
+    name: str = 'Your Orders.zip',
+    order_header: list[str] | None = None,
+    include_refunds: bool = True,
+) -> Path:
+    """A small synthetic "Your Orders.zip" in `directory`: the two CSVs goldman reads
+    (with a UTF-8 BOM, as Amazon writes them), plus a stand-in for a delivery photo."""
+    path = directory / name
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr(
+            'Your Amazon Orders/Order History.csv',
+            _csv_text(
+                order_header or ORDER_HEADER,
+                [amazon_order_row()] if orders is None else orders,
+            ),
+        )
+        if include_refunds:
+            archive.writestr(
+                'Your Returns & Refunds/Refund Details.csv',
+                _csv_text(
+                    ['Order ID', 'Refund Amount', 'Refund Date', 'Currency'],
+                    [] if refunds is None else refunds,
+                ),
+            )
+        archive.writestr('Your Amazon Orders/Delivery Photos/photo.jpg', b'\xff\xd8')
+    return path

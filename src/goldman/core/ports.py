@@ -236,3 +236,42 @@ class MessageSource(Protocol):  # implemented by adapters/pubsub.py and tests/fa
         """Hold these messages `seconds` more before the queue redelivers them;
         0 releases them for redelivery now."""
         ...
+
+
+# --- Order-history exports ---------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ExportOrderLine:
+    """One line of an Amazon order, as read from the export. `total` is what the line
+    cost including tax, as a positive amount; `ship_date` is None until it ships."""
+
+    order_id: str
+    asin: str
+    product_name: str
+    order_date: date
+    ship_date: date | None
+    total: Money
+    card_last4: str | None
+    """The last four digits of the card that paid, when the export names one."""
+    raw: Mapping[str, str]
+    """The columns goldman keeps (no addresses), as the export had them."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExportRefund:
+    order_id: str
+    amount: Money
+    """Positive: money back."""
+    refund_date: date
+
+
+@dataclass(frozen=True, slots=True)
+class OrderExport:
+    """What a parser read from an export: the lines and refunds kept, how many rows
+    it read, and how many it skipped for each reason."""
+
+    lines: tuple[ExportOrderLine, ...]
+    refunds: tuple[ExportRefund, ...]
+    rows_read: int
+    skipped: Mapping[str, int] = field(default_factory=dict)

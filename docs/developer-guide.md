@@ -42,8 +42,10 @@ src/goldman/
                  classification (rules, the pipeline, review queue), pfc (Plaid category seeds),
                  reports (ReportData, build_report, due_report),
                  notifications (send_once: the sent-log protocol),
-                 alerts (threshold and large-charge alerts), webhooks (parse, action_for)
+                 alerts (threshold and large-charge alerts), webhooks (parse, action_for),
+                 orders (apply_amazon_export: order-history export to transactions)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python),
+                 amazon_export.py (read_amazon_export: the "Your Orders" zip),
                  jev.py (typesafe-sdk behind Classifier),
                  email.py (render_report, render_alert, render_item_status, SmtpNotifier),
                  pubsub.py (google-cloud-pubsub pull behind MessageSource)
@@ -51,6 +53,7 @@ src/goldman/
                  analytics.py, migrations/NNN_*.sql
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
                  db_cli.py (goldman db), budget_cli.py (goldman budget),
+                 import_cli.py (goldman import amazon),
                  sync_cli.py (goldman sync, goldman transactions), output.py (tables),
                  classify_cli.py (goldman rules, categorize, review, reclassify),
                  report_cli.py (goldman report, goldman email test),
@@ -114,6 +117,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/ports.py`](../src/goldman/core/ports.py) | Protocols for external services and the dataclasses that cross them. So far `PlaidGateway` (Link, Item, and transactions calls) with `ItemInfo`, `AccountInfo` (with `current_balance`, `available_balance`, `credit_limit`, in Plaid's sign, not goldman's), `PlaidTransaction` (already in goldman's sign), and `SyncPage`; and `Classifier` (`classify(txn, categories, account) -> ClassifierResult(category_id, confidence, model)`, raising `ClassificationError(transient=)`); and `Notifier` (`send(Notification)`, raising `NotifierError`) with `Notification(subject, text, html, key, covers=())`; and `MessageSource` (`pull(max_messages, timeout_s)`, `ack(ids)`, `extend(ids, seconds)`, raising `MessageSourceError(transient=)`) with `InboundMessage(ack_id, data, attributes, message_id, delivery_attempt)`. |
 | [`core/webhooks.py`](../src/goldman/core/webhooks.py) | `parse_webhook(attributes, data) -> Webhook` (attributes first, the JSON body as a fallback; `InvalidWebhookError` without a type and code) and `action_for(webhook)`, which maps each webhook to `SyncItem`, `SetItemStatus(status, error_code)`, or `Ignore(reason, warn)`. See [Listen loop](#listen-loop). |
 | [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
+| [`core/orders.py`](../src/goldman/core/orders.py) | See [Amazon import and transaction links](#amazon-import-and-transaction-links). |
 | [`core/classification.py`](../src/goldman/core/classification.py) | See [Classification](#classification). |
 | [`core/reports.py`](../src/goldman/core/reports.py), [`core/notifications.py`](../src/goldman/core/notifications.py) | See [Reports and email](#reports-and-email). |
 | [`core/alerts.py`](../src/goldman/core/alerts.py) | See [Alerts](#alerts). |
@@ -182,13 +186,14 @@ Schema (`migrations/001_initial.sql`; all tables `STRICT`):
 
 | Table | Key columns and rules |
 |---|---|
-| `items` | `item_id` PK, `status` (`ok`, `login_required`, `pending_disconnect`, `removed`). No secrets. |
+| `items` | `item_id` PK, `status` (`ok`, `login_required`, `pending_disconnect`, `removed`), `source` (migration 006: `plaid`, the default, or `amazon`). No secrets. |
 | `accounts` | `account_id` PK, `item_id` FK, `retired_at`. |
 | `transactions` | `transaction_id` PK, `account_id` FK, `lineage_id`, `amount_cents` (positive = in) and `currency`, `period_date` (authorized date, else date; stored so SQL can filter on it), `removed_at` (soft delete). `upsert` keeps `first_seen_at`. |
 | `categories` | `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`, `description` (migration 003; a hint for Jev). |
 | `budgets` | `budget_id` PK, `category_id` FK, `period_kind`, `cap_cents` (NULL ends the budget; otherwise > 0), `currency`, `effective_from`, `thresholds_json`. |
 | `classifications` | `id` PK, `transaction_id` FK, `category_id` FK (NULL = needs review), `suggested_category_id` FK (migration 003: the classifier's guess on a queued row), `source`, `is_current`; a partial unique index allows one current row per transaction. |
 | `rules` | `rule_id` PK, `priority`, `field`, `pattern`, `match_kind`, `min_cents`/`max_cents` and `currency` (bounds on spend), `category_id` FK, `created_from`, `enabled`. |
+| `transaction_links` | (migration 006) `detail_id` PK and FK, `settlement_id` FK (indexed), `method` (`auto`, `manual`), `confidence`, `created_at`; a transaction can't link to itself. |
 | `sync_cursors` | `item_id` PK and FK, `cursor`, `last_synced_at`. |
 | `balance_snapshots` | (migration 005) `snapshot_id` PK, `account_id` FK, `taken_at`, `current_cents`, `available_cents`, `limit_cents` (each nullable, as Plaid reports them: on credit and loan accounts `current` is what is owed, positive), `currency`. Insert-only; one row per live account per sync. Index on (`account_id`, `taken_at`). |
 | `sent_log` | UNIQUE(`kind`, `period_start`, `category_id`, `threshold`, `subject_id`), all `TEXT NOT NULL` with `''` for "not applicable", because SQLite treats NULLs in a unique key as distinct. `status` `claimed`/`sent`. |
@@ -197,9 +202,9 @@ Values: money is `INTEGER` cents; calendar days are `YYYY-MM-DD` text; timestamp
 
 A budget version applies to a whole period when its `effective_from <= period.start`; the latest such version (higher `budget_id` breaks ties) is in effect, whatever its `period_kind`. `BudgetRepository.in_effect` returns it, and callers decide what a version of another kind means; `budget_status` shows only versions whose kind matches the period.
 
-Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](user-guide.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). SQLite views can't take parameters, so `SqliteAnalytics` runs parameterized queries over `v_transactions` for arbitrary periods instead of a `v_spend_by_category_period` view.
+Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](user-guide.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). Migration 006 redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column, and adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column. SQLite views can't take parameters, so `SqliteAnalytics` runs parameterized queries over `v_transactions` for arbitrary periods instead of a `v_spend_by_category_period` view.
 
-Analytics rules (shared by every backend): removed transactions are left out, a transaction's category is its current classification's, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id = None` / `unclassified`. Aggregates assume one currency (USD).
+Analytics rules (shared by every backend): removed and superseded transactions are left out, a transaction's category is its current classification's, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id = None` / `unclassified`. Aggregates assume one currency (USD).
 
 Migrations: `migrate(conn)` compares `PRAGMA user_version` with the numbered files and applies each newer one in its own `BEGIN IMMEDIATE` transaction, re-reading the version under the lock, so concurrent processes can't apply one twice. A database newer than the code raises `RepositoryError`. `open_database` migrates on every open.
 
@@ -234,6 +239,29 @@ GOLDMAN_RECORD_FIXTURES=1 PLAID_CLIENT_ID=... PLAID_SECRET=... uv run pytest -m 
 ```
 
 Without `GOLDMAN_RECORD_FIXTURES=1` the same test only checks the sync and `/transactions/refresh` against the sandbox.
+
+### Amazon import and transaction links
+
+Amazon is an Item (`amazon`, `source = 'amazon'`) with one account (`amazon-orders`, type `other`, subtype `amazon`); each order line is a `Transaction` in it. Plaid-only paths never see it: sync reads the token store, and the TUI Balances, net worth, status, and `goldman doctor` skip Items whose source isn't Plaid.
+
+`goldman import amazon ZIP` runs `adapters/amazon_export.read_amazon_export` (opens the zip with `zipfile`, never extracts, decodes `utf-8-sig`, returns `OrderExport` with the kept lines and refunds, rows read, and skip counts by reason), then `core/orders.apply_amazon_export` in one unit of work, then classifies the added and changed ids.
+
+| Rule | Value |
+|---|---|
+| Line id | `amazon:<order id>:<asin>:<n>`; `n` numbers repeats of one ASIN in an order, in file order |
+| Refund id | `amazon:refund:<order id>:<date>:<n>` |
+| Amount | `-Total Amount` (per line, tax included); refunds are positive |
+| Date | ship date; the order date and `pending` until it ships |
+| `merchant_name` / `name` | `Amazon` / the product name (a refund: `Refund: <product>`) |
+| `raw_json` | the kept columns (no addresses) plus `card_last4`, which reconciliation will match on |
+| Re-import | an identical row is untouched (`updated_at` stays), a changed one is updated, nothing is removed |
+| Default `--since` | the oldest transaction on any non-Amazon account (`core.orders.default_since`) |
+
+A merchant rule never matches an Amazon account's transactions (`classification._texts` returns the name), so lines reach Jev instead of one rule swallowing them all.
+
+**Links.** `transaction_links` says a settlement (a bank or card charge) is explained by detail transactions (order lines). A settlement with a link whose detail is not removed is superseded: `v_transactions` and `TransactionRepository.list` leave it out unless `TransactionFilter(include_superseded=True)`. A link to a removed detail is ignored, and removing the link restores the settlement. `TransactionLinkRepository` (`uow.links`) has `add` (replaces the detail's link), `remove`, `for_detail`, `for_settlement`, and `settlements_with_links`. Nothing creates links yet; the plumbing is tested with hand-made ones (`tests/integration/conformance/test_links.py`).
+
+Test exports are synthetic: `builders.amazon_export_zip(tmp_path, orders, refunds)` writes a small zip with the real column order. Never put a real export in the repo.
 
 ### Classification
 
@@ -607,6 +635,8 @@ The buildpack installs the relay's dependencies from `relay/uv.lock` with uv (no
 - A `SentLogKey` with `subject_id=''` is the same key as `None`, and an `int` threshold equals the `float` one; `SentLogKey` normalizes both, so the memory and SQLite backends agree.
 - After a version bump, `uv run goldman --version` can still print the old version, because the editable install's metadata is stale. Refresh it with `uv sync --reinstall-package goldman`.
 - Plaid sandbox can report `HISTORICAL_UPDATE_COMPLETE` for a new Item before any transactions exist, and raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` while history is still loading. The sandbox recorder waits for data and restarts; `sync_item` restarts too.
+- Amazon's export has quirks the parser handles and the tests reproduce: one row per order *line*; `Total Amount` is per line and includes tax; two timestamps joined by ` and ` in `Ship Date` (the first wins); `Not Available` for unshipped; amounts like `'-0.65'` with literal quotes; a blank `Payment Method Type`; non-USD rows (kept in their own currency); cancelled orders (skipped); and a UTF-8 BOM, which `utf-8-sig` strips.
+- `Digital Content Orders.csv` in the export is not imported. Its `Transaction Amount` is positive on some rows, so it may be real spend; see the plan's phase 1 record.
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 
 ## LLM prompts

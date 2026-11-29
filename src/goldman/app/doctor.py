@@ -13,7 +13,7 @@ from pathlib import Path
 
 from goldman.app.config import SECRETS, Config, secret_is_set
 from goldman.core.errors import GoldmanError
-from goldman.core.models import Item, ItemStatus
+from goldman.core.models import Item, ItemSource, ItemStatus
 
 REQUIRED_SECRETS = ('plaid-client-id', 'plaid-secret')
 SECRET_USES = {
@@ -110,7 +110,11 @@ def check_database(path: Path, latest_version: int) -> Check:
 
 
 def check_items(items: list[Item]) -> Check:
-    live = [i for i in items if i.status != ItemStatus.REMOVED]
+    live = [
+        i
+        for i in items
+        if i.status != ItemStatus.REMOVED and i.source is ItemSource.PLAID
+    ]
     if not live:
         return Check('items', Status.WARN, 'no linked Items in the database')
     bad = [i for i in live if i.status != ItemStatus.OK]

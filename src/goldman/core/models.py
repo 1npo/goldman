@@ -35,9 +35,22 @@ class ItemStatus(StrEnum):
     REMOVED = 'removed'
 
 
+class ItemSource(StrEnum):
+    """Where an Item's data comes from."""
+
+    PLAID = 'plaid'
+    AMAZON = 'amazon'
+    """An Amazon order-history export, imported by `goldman import amazon`."""
+
+
+AMAZON_ITEM_ID = ItemId('amazon')
+AMAZON_ACCOUNT_ID = AccountId('amazon-orders')
+
+
 @dataclass(frozen=True, slots=True)
 class Item:
-    """Non-secret state of one Plaid Item. The access token stays in the token store."""
+    """Non-secret state of one Item. A Plaid Item's access token stays in the token
+    store; an Item whose `source` is not Plaid has none."""
 
     item_id: ItemId
     institution_id: str | None
@@ -45,6 +58,7 @@ class Item:
     status: ItemStatus
     error_code: str | None
     updated_at: datetime
+    source: ItemSource = ItemSource.PLAID
 
     def __post_init__(self) -> None:
         _require_aware(self, updated_at=self.updated_at)
@@ -107,6 +121,30 @@ class Transaction:
     def spend(self) -> Money:
         """The outflow as a positive amount (a refund is negative spend)."""
         return -self.amount
+
+
+class LinkMethod(StrEnum):
+    AUTO = 'auto'
+    MANUAL = 'manual'
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionLink:
+    """`detail_id` (an Amazon order line, say) is explained by `settlement_id` (the
+    card or bank charge that paid for it). A detail has at most one settlement; a
+    settlement may have many details. A settlement with a live detail is superseded:
+    it is left out of listings and totals unless asked for."""
+
+    detail_id: TransactionId
+    settlement_id: TransactionId
+    method: LinkMethod
+    created_at: datetime
+    confidence: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.detail_id == self.settlement_id:
+            raise ValueError('A transaction cannot be linked to itself')
+        _require_aware(self, created_at=self.created_at)
 
 
 LIABILITY_TYPES = frozenset({'credit', 'loan'})

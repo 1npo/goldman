@@ -22,6 +22,10 @@
   - [When an Item needs attention](#when-an-item-needs-attention)
   - [Relinked accounts](#relinked-accounts)
   - [Sandbox and production data](#sandbox-and-production-data)
+- [Importing Amazon orders](#importing-amazon-orders)
+  - [Request the export](#request-the-export)
+  - [Import it](#import-it)
+  - [What an imported order looks like](#what-an-imported-order-looks-like)
 - [Budgets](#budgets)
   - [Concepts](#concepts)
   - [Set up categories](#set-up-categories)
@@ -88,6 +92,7 @@
   - [`goldman sync`](#goldman-sync)
   - [`goldman transactions`](#goldman-transactions)
   - [`goldman recurring`](#goldman-recurring)
+  - [`goldman import amazon`](#goldman-import-amazon)
   - [`goldman rules`](#goldman-rules)
   - [`goldman categorize`](#goldman-categorize)
   - [`goldman review`](#goldman-review)
@@ -128,7 +133,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), list the subscriptions Plaid finds (`goldman recurring`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). With a small Google Cloud setup, `goldman listen` syncs each Item as soon as Plaid announces new transactions (`goldman items`, see [Real-time updates](#real-time-updates)).
+This release can link accounts (`goldman link`), download their transactions (`goldman sync`, `goldman transactions`), list the subscriptions Plaid finds (`goldman recurring`), manage categories and budgets (`goldman budget`), show its configuration (`goldman config show`), and manage the SQLite database that holds your data (`goldman db`). It imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`); reports can be previewed and emailed (`goldman report`, `goldman email test`); and it emails budget and large-charge alerts (`goldman alerts`). With a small Google Cloud setup, `goldman listen` syncs each Item as soon as Plaid announces new transactions (`goldman items`, see [Real-time updates](#real-time-updates)).
 
 ## Installation
 
@@ -386,6 +391,44 @@ Sandbox and production data never share a database. goldman keeps two files side
 | `sandbox` | `~/.local/share/goldman/goldman-sandbox.db` |
 
 The first goldman command that uses a database creates both, so you can switch environments at any time. Categories, budgets, and transactions are separate in each. See [The database](#the-database).
+
+## Importing Amazon orders
+
+Your bank only shows "AMZN Mktp US" for an Amazon charge. Amazon's own order history says what you bought. goldman imports that history, one transaction per order line, so each line gets its own category and a single card charge can spread across several budget categories.
+
+### Request the export
+
+1. Sign in at amazon.com and find Amazon's page for requesting a copy of your data. Its name and location change from time to time; searching Amazon's help for "request my data" finds it.
+2. Ask for "Your Orders" and submit. Amazon emails a link when the export is ready.
+3. Download the zip (named `Your Orders.zip` in the export goldman was written against). It is large because it holds delivery photos; goldman reads the two spreadsheets it needs from inside the zip and never unpacks it.
+
+Do not unzip it first; goldman wants the zip.
+
+### Import it
+
+```sh
+goldman import amazon "Your Orders.zip"
+# Read 12 rows (importing orders from 2026-01-01 on)
+# Order lines: 7 added, 0 updated, 0 unchanged
+# Refunds: 1 added, 0 updated, 0 unchanged
+# Skipped 4: 3 before the start date, 1 cancelled order
+# 8 transactions waiting for classification
+```
+
+Importing is safe to repeat on every new export. Lines already imported and unchanged are left alone, and an order that has shipped since the last import is updated. Nothing is ever removed, so a smaller export doesn't undo earlier ones.
+
+By default goldman imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](#goldman-import-amazon).
+
+New lines are categorized like any other transaction: rules first, then Jev, then `goldman review`. A rule on the merchant `Amazon` does not match imported order lines (every line has that merchant), so write rules on the product name instead.
+
+### What an imported order looks like
+
+- Each line is a transaction in an account named `Amazon orders` (it shows in `goldman accounts` and has no balance, so it never appears in Balances or net worth).
+- The amount is the line's total including tax. The date is the ship date; until the order ships the line is pending and dated by the order date.
+- A refund is a deposit named `Refund: <product>`.
+- Non-dollar orders keep their own currency and are not converted.
+
+This release imports the lines but does not yet match them to the card charges that paid for them, so a purchase that appears both as an order line and as a card charge counts twice in budgets and reports until that matching ships. Don't rely on Amazon-heavy budget totals yet.
 
 ## Budgets
 
@@ -1046,7 +1089,8 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 
 | View | One row per | Columns |
 |---|---|---|
-| `v_transactions` | Transaction, not removed | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at` |
+| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. No links exist yet in this release. |
+| `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
 | `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
 | `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
@@ -1315,6 +1359,22 @@ acct-2      First Platypus Bank  Plaid Saving    1111  savings   8RqXyz
 ```
 
 With none stored it prints `No accounts. Run goldman sync.`
+
+### `goldman import amazon`
+
+```sh
+goldman import amazon ZIP [--since YYYY-MM-DD | --all] [--dry-run]
+```
+
+Imports an Amazon "Your Orders" export. See [Importing Amazon orders](#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category.
+
+| Option | Description |
+|---|---|
+| `--since YYYY-MM-DD` | Skip orders before this day. Default: the oldest transaction from any other account. |
+| `--all` | Import every order. Not allowed with `--since`. |
+| `--dry-run` | Report what would change; write nothing. |
+
+Errors (a file that isn't a zip, a zip without `Order History.csv` or `Refund Details.csv`, or a spreadsheet missing a column) say what is missing and exit 1.
 
 ### `goldman link import`
 
