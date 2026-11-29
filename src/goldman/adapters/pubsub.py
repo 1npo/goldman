@@ -189,9 +189,12 @@ CONSUME = 'pubsub.subscriptions.consume'
 
 def check_subscription(client: Any, path: str) -> None:
     """Raise `MessageSourceError` unless the subscription exists and the credentials
-    may pull from it. Reads only; nothing is pulled or acknowledged."""
+    may pull from it. Reads only; nothing is pulled or acknowledged.
+
+    Uses `test_iam_permissions` alone: it needs no permission of its own and raises
+    `NotFound` for a missing subscription. `get_subscription` would need
+    `pubsub.subscriptions.get`, which `goldman-home` (subscriber only) lacks."""
     try:
-        client.get_subscription(request={'subscription': path}, timeout=15)
         granted = client.test_iam_permissions(
             request={'resource': path, 'permissions': [CONSUME]}, timeout=15
         )
