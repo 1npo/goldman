@@ -175,7 +175,9 @@ def build_report(period: Period, database: Database) -> ReportData:
         )
         counting = {c.category_id for c in uow.categories.list() if c.counts_toward_spend}
         income = {
-            c.category_id for c in uow.categories.list() if c.name.casefold() == INCOME_CATEGORY
+            c.category_id
+            for c in uow.categories.list()
+            if c.name.casefold() == INCOME_CATEGORY
         }
         accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
         transactions = uow.transactions.list(
