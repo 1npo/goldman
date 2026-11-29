@@ -325,7 +325,7 @@ def classify_transactions(
         sorted(src.value for src in redo),
     )
     names = {c.category_id: c.name for c in categories}
-    decided: list[tuple[Transaction, Classification]] = []
+    decided: list[Classification] = []
     for txn, account in todo:
         c = classify(
             txn, account, rules, classifier, categories, min_confidence, clock.now()
@@ -333,16 +333,16 @@ def classify_transactions(
         if c is None:
             log.info('%s (no rule matched, no classifier)', _describe_txn(txn))
         else:
-            decided.append((txn, c))
+            log.info('%s -> %s', _describe_txn(txn), _describe_outcome(c, names))
+            decided.append(c)
     counts = {'rule': 0, 'jev': 0, 'queued': 0}
     with db.unit_of_work() as uow:
-        for txn, c in decided:
+        for c in decided:
             current = uow.classifications.current(c.transaction_id)
             if current is not None and current.source is ClassificationSource.MANUAL:
                 log.debug('%s: manual classification made meanwhile', c.transaction_id)
                 continue
             uow.classifications.add(c)
-            log.info('%s -> %s', _describe_txn(txn), _describe_outcome(c, names))
             if c.category_id is None:
                 counts['queued'] += 1
             else:
