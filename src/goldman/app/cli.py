@@ -20,6 +20,7 @@ from goldman.app.items_cli import items_app
 from goldman.app.link.cli import link_app
 from goldman.app.listen_cli import listen
 from goldman.app.logging import configure_logging
+from goldman.app.reconcile_cli import reconcile_app
 from goldman.app.recurring_cli import recurring
 from goldman.app.report_cli import email_app, report
 from goldman.app.sync_cli import sync, transactions
@@ -41,6 +42,7 @@ app.add_typer(email_app, name='email')
 app.add_typer(alerts_app, name='alerts')
 app.add_typer(items_app, name='items')
 app.add_typer(import_app, name='import')
+app.add_typer(reconcile_app, name='reconcile')
 app.command('report')(report)
 app.command('categorize')(categorize)
 app.command('review')(review)

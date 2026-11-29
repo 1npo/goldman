@@ -34,6 +34,7 @@ from goldman.core.models import (
 )
 from goldman.core.pfc import DEFAULT_PFC_SEEDS, PfcSeed
 from goldman.core.ports import Classifier
+from goldman.core.reconcile import is_superseded
 from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
 
 __all__ = [
@@ -315,6 +316,8 @@ def classify_transactions(
             txn = uow.transactions.get(tid)
             if txn is None or txn.removed_at is not None:
                 continue
+            if is_superseded(uow, tid):
+                continue  # its details carry the spend; no need to ask the classifier
             if not _eligible(uow.classifications.current(tid), redo):
                 continue
             if txn.account_id not in accounts:

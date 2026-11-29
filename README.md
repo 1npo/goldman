@@ -30,7 +30,7 @@ goldman transactions --limit 1
 # 2026-11-20  Plaid Credit Card  -$500.00  Tectra Inc
 ```
 
-Import your Amazon order history, so each line item gets its own category:
+Import your Amazon order history, so each line item gets its own category. goldman also links each order to the card charge that paid for it, so the purchase counts once:
 
 ```sh
 goldman import amazon "Your Orders.zip"
@@ -39,6 +39,7 @@ goldman import amazon "Your Orders.zip"
 # Refunds: 1 added, 0 updated, 0 unchanged
 # Skipped 4: 3 before the start date, 1 cancelled order
 # 8 transactions waiting for classification
+# Reconciled: 5 purchases linked ($84.17), 0 ambiguous, 1 order shipment without a charge, 0 Amazon-looking charges without an order
 ```
 
 Sort them into categories with rules and Jev, and review what is left:
@@ -115,6 +116,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Linking accounts](docs/user-guide.md#linking-accounts)
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
 - [Importing Amazon orders](docs/user-guide.md#importing-amazon-orders)
+- [How Amazon purchases are reconciled](docs/user-guide.md#how-amazon-purchases-are-reconciled)
 - [Budgets](docs/user-guide.md#budgets)
 - [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
 - [Real-time updates](docs/user-guide.md#real-time-updates)
