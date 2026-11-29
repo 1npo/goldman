@@ -19,7 +19,9 @@ from goldman.core.models import (
     ClassificationSource,
     Item,
     ItemId,
+    ItemSource,
     ItemStatus,
+    LinkMethod,
     MatchKind,
     Rule,
     RuleField,
@@ -30,6 +32,7 @@ from goldman.core.models import (
     SyncCursor,
     Transaction,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
@@ -80,6 +83,7 @@ def item_row(item: Item) -> dict[str, Any]:
         'status': item.status.value,
         'error_code': item.error_code,
         'updated_at': ts(item.updated_at),
+        'source': item.source.value,
     }
 
 
@@ -91,6 +95,27 @@ def to_item(row: Row) -> Item:
         status=ItemStatus(row['status']),
         error_code=row['error_code'],
         updated_at=to_ts(row['updated_at']),
+        source=ItemSource(row['source']),
+    )
+
+
+def link_row(link: TransactionLink) -> dict[str, Any]:
+    return {
+        'detail_id': link.detail_id,
+        'settlement_id': link.settlement_id,
+        'method': link.method.value,
+        'confidence': link.confidence,
+        'created_at': ts(link.created_at),
+    }
+
+
+def to_link(row: Row) -> TransactionLink:
+    return TransactionLink(
+        detail_id=TransactionId(row['detail_id']),
+        settlement_id=TransactionId(row['settlement_id']),
+        method=LinkMethod(row['method']),
+        confidence=row['confidence'],
+        created_at=to_ts(row['created_at']),
     )
 
 

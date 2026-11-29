@@ -26,6 +26,7 @@ from goldman.core.models import (
     SyncCursor,
     Transaction,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.periods import Period
 from goldman.core.repositories import TransactionFilter
@@ -234,10 +235,16 @@ class _Transactions(_Repo):
             ' AND (:since IS NULL OR period_date >= :since)'
             ' AND (:until IS NULL OR period_date < :until)'
             ' AND (:account IS NULL OR account_id = :account)'
+            ' AND (:superseded OR NOT EXISTS ('
+            '  SELECT 1 FROM transaction_links AS l'
+            '  JOIN transactions AS d ON d.transaction_id = l.detail_id'
+            '  WHERE l.settlement_id = transactions.transaction_id'
+            '  AND d.removed_at IS NULL))'
             ' ORDER BY period_date DESC, transaction_id'
             ' LIMIT :limit',
             {
                 'removed': int(f.include_removed),
+                'superseded': int(f.include_superseded),
                 'since': m.day(f.since),
                 'until': m.day(f.until),
                 'account': f.account_id,
@@ -245,6 +252,47 @@ class _Transactions(_Repo):
             },
         )
         return [m.to_transaction(r) for r in rows]
+
+
+class _Links(_Repo):
+    def add(self, link: TransactionLink) -> None:
+        row = m.link_row(link)
+        self._run(
+            'Saving a transaction link',
+            _insert('transaction_links', row, upsert_key='detail_id'),
+            row,
+        )
+
+    def remove(self, detail_id: TransactionId) -> bool:
+        cur = self._run(
+            'Removing a transaction link',
+            'DELETE FROM transaction_links WHERE detail_id = ?',
+            (detail_id,),
+        )
+        return cur.rowcount == 1
+
+    def for_detail(self, detail_id: TransactionId) -> TransactionLink | None:
+        row = self._run(
+            'Reading a transaction link',
+            'SELECT * FROM transaction_links WHERE detail_id = ?',
+            (detail_id,),
+        ).fetchone()
+        return None if row is None else m.to_link(row)
+
+    def for_settlement(self, settlement_id: TransactionId) -> list[TransactionLink]:
+        rows = self._run(
+            'Reading transaction links',
+            'SELECT * FROM transaction_links WHERE settlement_id = ? ORDER BY detail_id',
+            (settlement_id,),
+        )
+        return [m.to_link(r) for r in rows]
+
+    def settlements_with_links(self) -> list[TransactionId]:
+        rows = self._run(
+            'Reading transaction links',
+            'SELECT DISTINCT settlement_id FROM transaction_links ORDER BY settlement_id',
+        )
+        return [TransactionId(r['settlement_id']) for r in rows]
 
 
 class _Categories(_Repo):
@@ -486,6 +534,7 @@ class SqliteUnitOfWork:
         self.accounts = _Accounts(self)
         self.balances = _Balances(self)
         self.transactions = _Transactions(self)
+        self.links = _Links(self)
         self.categories = _Categories(self)
         self.budgets = _Budgets(self)
         self.classifications = _Classifications(self)

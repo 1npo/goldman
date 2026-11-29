@@ -22,6 +22,7 @@ from goldman.core.models import (
     CategorySpend,
     ClassificationSource,
     Item,
+    ItemSource,
     ItemStatus,
     MatchKind,
     MonthSpend,
@@ -260,7 +261,9 @@ class TuiService:
         """Every live account with its newest balance, today's net worth, and net
         worth over time from the stored snapshots."""
         with self._db.unit_of_work() as uow:
-            items = {i.item_id: i for i in uow.items.list()}
+            items = {
+                i.item_id: i for i in uow.items.list() if i.source is ItemSource.PLAID
+            }
             accounts = [
                 a
                 for a in uow.accounts.list()
@@ -284,7 +287,11 @@ class TuiService:
 
     def status(self) -> StatusInfo:
         with self._db.unit_of_work() as uow:
-            items = [i for i in uow.items.list() if i.status != ItemStatus.REMOVED]
+            items = [
+                i
+                for i in uow.items.list()
+                if i.status != ItemStatus.REMOVED and i.source is ItemSource.PLAID
+            ]
             last = {}
             for item in items:
                 cursor = uow.sync_cursors.get(item.item_id)

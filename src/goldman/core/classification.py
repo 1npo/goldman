@@ -19,6 +19,7 @@ from functools import lru_cache
 from goldman.core.clock import Clock
 from goldman.core.errors import ClassificationError, NotFoundError, RuleError
 from goldman.core.models import (
+    AMAZON_ACCOUNT_ID,
     Account,
     AccountId,
     Category,
@@ -89,6 +90,10 @@ def validate_rule(rule: Rule) -> None:
 def _texts(rule: Rule, txn: Transaction, account_name: str) -> list[str]:
     match rule.field:
         case RuleField.MERCHANT:
+            if txn.account_id == AMAZON_ACCOUNT_ID:
+                # Every order line has the merchant "Amazon"; the product name is what
+                # tells them apart, so a merchant rule must not swallow them all.
+                return [txn.name]
             return [txn.merchant_name or txn.name]
         case RuleField.NAME:
             return [txn.name]

@@ -37,6 +37,7 @@ from goldman.core.models import (
     SyncCursor,
     Transaction,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.periods import Period
 
@@ -88,6 +89,8 @@ class TransactionFilter:
     until: date | None = None
     account_id: AccountId | None = None
     include_removed: bool = False
+    include_superseded: bool = False
+    """Also list settlements that have a live detail (see `TransactionLink`)."""
     limit: int | None = None
 
 
@@ -135,7 +138,32 @@ class TransactionRepository(Protocol):
 
     def list(self, filter: TransactionFilter | None = None) -> list[Transaction]:
         """Matching transactions, newest `period_date` first (ties by
-        `transaction_id`), without removed ones unless `include_removed`."""
+        `transaction_id`), without removed ones unless `include_removed`, and without
+        superseded ones unless `include_superseded`."""
+        ...
+
+
+class TransactionLinkRepository(Protocol):
+    """Links from detail transactions to the settlement that paid for them."""
+
+    def add(self, link: TransactionLink) -> None:
+        """Store `link`, replacing the detail's existing link if it has one.
+        `NotFoundError` if either transaction doesn't exist."""
+        ...
+
+    def remove(self, detail_id: TransactionId) -> bool:
+        """Delete the detail's link. False if it had none."""
+        ...
+
+    def for_detail(self, detail_id: TransactionId) -> TransactionLink | None: ...
+
+    def for_settlement(self, settlement_id: TransactionId) -> list[TransactionLink]:
+        """Links to the settlement, ordered by `detail_id`. Links whose detail was
+        removed are included; they simply don't supersede anything."""
+        ...
+
+    def settlements_with_links(self) -> list[TransactionId]:
+        """Settlements that have at least one link, ordered by id."""
         ...
 
 
@@ -267,6 +295,7 @@ class UnitOfWork(Protocol):
     accounts: AccountRepository
     balances: BalanceRepository
     transactions: TransactionRepository
+    links: TransactionLinkRepository
     categories: CategoryRepository
     budgets: BudgetRepository
     classifications: ClassificationRepository
