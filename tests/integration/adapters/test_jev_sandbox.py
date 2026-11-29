@@ -22,13 +22,13 @@ class TestJevClassifierSandbox:
             pytest.skip('TYPESAFE_API_KEY is not set')
         categories = [
             Category(
-                'Groceries', description='Supermarkets and food stores', category_id=1
+                'groceries', description='Supermarkets and food stores', category_id=1
             ),
             Category(
-                'Dining', description='Restaurants, bars, and coffee shops', category_id=2
+                'dining', description='Restaurants, bars, and coffee shops', category_id=2
             ),
             Category(
-                'Transport', description='Fuel, transit, and rideshare', category_id=3
+                'transport', description='Fuel, transit, and rideshare', category_id=3
             ),
         ]
         classifier = JevClassifier(resolve_secret('typesafe-api-key', os.environ))

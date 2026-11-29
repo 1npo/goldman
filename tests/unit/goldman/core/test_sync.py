@@ -363,7 +363,7 @@ class TestSyncItemPendingToPosted:
     def test_posted_inherits_the_pending_category(self, db, gateway, clock):
         seed(db, gateway, clock, plaid_txn('txn-p', pending=True))
         with db.unit_of_work() as uow:
-            groceries = uow.categories.add(Category('Groceries'))
+            groceries = uow.categories.add(Category('groceries'))
             uow.classifications.add(
                 Classification(
                     TransactionId('txn-p'),

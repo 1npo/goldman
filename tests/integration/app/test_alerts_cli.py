@@ -53,8 +53,8 @@ def env(tmp_path) -> dict[str, str | None]:
 
 @pytest.fixture
 def db(env):
-    """The sandbox database: Groceries with a $100 monthly budget and $85 spent in
-    two charges, Dining with no budget, and an unclassified $10 charge."""
+    """The sandbox database: groceries with a $100 monthly budget and $85 spent in
+    two charges, dining with no budget, and an unclassified $10 charge."""
     path = Path(env['GOLDMAN_DATABASE'])
     sandbox = path.with_name(f'{path.stem}-sandbox{path.suffix}')
     container.migrate_database(sandbox)
@@ -62,8 +62,8 @@ def db(env):
     with database.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        groceries = uow.categories.add(Category('Groceries'))
-        uow.categories.add(Category('Dining'))
+        groceries = uow.categories.add(Category('groceries'))
+        uow.categories.add(Category('dining'))
         uow.budgets.add_version(
             Budget(
                 groceries.category_id, PeriodKind.MONTH, Money(10000), date(2026, 1, 1)
@@ -100,9 +100,9 @@ class TestAlertsCheck:
     def test_sends_the_due_alert(self, env, db, notifier):
         output = ok(env, 'alerts', 'check')
 
-        assert output == 'Sent 1 alert:\n  Groceries at 85% of $100 (2026-11)\n'
+        assert output == 'Sent 1 alert:\n  groceries at 85% of $100 (2026-11)\n'
         assert [n.subject for n in notifier.sent] == [
-            'Groceries at 85% of $100 (2026-11)'
+            'groceries at 85% of $100 (2026-11)'
         ]
 
     def test_second_run_sends_nothing(self, env, db, notifier):
@@ -116,7 +116,7 @@ class TestAlertsCheck:
     def test_dry_run_lists_and_sends_nothing(self, env, db, notifier):
         output = ok(env, 'alerts', 'check', '--dry-run')
 
-        assert output == 'Would send 1 alert:\n  Groceries at 85% of $100 (2026-11)\n'
+        assert output == 'Would send 1 alert:\n  groceries at 85% of $100 (2026-11)\n'
         assert notifier.sent == []
         assert ok(env, 'alerts', 'check').startswith('Sent 1 alert')
 
@@ -158,8 +158,8 @@ class TestAlertsList:
             'TRANSACTION',
         ]
         assert [line.split()[3:7] for line in lines[1:3]] == [
-            ['budget_threshold', 'Groceries', '80%', '2026-11-01'],
-            ['budget_threshold', 'Groceries', '50%', '2026-11-01'],
+            ['budget_threshold', 'groceries', '80%', '2026-11-01'],
+            ['budget_threshold', 'groceries', '50%', '2026-11-01'],
         ]
         assert lines[3].split()[3:] == ['single_charge', 'Trader', "Joe's", '$300.00']
 
@@ -191,22 +191,22 @@ class TestCategorizeAlerts:
             uow.transactions.upsert(builders.transaction('u2', spend='20.00'))
             uow.commit()
 
-        output = ok(env, 'categorize', 'u2', 'Groceries')
+        output = ok(env, 'categorize', 'u2', 'groceries')
 
         assert output == (
-            'u2 -> Groceries\nSent 1 alert:\n  Groceries at 105% of $100 (2026-11)\n'
+            'u2 -> groceries\nSent 1 alert:\n  groceries at 105% of $100 (2026-11)\n'
         )
 
     def test_recategorizing_below_a_new_threshold_sends_nothing(self, env, db, notifier):
         ok(env, 'alerts', 'check')
 
-        output = ok(env, 'categorize', 'u1', 'Groceries')
+        output = ok(env, 'categorize', 'u1', 'groceries')
 
-        assert output == 'u1 -> Groceries\n'
+        assert output == 'u1 -> groceries\n'
         assert len(notifier.sent) == 1
 
     def test_recategorizing_without_email_still_succeeds(self, env, db):
-        result = run(env, 'categorize', 'u1', 'Groceries')
+        result = run(env, 'categorize', 'u1', 'groceries')
 
         assert result.exit_code == 0
         assert 'not sent' in result.stderr

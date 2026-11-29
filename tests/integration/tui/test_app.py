@@ -25,7 +25,7 @@ class TestBudgetsTab:
 
             table = app.query_one('#budgets-table', DataTable)
             assert app.query_one('#tabs', TabbedContent).active == 'budgets'
-            assert column(table, 0) == ['Dining', 'Groceries']
+            assert column(table, 0) == ['dining', 'groceries']
             assert column(table, 4) == ['108%', '30%']
 
     async def test_previous_period_key_shows_the_prior_month(self):
@@ -61,7 +61,7 @@ class TestBudgetEditing:
         app = GoldmanApp(service)
 
         async with app.run_test(size=SIZE) as pilot:
-            await pilot.press('e')  # first row: Dining, $100.00
+            await pilot.press('e')  # first row: dining, $100.00
             await pilot.pause()
             assert isinstance(app.screen, PromptScreen)
             assert app.screen.query_one(Input).value == '100.00'
@@ -80,14 +80,14 @@ class TestBudgetEditing:
             await pilot.press('a')
             await pilot.pause()
             assert isinstance(app.screen, PickScreen)
-            await pilot.press('enter')  # only Travel lacks a budget
+            await pilot.press('enter')  # only travel lacks a budget
             await pilot.pause()
             app.screen.query_one(Input).value = '300'
             await pilot.press('enter')
             await pilot.pause()
 
             table = app.query_one('#budgets-table', DataTable)
-            assert column(table, 0) == ['Dining', 'Groceries', 'Travel']
+            assert column(table, 0) == ['dining', 'groceries', 'travel']
             assert column(table, 1)[2] == '$300.00'
 
     async def test_invalid_cap_changes_nothing(self):
@@ -224,7 +224,7 @@ class TestTransactionsTab:
             await pilot.pause()
             assert isinstance(app.screen, PickScreen)
             options = app.screen.query_one(OptionList)
-            options.highlighted = 1  # Dining, after "All categories"
+            options.highlighted = 1  # dining, after "All categories"
             await pilot.press('enter')
             await pilot.pause()
 
@@ -277,7 +277,7 @@ class TestRecategorize:
         await pilot.press('enter')  # first row: Corner Deli
         await pilot.pause()
         assert isinstance(app.screen, PickScreen)
-        app.screen.query_one(OptionList).highlighted = 2  # Dining, Groceries, Travel
+        app.screen.query_one(OptionList).highlighted = 2  # dining, groceries, travel
         await pilot.press('enter')
         await pilot.pause()
 
@@ -355,7 +355,7 @@ class TestRecategorize:
             await pilot.pause()
 
             table = app.query_one('#txn-table', DataTable)
-            assert column(table, 4)[0] == 'Travel'
+            assert column(table, 4)[0] == 'travel'
             assert 'review queue: 1' in str(app.query_one('#status').render())
 
 

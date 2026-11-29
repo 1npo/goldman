@@ -26,20 +26,20 @@ def _detailed(pfc: str, category: str) -> PfcSeed:
 
 
 DEFAULT_PFC_SEEDS: tuple[PfcSeed, ...] = (
-    _detailed('FOOD_AND_DRINK_GROCERIES', 'Groceries'),
-    _detailed('LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', 'Credit card payments'),
-    _detailed('RENT_AND_UTILITIES_RENT', 'Housing'),
-    PfcSeed('INCOME', 'Income'),
-    PfcSeed('TRANSFER_IN', 'Transfers'),
-    PfcSeed('TRANSFER_OUT', 'Transfers'),
-    PfcSeed('FOOD_AND_DRINK', 'Dining'),
-    PfcSeed('ENTERTAINMENT', 'Entertainment'),
-    PfcSeed('GENERAL_MERCHANDISE', 'Shopping'),
-    PfcSeed('HOME_IMPROVEMENT', 'Housing'),
-    PfcSeed('MEDICAL', 'Health'),
-    PfcSeed('RENT_AND_UTILITIES', 'Utilities'),
-    PfcSeed('TRANSPORTATION', 'Transport'),
-    PfcSeed('TRAVEL', 'Travel'),
+    _detailed('FOOD_AND_DRINK_GROCERIES', 'groceries'),
+    _detailed('LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', 'credit-card-payments'),
+    _detailed('RENT_AND_UTILITIES_RENT', 'housing'),
+    PfcSeed('INCOME', 'income'),
+    PfcSeed('TRANSFER_IN', 'transfers'),
+    PfcSeed('TRANSFER_OUT', 'transfers'),
+    PfcSeed('FOOD_AND_DRINK', 'dining'),
+    PfcSeed('ENTERTAINMENT', 'entertainment'),
+    PfcSeed('GENERAL_MERCHANDISE', 'shopping'),
+    PfcSeed('HOME_IMPROVEMENT', 'housing'),
+    PfcSeed('MEDICAL', 'health'),
+    PfcSeed('RENT_AND_UTILITIES', 'utilities'),
+    PfcSeed('TRANSPORTATION', 'transport'),
+    PfcSeed('TRAVEL', 'travel'),
 )
 """Primaries not listed here (bank fees, general services, personal care, loan
 payments other than cards, government) are left to the classifier."""

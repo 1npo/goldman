@@ -54,7 +54,7 @@ def _report(**changes) -> ReportData:
         previous_spend=Money(100000),
         categories=(
             CategoryLine(
-                'Groceries',
+                'groceries',
                 Money(60000),
                 12,
                 BudgetLine(Money(80000), Money(60000), Money(20000), 0.75),
@@ -64,7 +64,7 @@ def _report(**changes) -> ReportData:
         merchants=(MerchantLine("Trader Joe's", Money(40000), 8),),
         largest=(
             TransactionLine(
-                date(2026, 10, 3), "Trader Joe's", 'Checking', 'Groceries', Money(15000)
+                date(2026, 10, 3), "Trader Joe's", 'Checking', 'groceries', Money(15000)
             ),
         ),
         budget_period=period_containing(PeriodKind.MONTH, date(2026, 10, 15)),
@@ -152,7 +152,7 @@ class TestRenderReport:
 
 
 NOV = period_containing(PeriodKind.MONTH, date(2026, 11, 20))
-GROCERIES = Category('Groceries', category_id=3)
+GROCERIES = Category('groceries', category_id=3)
 
 
 def _threshold_alert(**changes) -> ThresholdAlert:
@@ -190,7 +190,7 @@ class TestRenderAlert:
     def test_threshold_subject_names_category_use_cap_and_period(self):
         subject = render_alert(_threshold_alert()).subject
 
-        assert subject == 'Groceries at 82% of $600 (2026-11)'
+        assert subject == 'groceries at 82% of $600 (2026-11)'
 
     def test_threshold_subject_keeps_cents_of_an_uneven_cap(self):
         alert = _threshold_alert(
@@ -226,7 +226,7 @@ class TestRenderAlert:
     def test_charge_names_its_category(self):
         alert = _charge_alert(category=GROCERIES)
 
-        assert 'Groceries' in render_alert(alert).text
+        assert 'groceries' in render_alert(alert).text
 
     def test_html_escapes_merchant(self):
         alert = _charge_alert(

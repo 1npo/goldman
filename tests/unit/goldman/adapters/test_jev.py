@@ -16,8 +16,8 @@ from goldman.core.money import Money
 from tests import builders
 
 CATEGORIES = [
-    Category('Groceries', description='Supermarkets', category_id=1),
-    Category('Dining', category_id=2),
+    Category('groceries', description='Supermarkets', category_id=1),
+    Category('dining', category_id=2),
 ]
 ACCOUNT = builders.account()
 
@@ -76,7 +76,7 @@ class TestBuildState:
 
 class TestJevClassifier:
     def test_returns_the_category_the_model_picked(self, client):
-        client.system_one.return_value = response('Groceries', 0.93)
+        client.system_one.return_value = response('groceries', 0.93)
 
         result = JevClassifier(client=client).classify(
             builders.transaction(), CATEGORIES, ACCOUNT
@@ -89,14 +89,14 @@ class TestJevClassifier:
         )
 
     def test_sends_category_names_with_their_descriptions_as_choices(self, client):
-        client.system_one.return_value = response('Dining')
+        client.system_one.return_value = response('dining')
 
         JevClassifier(client=client).classify(builders.transaction(), CATEGORIES, ACCOUNT)
 
         questions = client.system_one.call_args.kwargs['questions']
         assert questions[QUESTION_ID].criteria == {
-            'Groceries': 'Supermarkets',
-            'Dining': None,
+            'groceries': 'Supermarkets',
+            'dining': None,
         }
 
     def test_unknown_choice_is_a_permanent_error(self, client):

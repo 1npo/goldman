@@ -33,11 +33,11 @@ def _database() -> InMemoryDatabase:
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        groceries = uow.categories.add(Category('Groceries'))
-        dining = uow.categories.add(Category('Dining'))
-        transfers = uow.categories.add(Category('Transfers', counts_toward_spend=False))
+        groceries = uow.categories.add(Category('groceries'))
+        dining = uow.categories.add(Category('dining'))
+        transfers = uow.categories.add(Category('transfers', counts_toward_spend=False))
         income = uow.categories.add(Category(INCOME, counts_toward_spend=False))
-        uow.categories.add(Category('Travel'))
+        uow.categories.add(Category('travel'))
         rows = [
             ('g1', '40.00', date(2026, 11, 3), "Trader Joe's", groceries),
             ('g2', '20.00', date(2026, 11, 9), "Trader Joe's", groceries),
@@ -120,14 +120,14 @@ class TestBuildReport:
 
         names = [c.name for c in report.categories]
         groceries = report.categories[0]
-        assert names[:3] == ['Groceries', 'Dining', 'Unclassified']
+        assert names[:3] == ['groceries', 'dining', 'unclassified']
         assert groceries.budget is not None
         assert groceries.budget.remaining == Money(0) + Money(40000) - Money(6000)
 
     def test_budgeted_category_without_spend_still_shows(self):
         db = _database()
         with db.unit_of_work() as uow:
-            travel = uow.categories.by_name('Travel')
+            travel = uow.categories.by_name('travel')
             uow.budgets.add_version(
                 Budget(
                     travel.category_id, PeriodKind.MONTH, Money(9000), date(2026, 1, 1)
@@ -137,7 +137,7 @@ class TestBuildReport:
 
         report = build_report(NOV, db)
 
-        assert report.categories[-1].name == 'Travel'
+        assert report.categories[-1].name == 'travel'
         assert report.categories[-1].spend == Money.zero()
 
     def test_merchants_sum_by_merchant(self):
@@ -158,7 +158,7 @@ class TestBuildReport:
             Money(2000),
             Money(500),
         ]
-        assert report.largest[0].category == 'Groceries'
+        assert report.largest[0].category == 'groceries'
         assert report.largest[0].account == 'Plaid Checking'
 
     def test_review_count_counts_unclassified(self):
@@ -195,7 +195,7 @@ class TestBuildReport:
 
         report = build_report(quarter, _database())
 
-        groceries = next(c for c in report.categories if c.name == 'Groceries')
+        groceries = next(c for c in report.categories if c.name == 'groceries')
         assert groceries.budget is not None
         assert groceries.budget.cap == Money(120000)
         assert groceries.budget.spent == Money(11000)

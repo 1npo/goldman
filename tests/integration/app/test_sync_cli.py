@@ -331,7 +331,7 @@ class TestSyncAlerts:
         self, env, store, gateway, notifier
     ):
         with database(env).unit_of_work() as uow:
-            dining = uow.categories.add(Category('Dining'))
+            dining = uow.categories.add(Category('dining'))
             uow.budgets.add_version(
                 Budget(
                     dining.category_id, PeriodKind.MONTH, Money(5000), date(2026, 1, 1)
@@ -347,7 +347,7 @@ class TestSyncAlerts:
 
         output = ok(env, 'sync')
 
-        assert output.endswith('Sent 1 alert:\n  Dining at 90% of $50 (2026-11)\n')
+        assert output.endswith('Sent 1 alert:\n  dining at 90% of $50 (2026-11)\n')
 
     def test_send_failure_exits_1_but_keeps_the_data(self, env, store, gateway, notifier):
         notifier.fail_with = NotifierError('bridge down')
@@ -451,7 +451,7 @@ class TestTransactions:
 
     def test_category_is_shown_when_classified(self, env, synced):
         with database(env).unit_of_work() as uow:
-            groceries = uow.categories.add(Category('Groceries'))
+            groceries = uow.categories.add(Category('groceries'))
             uow.classifications.add(
                 Classification(
                     TransactionId('t1'),
@@ -465,7 +465,7 @@ class TestTransactions:
         output = ok(env, 'transactions', '--limit', '1')
 
         assert output.splitlines()[1] == (
-            "2026-11-20  Plaid Checking  -$12.34  Trader Joe's  Groceries"
+            "2026-11-20  Plaid Checking  -$12.34  Trader Joe's  groceries"
         )
 
     def test_bad_date_exits_2(self, env):

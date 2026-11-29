@@ -90,7 +90,7 @@ class TestTransactionMapping:
 
 class TestCategoryMapping:
     def test_round_trips(self):
-        category = Category('Transfers', False, T0, 7)
+        category = Category('transfers', False, T0, 7)
 
         assert m.to_category(m.category_row(category)) == category
 

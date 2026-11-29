@@ -22,20 +22,20 @@ NOV = period_containing(PeriodKind.MONTH, date(2026, 11, 1))
 
 @pytest.fixture
 def data(db):
-    """November 2026 data. Spend in Nov: Groceries $130.00 (3 transactions, one a
-    refund), Dining $40.00 (2), unclassified $7.00 (1), the archived Old $1.00 (1);
-    Transfers don't count. Monthly budgets: Groceries $600, Dining $100 ($50 from
-    Nov 15), Old $10 (archived); weekly: Travel $200."""
+    """November 2026 data. Spend in Nov: groceries $130.00 (3 transactions, one a
+    refund), dining $40.00 (2), unclassified $7.00 (1), the archived Old $1.00 (1);
+    transfers don't count. Monthly budgets: groceries $600, dining $100 ($50 from
+    Nov 15), Old $10 (archived); weekly: travel $200."""
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
         ids = {
             c.name: uow.categories.add(c).category_id
             for c in (
-                Category('Groceries'),
-                Category('Dining'),
-                Category('Transfers', counts_toward_spend=False),
-                Category('Travel'),
+                Category('groceries'),
+                Category('dining'),
+                Category('transfers', counts_toward_spend=False),
+                Category('travel'),
                 Category('Old', archived_at=T0),
             )
         }
@@ -54,28 +54,28 @@ def data(db):
                     )
                 )
 
-        add('g1', '100.00', 'Groceries')
-        add('g2', '50.00', 'Dining')
-        add('g3', '-20.00', 'Groceries')
-        add('d1', '30.00', 'Dining', on=date(2026, 11, 30))
+        add('g1', '100.00', 'groceries')
+        add('g2', '50.00', 'dining')
+        add('g3', '-20.00', 'groceries')
+        add('d1', '30.00', 'dining', on=date(2026, 11, 30))
         add(
             'd2',
             '10.00',
-            'Dining',
+            'dining',
             on=date(2026, 12, 1),
             authorized_date=date(2026, 11, 30),
         )
-        add('t1', '500.00', 'Transfers')
+        add('t1', '500.00', 'transfers')
         add('u1', '7.00', None)
-        add('r1', '999.00', 'Groceries')
+        add('r1', '999.00', 'groceries')
         uow.transactions.mark_removed(TransactionId('r1'), T0)
-        add('o1', '40.00', 'Groceries', on=date(2026, 10, 31))
+        add('o1', '40.00', 'groceries', on=date(2026, 10, 31))
         add('x1', '1.00', 'Old')
         # g2 was recategorized: only the current classification counts.
         uow.classifications.add(
             Classification(
                 TransactionId('g2'),
-                ids['Groceries'],
+                ids['groceries'],
                 ClassificationSource.MANUAL,
                 T0 + timedelta(hours=1),
             )
@@ -86,10 +86,10 @@ def data(db):
                 Budget(ids[category], kind, Money.parse(cap), effective)
             )
 
-        budget('Groceries', PeriodKind.MONTH, '600', date(2026, 11, 1))
-        budget('Dining', PeriodKind.MONTH, '100', date(2026, 10, 1))
-        budget('Dining', PeriodKind.MONTH, '50', date(2026, 11, 15))
-        budget('Travel', PeriodKind.WEEK, '200', date(2026, 11, 1))
+        budget('groceries', PeriodKind.MONTH, '600', date(2026, 11, 1))
+        budget('dining', PeriodKind.MONTH, '100', date(2026, 10, 1))
+        budget('dining', PeriodKind.MONTH, '50', date(2026, 11, 15))
+        budget('travel', PeriodKind.WEEK, '200', date(2026, 11, 1))
         budget('Old', PeriodKind.MONTH, '10', date(2026, 11, 1))
         uow.commit()
     return db.analytics(), ids
@@ -102,8 +102,8 @@ class TestAnalyticsSpendByCategory:
         rows = analytics.spend_by_category(NOV)
 
         assert rows == [
-            CategorySpend(ids['Groceries'], 'Groceries', Money(13000), 3),
-            CategorySpend(ids['Dining'], 'Dining', Money(4000), 2),
+            CategorySpend(ids['groceries'], 'groceries', Money(13000), 3),
+            CategorySpend(ids['dining'], 'dining', Money(4000), 2),
             CategorySpend(None, UNCLASSIFIED, Money(700), 1),
             CategorySpend(ids['Old'], 'Old', Money(100), 1),
         ]
@@ -129,10 +129,10 @@ class TestAnalyticsBudgetStatus:
             for r in rows
         ]
         assert summary == [
-            ('Dining', Money(10000), Money(4000), Money(6000), 0.4),
-            ('Groceries', Money(60000), Money(13000), Money(47000), 130 / 600),
+            ('dining', Money(10000), Money(4000), Money(6000), 0.4),
+            ('groceries', Money(60000), Money(13000), Money(47000), 130 / 600),
         ]
-        assert rows[0].category.category_id == ids['Dining']
+        assert rows[0].category.category_id == ids['dining']
 
     def test_version_effective_mid_month_applies_next_month(self, data):
         analytics, _ = data
@@ -141,7 +141,7 @@ class TestAnalyticsBudgetStatus:
             period_containing(PeriodKind.MONTH, date(2026, 12, 1))
         )
 
-        dining = next(r for r in rows if r.category.name == 'Dining')
+        dining = next(r for r in rows if r.category.name == 'dining')
         assert dining.budget.cap == Money(5000)
         assert dining.spent == Money(0)
 
@@ -152,7 +152,7 @@ class TestAnalyticsBudgetStatus:
             period_containing(PeriodKind.WEEK, date(2026, 11, 9), MONDAY)
         )
 
-        assert [(r.category.name, r.spent) for r in rows] == [('Travel', Money(0))]
+        assert [(r.category.name, r.spent) for r in rows] == [('travel', Money(0))]
 
 
 class TestAnalyticsMonthlyTrend:

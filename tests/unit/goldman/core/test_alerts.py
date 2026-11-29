@@ -46,17 +46,17 @@ def _money(text: str) -> Money:
 
 
 class _World:
-    """A database with Groceries ($600/month budget), Dining, and Transfers."""
+    """A database with groceries ($600/month budget), dining, and transfers."""
 
     def __init__(self) -> None:
         self.db = InMemoryDatabase()
         with self.db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account())
-            self.groceries = uow.categories.add(Category('Groceries'))
-            self.dining = uow.categories.add(Category('Dining'))
+            self.groceries = uow.categories.add(Category('groceries'))
+            self.dining = uow.categories.add(Category('dining'))
             self.transfers = uow.categories.add(
-                Category('Transfers', counts_toward_spend=False)
+                Category('transfers', counts_toward_spend=False)
             )
             uow.budgets.add_version(
                 Budget(
@@ -195,7 +195,7 @@ class TestIsLargeCharge:
 
     def test_category_that_does_not_count_toward_spend_is_ignored(self):
         txn = builders.transaction(spend='900')
-        transfers = Category('Transfers', counts_toward_spend=False)
+        transfers = Category('transfers', counts_toward_spend=False)
 
         assert not is_large_charge(txn, transfers, LIMIT)
 
@@ -456,7 +456,7 @@ class TestLimitFor:
     def test_category_with_its_own_limit_uses_it(self):
         limits = {'dining': Money(5000)}
 
-        assert limit_for(Category('Dining'), LIMIT, limits) == Money(5000)
+        assert limit_for(Category('dining'), LIMIT, limits) == Money(5000)
 
     def test_match_ignores_case(self):
         limits = {'eating out': Money(5000)}
@@ -569,7 +569,7 @@ class TestThresholdAlertProperties:
     def test_remaining_is_cap_minus_spent(self):
         budget = Budget(1, PeriodKind.MONTH, _money('600'), date(2026, 1, 1))
         alert = ThresholdAlert(
-            Category('Groceries', category_id=1),
+            Category('groceries', category_id=1),
             budget,
             Period(PeriodKind.MONTH, NOV.start, NOV.end),
             _money('650'),

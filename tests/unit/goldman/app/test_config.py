@@ -137,7 +137,7 @@ thresholds = [1.0, 0.75]
 single_charge_over = "1,000.00"
 
 [alerts.category_limits]
-Dining = "50.00"
+dining = "50.00"
 "Eating Out" = "75"
 
 [email]

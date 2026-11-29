@@ -199,7 +199,7 @@ class TestConcurrency:
 class TestViews:
     @pytest.fixture
     def conn(self, tmp_path):
-        """A database with, in the database host's current month: Groceries $25.00
+        """A database with, in the database host's current month: groceries $25.00
         (budget $100), one unclassified $7.00, and one removed $99.00."""
         db = open_database(tmp_path / 'goldman.db')
         with closing(connect(db.path)) as conn:
@@ -208,7 +208,7 @@ class TestViews:
         with db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account())
-            groceries = uow.categories.add(Category('Groceries')).category_id
+            groceries = uow.categories.add(Category('groceries')).category_id
             uow.budgets.add_version(
                 Budget(groceries, PeriodKind.MONTH, Money(10000), date(2000, 1, 1))
             )
@@ -233,7 +233,7 @@ class TestViews:
             ' ORDER BY transaction_id'
         ).fetchall()
 
-        assert [tuple(r) for r in rows] == [('g1', 2500, 'Groceries'), ('u1', 700, None)]
+        assert [tuple(r) for r in rows] == [('g1', 2500, 'groceries'), ('u1', 700, None)]
 
     def test_v_spend_by_category_month_groups_by_month(self, conn):
         conn, month = conn
@@ -244,8 +244,8 @@ class TestViews:
         ).fetchall()
 
         assert [tuple(r) for r in rows] == [
-            (month, 'Groceries', 2500, 1),
-            (month, 'Unclassified', 700, 1),
+            (month, 'groceries', 2500, 1),
+            (month, 'unclassified', 700, 1),
         ]
 
     def test_v_budget_status_covers_the_current_month(self, conn):
@@ -256,7 +256,7 @@ class TestViews:
             ' remaining_cents, fraction FROM v_budget_status'
         ).fetchone()
 
-        assert tuple(row) == (f'{month}-01', 'Groceries', 10000, 2500, 7500, 0.25)
+        assert tuple(row) == (f'{month}-01', 'groceries', 10000, 2500, 7500, 0.25)
 
     def test_v_review_queue_lists_unclassified(self, conn):
         conn, _ = conn

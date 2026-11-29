@@ -32,10 +32,10 @@ def db() -> InMemoryDatabase:
 
 def set_groceries(db, cap='600', **kwargs):
     with db.unit_of_work() as uow:
-        if uow.categories.by_name('Groceries') is None:
-            add_category(uow, 'Groceries')
+        if uow.categories.by_name('groceries') is None:
+            add_category(uow, 'groceries')
         budget = set_budget(
-            uow, 'Groceries', MONTH, Money.parse(cap), today=TODAY, **kwargs
+            uow, 'groceries', MONTH, Money.parse(cap), today=TODAY, **kwargs
         )
         uow.commit()
     return budget
@@ -57,7 +57,7 @@ class TestInitCategories:
                 c.name for c in uow.categories.list() if not c.counts_toward_spend
             )
 
-        assert non_spend == ['Credit card payments', 'Income', 'Transfers']
+        assert non_spend == ['credit-card-payments', 'income', 'transfers']
 
     def test_second_run_creates_nothing(self, db):
         with db.unit_of_work() as uow:
@@ -73,7 +73,7 @@ class TestInitCategories:
         with db.unit_of_work() as uow:
             add_category(uow, 'dining', counts_toward_spend=False)
             created = init_categories(uow)
-            dining = uow.categories.by_name('Dining')
+            dining = uow.categories.by_name('dining')
 
         assert len(created) == 13
         assert dining.name == 'dining'
@@ -136,14 +136,14 @@ class TestArchiveCategory:
         set_groceries(db)
 
         with db.unit_of_work() as uow, pytest.raises(BudgetError, match='has a budget'):
-            archive_category(uow, 'Groceries', at=NOW, today=TODAY)
+            archive_category(uow, 'groceries', at=NOW, today=TODAY)
 
     def test_force_ends_the_budget_from_the_current_period_then_archives(self, db):
         set_groceries(db, now=True)
 
         with db.unit_of_work() as uow:
-            archive_category(uow, 'Groceries', at=NOW, today=TODAY, force=True)
-            history = budget_history(uow, 'Groceries')
+            archive_category(uow, 'groceries', at=NOW, today=TODAY, force=True)
+            history = budget_history(uow, 'groceries')
 
         assert history[-1].cap is None
         assert history[-1].effective_from == D('2026-11-01')
@@ -152,8 +152,8 @@ class TestArchiveCategory:
         set_groceries(db)
 
         with db.unit_of_work() as uow:
-            archive_category(uow, 'Groceries', at=NOW, today=TODAY, force=True)
-            history = budget_history(uow, 'Groceries')
+            archive_category(uow, 'groceries', at=NOW, today=TODAY, force=True)
+            history = budget_history(uow, 'groceries')
             current = current_budgets(uow, D('2026-12-05'))
 
         assert history[-1].effective_from == D('2026-12-01')
@@ -188,11 +188,11 @@ class TestSetBudget:
 
     def test_effective_and_now_together_raise(self, db):
         with db.unit_of_work() as uow:
-            add_category(uow, 'Groceries')
+            add_category(uow, 'groceries')
 
             with pytest.raises(BudgetError, match='either'):
                 set_budget(
-                    uow, 'Groceries', MONTH, Money(100), today=TODAY,
+                    uow, 'groceries', MONTH, Money(100), today=TODAY,
                     effective=D('2026-12-01'), now=True,
                 )  # fmt: skip
 
@@ -203,10 +203,10 @@ class TestSetBudget:
 
     def test_week_budget_next_period_follows_week_start(self, db):
         with db.unit_of_work() as uow:
-            add_category(uow, 'Groceries')
+            add_category(uow, 'groceries')
 
             budget = set_budget(
-                uow, 'Groceries', PeriodKind.WEEK, Money(100), today=TODAY, week_start=6
+                uow, 'groceries', PeriodKind.WEEK, Money(100), today=TODAY, week_start=6
             )
 
         assert budget.effective_from == D('2026-11-29')
@@ -239,7 +239,7 @@ class TestEndBudget:
         set_groceries(db, now=True)
 
         with db.unit_of_work() as uow:
-            ended = end_budget(uow, 'Groceries', today=TODAY)
+            ended = end_budget(uow, 'groceries', today=TODAY)
 
         assert ended.cap is None
         assert ended.effective_from == D('2026-12-01')
@@ -248,7 +248,7 @@ class TestEndBudget:
         set_groceries(db, now=True)
 
         with db.unit_of_work() as uow:
-            ended = end_budget(uow, 'Groceries', today=TODAY, effective=D('2027-01-01'))
+            ended = end_budget(uow, 'groceries', today=TODAY, effective=D('2027-01-01'))
 
         assert ended.effective_from == D('2027-01-01')
 
@@ -262,11 +262,11 @@ class TestEndBudget:
     def test_already_ended_budget_raises(self, db):
         set_groceries(db, now=True)
         with db.unit_of_work() as uow:
-            end_budget(uow, 'Groceries', today=TODAY)
+            end_budget(uow, 'groceries', today=TODAY)
             uow.commit()
 
         with db.unit_of_work() as uow, pytest.raises(BudgetError, match='has no budget'):
-            end_budget(uow, 'Groceries', today=TODAY)
+            end_budget(uow, 'groceries', today=TODAY)
 
 
 class TestCurrentBudgets:
@@ -274,16 +274,16 @@ class TestCurrentBudgets:
         set_groceries(db, now=True)
         set_groceries(db, cap='650', effective=D('2026-12-01'))
         with db.unit_of_work() as uow:
-            add_category(uow, 'Dining')
-            set_budget(uow, 'Dining', MONTH, Money(20000), today=TODAY, now=True)
+            add_category(uow, 'dining')
+            set_budget(uow, 'dining', MONTH, Money(20000), today=TODAY, now=True)
             uow.commit()
 
         with db.unit_of_work() as uow:
             current = current_budgets(uow, TODAY)
 
         assert [(c.name, b.cap) for c, b in current] == [
-            ('Dining', Money(20000)),
-            ('Groceries', Money(60000)),
+            ('dining', Money(20000)),
+            ('groceries', Money(60000)),
         ]
 
     def test_future_only_budget_is_not_current(self, db):
@@ -297,7 +297,7 @@ class TestCurrentBudgets:
     def test_ended_budget_is_not_current(self, db):
         set_groceries(db, now=True)
         with db.unit_of_work() as uow:
-            end_budget(uow, 'Groceries', today=TODAY, effective=D('2026-11-15'))
+            end_budget(uow, 'groceries', today=TODAY, effective=D('2026-11-15'))
             uow.commit()
 
         with db.unit_of_work() as uow:
@@ -312,7 +312,7 @@ class TestBudgetHistory:
         set_groceries(db, cap='650', effective=D('2026-12-01'))
 
         with db.unit_of_work() as uow:
-            history = budget_history(uow, 'Groceries')
+            history = budget_history(uow, 'groceries')
 
         assert [(b.effective_from, b.cap) for b in history] == [
             (D('2026-11-01'), Money(60000)),
@@ -331,7 +331,7 @@ class TestBudgetStatus:
         status = budget_status(db.analytics(), MONTH, TODAY)
 
         assert [(s.category.name, s.spent, s.remaining, s.fraction) for s in status] == [
-            ('Groceries', Money(0), Money(60000), 0.0)
+            ('groceries', Money(0), Money(60000), 0.0)
         ]
 
     def test_effective_on_the_15th_applies_from_the_next_month(self, db):
@@ -341,7 +341,7 @@ class TestBudgetStatus:
         december = budget_status(db.analytics(), MONTH, D('2026-12-02'))
 
         assert november == []
-        assert [s.category.name for s in december] == ['Groceries']
+        assert [s.category.name for s in december] == ['groceries']
 
     def test_other_period_kinds_are_not_shown(self, db):
         set_groceries(db, now=True)

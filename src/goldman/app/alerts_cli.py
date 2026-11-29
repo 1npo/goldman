@@ -196,7 +196,7 @@ def list_alerts(
 def _sample(today: date) -> ThresholdAlert:
     period = period_containing(PeriodKind.MONTH, today)
     return ThresholdAlert(
-        Category('Groceries (sample)'),
+        Category('groceries (sample)'),
         Budget(0, PeriodKind.MONTH, Money(60000), period.start),
         period,
         Money(49200),

@@ -64,7 +64,7 @@ def db(env):
     with database.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        for name in ('Groceries', 'Dining', 'Transfers'):
+        for name in ('groceries', 'dining', 'transfers'):
             uow.categories.add(Category(name))
         merchants = ["Trader Joe's", 'Blue Bottle', 'Mystery']
         for n, merchant in enumerate(merchants):
@@ -117,11 +117,11 @@ class TestRulesInit:
 
 class TestRulesAddAndList:
     def test_added_rule_is_listed(self, env, db):
-        ok(env, 'rules', 'add', 'merchant', "trader joe's", 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', "trader joe's", 'groceries')
 
         assert ok(env, 'rules', 'list') == (
             'ID  PRIORITY  FIELD     MATCH  PATTERN       SPEND  CATEGORY   ON\n'
-            " 1       100  merchant  exact  trader joe's         Groceries  yes\n"
+            " 1       100  merchant  exact  trader joe's         groceries  yes\n"
         )
 
     def test_spend_bounds_are_shown(self, env, db):
@@ -131,7 +131,7 @@ class TestRulesAddAndList:
             'add',
             'name',
             'AMZN',
-            'Groceries',
+            'groceries',
             '--kind',
             'contains',
             '--min',
@@ -149,24 +149,24 @@ class TestRulesAddAndList:
         assert 'No category named "Nope"' in result.stderr
 
     def test_bad_regex_exits_1_and_stores_nothing(self, env, db):
-        result = run(env, 'rules', 'add', 'merchant', '(', 'Groceries', '--kind', 'regex')
+        result = run(env, 'rules', 'add', 'merchant', '(', 'groceries', '--kind', 'regex')
 
         assert result.exit_code == 1
         assert 'regular expression' in result.stderr
         assert ok(env, 'rules', 'list') == 'No rules\n'
 
     def test_bad_amount_exits_2(self, env, db):
-        result = run(env, 'rules', 'add', 'merchant', 'x', 'Groceries', '--min', 'abc')
+        result = run(env, 'rules', 'add', 'merchant', 'x', 'groceries', '--min', 'abc')
 
         assert result.exit_code == 2
 
     def test_bad_field_exits_2(self, env, db):
-        assert run(env, 'rules', 'add', 'colour', 'x', 'Groceries').exit_code == 2
+        assert run(env, 'rules', 'add', 'colour', 'x', 'groceries').exit_code == 2
 
 
 class TestRulesDisableEnable:
     def test_disabled_rule_is_hidden_until_all(self, env, db):
-        ok(env, 'rules', 'add', 'merchant', 'x', 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', 'x', 'groceries')
 
         assert ok(env, 'rules', 'disable', '1') == 'Rule 1 disabled\n'
 
@@ -184,10 +184,10 @@ class TestRulesDisableEnable:
 
 class TestRulesTest:
     def test_names_the_matching_rule(self, env, db):
-        ok(env, 'rules', 'add', 'merchant', 'blue', 'Dining', '--kind', 'contains')
+        ok(env, 'rules', 'add', 'merchant', 'blue', 'dining', '--kind', 'contains')
 
         assert ok(env, 'rules', 'test', 'Blue Bottle Coffee') == (
-            "Rule 1 matches: merchant contains 'blue' -> Dining\n"
+            "Rule 1 matches: merchant contains 'blue' -> dining\n"
         )
 
     def test_says_when_nothing_matches(self, env, db):
@@ -196,26 +196,26 @@ class TestRulesTest:
 
 class TestCategorize:
     def test_sets_a_manual_category(self, env, db):
-        assert ok(env, 'categorize', 'txn-0', 'groceries') == 'txn-0 -> Groceries\n'
+        assert ok(env, 'categorize', 'txn-0', 'groceries') == 'txn-0 -> groceries\n'
 
         assert current(db, 0).source is ClassificationSource.MANUAL
 
     def test_rule_option_adds_a_merchant_rule(self, env, db):
-        output = ok(env, 'categorize', 'txn-0', 'Groceries', '--rule')
+        output = ok(env, 'categorize', 'txn-0', 'groceries', '--rule')
 
-        assert 'Added rule 1: merchant "Trader Joe\'s" -> Groceries' in output
+        assert 'Added rule 1: merchant "Trader Joe\'s" -> groceries' in output
         assert "Trader Joe's" in ok(env, 'rules', 'list')
 
     def test_unknown_transaction_exits_1(self, env, db):
-        result = run(env, 'categorize', 'nope', 'Groceries')
+        result = run(env, 'categorize', 'nope', 'groceries')
 
         assert result.exit_code == 1
         assert 'No transaction nope' in result.stderr
 
     def test_archived_category_is_refused(self, env, db):
-        ok(env, 'budget', 'category', 'archive', 'Transfers')
+        ok(env, 'budget', 'category', 'archive', 'transfers')
 
-        result = run(env, 'categorize', 'txn-0', 'Transfers')
+        result = run(env, 'categorize', 'txn-0', 'transfers')
 
         assert result.exit_code == 1
 
@@ -234,7 +234,7 @@ class TestReview:
         assert ok(env, 'review') == 'Nothing to review\n'
 
     def test_list_mode_prints_the_queue_oldest_first_with_suggestions(self, env, db):
-        dining = category(db, 'Dining')
+        dining = category(db, 'dining')
         with db.unit_of_work() as uow:
             uow.classifications.add(
                 Classification(
@@ -255,13 +255,13 @@ class TestReview:
             '2026-11-11',
             '2026-11-12',
         ]
-        assert 'Dining' in lines[2]
+        assert 'dining' in lines[2]
 
     def test_without_a_terminal_it_lists(self, env, db):
         assert ok(env, 'review').startswith('DATE')
 
     def test_enter_accepts_the_suggestion(self, env, db):
-        dining = category(db, 'Dining')
+        dining = category(db, 'dining')
         with db.unit_of_work() as uow:
             uow.classifications.add(
                 Classification(
@@ -279,14 +279,14 @@ class TestReview:
 
         assert current(db, 1).category_id == dining
         assert current(db, 1).source is ClassificationSource.MANUAL
-        assert 'Enter = Dining' in output
+        assert 'Enter = dining' in output
         assert 'Reviewed: 1 categorized, 1 skipped' in output
 
     def test_pick_then_decline_the_rule(self, env, db):
         output = ok(env, 'review', '--interactive', input='1\nn\nq\n')
 
-        assert current(db, 0).category_id == category(db, 'Dining')
-        assert 'Create a rule? merchant = "Trader Joe\'s" -> Dining' in output
+        assert current(db, 0).category_id == category(db, 'dining')
+        assert 'Create a rule? merchant = "Trader Joe\'s" -> dining' in output
         assert ok(env, 'rules', 'list') == 'No rules\n'
 
     def test_pick_and_accept_the_rule_classifies_the_rest_of_that_merchant(self, env, db):
@@ -332,7 +332,7 @@ class TestReclassify:
                 )
             )
             uow.commit()
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
 
         output = ok(env, 'reclassify')
 
@@ -340,24 +340,24 @@ class TestReclassify:
         assert output == 'Classified 3: 1 rule, 0 jev, 2 queued for review\n'
 
     def test_manual_classifications_stay(self, env, db):
-        ok(env, 'categorize', 'txn-0', 'Dining')
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
+        ok(env, 'categorize', 'txn-0', 'dining')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
 
         ok(env, 'reclassify')
 
-        assert current(db, 0).category_id == category(db, 'Dining')
+        assert current(db, 0).category_id == category(db, 'dining')
 
     def test_source_option_limits_what_is_redone(self, env, db):
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
         ok(env, 'reclassify')
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Dining', '--priority', '1')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'dining', '--priority', '1')
 
         ok(env, 'reclassify', '--source', 'jev')
 
-        assert current(db, 0).category_id == category(db, 'Groceries')
+        assert current(db, 0).category_id == category(db, 'groceries')
 
     def test_since_limits_the_transactions(self, env, db):
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
 
         ok(env, 'reclassify', '--since', '2026-11-11')
 
@@ -390,8 +390,8 @@ class TestSyncClassifies:
 
     def test_summary_counts_each_stage(self, env, db, classifier, linked):
         gateway, token = linked
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
-        dining = category(db, 'Dining')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
+        dining = category(db, 'dining')
         classifier.script['Blue Bottle'] = ClassifierResult(dining, 0.95, 'jev-test')
         gateway.script_pages(
             token,
@@ -419,7 +419,7 @@ class TestSyncClassifies:
         monkeypatch.setattr(
             container, 'build_classifier', lambda config, environ=None: None
         )
-        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'Groceries')
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
         gateway.script_pages(
             token,
             [
