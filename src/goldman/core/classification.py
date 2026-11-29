@@ -212,6 +212,12 @@ def classify(
     """
     for rule in rules:
         if rule_matches(rule, txn, account.name):
+            log.debug(
+                '%s: rule %s matched -> category %s',
+                txn.transaction_id,
+                rule.rule_id,
+                rule.category_id,
+            )
             return Classification(
                 txn.transaction_id,
                 rule.category_id,
@@ -221,13 +227,22 @@ def classify(
                 rule_id=rule.rule_id,
             )
     if classifier is None:
+        log.debug('%s: no rule matched and no classifier', txn.transaction_id)
         return None
+    log.debug('%s: no rule matched, asking the classifier', txn.transaction_id)
     try:
         answer = classifier.classify(txn, categories, account)
     except ClassificationError as e:
         log.warning('Could not classify %s: %s', txn.transaction_id, e)
         return Classification(txn.transaction_id, None, ClassificationSource.JEV, now)
     confident = answer.confidence >= min_confidence
+    log.debug(
+        '%s: classifier chose category %s at confidence %.2f (%s)',
+        txn.transaction_id,
+        answer.category_id,
+        answer.confidence,
+        'accepted' if confident else 'below minimum, queued',
+    )
     return Classification(
         txn.transaction_id,
         answer.category_id if confident else None,
@@ -304,6 +319,12 @@ def classify_transactions(
                     continue
                 accounts[txn.account_id] = found
             todo.append((txn, accounts[txn.account_id]))
+    log.debug(
+        'Classifying %d transactions with %d rules (redo: %s)',
+        len(todo),
+        len(rules),
+        sorted(src.value for src in redo),
+    )
     decided = [
         c
         for txn, account in todo
@@ -319,6 +340,7 @@ def classify_transactions(
         for c in decided:
             current = uow.classifications.current(c.transaction_id)
             if current is not None and current.source is ClassificationSource.MANUAL:
+                log.debug('%s: manual classification made meanwhile', c.transaction_id)
                 continue
             uow.classifications.add(c)
             if c.category_id is None:
