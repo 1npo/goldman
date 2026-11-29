@@ -11,7 +11,7 @@ reads in one unit of work, calls the classifier with none open, and writes in an
 
 import logging
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -212,12 +212,6 @@ def classify(
     """
     for rule in rules:
         if rule_matches(rule, txn, account.name):
-            log.debug(
-                '%s: rule %s matched -> category %s',
-                txn.transaction_id,
-                rule.rule_id,
-                rule.category_id,
-            )
             return Classification(
                 txn.transaction_id,
                 rule.category_id,
@@ -227,22 +221,13 @@ def classify(
                 rule_id=rule.rule_id,
             )
     if classifier is None:
-        log.debug('%s: no rule matched and no classifier', txn.transaction_id)
         return None
-    log.debug('%s: no rule matched, asking the classifier', txn.transaction_id)
     try:
         answer = classifier.classify(txn, categories, account)
     except ClassificationError as e:
         log.warning('Could not classify %s: %s', txn.transaction_id, e)
         return Classification(txn.transaction_id, None, ClassificationSource.JEV, now)
     confident = answer.confidence >= min_confidence
-    log.debug(
-        '%s: classifier chose category %s at confidence %.2f (%s)',
-        txn.transaction_id,
-        answer.category_id,
-        answer.confidence,
-        'accepted' if confident else 'below minimum, queued',
-    )
     return Classification(
         txn.transaction_id,
         answer.category_id if confident else None,
@@ -287,6 +272,20 @@ def _eligible(
     return current.source in redo
 
 
+def _describe_txn(txn: Transaction) -> str:
+    return f'{txn.period_date} {txn.merchant_name or txn.name} {txn.amount.format()}'
+
+
+def _describe_outcome(c: Classification, names: Mapping[int | None, str]) -> str:
+    source = c.source.value
+    if c.category_id is not None:
+        detail = f'rule {c.rule_id}' if c.rule_id is not None else f'{c.confidence:.2f}'
+        return f'{names.get(c.category_id, c.category_id)} ({source}, {detail})'
+    hint = names.get(c.suggested_category_id)
+    maybe = f'; maybe {hint}' if hint else ''
+    return f'needs review ({source}{maybe})'
+
+
 def classify_transactions(
     db: Database,
     transaction_ids: Iterable[TransactionId],
@@ -325,24 +324,25 @@ def classify_transactions(
         len(rules),
         sorted(src.value for src in redo),
     )
-    decided = [
-        c
-        for txn, account in todo
-        if (
-            c := classify(
-                txn, account, rules, classifier, categories, min_confidence, clock.now()
-            )
+    names = {c.category_id: c.name for c in categories}
+    decided: list[tuple[Transaction, Classification]] = []
+    for txn, account in todo:
+        c = classify(
+            txn, account, rules, classifier, categories, min_confidence, clock.now()
         )
-        is not None
-    ]
+        if c is None:
+            log.info('%s (no rule matched, no classifier)', _describe_txn(txn))
+        else:
+            decided.append((txn, c))
     counts = {'rule': 0, 'jev': 0, 'queued': 0}
     with db.unit_of_work() as uow:
-        for c in decided:
+        for txn, c in decided:
             current = uow.classifications.current(c.transaction_id)
             if current is not None and current.source is ClassificationSource.MANUAL:
                 log.debug('%s: manual classification made meanwhile', c.transaction_id)
                 continue
             uow.classifications.add(c)
+            log.info('%s -> %s', _describe_txn(txn), _describe_outcome(c, names))
             if c.category_id is None:
                 counts['queued'] += 1
             else:
