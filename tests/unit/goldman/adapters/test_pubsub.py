@@ -267,9 +267,6 @@ class _Checkable(FakeSubscriber):
         super().__init__()
         self.permissions = list(permissions)
 
-    def get_subscription(self, *, request, **kwargs):
-        self._call('get_subscription', request, **kwargs)
-
     def test_iam_permissions(self, *, request, **kwargs):
         self._call('test_iam_permissions', request, **kwargs)
         return SimpleNamespace(permissions=self.permissions)
@@ -281,10 +278,14 @@ class TestCheck:
 
         PubSubMessageSource(client, PATH).check()
 
-        assert [c[0] for c in client.calls] == [
-            'get_subscription',
-            'test_iam_permissions',
-        ]
+        assert [c[0] for c in client.calls] == ['test_iam_permissions']
+
+    def test_never_needs_get_subscription(self):
+        client = _Checkable()
+
+        PubSubMessageSource(client, PATH).check()
+
+        assert not hasattr(client, 'get_subscription')
 
     def test_never_pulls(self):
         client = _Checkable()
@@ -301,7 +302,9 @@ class TestCheck:
 
     def test_unknown_subscription_raises_permanent_error(self):
         client = _Checkable()
-        client.errors['get_subscription'] = exceptions.NotFound('no such subscription')
+        client.errors['test_iam_permissions'] = exceptions.NotFound(
+            'no such subscription'
+        )
 
         with pytest.raises(MessageSourceError) as info:
             PubSubMessageSource(client, PATH).check()
