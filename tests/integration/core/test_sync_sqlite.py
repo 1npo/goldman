@@ -128,7 +128,7 @@ class TestSyncRecordedSandbox:
         spend = db.analytics().spend_by_category(month)
 
         in_month = [t for t in all_transactions(db) if month.contains(t.period_date)]
-        assert [s.name for s in spend] == ['Unclassified']
+        assert [s.name for s in spend] == ['unclassified']
         assert spend[0].spend == Money.sum(t.spend for t in in_month)
 
 

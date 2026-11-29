@@ -50,7 +50,7 @@ class TestTimestampsMustBeAware:
             lambda: builders.account(retired_at=NAIVE),
             lambda: builders.transaction(first_seen_at=NAIVE),
             lambda: builders.transaction(removed_at=NAIVE),
-            lambda: Category('Dining', archived_at=NAIVE),
+            lambda: Category('dining', archived_at=NAIVE),
             lambda: Classification(
                 TransactionId('t'), None, ClassificationSource.JEV, NAIVE
             ),

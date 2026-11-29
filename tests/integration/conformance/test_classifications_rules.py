@@ -31,7 +31,7 @@ def uow(db):
 
 @pytest.fixture
 def groceries(uow) -> int:
-    return uow.categories.add(Category('Groceries')).category_id
+    return uow.categories.add(Category('groceries')).category_id
 
 
 def rule(category_id: int, priority: int = 10, **changes) -> Rule:

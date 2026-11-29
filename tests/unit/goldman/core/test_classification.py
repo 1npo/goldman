@@ -138,7 +138,7 @@ class TestValidateRule:
 
 
 class TestClassify:
-    CATEGORIES = [Category('Groceries', category_id=1), Category('Dining', category_id=2)]
+    CATEGORIES = [Category('groceries', category_id=1), Category('dining', category_id=2)]
 
     def run(self, txn=None, rules=(), classifier=None, min_confidence=0.7):
         return classify(
@@ -222,8 +222,8 @@ def db():
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        uow.categories.add(Category('Groceries'))
-        uow.categories.add(Category('Dining'))
+        uow.categories.add(Category('groceries'))
+        uow.categories.add(Category('dining'))
         for n, merchant in enumerate(["Trader Joe's", 'Blue Bottle', 'Mystery']):
             uow.transactions.upsert(
                 builders.transaction(f'txn-{n}', merchant_name=merchant)
@@ -248,7 +248,7 @@ CLOCK = FixedClock(T0)
 
 class TestClassifyTransactions:
     def test_runs_rules_then_classifier_then_queue(self, db):
-        groceries, dining = category_id(db, 'Groceries'), category_id(db, 'Dining')
+        groceries, dining = category_id(db, 'groceries'), category_id(db, 'dining')
         with db.unit_of_work() as uow:
             add_rule(uow, rule(category_id=groceries))
             uow.commit()
@@ -272,7 +272,7 @@ class TestClassifyTransactions:
         assert current(db, 2).suggested_category_id == groceries
 
     def test_without_a_classifier_only_rules_apply(self, db):
-        groceries = category_id(db, 'Groceries')
+        groceries = category_id(db, 'groceries')
         with db.unit_of_work() as uow:
             add_rule(uow, rule(category_id=groceries))
             uow.commit()
@@ -293,7 +293,7 @@ class TestClassifyTransactions:
         assert summary.total == 0
 
     def test_manual_classification_sticks_even_when_redoing(self, db):
-        groceries = category_id(db, 'Groceries')
+        groceries = category_id(db, 'groceries')
         with db.unit_of_work() as uow:
             correct(uow, IDS[1], uow.categories.get(groceries), T0)
             uow.commit()
@@ -354,7 +354,7 @@ class TestClassifyTransactions:
 class TestCorrect:
     def test_records_a_manual_classification(self, db):
         with db.unit_of_work() as uow:
-            groceries = uow.categories.by_name('Groceries')
+            groceries = uow.categories.by_name('groceries')
 
             result = correct(uow, IDS[0], groceries, T0 + timedelta(hours=1))
 
@@ -367,7 +367,7 @@ class TestCorrect:
 
     def test_unknown_transaction_raises_not_found(self, db):
         with db.unit_of_work() as uow, pytest.raises(NotFoundError):
-            correct(uow, TransactionId('nope'), uow.categories.by_name('Dining'), T0)
+            correct(uow, TransactionId('nope'), uow.categories.by_name('dining'), T0)
 
 
 class TestRuleForCorrection:
@@ -399,9 +399,9 @@ class TestAddRule:
 
 class TestInitRules:
     SEEDS = (
-        PfcSeed('FOOD_AND_DRINK', 'Dining', 1000),
-        PfcSeed('FOOD_AND_DRINK_GROCERIES', 'Groceries', 900),
-        PfcSeed('TRAVEL', 'Travel', 1000),
+        PfcSeed('FOOD_AND_DRINK', 'dining', 1000),
+        PfcSeed('FOOD_AND_DRINK_GROCERIES', 'groceries', 900),
+        PfcSeed('TRAVEL', 'travel', 1000),
     )
 
     def test_creates_rules_for_existing_categories_only(self, db):
@@ -412,7 +412,7 @@ class TestInitRules:
                 ('FOOD_AND_DRINK', 1000),
                 ('FOOD_AND_DRINK_GROCERIES', 900),
             ]
-            assert skipped == ['Travel']
+            assert skipped == ['travel']
 
     def test_second_run_creates_nothing(self, db):
         with db.unit_of_work() as uow:
@@ -428,7 +428,7 @@ class TestInitRules:
             uow.commit()
         classify_transactions(db, IDS[:1], None, CLOCK, 0.7)
 
-        assert current(db, 0).category_id == category_id(db, 'Groceries')
+        assert current(db, 0).category_id == category_id(db, 'groceries')
 
 
 class TestReviewQueue:

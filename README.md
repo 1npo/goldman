@@ -40,18 +40,18 @@ goldman sync
 goldman review --list
 # DATE        ACCOUNT          AMOUNT  DESCRIPTION    SUGGESTION  ID
 # 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
-goldman categorize txn-2 Shopping --rule
-# txn-2 -> Shopping
+goldman categorize txn-2 shopping --rule
+# txn-2 -> shopping
 ```
 
 Set budgets and see where you stand:
 
 ```sh
 goldman budget init
-goldman budget set Groceries 600 --period month --now
+goldman budget set groceries 600 --period month --now
 goldman budget status
 # CATEGORY       CAP  SPENT  REMAINING  USED
-# Groceries  $600.00  $0.00    $600.00    0%
+# groceries  $600.00  $0.00    $600.00    0%
 ```
 
 Get an email when a budget passes 50%, 80%, or 100%, or a single charge is over $250. `goldman sync` sends them; to check by hand:
@@ -59,7 +59,7 @@ Get an email when a budget passes 50%, 80%, or 100%, or a single charge is over 
 ```sh
 goldman alerts check
 # Sent 1 alert:
-#   Dining at 1033% of $50 (2026-11)
+#   dining at 1033% of $50 (2026-11)
 ```
 
 Sync as soon as Plaid announces new transactions, instead of on a timer (needs the Google Cloud setup in the user guide):

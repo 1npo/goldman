@@ -26,7 +26,7 @@ def monthly(category_id: int, cap: str | None, effective: date, **changes) -> Bu
 
 class TestCategoryRepositoryAdd:
     def test_description_round_trips_and_updates(self, uow):
-        added = uow.categories.add(Category('Dining', description='Restaurants, coffee'))
+        added = uow.categories.add(Category('dining', description='Restaurants, coffee'))
 
         uow.categories.update(replace(added, description='Eating out'))
 
@@ -34,14 +34,14 @@ class TestCategoryRepositoryAdd:
         assert uow.categories.get(added.category_id).description == 'Eating out'
 
     def test_assigns_an_id_and_round_trips(self, uow):
-        added = uow.categories.add(Category('Transfers', counts_toward_spend=False))
+        added = uow.categories.add(Category('transfers', counts_toward_spend=False))
 
         assert added.category_id is not None
         assert uow.categories.get(added.category_id) == added
-        assert added == Category('Transfers', False, None, added.category_id)
+        assert added == Category('transfers', False, None, added.category_id)
 
     def test_name_clash_ignoring_case_raises_duplicate(self, uow):
-        uow.categories.add(Category('Groceries'))
+        uow.categories.add(Category('groceries'))
 
         with pytest.raises(DuplicateError):
             uow.categories.add(Category('GROCERIES'))
@@ -49,36 +49,36 @@ class TestCategoryRepositoryAdd:
 
 class TestCategoryRepositoryByName:
     def test_matches_ignoring_case_including_archived(self, uow):
-        added = uow.categories.add(Category('Dining', archived_at=T0))
+        added = uow.categories.add(Category('dining', archived_at=T0))
 
         assert uow.categories.by_name('dINING') == added
-        assert uow.categories.by_name('Travel') is None
+        assert uow.categories.by_name('travel') is None
 
 
 class TestCategoryRepositoryList:
     def test_orders_by_name_and_hides_archived(self, uow):
-        for name in ('travel', 'Dining', 'Groceries'):
+        for name in ('travel', 'dining', 'groceries'):
             uow.categories.add(Category(name))
         uow.categories.add(Category('Archived', archived_at=T0))
 
         names = [c.name for c in uow.categories.list()]
         every = [c.name for c in uow.categories.list(include_archived=True)]
 
-        assert names == ['Dining', 'Groceries', 'travel']
-        assert every == ['Archived', 'Dining', 'Groceries', 'travel']
+        assert names == ['dining', 'groceries', 'travel']
+        assert every == ['Archived', 'dining', 'groceries', 'travel']
 
 
 class TestCategoryRepositoryUpdate:
     def test_renames_and_archives(self, uow):
         added = uow.categories.add(Category('Food'))
-        changed = replace(added, name='Dining', archived_at=T0, counts_toward_spend=False)
+        changed = replace(added, name='dining', archived_at=T0, counts_toward_spend=False)
 
         uow.categories.update(changed)
 
         assert uow.categories.get(added.category_id) == changed
 
     def test_rename_onto_another_name_raises_duplicate(self, uow):
-        uow.categories.add(Category('Dining'))
+        uow.categories.add(Category('dining'))
         food = uow.categories.add(Category('Food'))
 
         with pytest.raises(DuplicateError):
@@ -98,7 +98,7 @@ class TestCategoryRepositoryUpdate:
 
 class TestBudgetRepositoryAddVersion:
     def test_assigns_an_id_and_round_trips_thresholds(self, uow):
-        cat = uow.categories.add(Category('Groceries'))
+        cat = uow.categories.add(Category('groceries'))
 
         added = uow.budgets.add_version(
             monthly(cat.category_id, '600', date(2026, 11, 1), thresholds=(0.5, 0.9))
@@ -116,7 +116,7 @@ class TestBudgetRepositoryAddVersion:
 class TestBudgetRepositoryInEffect:
     @pytest.fixture
     def groceries(self, uow) -> int:
-        return uow.categories.add(Category('Groceries')).category_id
+        return uow.categories.add(Category('groceries')).category_id
 
     def test_no_versions_gives_none(self, uow, groceries):
         assert uow.budgets.in_effect(groceries, NOV) is None
@@ -157,8 +157,8 @@ class TestBudgetRepositoryInEffect:
 
 class TestBudgetRepositoryHistory:
     def test_orders_by_effective_date_then_id(self, uow):
-        cat = uow.categories.add(Category('Groceries')).category_id
-        other = uow.categories.add(Category('Dining')).category_id
+        cat = uow.categories.add(Category('groceries')).category_id
+        other = uow.categories.add(Category('dining')).category_id
         dec = uow.budgets.add_version(monthly(cat, '650', date(2026, 12, 1)))
         nov = uow.budgets.add_version(monthly(cat, '600', date(2026, 11, 1)))
         end = uow.budgets.add_version(monthly(cat, None, date(2026, 12, 1)))

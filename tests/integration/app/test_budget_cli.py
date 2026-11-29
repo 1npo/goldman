@@ -100,10 +100,10 @@ class TestCategoryRename:
 class TestCategoryArchive:
     def test_refused_with_a_budget_unless_forced(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
 
-        refused = run(env, 'category', 'archive', 'Groceries')
-        forced = run(env, 'category', 'archive', 'Groceries', '--force')
+        refused = run(env, 'category', 'archive', 'groceries')
+        forced = run(env, 'category', 'archive', 'groceries', '--force')
 
         assert refused.exit_code == 1
         assert 'has a budget' in refused.stderr
@@ -115,28 +115,28 @@ class TestBudgetSet:
     def test_now_starts_with_the_current_month(self, env):
         ok(env, 'init')
 
-        out = ok(env, 'set', 'Groceries', '600', '--period', 'month', '--now')
+        out = ok(env, 'set', 'groceries', '600', '--period', 'month', '--now')
 
-        assert out == 'Groceries: $600.00 per month, from 2026-11-01\n'
+        assert out == 'groceries: $600.00 per month, from 2026-11-01\n'
 
     def test_default_starts_with_the_next_period(self, env):
         ok(env, 'init')
 
-        out = ok(env, 'set', 'Groceries', '600')
+        out = ok(env, 'set', 'groceries', '600')
 
-        assert out == 'Groceries: $600.00 per month, from 2026-12-01\n'
+        assert out == 'groceries: $600.00 per month, from 2026-12-01\n'
 
     @pytest.mark.parametrize(
         'args',
         [
-            pytest.param(['Groceries', 'lots'], id='bad-amount'),
-            pytest.param(['Groceries', '1.005'], id='too-many-places'),
-            pytest.param(['Groceries', '5', '--effective', 'tomorrow'], id='bad-date'),
-            pytest.param(['Groceries', '5', '--thresholds', 'a,b'], id='bad-thresholds'),
-            pytest.param(['Groceries', '5', '--thresholds', '0,1'], id='zero-threshold'),
-            pytest.param(['Groceries', '5', '--period', 'fortnight'], id='bad-period'),
+            pytest.param(['groceries', 'lots'], id='bad-amount'),
+            pytest.param(['groceries', '1.005'], id='too-many-places'),
+            pytest.param(['groceries', '5', '--effective', 'tomorrow'], id='bad-date'),
+            pytest.param(['groceries', '5', '--thresholds', 'a,b'], id='bad-thresholds'),
+            pytest.param(['groceries', '5', '--thresholds', '0,1'], id='zero-threshold'),
+            pytest.param(['groceries', '5', '--period', 'fortnight'], id='bad-period'),
             pytest.param(
-                ['Groceries', '5', '--now', '--effective', '2026-12-01'], id='both'
+                ['groceries', '5', '--now', '--effective', '2026-12-01'], id='both'
             ),
         ],
     )
@@ -151,7 +151,7 @@ class TestBudgetSet:
     def test_zero_cap_exits_1(self, env):
         ok(env, 'init')
 
-        result = run(env, 'set', 'Groceries', '0')
+        result = run(env, 'set', 'groceries', '0')
 
         assert result.exit_code == 1
         assert 'positive' in result.stderr
@@ -166,20 +166,20 @@ class TestBudgetSet:
 class TestBudgetEnd:
     def test_ends_with_the_current_period(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
 
-        assert ok(env, 'end', 'Groceries') == 'Groceries: budget ends 2026-12-01\n'
+        assert ok(env, 'end', 'groceries') == 'groceries: budget ends 2026-12-01\n'
 
     def test_category_without_budget_exits_1(self, env):
         ok(env, 'init')
 
-        result = run(env, 'end', 'Groceries')
+        result = run(env, 'end', 'groceries')
 
         assert result.exit_code == 1
         assert 'has no budget' in result.stderr
 
     def test_bad_date_exits_2(self, env):
-        result = run(env, 'end', 'Groceries', '--effective', '12/01')
+        result = run(env, 'end', 'groceries', '--effective', '12/01')
 
         assert result.exit_code == 2
 
@@ -187,23 +187,23 @@ class TestBudgetEnd:
 class TestBudgetList:
     def test_shows_the_version_in_effect_today(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
-        ok(env, 'set', 'Groceries', '650', '--effective', '2026-12-01')
+        ok(env, 'set', 'groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '650', '--effective', '2026-12-01')
 
         assert ok(env, 'list') == (
             'CATEGORY       CAP  PERIOD  EFFECTIVE\n'
-            'Groceries  $600.00  month   2026-11-01\n'
+            'groceries  $600.00  month   2026-11-01\n'
         )
 
     def test_json(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now', '--thresholds', '0.5,1')
+        ok(env, 'set', 'groceries', '600', '--now', '--thresholds', '0.5,1')
 
         data = json.loads(ok(env, 'list', '--json'))
 
         assert data == [
             {
-                'category': 'Groceries',
+                'category': 'groceries',
                 'period': 'month',
                 'cap_cents': 60000,
                 'effective_from': '2026-11-01',
@@ -215,20 +215,20 @@ class TestBudgetList:
 class TestBudgetHistory:
     def test_lists_versions_oldest_first(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
         ok(
             env,
             'set',
-            'Groceries',
+            'groceries',
             '650',
             '--period',
             'month',
             '--effective',
             '2026-12-01',
         )
-        ok(env, 'end', 'Groceries', '--effective', '2027-01-01')
+        ok(env, 'end', 'groceries', '--effective', '2027-01-01')
 
-        assert ok(env, 'history', 'Groceries') == (
+        assert ok(env, 'history', 'groceries') == (
             'EFFECTIVE       CAP  PERIOD\n'
             '2026-11-01  $600.00  month\n'
             '2026-12-01  $650.00  month\n'
@@ -237,9 +237,9 @@ class TestBudgetHistory:
 
     def test_json(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
 
-        data = json.loads(ok(env, 'history', 'Groceries', '--json'))
+        data = json.loads(ok(env, 'history', 'groceries', '--json'))
 
         assert [d['effective_from'] for d in data] == ['2026-11-01']
 
@@ -250,17 +250,17 @@ class TestBudgetHistory:
 class TestBudgetStatus:
     def test_zero_spend(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
 
         assert ok(env, 'status') == (
             'CATEGORY       CAP  SPENT  REMAINING  USED\n'
-            'Groceries  $600.00  $0.00    $600.00    0%\n'
+            'groceries  $600.00  $0.00    $600.00    0%\n'
         )
 
     def test_new_version_applies_from_its_period(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
-        ok(env, 'set', 'Groceries', '650', '--effective', '2026-12-01')
+        ok(env, 'set', 'groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '650', '--effective', '2026-12-01')
 
         out = ok(env, 'status', '--date', '2026-12-10')
 
@@ -271,13 +271,13 @@ class TestBudgetStatus:
 
     def test_json(self, env):
         ok(env, 'init')
-        ok(env, 'set', 'Groceries', '600', '--now')
+        ok(env, 'set', 'groceries', '600', '--now')
 
         data = json.loads(ok(env, 'status', '--json'))
 
         assert data == [
             {
-                'category': 'Groceries',
+                'category': 'groceries',
                 'cap_cents': 60000,
                 'spent_cents': 0,
                 'remaining_cents': 60000,

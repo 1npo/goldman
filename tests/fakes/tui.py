@@ -20,7 +20,7 @@ NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 
 def seeded() -> tuple[InMemoryDatabase, FixedClock]:
-    """Groceries ($400 cap, $120 spent), Dining ($100 cap, $108.50 spent), two
+    """groceries ($400 cap, $120 spent), dining ($100 cap, $108.50 spent), two
     uncategorized transactions, and one Item that needs a login."""
     db = InMemoryDatabase()
     clock = FixedClock(NOW)
@@ -33,9 +33,9 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
         )
         uow.accounts.upsert(builders.account('acct-1', name='Checking'))
         uow.accounts.upsert(builders.account('acct-2', 'item-2', name='Card'))
-        groceries = uow.categories.add(Category('Groceries'))
-        dining = uow.categories.add(Category('Dining'))
-        uow.categories.add(Category('Travel'))
+        groceries = uow.categories.add(Category('groceries'))
+        dining = uow.categories.add(Category('dining'))
+        uow.categories.add(Category('travel'))
         uow.budgets.add_version(
             Budget(
                 groceries.category_id, PeriodKind.MONTH, Money(40000), date(2026, 1, 1)

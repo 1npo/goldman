@@ -53,7 +53,7 @@ def db(env):
     with database.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        uow.categories.add(Category('Dining'))
+        uow.categories.add(Category('dining'))
         uow.transactions.upsert(
             builders.transaction('txn-1', spend='12.50', on=date(2026, 11, 21))
         )

@@ -259,7 +259,7 @@ class UnitOfWork(Protocol):
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
 
-UNCLASSIFIED = 'Unclassified'
+UNCLASSIFIED = 'unclassified'
 """The `CategorySpend.name` for transactions with no category yet."""
 
 

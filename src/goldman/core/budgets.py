@@ -16,20 +16,20 @@ from goldman.core.periods import MONDAY, PeriodKind, next_period, period_contain
 from goldman.core.repositories import AnalyticsRepository, UnitOfWork
 
 DEFAULT_CATEGORIES: tuple[tuple[str, bool], ...] = (
-    ('Groceries', True),
-    ('Dining', True),
-    ('Transport', True),
-    ('Shopping', True),
-    ('Utilities', True),
-    ('Housing', True),
-    ('Health', True),
-    ('Entertainment', True),
-    ('Travel', True),
-    ('Subscriptions', True),
-    ('Income', False),
-    ('Transfers', False),
-    ('Credit card payments', False),
-    ('Uncategorized', True),
+    ('groceries', True),
+    ('dining', True),
+    ('transport', True),
+    ('shopping', True),
+    ('utilities', True),
+    ('housing', True),
+    ('health', True),
+    ('entertainment', True),
+    ('travel', True),
+    ('subscriptions', True),
+    ('income', False),
+    ('transfers', False),
+    ('credit-card-payments', False),
+    ('uncategorized', True),
 )
 """`(name, counts_toward_spend)` for `goldman budget init`."""
 

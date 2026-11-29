@@ -39,9 +39,9 @@ class TestBudgets:
     def test_lists_cap_spent_and_remaining(self, service):
         statuses = {s.category.name: s for s in service.budgets(service.current_period())}
 
-        assert statuses['Groceries'].spent.cents == 12000
-        assert statuses['Groceries'].remaining.cents == 28000
-        assert statuses['Dining'].fraction > 1.0
+        assert statuses['groceries'].spent.cents == 12000
+        assert statuses['groceries'].remaining.cents == 28000
+        assert statuses['dining'].fraction > 1.0
 
 
 class TestTransactions:
@@ -50,7 +50,7 @@ class TestTransactions:
 
         assert merchants(rows)[:2] == ['Corner Deli', 'Mystery Shop']
         by_name = {r.merchant: r for r in rows}
-        assert by_name["Trader Joe's"].category.name == 'Groceries'
+        assert by_name["Trader Joe's"].category.name == 'groceries'
         assert by_name["Trader Joe's"].source is ClassificationSource.RULE
         assert by_name['Corner Deli'].category is None
 
@@ -65,7 +65,7 @@ class TestTransactions:
         assert merchants(rows) == ['Corner Deli', 'Mystery Shop']
 
     def test_category_filter(self, service):
-        groceries = next(c for c in service.categories() if c.name == 'Groceries')
+        groceries = next(c for c in service.categories() if c.name == 'groceries')
 
         rows = service.transactions(TransactionQuery(category_id=groceries.category_id))
 
@@ -93,7 +93,7 @@ class TestAnalytics:
     def test_reports_categories_merchants_and_a_twelve_month_trend(self, service):
         view = service.analytics(service.current_period())
 
-        assert view.by_category[0].name == 'Groceries'
+        assert view.by_category[0].name == 'groceries'
         assert view.merchants[0].merchant == 'Blue Bottle'
         assert len(view.trend) == 12
         assert view.trend[-1].spend.cents == 25374
@@ -113,7 +113,7 @@ class TestStatus:
 class TestRecategorize:
     def test_records_a_manual_classification(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
 
         service.recategorize('t4', travel)
 
@@ -125,7 +125,7 @@ class TestRecategorize:
     def test_with_a_rule_stores_it_and_calls_back(self):
         calls = []
         service, db = seeded_service(on_categorized=lambda: calls.append(1))
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
         rule = service.proposed_rule('t4', travel)
 
         result = service.recategorize('t4', travel, rule)
@@ -139,7 +139,7 @@ class TestRecategorize:
 
     def test_rule_categorizes_other_matching_review_items(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
         with db.unit_of_work() as uow:
             uow.transactions.upsert(
                 builders.transaction(
@@ -159,7 +159,7 @@ class TestRecategorize:
 
     def test_invalid_rule_raises_and_changes_nothing(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
         rule = service.proposed_rule('t4', travel)
         with pytest.raises(RuleError):
             service.recategorize('t4', travel, replace(rule, pattern=''))
@@ -170,29 +170,29 @@ class TestRecategorize:
 
 class TestSetBudget:
     def test_edit_applies_from_the_start_of_this_period(self, service):
-        dining = next(c for c in service.categories() if c.name == 'Dining')
+        dining = next(c for c in service.categories() if c.name == 'dining')
 
         service.set_budget(dining, PeriodKind.MONTH, '150.00')
 
         statuses = {s.category.name: s for s in service.budgets(service.current_period())}
-        assert statuses['Dining'].budget.cap == Money(15000)
+        assert statuses['dining'].budget.cap == Money(15000)
 
     def test_adds_a_budget_of_another_kind(self, service):
-        dining = next(c for c in service.categories() if c.name == 'Dining')
+        dining = next(c for c in service.categories() if c.name == 'dining')
 
         service.set_budget(dining, PeriodKind.WEEK, '30')
 
         week = service.current_period(PeriodKind.WEEK)
-        assert [s.category.name for s in service.budgets(week)] == ['Dining']
+        assert [s.category.name for s in service.budgets(week)] == ['dining']
 
     def test_bad_amount_raises(self, service):
-        dining = next(c for c in service.categories() if c.name == 'Dining')
+        dining = next(c for c in service.categories() if c.name == 'dining')
 
         with pytest.raises(InvalidAmountError):
             service.set_budget(dining, PeriodKind.MONTH, 'lots')
 
     def test_zero_cap_raises(self, service):
-        dining = next(c for c in service.categories() if c.name == 'Dining')
+        dining = next(c for c in service.categories() if c.name == 'dining')
 
         with pytest.raises(BudgetError):
             service.set_budget(dining, PeriodKind.MONTH, '0')
@@ -200,7 +200,7 @@ class TestSetBudget:
 
 class TestRuleOptions:
     def test_merchant_transaction_offers_exact_contains_and_name(self, service):
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
 
         options = service.rule_options('t4', travel)
 
@@ -218,7 +218,7 @@ class TestRuleOptions:
         ]
 
     def test_transaction_without_a_merchant_offers_name_rules_only(self, service):
-        travel = next(c for c in service.categories() if c.name == 'Travel')
+        travel = next(c for c in service.categories() if c.name == 'travel')
         with service._db.unit_of_work() as uow:
             uow.transactions.upsert(
                 builders.transaction('t9', merchant_name=None, name='ACH PAYMENT')

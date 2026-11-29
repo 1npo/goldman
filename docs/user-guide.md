@@ -121,7 +121,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Term | Meaning |
 |---|---|
 | Item | One login at one institution in Plaid. It covers one or more accounts. |
-| Category | A budget bucket such as Groceries. Transfers and card payments are excluded from spending. |
+| Category | A budget bucket such as groceries. Transfers and card payments are excluded from spending. |
 | Budget | A spending cap for a category over a day, week, month, quarter, or year. |
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
@@ -389,7 +389,7 @@ The first goldman command that uses a database creates both, so you can switch e
 
 ### Concepts
 
-- **Category:** a budget bucket such as Groceries. Names are unique ignoring case. Categories that aren't spending (Income, Transfers, Credit card payments) are marked *no spend* and left out of totals.
+- **Category:** a budget bucket such as groceries. Names are unique ignoring case. Categories that aren't spending (income, transfers, credit-card-payments) are marked *no spend* and left out of totals.
 - **Budget:** a cap for one category over a period: `week`, `month`, `quarter`, or `year`. A category has one budget at a time.
 - **Version:** changing a budget never edits the old one. It adds a version with an *effective date*, and `goldman budget history` lists them all.
 - **Effective date:** a version applies to a whole period, chosen by the period's first day. A version effective on 15 November applies from December, because November began before it. By default a new version starts with the next period; `--now` starts it with the current one; `--effective YYYY-MM-DD` picks a date. If two versions share a date, the one added last wins.
@@ -405,7 +405,7 @@ goldman budget init
 # Created 14 categories
 ```
 
-It makes Groceries, Dining, Transport, Shopping, Utilities, Housing, Health, Entertainment, Travel, Subscriptions, Income, Transfers, Credit card payments, and Uncategorized. Income, Transfers, and Credit card payments don't count toward spending. Running it again adds only what's missing.
+It makes groceries, dining, transport, shopping, utilities, housing, health, entertainment, travel, subscriptions, income, transfers, credit-card-payments, and uncategorized. Income, transfers, and credit-card-payments don't count toward spending. Running it again adds only what's missing.
 
 Add your own, rename, or list them:
 
@@ -417,18 +417,18 @@ goldman budget category rename Pets Animals
 goldman budget categories
 # CATEGORY              COUNTS TOWARD SPEND
 # Animals               yes
-# Credit card payments  no
+# credit-card-payments  no
 # ...
 ```
 
 ### Set and change a budget
 
 ```sh
-goldman budget set Groceries 600 --period month --now
+goldman budget set groceries 600 --period month --now
 # Groceries: $600.00 per month, from 2026-11-01
-goldman budget set Groceries 650 --period month --effective 2026-12-01
+goldman budget set groceries 650 --period month --effective 2026-12-01
 # Groceries: $650.00 per month, from 2026-12-01
-goldman budget history Groceries
+goldman budget history groceries
 # EFFECTIVE       CAP  PERIOD
 # 2026-11-01  $600.00  month
 # 2026-12-01  $650.00  month
@@ -454,7 +454,7 @@ On a terminal the tables are drawn with borders; piped, they are plain aligned t
 ### End a budget or archive a category
 
 ```sh
-goldman budget end Groceries
+goldman budget end groceries
 # Groceries: budget ends 2026-12-01
 goldman budget category archive Pets
 # Archived Pets
@@ -494,7 +494,7 @@ A rule says: when this field matches this text, use this category.
 ```sh
 goldman rules init
 # Created 14 rules from Plaid categories
-goldman rules add merchant "Blue Bottle" Dining --kind contains
+goldman rules add merchant "Blue Bottle" dining --kind contains
 # Added rule 15: merchant contains 'Blue Bottle' -> Dining
 goldman rules test "Blue Bottle Coffee"
 # Rule 15 matches: merchant contains 'Blue Bottle' -> Dining
@@ -529,12 +529,12 @@ On a terminal, `goldman review` walks the queue, oldest first. It lists your cat
 | `s` | Skip it for now. |
 | `q` | Stop. |
 
-After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's" -> Groceries [y/N/e(dit)]`. `y` saves the rule and applies it to the rest of the queue; `e` lets you change the pattern and match kind first. When input isn't a terminal, `review` prints the list instead; `--interactive` walks the queue anyway (for scripts), and `--list` always prints it.
+After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's" -> groceries [y/N/e(dit)]`. `y` saves the rule and applies it to the rest of the queue; `e` lets you change the pattern and match kind first. When input isn't a terminal, `review` prints the list instead; `--interactive` walks the queue anyway (for scripts), and `--list` always prints it.
 
 ### Correct a category
 
 ```sh
-goldman categorize txn-2 Shopping --rule
+goldman categorize txn-2 shopping --rule
 # txn-2 -> Shopping
 # Added rule 16: merchant 'Acme Hardware' -> Shopping
 ```
@@ -571,7 +571,7 @@ A report is an email summarizing the period that just ended: yesterday, last wee
 | Review queue | How many transactions still wait for a category (`goldman review`). |
 | Needs attention | Linked Items that need a new login. |
 
-Transfers, card payments, and other categories that don't count toward spend are left out of every total. Money in counts deposits and refunds, plus anything categorized as Income.
+Transfers, card payments, and other categories that don't count toward spend are left out of every total. Money in counts deposits and refunds, plus anything categorized as income.
 
 Budgets are monthly. A monthly report shows that month's budgets. A quarterly or annual report adds up the monthly caps and spend over its months. A daily or weekly report shows the budget status for the month so far and says so. Categories with a budget show even when nothing was spent.
 
@@ -586,7 +586,7 @@ Spent:       $1,200.00
 Vs previous: +$200.00
 
 Spending by category
-Groceries                    $600.00  of $800.00 (75%), $200.00 left
+groceries                    $600.00  of $800.00 (75%), $200.00 left
 Dining & drinks              $250.00
 
 Top merchants
@@ -635,9 +635,9 @@ An alert is a short email sent as soon as goldman sees a transaction that pushes
 A budget alert fires when a category's spend in the current period reaches a threshold of its cap. Thresholds come from `alerts.thresholds` in the config (`[0.5, 0.8, 1.0]` by default), or from the budget's own `--thresholds` ([Set and change a budget](#set-and-change-a-budget)). Reaching 80% of $600 means $480.00 or more.
 
 ```text
-Subject: Groceries at 82% of $600 (2026-11)
+Subject: groceries at 82% of $600 (2026-11)
 
-Groceries has used 82% of its monthly budget of $600.00 for 2026-11.
+groceries has used 82% of its monthly budget of $600.00 for 2026-11.
 
 Spent:          $492.00
 Budget:         $600.00 monthly (2026-11)
@@ -665,14 +665,14 @@ Subject: Large charge: $312.40 at Best Buy
 A charge of $312.40 at Best Buy is over your $250.00 single-charge limit.
 ```
 
-The body also shows the date, account, and category. Charges in categories that don't count toward spend (Transfers, Credit card payments, Income) never alert. A charge with no category yet does, since an unusual charge is exactly what you want to hear about early. A pending charge alerts once; its posted version doesn't alert again, whatever its amount.
+The body also shows the date, account, and category. Charges in categories that don't count toward spend (transfers, credit-card-payments, income) never alert. A charge with no category yet does, since an unusual charge is exactly what you want to hear about early. A pending charge alerts once; its posted version doesn't alert again, whatever its amount.
 
 To use a different limit for one category, add it to `[alerts.category_limits]`. The name is the category's name, ignoring case; the amount replaces `single_charge_over` for charges in that category, higher or lower:
 
 ```toml
 [alerts.category_limits]
-Groceries = "400.00"
-Dining = "60.00"
+groceries = "400.00"
+dining = "60.00"
 ```
 
 Charges with no category yet, and categories not listed, use `single_charge_over`. Changing a limit never re-alerts a charge that was already announced, and reclassifying a charge doesn't either.
@@ -687,10 +687,10 @@ goldman checks alerts after every `goldman sync`, after `goldman categorize`, `g
 
 ### Check and list alerts
 
-With the sandbox data and a $50 Dining budget:
+With the sandbox data and a $50 dining budget:
 
 ```sh
-goldman budget set Dining 50 --period month --now
+goldman budget set dining 50 --period month --now
 goldman alerts check --dry-run
 # Would send 5 alerts:
 #   Dining at 1033% of $50 (2026-11)
@@ -712,7 +712,7 @@ goldman alerts list
 # ...
 ```
 
-The one Dining email covers all three thresholds, so `list` shows each.
+The one dining email covers all three thresholds, so `list` shows each.
 
 `goldman alerts test` sends a sample budget alert so you can see how alerts look in your mail client.
 
@@ -1007,7 +1007,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 | View | One row per | Columns |
 |---|---|---|
 | `v_transactions` | Transaction, not removed | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at` |
-| `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`Unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as Transfers. |
+| `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
 | `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_category_id`, `suggested_category_name` (the classifier's guess when it was not confident enough) |
 
@@ -1112,7 +1112,7 @@ thresholds = [0.5, 0.8, 1.0]         # alert at 50%, 80%, and 100% of a budget
 single_charge_over = "250.00"        # alert on any single charge above this; a quoted string
 
 [alerts.category_limits]             # optional per-category limits, by category name
-Groceries = "400.00"
+groceries = "400.00"
 
 [email]
 host = "192.168.1.10"                # default: unset
@@ -1393,7 +1393,7 @@ Lists categories by name with whether they count toward spending. `--all` adds a
 
 | Command | Effect |
 |---|---|
-| `category add NAME [--no-spend]` | Adds a category. `--no-spend` leaves it out of spending (like Income). Exits 1 if the name exists. |
+| `category add NAME [--no-spend]` | Adds a category. `--no-spend` leaves it out of spending (like income). Exits 1 if the name exists. |
 | `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
 | `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first. |
 

@@ -28,7 +28,7 @@ REPORT_KINDS: dict[str, PeriodKind] = {
 }
 """Report names (as typed on the command line) and the period each one covers."""
 
-INCOME_CATEGORY = 'Income'
+INCOME_CATEGORY = 'income'
 """Doesn't count toward spend, but its deposits are what the report calls money in."""
 TOP_MERCHANTS = 5
 LARGEST_TRANSACTIONS = 5
@@ -175,7 +175,7 @@ def build_report(period: Period, database: Database) -> ReportData:
         )
         counting = {c.category_id for c in uow.categories.list() if c.counts_toward_spend}
         income = {
-            c.category_id for c in uow.categories.list() if c.name == INCOME_CATEGORY
+            c.category_id for c in uow.categories.list() if c.name.casefold() == INCOME_CATEGORY
         }
         accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
         transactions = uow.transactions.list(
