@@ -518,7 +518,7 @@ def reclassify(
     from goldman.app.logging import configure_logging
 
     if log_level_is_default(ctx):
-        configure_logging('INFO')
+        configure_logging('WARNING', goldman_level='INFO')
     start = _parse_date(since, '--since')
     redo = (
         {ClassificationSource(source.value)}

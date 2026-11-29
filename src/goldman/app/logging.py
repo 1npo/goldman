@@ -39,18 +39,31 @@ class RedactingFilter(logging.Filter):
         return True
 
 
+def _level(name: str) -> int:
+    numeric = logging.getLevelNamesMapping().get(name.upper())
+    if numeric is None:
+        raise ValueError(f'Unknown log level: {name!r}')
+    return numeric
+
+
 def configure_logging(
-    level: str, *, environ: Mapping[str, str] = os.environ, stream: TextIO | None = None
+    level: str,
+    *,
+    goldman_level: str | None = None,
+    environ: Mapping[str, str] = os.environ,
+    stream: TextIO | None = None,
 ) -> None:
     """Send log records to `stream` (stderr) through the redacting filter.
+
+    `goldman_level` sets a different level for goldman's own loggers, so a command
+    can show goldman's INFO lines without httpx's and the SDKs' too.
 
     Under systemd (`JOURNAL_STREAM` set) lines carry no timestamp, because the
     journal adds its own. Calling this again replaces goldman's handler and leaves
     any other root handlers alone.
     """
-    numeric = logging.getLevelNamesMapping().get(level.upper())
-    if numeric is None:
-        raise ValueError(f'Unknown log level: {level!r}')
+    numeric = _level(level)
+    own = _level(goldman_level) if goldman_level else logging.NOTSET
 
     fmt = '%(levelname)s %(name)s: %(message)s'
     if 'JOURNAL_STREAM' not in environ:
@@ -65,3 +78,4 @@ def configure_logging(
         root.removeHandler(old)
     root.addHandler(handler)
     root.setLevel(numeric)
+    logging.getLogger('goldman').setLevel(own)

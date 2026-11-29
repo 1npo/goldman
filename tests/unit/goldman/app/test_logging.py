@@ -109,6 +109,25 @@ class TestConfigureLogging:
 
         assert capsys.readouterr().err == 'INFO goldman.t: to stderr\n'
 
+    def test_goldman_level_applies_to_goldman_loggers_only(self):
+        stream = io.StringIO()
+        configure_logging('WARNING', goldman_level='INFO', environ={}, stream=stream)
+
+        logging.getLogger('goldman.t').info('ours')
+        logging.getLogger('httpx2').info('theirs')
+
+        assert 'ours' in stream.getvalue()
+        assert 'theirs' not in stream.getvalue()
+
+    def test_goldman_level_resets_on_the_next_call(self):
+        configure_logging('WARNING', goldman_level='INFO', environ={})
+        stream = io.StringIO()
+        configure_logging('WARNING', environ={}, stream=stream)
+
+        logging.getLogger('goldman.t').info('quiet now')
+
+        assert stream.getvalue() == ''
+
     def test_calling_twice_keeps_one_handler_and_others_untouched(self):
         other = logging.NullHandler()
         logging.getLogger().addHandler(other)
