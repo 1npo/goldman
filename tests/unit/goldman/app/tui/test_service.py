@@ -98,6 +98,21 @@ class TestAnalytics:
         assert len(view.trend) == 12
         assert view.trend[-1].spend.cents == 25374
 
+    def test_includes_insights_for_the_period(self, service):
+        view = service.analytics(service.current_period())
+
+        insights = view.insights
+        assert insights.spent.cents == 25374
+        assert [p.status.category.name for p in insights.pace] == ['dining', 'groceries']
+        assert insights.months[-1].spend.cents == 25374
+        assert insights.merchants[0].count == 1
+        assert insights.projection.days_left == 8
+
+    def test_a_past_period_has_no_projection(self, service):
+        october = service.previous(service.current_period())
+
+        assert service.analytics(october).insights.projection is None
+
 
 class TestStatus:
     def test_reports_sync_time_attention_and_review_count(self, service):
@@ -239,3 +254,50 @@ class TestCurrentPeriodKinds:
         period = service.current_period(PeriodKind.WEEK)
 
         assert period.start == date(2026, 11, 16)
+
+
+class TestBalances:
+    def test_lists_live_accounts_by_institution_with_their_newest_snapshot(self, service):
+        view = service.balances()
+
+        assert [(r.institution, r.account.name) for r in view.rows] == [
+            ('First Platypus Bank', 'Checking'),
+            ('First Platypus Bank', 'Savings'),
+            ('Second Bank', 'Card'),
+        ]
+        checking, savings, card = view.rows
+        assert checking.snapshot.current == Money(250000)
+        assert savings.snapshot is None and savings.worth is None
+        assert card.worth == Money(-43000)
+
+    def test_net_worth_is_assets_minus_what_is_owed(self, service):
+        worth = service.balances().net_worth
+
+        assert (worth.assets, worth.liabilities, worth.net) == (
+            Money(250000),
+            Money(43000),
+            Money(207000),
+        )
+
+    def test_series_has_a_point_per_day_with_snapshots(self, service):
+        series = service.balances().series
+
+        assert [p.worth.net.cents for p in series] == [190000, 207000]
+        assert [p.day for p in series] == [date(2026, 11, 20), date(2026, 11, 22)]
+
+    def test_retired_accounts_and_removed_items_are_hidden(self, service):
+        from datetime import UTC, datetime
+
+        from goldman.core.models import ItemId
+
+        with service._db.unit_of_work() as uow:
+            uow.accounts.retire(ItemId('item-1'), datetime(2026, 11, 22, tzinfo=UTC))
+            uow.items.set_status(
+                ItemId('item-2'),
+                ItemStatus.REMOVED,
+                None,
+                datetime(2026, 11, 22, tzinfo=UTC),
+            )
+            uow.commit()
+
+        assert service.balances().rows == []

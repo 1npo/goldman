@@ -1,9 +1,10 @@
 """Fixed data and a ready `TuiService` for TUI tests."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from goldman.app.tui.service import TuiService
 from goldman.core.models import (
+    BalanceSnapshot,
     Budget,
     Category,
     Classification,
@@ -21,7 +22,9 @@ NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 def seeded() -> tuple[InMemoryDatabase, FixedClock]:
     """groceries ($400 cap, $120 spent), dining ($100 cap, $108.50 spent), two
-    uncategorized transactions, and one Item that needs a login."""
+    uncategorized transactions, and one Item that needs a login. Checking holds
+    $2,500 and the card owes $430 (both read today and two days ago); Savings was
+    never read."""
     db = InMemoryDatabase()
     clock = FixedClock(NOW)
     with db.unit_of_work() as uow:
@@ -32,7 +35,11 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
             )
         )
         uow.accounts.upsert(builders.account('acct-1', name='Checking'))
-        uow.accounts.upsert(builders.account('acct-2', 'item-2', name='Card'))
+        uow.accounts.upsert(
+            builders.account(
+                'acct-2', 'item-2', name='Card', type='credit', subtype='credit card'
+            )
+        )
         groceries = uow.categories.add(Category('groceries'))
         dining = uow.categories.add(Category('dining'))
         uow.categories.add(Category('travel'))
@@ -63,6 +70,17 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
                         tid, category.category_id, ClassificationSource.RULE, NOW, 1.0
                     )
                 )
+        uow.accounts.upsert(builders.account('acct-3', name='Savings', subtype='savings'))
+        for days_ago, checking, card in ((2, 240000, 50000), (0, 250000, 43000)):
+            when = NOW - timedelta(days=days_ago)
+            uow.balances.add(
+                BalanceSnapshot('acct-1', when, Money(checking), Money(checking - 10000))
+            )
+            uow.balances.add(
+                BalanceSnapshot(
+                    'acct-2', when, Money(card), Money(500000 - card), Money(500000)
+                )
+            )
         uow.sync_cursors.set(SyncCursor('item-1', 'c', NOW))
         uow.commit()
     return db, clock

@@ -239,6 +239,7 @@ class TestSync:
         assert [name for name, _ in gateway.calls] == [
             'refresh_transactions',
             'sync_transactions',
+            'get_accounts',
         ]
         assert output == 'First Platypus Bank: +0 ~0 -0\n'
 

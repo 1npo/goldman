@@ -25,7 +25,7 @@ from goldman.core.sync import (
 )
 from tests.builders import account_info, plaid_txn, sync_page
 from tests.fakes.clock import FixedClock
-from tests.fakes.plaid import FAKE_ACCESS_TOKEN, FakePlaidGateway
+from tests.fakes.plaid import FAKE_ACCESS_TOKEN, FakeItem, FakePlaidGateway
 from tests.fakes.repositories import InMemoryDatabase
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -73,6 +73,119 @@ def cursor(db) -> str | None:
     with db.unit_of_work() as uow:
         found = uow.sync_cursors.get(ItemId('item-1'))
     return None if found is None else found.cursor
+
+
+def balance_item(gateway, *infos) -> None:
+    gateway.add_item(FAKE_ACCESS_TOKEN, FakeItem('item-1', accounts=list(infos)))
+
+
+def checking(current='1000.00', available='900.00', **changes):
+    return account_info(
+        current_balance=Money.parse(current),
+        available_balance=Money.parse(available),
+        **changes,
+    )
+
+
+def snapshots(db, account_id='acct-1'):
+    with db.unit_of_work() as uow:
+        return uow.balances.history(AccountId(account_id))
+
+
+class TestBalances:
+    def test_each_sync_stores_a_snapshot_from_accounts_get(self, db, gateway, clock):
+        balance_item(gateway, checking())
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page()])
+
+        run(db, gateway, clock)
+
+        assert gateway.called('get_accounts') == [{'access_token': FAKE_ACCESS_TOKEN}]
+        (snap,) = snapshots(db)
+        assert snap.taken_at == NOW
+        assert (snap.current, snap.available, snap.limit) == (
+            Money(100000),
+            Money(90000),
+            None,
+        )
+
+    def test_snapshots_accumulate_even_when_nothing_changed(self, db, gateway, clock):
+        balance_item(gateway, checking())
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page()])
+        run(db, gateway, clock)
+        clock.advance(timedelta(hours=1))
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page(next_cursor='c2')], 'cursor-1')
+
+        run(db, gateway, clock)
+
+        assert [s.taken_at for s in snapshots(db)] == [NOW, NOW + timedelta(hours=1)]
+
+    def test_credit_cards_keep_what_is_owed_and_their_limit(self, db, gateway, clock):
+        card = account_info(
+            'acct-card',
+            type='credit',
+            current_balance=Money(42000),
+            available_balance=Money(458000),
+            credit_limit=Money(500000),
+        )
+        balance_item(gateway, card)
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page(accounts=(card,))])
+
+        run(db, gateway, clock)
+
+        (snap,) = snapshots(db, 'acct-card')
+        assert (snap.current, snap.limit) == (Money(42000), Money(500000))
+
+    def test_accounts_missing_from_the_sync_page_are_still_stored(
+        self, db, gateway, clock
+    ):
+        balance_item(gateway, checking())
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page(accounts=())])
+
+        run(db, gateway, clock)
+
+        with db.unit_of_work() as uow:
+            assert uow.accounts.get(AccountId('acct-1')) is not None
+        assert len(snapshots(db)) == 1
+
+    def test_retired_accounts_and_empty_balances_get_no_snapshot(
+        self, db, gateway, clock
+    ):
+        balance_item(gateway, checking(), account_info('acct-empty'))
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page()])
+        run(db, gateway, clock)
+        with db.unit_of_work() as uow:
+            uow.accounts.retire(ItemId('item-1'), NOW)
+            uow.commit()
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page(next_cursor='c2')], 'cursor-1')
+
+        run(db, gateway, clock)
+
+        assert len(snapshots(db)) == 1
+        assert snapshots(db, 'acct-empty') == []
+
+    def test_a_balance_failure_does_not_fail_the_sync(self, db, gateway, clock, caplog):
+        balance_item(gateway, checking())
+        gateway.failures['get_accounts'] = PlaidError(
+            'down', code='INTERNAL_SERVER_ERROR'
+        )
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page(added=(plaid_txn(),))])
+
+        result = run(db, gateway, clock)
+
+        assert result.added == 1
+        assert snapshots(db) == []
+        assert 'could not read balances' in caplog.text
+
+    def test_a_transient_balance_failure_is_retried(self, db, gateway, clock):
+        balance_item(gateway, checking())
+        gateway.failures['get_accounts'] = PlaidError('busy', transient=True)
+        gateway.script_pages(FAKE_ACCESS_TOKEN, [sync_page()])
+        sleep = NoSleep()
+
+        run(db, gateway, clock, sleep=sleep)
+
+        assert len(gateway.called('get_accounts')) == 3  # gave up after three tries
+        assert len(sleep.calls) == 2
 
 
 class TestSyncItem:
@@ -285,6 +398,9 @@ class RacingGateway:
     def __init__(self, gateway: FakePlaidGateway, db, clock):
         self._gateway, self._db, self._clock = gateway, db, clock
         self._raced = False
+
+    def get_accounts(self, access_token):
+        return self._gateway.get_accounts(access_token)
 
     def sync_transactions(self, access_token, cursor):
         if not self._raced:

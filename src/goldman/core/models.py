@@ -109,6 +109,37 @@ class Transaction:
         return -self.amount
 
 
+LIABILITY_TYPES = frozenset({'credit', 'loan'})
+"""Plaid account types whose balance is money owed."""
+
+
+def is_liability(account_type: str) -> bool:
+    return account_type in LIABILITY_TYPES
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceSnapshot:
+    """An account's balances as Plaid reported them at `taken_at`, unchanged: on a
+    credit or loan account `current` is the amount owed, as a positive number. Any
+    balance may be None when the institution does not report it."""
+
+    account_id: AccountId
+    taken_at: datetime
+    current: Money | None = None
+    available: Money | None = None
+    limit: Money | None = None
+
+    def __post_init__(self) -> None:
+        _require_aware(self, taken_at=self.taken_at)
+
+    @property
+    def currency(self) -> str:
+        return next(
+            (m.currency for m in (self.current, self.available, self.limit) if m),
+            'USD',
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class SyncCursor:
     item_id: ItemId

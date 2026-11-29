@@ -16,6 +16,7 @@ from goldman.core.errors import DuplicateError, NotFoundError, RepositoryError
 from goldman.core.models import (
     Account,
     AccountId,
+    BalanceSnapshot,
     Budget,
     BudgetStatus,
     Category,
@@ -49,6 +50,7 @@ def _fold(name: str) -> str:
 class _State:
     items: dict[str, Item] = field(default_factory=dict)
     accounts: dict[str, Account] = field(default_factory=dict)
+    balances: list[BalanceSnapshot] = field(default_factory=list)
     transactions: dict[str, Transaction] = field(default_factory=dict)
     categories: dict[int, Category] = field(default_factory=dict)
     budgets: dict[int, Budget] = field(default_factory=dict)
@@ -124,6 +126,37 @@ class _Accounts(_Repo):
         for a in targets:
             self._s.accounts[a.account_id] = replace(a, retired_at=at)
         return len(targets)
+
+
+class _Balances(_Repo):
+    def add(self, snapshot: BalanceSnapshot) -> None:
+        if snapshot.account_id not in self._s.accounts:
+            raise NotFoundError(f'No account {snapshot.account_id}')
+        self._s.balances.append(snapshot)
+
+    def _ordered(self) -> list[BalanceSnapshot]:
+        # sorted() is stable, so equal times keep insertion order, like snapshot_id
+        return sorted(self._s.balances, key=lambda b: b.taken_at)
+
+    def latest(self, account_id: AccountId) -> BalanceSnapshot | None:
+        found = [b for b in self._ordered() if b.account_id == account_id]
+        return found[-1] if found else None
+
+    def latest_all(self) -> list[BalanceSnapshot]:
+        newest: dict[str, BalanceSnapshot] = {}
+        for b in self._ordered():
+            newest[b.account_id] = b
+        return [newest[k] for k in sorted(newest)]
+
+    def history(
+        self, account_id: AccountId | None = None, since: datetime | None = None
+    ) -> list[BalanceSnapshot]:
+        return [
+            b
+            for b in self._ordered()
+            if (account_id is None or b.account_id == account_id)
+            and (since is None or b.taken_at >= since)
+        ]
 
 
 class _Transactions(_Repo):
@@ -370,6 +403,7 @@ class InMemoryUnitOfWork:
         self._state: _State | None = None
         self.items = _Items(self)
         self.accounts = _Accounts(self)
+        self.balances = _Balances(self)
         self.transactions = _Transactions(self)
         self.categories = _Categories(self)
         self.budgets = _Budgets(self)

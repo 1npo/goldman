@@ -21,6 +21,7 @@ from typing import Protocol, Self
 from goldman.core.models import (
     Account,
     AccountId,
+    BalanceSnapshot,
     Budget,
     BudgetStatus,
     Category,
@@ -88,6 +89,28 @@ class TransactionFilter:
     account_id: AccountId | None = None
     include_removed: bool = False
     limit: int | None = None
+
+
+class BalanceRepository(Protocol):
+    """Balance snapshots: one per account per sync, never changed or deleted."""
+
+    def add(self, snapshot: BalanceSnapshot) -> None:
+        """Store `snapshot`. `NotFoundError` if its account doesn't exist."""
+        ...
+
+    def latest(self, account_id: AccountId) -> BalanceSnapshot | None: ...
+
+    def latest_all(self) -> list[BalanceSnapshot]:
+        """The newest snapshot of every account that has one, ordered by account id.
+        Retired accounts are included; filter them with `accounts.list`."""
+        ...
+
+    def history(
+        self, account_id: AccountId | None = None, since: datetime | None = None
+    ) -> list[BalanceSnapshot]:
+        """Snapshots (of one account, if given) taken at or after `since`, oldest
+        first."""
+        ...
 
 
 class TransactionRepository(Protocol):
@@ -242,6 +265,7 @@ class UnitOfWork(Protocol):
 
     items: ItemRepository
     accounts: AccountRepository
+    balances: BalanceRepository
     transactions: TransactionRepository
     categories: CategoryRepository
     budgets: BudgetRepository

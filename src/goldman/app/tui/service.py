@@ -4,16 +4,18 @@ No Textual here, so it is tested without a terminal. Every method opens its own 
 unit of work; nothing is held open while the user decides.
 """
 
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from goldman.core import budgets as bud
 from goldman.core import classification as cls
+from goldman.core import insights as ins
 from goldman.core.clock import Clock
 from goldman.core.models import (
+    Account,
     AccountId,
+    BalanceSnapshot,
     Budget,
     BudgetStatus,
     Category,
@@ -39,8 +41,7 @@ from goldman.core.periods import (
 )
 from goldman.core.repositories import Database, TransactionFilter
 
-TREND_MONTHS = 12
-TOP_MERCHANTS = 10
+TREND_MONTHS = ins.TREND_MONTHS
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,18 +70,35 @@ class TransactionQuery:
 
 
 @dataclass(frozen=True, slots=True)
-class MerchantSpend:
-    merchant: str
-    spend: Money
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
 class AnalyticsView:
     period: Period
     by_category: list[CategorySpend]
     trend: list[MonthSpend]
-    merchants: list[MerchantSpend]
+    merchants: list[ins.MerchantStat]
+    insights: ins.Insights
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceRow:
+    """One account on the Balances tab, with its newest snapshot (None: never read)."""
+
+    institution: str
+    account: Account
+    snapshot: BalanceSnapshot | None
+
+    @property
+    def worth(self) -> Money | None:
+        """What it adds to net worth (negative for a credit or loan account)."""
+        return (
+            None if self.snapshot is None else ins.worth(self.account.type, self.snapshot)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BalancesView:
+    rows: list[BalanceRow]
+    net_worth: ins.NetWorth
+    series: list[ins.NetWorthPoint]
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,28 +221,66 @@ class TuiService:
 
     def analytics(self, period: Period) -> AnalyticsView:
         analytics = self._db.analytics()
-        with self._db.unit_of_work() as uow:
-            txns = uow.transactions.list(
-                TransactionFilter(since=period.start, until=period.end)
-            )
-        spend: Counter[str] = Counter()
-        count: Counter[str] = Counter()
-        for txn in txns:
-            if txn.spend.cents <= 0:
-                continue
-            name = txn.merchant_name or txn.name
-            spend[name] += txn.spend.cents
-            count[name] += 1
-        merchants = [
-            MerchantSpend(name, Money(cents), count[name])
-            for name, cents in sorted(spend.items(), key=lambda kv: (-kv[1], kv[0]))
-        ][:TOP_MERCHANTS]
+        today = self._clock.today()
+        statuses = analytics.budget_status(period)
+        entries = self._entries(ins.history_start(period, today), period.end)
+        insights = ins.build_insights(entries, statuses, period, today)
         return AnalyticsView(
             period,
             analytics.spend_by_category(period),
             analytics.monthly_trend(TREND_MONTHS, period.start),
-            merchants,
+            insights.merchants,
+            insights,
         )
+
+    def _entries(self, since: date, until: date) -> list[ins.Entry]:
+        """Transactions in `[since, until)` with their current category's name."""
+        with self._db.unit_of_work() as uow:
+            categories = {
+                c.category_id: c for c in uow.categories.list(include_archived=True)
+            }
+            entries = []
+            for txn in uow.transactions.list(TransactionFilter(since=since, until=until)):
+                current = uow.classifications.current(txn.transaction_id)
+                category = (
+                    categories.get(current.category_id)
+                    if current is not None and current.category_id is not None
+                    else None
+                )
+                entries.append(
+                    ins.Entry(
+                        txn,
+                        category.name if category else None,
+                        category.counts_toward_spend if category else True,
+                    )
+                )
+            return entries
+
+    def balances(self) -> BalancesView:
+        """Every live account with its newest balance, today's net worth, and net
+        worth over time from the stored snapshots."""
+        with self._db.unit_of_work() as uow:
+            items = {i.item_id: i for i in uow.items.list()}
+            accounts = [
+                a
+                for a in uow.accounts.list()
+                if a.item_id in items and items[a.item_id].status != ItemStatus.REMOVED
+            ]
+            latest = {b.account_id: b for b in uow.balances.latest_all()}
+            history = uow.balances.history()
+        rows = [
+            BalanceRow(
+                items[a.item_id].institution_name or a.item_id,
+                a,
+                latest.get(a.account_id),
+            )
+            for a in accounts
+        ]
+        rows.sort(key=lambda r: (r.institution.casefold(), r.account.name.casefold()))
+        worth = ins.net_worth(
+            (r.account.type, r.snapshot) for r in rows if r.snapshot is not None
+        )
+        return BalancesView(rows, worth, ins.net_worth_series(accounts, history))
 
     def status(self) -> StatusInfo:
         with self._db.unit_of_work() as uow:
