@@ -511,7 +511,14 @@ def reclassify(
     ] = None,
 ) -> None:
     """Run the rules and Jev again over automatic classifications (useful after
-    adding rules). Manual and inherited choices stay."""
+    adding rules). Manual and inherited choices stay.
+
+    Logs one line per transaction unless --log-level says otherwise."""
+    from goldman.app.cli import log_level_is_default
+    from goldman.app.logging import configure_logging
+
+    if log_level_is_default(ctx):
+        configure_logging('INFO')
     start = _parse_date(since, '--since')
     redo = (
         {ClassificationSource(source.value)}

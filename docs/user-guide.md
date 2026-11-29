@@ -550,7 +550,7 @@ goldman reclassify
 # Classified 3: 3 rule, 0 jev, 0 queued for review
 ```
 
-`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions.
+`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions. It logs one line per transaction, such as `2026-11-02 Starbucks -$4.50 -> Dining out (rule, rule 12)`, and then the summary. `--log-level WARNING` silences the lines.
 
 ### What is sent to Jev
 

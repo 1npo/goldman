@@ -339,6 +339,22 @@ class TestReclassify:
         assert current(db, 0).source is ClassificationSource.RULE
         assert output == 'Classified 3: 1 rule, 0 jev, 2 queued for review\n'
 
+    def test_logs_one_line_per_transaction(self, env, db):
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
+
+        result = run(env, 'reclassify')
+
+        lines = [ln for ln in result.stderr.splitlines() if ' INFO ' in ln]
+        assert len(lines) == 3
+        assert sum("Trader Joe's" in ln and '-> groceries' in ln for ln in lines) == 1
+
+    def test_log_level_warning_silences_the_lines(self, env, db):
+        ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
+
+        result = run(env, '--log-level', 'WARNING', 'reclassify')
+
+        assert ' INFO ' not in result.stderr
+
     def test_manual_classifications_stay(self, env, db):
         ok(env, 'categorize', 'txn-0', 'dining')
         ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
