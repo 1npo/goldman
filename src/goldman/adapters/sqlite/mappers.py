@@ -12,6 +12,7 @@ from typing import Any
 from goldman.core.models import (
     Account,
     AccountId,
+    BalanceSnapshot,
     Budget,
     Category,
     Classification,
@@ -116,6 +117,28 @@ def to_account(row: Row) -> Account:
         type=row['type'],
         subtype=row['subtype'],
         retired_at=to_ts(row['retired_at']),
+    )
+
+
+def balance_row(snapshot: BalanceSnapshot) -> dict[str, Any]:
+    return {
+        'account_id': snapshot.account_id,
+        'taken_at': ts(snapshot.taken_at),
+        'current_cents': _cents(snapshot.current),
+        'available_cents': _cents(snapshot.available),
+        'limit_cents': _cents(snapshot.limit),
+        'currency': snapshot.currency,
+    }
+
+
+def to_balance(row: Row) -> BalanceSnapshot:
+    currency = row['currency']
+    return BalanceSnapshot(
+        account_id=AccountId(row['account_id']),
+        taken_at=to_ts(row['taken_at']),
+        current=_money(row['current_cents'], currency),
+        available=_money(row['available_cents'], currency),
+        limit=_money(row['limit_cents'], currency),
     )
 
 

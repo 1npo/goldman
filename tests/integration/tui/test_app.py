@@ -2,7 +2,15 @@ from datetime import date
 
 from textual.widgets import DataTable, Input, OptionList, TabbedContent
 
-from goldman.app.tui.app import GoldmanApp, bar, parse_date_range, sparkline
+from goldman.app.tui import render
+from goldman.app.tui.app import (
+    BUDGET_COLUMNS,
+    GoldmanApp,
+    bar,
+    parse_date_range,
+    sort_items,
+    sparkline,
+)
 from goldman.app.tui.screens import PickScreen, PromptScreen
 from goldman.core.models import ClassificationSource, MatchKind
 from goldman.core.periods import PeriodKind
@@ -153,8 +161,12 @@ class TestNavigation:
             assert tabs.active == 'transactions'
             await pilot.press('3')
             assert tabs.active == 'analytics'
+            await pilot.press('4')
+            assert tabs.active == 'balances'
+            await pilot.press('tab')
+            assert tabs.active == 'budgets'
             await pilot.press('shift+tab')
-            assert tabs.active == 'transactions'
+            assert tabs.active == 'balances'
 
     async def test_help_opens_and_closes(self):
         service, _ = seeded_service()
@@ -394,18 +406,507 @@ class TestRendering:
         assert sparkline([0, 0]) == '▁▁'
 
 
+class TestSorting:
+    def header(self, table: DataTable, index: int) -> str:
+        return str(list(table.columns.values())[index].label)
+
+    async def test_s_sorts_budgets_by_the_chosen_column_and_again_flips_it(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            table = app.query_one('#budgets-table', DataTable)
+            await pilot.press('s')
+            await pilot.pause()
+            assert isinstance(app.screen, PickScreen)
+            options = app.screen.query_one(OptionList)
+            options.highlighted = 4  # %
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert column(table, 0) == ['groceries', 'dining']
+            assert self.header(table, 4) == '% ▲'
+
+            await pilot.press('s')
+            await pilot.pause()
+            app.screen.query_one(OptionList).highlighted = 4
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert column(table, 0) == ['dining', 'groceries']
+            assert self.header(table, 4) == '% ▼'
+
+    async def test_capital_s_reverses_and_default_order_restores(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            table = app.query_one('#budgets-table', DataTable)
+            await pilot.press('S')
+            await pilot.pause()
+            assert column(table, 0) == ['dining', 'groceries']  # name, first press
+            await pilot.press('S')
+            await pilot.pause()
+            assert column(table, 0) == ['groceries', 'dining']
+            assert self.header(table, 0) == 'Category ▼'
+
+            await pilot.press('s')
+            await pilot.pause()
+            options = app.screen.query_one(OptionList)
+            options.highlighted = options.option_count - 1  # Default order
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert column(table, 0) == ['dining', 'groceries']
+            assert self.header(table, 0) == 'Category'
+
+    async def test_edit_cap_acts_on_the_sorted_row(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            app.sort_by('budgets', 4)  # groceries (30%) first
+            await pilot.pause()
+            await pilot.press('e')
+            await pilot.pause()
+
+            assert app.screen.query_one(Input).value == '400.00'
+
+    async def test_transactions_sort_by_any_column_with_blanks_last(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            table = app.query_one('#txn-table', DataTable)
+            app.sort_by('transactions', 3)  # Amount, most negative first
+            await pilot.pause()
+            assert column(table, 2)[0] == 'Blue Bottle'
+
+            app.sort_by('transactions', 3)
+            await pilot.pause()
+            assert column(table, 2)[0] == 'Corner Deli'
+
+            app.sort_by('transactions', 4)  # Category: uncategorized rows last
+            await pilot.pause()
+            assert column(table, 4)[:3] == ['dining', 'groceries', 'groceries']
+            app.sort_by('transactions', 4)
+            await pilot.pause()
+            assert column(table, 4)[:3] == ['groceries', 'groceries', 'dining']
+            assert column(table, 4)[3:] == ['—', '—']
+
+    async def test_recategorize_acts_on_the_sorted_row(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            app.sort_by('transactions', 2)  # merchant A-Z: Blue Bottle first
+            await pilot.pause()
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert isinstance(app.screen, PickScreen)
+            assert 'Blue Bottle' in str(app.screen.query_one('Label').render())
+
+    async def test_clicking_a_header_sorts_and_clicking_again_flips(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            table = app.query_one('#budgets-table', DataTable)
+            await pilot.click('#budgets-table', offset=(2, 0))
+            await pilot.pause()
+            assert self.header(table, 0) == 'Category ▲'
+            await pilot.click('#budgets-table', offset=(2, 0))
+            await pilot.pause()
+            assert column(table, 0) == ['groceries', 'dining']
+
+    async def test_sort_keys_are_hidden_on_analytics(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('s')
+            await pilot.pause()
+
+            assert not isinstance(app.screen, PickScreen)
+
+    def test_sort_items_puts_missing_values_last_either_way(self):
+        service, _ = seeded_service()
+        statuses = service.budgets(service.current_period())
+
+        ascending = sort_items(statuses, BUDGET_COLUMNS, (4, False))
+        descending = sort_items(statuses, BUDGET_COLUMNS, (4, True))
+
+        assert [s.category.name for s in ascending] == ['groceries', 'dining']
+        assert [s.category.name for s in descending] == ['dining', 'groceries']
+        assert sort_items(statuses, BUDGET_COLUMNS, None) == statuses
+
+
+class TestAnalyticsViews:
+    async def test_v_cycles_through_the_five_views_and_back(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            views = app.query_one('#views', TabbedContent)
+            seen = [views.active]
+            for _ in range(5):
+                await pilot.press('v')
+                seen.append(views.active)
+            await pilot.press('V')
+
+            assert seen == [
+                'overview',
+                'trends',
+                'spending',
+                'recurring',
+                'anomalies',
+                'overview',
+            ]
+            assert views.active == 'anomalies'
+
+    async def test_overview_shows_budget_pace_and_the_summary_strip(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.pause()
+
+            pace = app.query_one('#pace-table', DataTable)
+            assert column(pace, 0) == ['dining', 'groceries']
+            assert column(pace, 5)[0] == 'over the cap'
+            summary = str(app.query_one('#analytics-summary').render())
+            assert 'Spent' in summary and '$253.74' in summary
+            assert 'Savings rate' in summary and 'no income' in summary
+            projection = str(app.query_one('#projection').render())
+            assert 'Projected end of period' in projection
+
+    async def test_trends_show_twelve_months_and_category_deltas(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('v')
+            await pilot.pause()
+
+            cashflow = app.query_one('#cashflow-table', DataTable)
+            assert cashflow.row_count == 12
+            assert column(cashflow, 0)[-1] == '2026-11'
+            assert column(cashflow, 2)[-1] == '$253.74'
+            deltas = app.query_one('#delta-table', DataTable)
+            assert set(column(deltas, 0)) >= {'groceries', 'dining'}
+            assert 'Fixed' in str(app.query_one('#split').render())
+            assert 'Year over year' in str(app.query_one('#yoy').render())
+
+    async def test_spending_shows_merchants_with_visit_counts_and_the_calendar(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('v', 'v')
+            await pilot.pause()
+
+            merchants = app.query_one('#merchant-table', DataTable)
+            assert column(merchants, 0)[0] == 'Blue Bottle'
+            assert column(merchants, 3)[0] == '$108.50'
+            assert 'Mon' in str(app.query_one('#weekday').render())
+            assert 'Busiest' in str(app.query_one('#month-day').render())
+
+    async def test_anomalies_list_the_largest_purchases(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('V')
+            await pilot.pause()
+
+            table = app.query_one('#anomaly-table', DataTable)
+            assert column(table, 1)[0] == 'Blue Bottle'
+            assert column(table, 3)[0] == '$108.50'
+
+    async def test_recurring_view_is_empty_without_history(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('v', 'v', 'v')
+            await pilot.pause()
+
+            assert app.query_one('#recurring-table', DataTable).row_count == 0
+            assert '0 recurring charges' in str(
+                app.query_one('#recurring-total').render()
+            )
+
+    async def test_period_keys_move_every_view(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.press('left_square_bracket')
+            await pilot.pause()
+
+            assert column(app.query_one('#cashflow-table', DataTable), 0)[-1] == '2026-10'
+            assert 'past period' in str(app.query_one('#analytics-summary').render())
+
+
+class TestDrillDown:
+    async def test_enter_on_a_budget_row_shows_that_categorys_transactions(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3')
+            await pilot.pause()
+            await pilot.press('enter')  # first row: dining
+            await pilot.pause()
+
+            assert app.query_one('#tabs', TabbedContent).active == 'transactions'
+            table = app.query_one('#txn-table', DataTable)
+            assert column(table, 2) == ['Blue Bottle']
+            assert app.filters.since == date(2026, 11, 1)
+            assert app.filters.until == date(2026, 11, 30)
+
+    async def test_enter_on_a_merchant_searches_for_it(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3', 'v', 'v')
+            await pilot.pause()
+            app.query_one('#merchant-table', DataTable).focus()
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert app.query_one('#filter-text', Input).value == 'Blue Bottle'
+            assert column(app.query_one('#txn-table', DataTable), 2) == ['Blue Bottle']
+
+    async def test_enter_on_unclassified_shows_the_review_queue(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('3', 'v', 'v')
+            await pilot.pause()
+            table = app.query_one('#category-table', DataTable)
+            table.focus()
+            table.move_cursor(row=column(table, 0).index('unclassified'))
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert app.filters.review_only
+            assert sorted(column(app.query_one('#txn-table', DataTable), 2)) == [
+                'Corner Deli',
+                'Mystery Shop',
+            ]
+
+
+class TestRender:
+    def test_pace_bar_marks_today_and_colors_by_level(self):
+        text = render.pace_bar(0.5, 0.25, 'ahead', width=8)
+
+        assert text.plain == '██│█░░░░'
+        assert text.style == 'red'
+
+    def test_change_colors_rises_red_and_falls_green(self):
+        assert render.change(0.42).plain == '+42%'
+        assert render.change(0.42).style == 'red'
+        assert render.change(-0.1).style == 'green'
+        assert render.change(None).plain == 'new'
+
+    def test_sparkline_ignores_negative_values(self):
+        assert sparkline([-5, 0, 10]) == '▁▁█'
+
+
+class TestBalancesTab:
+    async def test_lists_each_account_with_its_institution_and_balance(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.pause()
+
+            table = app.query_one('#balances-table', DataTable)
+            assert app.query_one('#tabs', TabbedContent).active == 'balances'
+            assert column(table, 0) == [
+                'First Platypus Bank',
+                'First Platypus Bank',
+                'Second Bank',
+            ]
+            assert column(table, 1) == ['Checking', 'Savings', 'Card']
+            assert column(table, 4) == ['$2,500.00', '—', '-$430.00']  # card is owed
+            assert column(table, 5) == ['$2,400.00', '', '$4,570.00']
+            assert column(table, 6) == ['', '', '$5,000.00']
+            assert column(table, 7)[1] == 'never'
+
+    async def test_summary_shows_assets_liabilities_and_net_worth(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.pause()
+
+            summary = str(app.query_one('#balances-summary').render())
+            assert '$2,500.00' in summary and '$430.00' in summary
+            assert 'Net worth' in summary and '$2,070.00' in summary
+
+    async def test_trend_shows_net_worth_over_the_stored_snapshots(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.pause()
+
+            trend = str(app.query_one('#balances-trend').render())
+            assert '$1,900.00' in trend and '$2,070.00' in trend
+            assert '+$170.00' in trend
+
+    async def test_sorts_on_any_column_with_unread_balances_last(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            table = app.query_one('#balances-table', DataTable)
+            app.sort_by('balances', 4)  # Balance, lowest first
+            await pilot.pause()
+            assert column(table, 1) == ['Card', 'Checking', 'Savings']
+
+            app.sort_by('balances', 4)
+            await pilot.pause()
+            assert column(table, 1) == ['Checking', 'Card', 'Savings']
+
+            await pilot.press('S')
+            await pilot.pause()
+            assert column(table, 1) == ['Card', 'Checking', 'Savings']
+
+    async def test_enter_shows_the_accounts_transactions(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.pause()
+            app.sort_by('balances', 1)  # Account A-Z: Card first
+            await pilot.pause()
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert app.query_one('#tabs', TabbedContent).active == 'transactions'
+            assert sorted(column(app.query_one('#txn-table', DataTable), 2)) == [
+                'Blue Bottle',
+                'Mystery Shop',
+            ]
+
+    async def test_period_keys_leave_the_drill_targets_alone(self):
+        service, _ = seeded_service()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.press('left_square_bracket')
+            await pilot.pause()
+            await pilot.press('enter')
+            await pilot.pause()
+
+            assert app.query_one('#tabs', TabbedContent).active == 'transactions'
+
+    async def test_empty_database_says_to_sync(self):
+        from goldman.app.tui.service import TuiService
+        from tests.fakes.clock import FixedClock
+        from tests.fakes.repositories import InMemoryDatabase
+        from tests.fakes.tui import NOW
+
+        app = GoldmanApp(TuiService(InMemoryDatabase(), FixedClock(NOW)))
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('4')
+            await pilot.pause()
+
+            assert app.query_one('#balances-table', DataTable).row_count == 0
+            assert 'run goldman sync' in str(app.query_one('#balances-trend').render())
+
+
+def still(app: GoldmanApp) -> GoldmanApp:
+    """Turn off animations, so a snapshot is not taken mid tab-underline slide."""
+    app.animation_level = 'none'
+    return app
+
+
+def pressing(table: str, *keys: str):
+    """A `run_before` that presses `keys`, then focuses `table`, so a snapshot does
+    not depend on how fast the keys were handled."""
+
+    async def run(pilot) -> None:
+        for key in keys:
+            await pilot.press(key)
+            await pilot.pause()
+        # Focus is set after the pane shows; set it here so it never depends on timing.
+        pilot.app.query_one(table, DataTable).focus()
+        await pilot.pause()
+
+    return run
+
+
 class TestSnapshots:
     def test_budgets_tab(self, snap_compare):
         service, _ = seeded_service()
 
-        assert snap_compare(GoldmanApp(service), terminal_size=SIZE)
+        assert snap_compare(still(GoldmanApp(service)), terminal_size=SIZE)
 
     def test_transactions_tab(self, snap_compare):
         service, _ = seeded_service()
 
-        assert snap_compare(GoldmanApp(service), terminal_size=SIZE, press=['2'])
+        assert snap_compare(
+            still(GoldmanApp(service)),
+            terminal_size=SIZE,
+            run_before=pressing('#txn-table', '2'),
+        )
 
     def test_analytics_tab(self, snap_compare):
         service, _ = seeded_service()
 
-        assert snap_compare(GoldmanApp(service), terminal_size=SIZE, press=['3'])
+        assert snap_compare(
+            still(GoldmanApp(service)),
+            terminal_size=SIZE,
+            run_before=pressing('#pace-table', '3'),
+        )
+
+    def test_analytics_trends_view(self, snap_compare):
+        service, _ = seeded_service()
+
+        assert snap_compare(
+            still(GoldmanApp(service)),
+            terminal_size=SIZE,
+            run_before=pressing('#cashflow-table', '3', 'v'),
+        )
+
+    def test_analytics_spending_view(self, snap_compare):
+        service, _ = seeded_service()
+
+        assert snap_compare(
+            still(GoldmanApp(service)),
+            terminal_size=SIZE,
+            run_before=pressing('#category-table', '3', 'v', 'v'),
+        )
+
+    def test_balances_tab(self, snap_compare):
+        service, _ = seeded_service()
+
+        assert snap_compare(
+            still(GoldmanApp(service)),
+            terminal_size=SIZE,
+            run_before=pressing('#balances-table', '4'),
+        )

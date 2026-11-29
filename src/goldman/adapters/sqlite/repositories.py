@@ -13,6 +13,7 @@ from goldman.core.errors import DuplicateError, NotFoundError, RepositoryError
 from goldman.core.models import (
     Account,
     AccountId,
+    BalanceSnapshot,
     Budget,
     Category,
     Classification,
@@ -146,6 +147,44 @@ class _Accounts(_Repo):
             'UPDATE accounts SET retired_at = ? WHERE item_id = ? AND retired_at IS NULL',
             (m.ts(at), item_id),
         ).rowcount
+
+
+class _Balances(_Repo):
+    def add(self, snapshot: BalanceSnapshot) -> None:
+        row = m.balance_row(snapshot)
+        self._run('Saving a balance', _insert('balance_snapshots', row), row)
+
+    def latest(self, account_id: AccountId) -> BalanceSnapshot | None:
+        row = self._run(
+            'Reading a balance',
+            'SELECT * FROM balance_snapshots WHERE account_id = ?'
+            ' ORDER BY taken_at DESC, snapshot_id DESC LIMIT 1',
+            (account_id,),
+        ).fetchone()
+        return None if row is None else m.to_balance(row)
+
+    def latest_all(self) -> list[BalanceSnapshot]:
+        rows = self._run(
+            'Listing balances',
+            'SELECT b.* FROM balance_snapshots AS b WHERE b.snapshot_id = ('
+            ' SELECT s.snapshot_id FROM balance_snapshots AS s'
+            ' WHERE s.account_id = b.account_id'
+            ' ORDER BY s.taken_at DESC, s.snapshot_id DESC LIMIT 1)'
+            ' ORDER BY b.account_id',
+        )
+        return [m.to_balance(r) for r in rows]
+
+    def history(
+        self, account_id: AccountId | None = None, since: datetime | None = None
+    ) -> list[BalanceSnapshot]:
+        rows = self._run(
+            'Reading balance history',
+            'SELECT * FROM balance_snapshots WHERE (:account_id IS NULL OR'
+            ' account_id = :account_id) AND (:since IS NULL OR taken_at >= :since)'
+            ' ORDER BY taken_at, snapshot_id',
+            {'account_id': account_id, 'since': m.ts(since)},
+        )
+        return [m.to_balance(r) for r in rows]
 
 
 class _Transactions(_Repo):
@@ -445,6 +484,7 @@ class SqliteUnitOfWork:
         self._conn: sqlite3.Connection | None = None
         self.items = _Items(self)
         self.accounts = _Accounts(self)
+        self.balances = _Balances(self)
         self.transactions = _Transactions(self)
         self.categories = _Categories(self)
         self.budgets = _Budgets(self)

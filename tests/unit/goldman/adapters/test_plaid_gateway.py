@@ -192,6 +192,68 @@ class TestGetAccounts:
         ]
 
 
+class TestAccountBalances:
+    def accounts(self, *balances):
+        return StubApi(
+            {
+                'accounts_get': {
+                    'accounts': [
+                        {
+                            'account_id': f'acc-{n}',
+                            'name': 'Account',
+                            'type': 'credit' if n else 'depository',
+                            'balances': b,
+                        }
+                        for n, b in enumerate(balances)
+                    ]
+                }
+            }
+        )
+
+    def test_reads_current_available_and_limit_without_flipping_the_sign(self):
+        api = self.accounts(
+            {
+                'current': 110.5,
+                'available': 100,
+                'limit': None,
+                'iso_currency_code': 'USD',
+            },
+            {'current': 420.0, 'available': 4580.0, 'limit': 5000.0},
+        )
+
+        checking, card = gateway(api).get_accounts(TOKEN)
+
+        assert (checking.current_balance, checking.available_balance) == (
+            Money(11050),
+            Money(10000),
+        )
+        assert checking.credit_limit is None
+        assert (card.current_balance, card.credit_limit) == (Money(42000), Money(500000))
+
+    def test_keeps_a_negative_balance_and_the_currency(self):
+        api = self.accounts(
+            {'current': -25.1, 'available': None, 'iso_currency_code': 'CAD'}
+        )
+
+        (account,) = gateway(api).get_accounts(TOKEN)
+
+        assert account.current_balance == Money(-2510, 'CAD')
+        assert account.available_balance is None
+
+    def test_missing_balances_object_means_no_balances(self):
+        api = StubApi(
+            {
+                'accounts_get': {
+                    'accounts': [{'account_id': 'a', 'name': 'A', 'type': 'other'}]
+                }
+            }
+        )
+
+        (account,) = gateway(api).get_accounts(TOKEN)
+
+        assert account.current_balance is None
+
+
 class TestGetInstitutionName:
     def test_returns_name(self):
         api = StubApi(
@@ -352,6 +414,8 @@ class TestSyncTransactions:
                 mask='0000',
                 type='depository',
                 subtype='checking',
+                current_balance=Money(11000),
+                available_balance=Money(10000),
             ),
         )
         assert page.next_cursor == 'cursor-after-mixed-page'

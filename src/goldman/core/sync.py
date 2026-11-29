@@ -21,6 +21,7 @@ from goldman.core.errors import ItemLoginRequiredError, NotFoundError, PlaidErro
 from goldman.core.models import (
     Account,
     AccountId,
+    BalanceSnapshot,
     Classification,
     ClassificationSource,
     Item,
@@ -82,12 +83,11 @@ class SyncError(PlaidError):
 # --- Fetching ----------------------------------------------------------------------
 
 
-def _fetch_page(
-    gateway: PlaidGateway, token: Secret, cursor: str | None, sleep: Sleep
-) -> SyncPage:
+def _retrying[T](call: Callable[[], T], sleep: Sleep) -> T:
+    """`call()`, tried up to `MAX_ATTEMPTS` times while Plaid fails transiently."""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            return gateway.sync_transactions(token, cursor)
+            return call()
         except PlaidError as e:
             if not e.transient or attempt == MAX_ATTEMPTS:
                 raise
@@ -95,6 +95,25 @@ def _fetch_page(
             log.warning('%s; retrying in %.0f s', e, delay)
             sleep(delay)
     raise AssertionError('unreachable')  # pragma: no cover
+
+
+def _fetch_page(
+    gateway: PlaidGateway, token: Secret, cursor: str | None, sleep: Sleep
+) -> SyncPage:
+    return _retrying(lambda: gateway.sync_transactions(token, cursor), sleep)
+
+
+def _fetch_balances(
+    gateway: PlaidGateway, item: LinkedItem, sleep: Sleep
+) -> list[AccountInfo]:
+    """The Item's accounts with their balances, from `/accounts/get` (the bank's last
+    refresh, not real time). A failure is logged and gives no balances: the
+    transactions are worth storing without them."""
+    try:
+        return _retrying(lambda: gateway.get_accounts(item.access_token), sleep)
+    except PlaidError as e:
+        log.warning('%s: could not read balances: %s', item.label, e)
+        return []
 
 
 def _fetch_all(
@@ -177,6 +196,22 @@ def _upsert_accounts(
                 subtype=info.subtype,
                 retired_at=None if stored is None else stored.retired_at,
             )
+        )
+
+
+def _snapshot_balances(
+    uow: UnitOfWork, balances: Iterable[AccountInfo], clock: Clock
+) -> None:
+    """One snapshot per live account that reported any balance."""
+    now = clock.now()
+    for info in balances:
+        stored = uow.accounts.get(AccountId(info.account_id))
+        reported = (info.current_balance, info.available_balance, info.credit_limit)
+        if stored is None or stored.retired_at is not None or not any(reported):
+            continue
+        current, available, limit = reported
+        uow.balances.add(
+            BalanceSnapshot(stored.account_id, now, current, available, limit)
         )
 
 
@@ -289,13 +324,18 @@ def _retire_replaced(uow: UnitOfWork, item: LinkedItem, clock: Clock) -> None:
 
 
 def _apply(
-    uow: UnitOfWork, item: LinkedItem, pages: Sequence[SyncPage], clock: Clock
+    uow: UnitOfWork,
+    item: LinkedItem,
+    pages: Sequence[SyncPage],
+    balances: Sequence[AccountInfo],
+    clock: Clock,
 ) -> SyncResult:
     _ensure_item(uow, item, clock)
-    accounts: dict[str, AccountInfo] = {}
+    accounts = {a.account_id: a for a in balances}
     for page in pages:
         accounts.update((a.account_id, a) for a in page.accounts)
     _upsert_accounts(uow, item.item_id, accounts.values())
+    _snapshot_balances(uow, balances, clock)
     tally = _Tally()
     for page in pages:
         for p in page.added:
@@ -323,7 +363,8 @@ def sync_item(
     *,
     sleep: Sleep = time.sleep,
 ) -> SyncResult:
-    """Fetch and store everything new for `item` since its cursor.
+    """Fetch and store everything new for `item` since its cursor, and a snapshot of
+    each account's balances from `/accounts/get` (skipped if that call fails).
 
     Restarts from the first cursor (up to `MAX_RESTARTS` times) when Plaid reports
     the data changed during pagination, or when another sync stored a newer cursor
@@ -335,12 +376,13 @@ def sync_item(
         pages = _fetch_all(gateway, item, start, sleep)
         if pages is None:
             continue
+        balances = _fetch_balances(gateway, item, sleep)
         with uow_factory() as uow:
             current = uow.sync_cursors.get(item.item_id)
             if (None if current is None else current.cursor) != start:
                 log.info('%s: another sync stored a newer cursor; restarting', item.label)
                 continue
-            result = _apply(uow, item, pages, clock)
+            result = _apply(uow, item, pages, balances, clock)
             uow.commit()
         return result
     raise SyncError(

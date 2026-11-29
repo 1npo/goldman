@@ -99,7 +99,15 @@ def _day(value: Any) -> date | None:
     return date.fromisoformat(str(value))
 
 
+def _balance(value: Any, currency: str) -> Money | None:
+    """A balance as Plaid reports it. `Money.from_plaid` flips the sign for
+    transaction amounts, so flip it back."""
+    return None if value is None else -Money.from_plaid(value, currency)
+
+
 def _account_info(a: Mapping[str, Any]) -> AccountInfo:
+    balances = a.get('balances') or {}
+    currency = _text(balances.get('iso_currency_code')) or 'USD'
     return AccountInfo(
         account_id=str(a['account_id']),
         name=str(a['name']),
@@ -107,6 +115,9 @@ def _account_info(a: Mapping[str, Any]) -> AccountInfo:
         mask=_text(a.get('mask')),
         type=str(_text(a['type'])),
         subtype=_text(a.get('subtype')),
+        current_balance=_balance(balances.get('current'), currency),
+        available_balance=_balance(balances.get('available'), currency),
+        credit_limit=_balance(balances.get('limit'), currency),
     )
 
 

@@ -48,6 +48,8 @@
 - [Using the TUI](#using-the-tui)
   - [Open it](#open-it)
   - [Budgets, Transactions, and Analytics](#budgets-transactions-and-analytics)
+  - [Analytics views](#analytics-views)
+  - [Balances](#balances)
   - [Re-categorize a transaction](#re-categorize-a-transaction)
   - [Keys](#keys)
 - [Real-time updates](#real-time-updates)
@@ -306,7 +308,7 @@ If the token for an Item is lost, the Item can't be used or removed through gold
 
 ## Syncing transactions
 
-`goldman sync` downloads what changed since the last sync for every linked Item in the configured environment: new transactions, changed ones, and ones the bank removed. It keeps one position (a cursor) per Item and saves it in the same database transaction as the changes, so an interrupted sync loses nothing and running it again is always safe.
+`goldman sync` downloads what changed since the last sync for every linked Item in the configured environment: new transactions, changed ones, and ones the bank removed. It also saves a reading of each account's balances (see [Balances](#balances)); if that call fails, the sync still stores the transactions and logs a warning. It keeps one position (a cursor) per Item and saves it in the same database transaction as the changes, so an interrupted sync loses nothing and running it again is always safe.
 
 It needs the same secrets as `goldman link` (`PLAID_CLIENT_ID`, `PLAID_SECRET`), and the password store unlocked to read the access tokens.
 
@@ -738,11 +740,45 @@ When input or output is not a terminal (a pipe, a script, cron), plain `goldman`
 |---|---|
 | Budgets | Each category's cap, spend, remaining amount, and percent for a month, with a bar that turns yellow at 80% and red at 100%. |
 | Transactions | Date, account, merchant, amount, category, source (`rule`, `jev`, `manual`, `inherited`), and pending flag, newest first, up to 500 rows. |
-| Analytics | Spend by category and the top 10 merchants for the month, and a 12-month spend trend. |
+| Analytics | Five views of your spending: Overview, Trends, Spending, Recurring, and Anomalies (see [Analytics views](#analytics-views)). |
+| Balances | Every account with its institution, type, balance, available balance, credit limit, and when it was last read, plus your net worth and how it has changed (see [Balances](#balances)). |
 
 `[` and `]` move the Budgets and Analytics tabs to the previous and next period, and `k` cycles the period kind through week, month, quarter, and year (back to the current period each time). The Budgets tab shows the budgets of that kind. The bottom line shows the environment, the last sync time of each Item, any Item that needs attention (see [When an Item needs attention](#when-an-item-needs-attention)), and the number of transactions waiting for a category. `R` reloads the data, which the TUI otherwise reads when it opens and after each change you make.
 
+Both the Budgets and Transactions tables sort on any column. Press `s` to pick a column (picking the column that is already the key flips between ascending and descending), `S` to reverse the current sort, or click a column header. An arrow in the header shows the key and direction; "Default order" in the `s` list restores the original order. Empty values (a transaction with no category, a budget with no cap) sort last in either direction. The Transactions tab sorts the rows it loaded, which are the newest 500 that match the filters.
+
 On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `x` clears every filter. The line above the table lists the active filters.
+
+### Analytics views
+
+Under a headline strip (spent so far, budget left, savings rate, and the projected total for the period), `v` and `V` move between five views. `[`, `]`, and `k` pick the period, as on the Budgets tab. Press `Enter` on a category, merchant, or transaction row to jump to the Transactions tab filtered to it (for the period, where the row is about one).
+
+| View | Shows |
+|---|---|
+| Overview | Each budget against the calendar: spent, cap, and a bar with a `│` marking how far through the period today is. A bar that reaches past the marker is spending faster than time passes: yellow when slightly ahead, red when more than 10 points ahead, bold red once the cap is reached. Rows are ordered furthest ahead first. Below it is the projected end-of-period spend: spent so far, plus recurring charges still due, plus the recent daily rate (the last 14 days, leaving out recurring merchants) for the days left, against the total of your budgets. Only the current period has a projection. |
+| Trends | The last 12 months: income, spend, net, savings rate, cumulative net, and a spend bar. Below it, one row per category with this month, last month, the average of the three months before, the change against that average (new categories first, then the biggest change), and a 6-month sparkline. At the bottom, the period's spend split into fixed (housing, utilities, subscriptions, health), variable (groceries, transport, and any other category), and discretionary (dining, entertainment, shopping, travel), and a year-over-year comparison of the period and the year to date (shown once you have a year of history). |
+| Spending | Spend by category, the top 10 merchants with visits, average ticket, and change from the previous period, and spend by day of week and day of month. |
+| Recurring | Merchants that charge on a steady cadence (weekly, biweekly, monthly, quarterly, or annual) at a steady amount, found in your last two years of transactions: the latest amount, last and next expected dates, the annual cost, and a red flag when the latest charge was higher than the one before. A merchant needs three charges (two for an annual one) and a charge recent enough that it looks active. This is detected from your own transactions, so it can differ from `goldman recurring`, which asks Plaid. |
+| Anomalies | The period's largest purchases. A purchase is flagged when it is at least 2.5 times the median of earlier purchases in its category (three or more are needed), or when it is $100 or more at a merchant you have not paid before. Flagged smaller purchases are listed too. |
+
+Income is money in under a category named `income`. The views leave out categories that do not count toward spend, as the Budgets tab does. 
+### Balances
+
+`goldman sync` saves each account's balances every time it runs, read from Plaid's `/accounts/get`. Those are the figures the bank last gave Plaid, usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request. The Balances tab (`4`) shows the newest reading of each account:
+
+| Column | Meaning |
+|---|---|
+| Institution, Account, Type, Mask | Which account it is. |
+| Balance | What the account is worth to you: the current balance for a bank or investment account, and what you owe, as a negative number in red, for a credit card or loan. If the bank reports no current balance for a bank account, its available balance is used. |
+| Available | What you can spend: cash for a bank account, remaining credit for a card. |
+| Limit | The credit limit, for cards. |
+| Updated | When goldman last read it. An account that has never been read shows `never`. |
+
+Above the table are your assets, liabilities (credit cards and loans), and net worth. Below it is a sparkline of net worth over the last 60 days with a stored reading, with the first and last values and the change. A day on which only some accounts were read still counts the others at their latest reading. History starts the day you first sync after upgrading, since Plaid gives only the current balance. Accounts that are retired or on a removed Item, and amounts that are not in US dollars, are left out of the totals.
+
+`s`, `S`, and a click on a header sort the table as on the other tabs, and `Enter` shows the selected account's transactions.
+
+Because every sync adds a reading for each account, the history table grows by one row per account per sync; to query it, see `v_account_balances` and `balance_snapshots` in [Views](#views).
 
 ### Re-categorize a transaction
 
@@ -756,7 +792,7 @@ On the Budgets tab, `e` edits the cap of the selected budget and `a` adds a budg
 
 | Key | Where | Action |
 |---|---|---|
-| `Tab`, `Shift+Tab` | everywhere | Next, previous tab. `1`, `2`, `3` jump to a tab. |
+| `Tab`, `Shift+Tab` | everywhere | Next, previous tab. `1`, `2`, `3`, `4` jump to a tab. |
 | `[`, `]` | everywhere | Previous, next period. |
 | `k` | everywhere | Cycle the period kind: week, month, quarter, year. |
 | `e`, `a` | Budgets | Edit the selected budget's cap; add a budget. |
@@ -767,6 +803,10 @@ On the Budgets tab, `e` edits the cap of the selected budget and `a` adds a budg
 | `c`, `a`, `d` | Transactions | Filter by category, account, date range. |
 | `r` | Transactions | Toggle "no category" only. |
 | `x` | Transactions | Clear all filters. |
+| `s`, `S` | Budgets, Transactions, Balances | Pick a sort column (again to flip it); reverse the sort. Clicking a header also sorts. |
+| `v`, `V` | Analytics | Next, previous view. |
+| `Enter` | Analytics | Show the selected category's, merchant's, or transaction's transactions. |
+| `s`, `S`, `Enter` | Balances | Sort; reverse the sort; show the selected account's transactions. |
 | `Enter` | Transactions | Re-categorize the selected transaction, then pick a rule or none. |
 
 ## Real-time updates
@@ -1009,6 +1049,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 | `v_transactions` | Transaction, not removed | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at` |
 | `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
+| `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
 | `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_category_id`, `suggested_category_name` (the classifier's guess when it was not confident enough) |
 
 Views have no order; add `ORDER BY`.

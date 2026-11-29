@@ -4,7 +4,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -18,6 +18,7 @@ from goldman.adapters.sqlite.connection import (
 )
 from goldman.core.errors import RepositoryError
 from goldman.core.models import (
+    BalanceSnapshot,
     Budget,
     Category,
     Classification,
@@ -31,6 +32,7 @@ from tests import builders
 
 TABLES = {
     'accounts',
+    'balance_snapshots',
     'budgets',
     'categories',
     'classifications',
@@ -41,6 +43,7 @@ TABLES = {
     'transactions',
 }
 VIEWS = {
+    'v_account_balances',
     'v_budget_status',
     'v_review_queue',
     'v_spend_by_category_month',
@@ -270,3 +273,43 @@ class TestViews:
         columns = [c[1] for c in conn.execute('PRAGMA table_info(v_review_queue)')]
 
         assert columns[-2:] == ['suggested_category_id', 'suggested_category_name']
+
+    def test_v_account_balances_shows_the_newest_snapshot_of_live_accounts(
+        self, tmp_path
+    ):
+        db = open_database(tmp_path / 'goldman.db')
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item(institution_name='First Platypus Bank'))
+            uow.accounts.upsert(builders.account('chk'))
+            uow.accounts.upsert(builders.account('card', name='Card', type='credit'))
+            uow.accounts.upsert(builders.account('old', name='Old'))
+            uow.accounts.upsert(builders.account('none', name='No data'))
+            for account, day, current in [
+                ('chk', 1, 100_00),
+                ('chk', 2, 150_00),
+                ('card', 2, 40_00),
+                ('old', 2, 5_00),
+            ]:
+                uow.balances.add(
+                    BalanceSnapshot(
+                        account,
+                        builders.T0 + timedelta(days=day),
+                        Money(current),
+                        Money(current - 1_00) if account == 'chk' else None,
+                    )
+                )
+            uow.accounts.upsert(
+                builders.account('old', name='Old', retired_at=builders.T0)
+            )
+            uow.commit()
+
+        with closing(connect(db.path)) as conn:
+            rows = conn.execute(
+                'SELECT account_id, institution_name, is_liability, current_cents,'
+                ' available_cents FROM v_account_balances ORDER BY account_id'
+            ).fetchall()
+
+        assert [tuple(r) for r in rows] == [
+            ('card', 'First Platypus Bank', 1, 4000, None),
+            ('chk', 'First Platypus Bank', 0, 15000, 14900),
+        ]

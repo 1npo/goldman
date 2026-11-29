@@ -33,6 +33,11 @@ class AccountInfo:
     mask: str | None
     type: str
     subtype: str | None
+    current_balance: Money | None = None
+    available_balance: Money | None = None
+    credit_limit: Money | None = None
+    """Balances as Plaid reports them (not in goldman's money-in sign): on a credit
+    or loan account the current balance is what is owed."""
 
 
 @dataclass(frozen=True, slots=True)
