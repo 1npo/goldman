@@ -20,11 +20,13 @@ from goldman.core.models import (
     Category,
     Classification,
     ClassificationSource,
+    LinkMethod,
     MatchKind,
     Rule,
     RuleField,
     RuleOrigin,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.ports import ClassifierResult
@@ -295,6 +297,17 @@ class TestClassifyTransactions:
         assert current(db, 1).category_id == dining
         assert current(db, 2).category_id is None
         assert current(db, 2).suggested_category_id == groceries
+
+    def test_superseded_transaction_is_not_classified(self, db):
+        with db.unit_of_work() as uow:
+            uow.links.add(TransactionLink(IDS[0], IDS[1], LinkMethod.AUTO, T0))
+            uow.commit()
+        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+
+        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+
+        assert current(db, 1) is None
+        assert current(db, 0) is not None
 
     def test_without_a_classifier_only_rules_apply(self, db):
         groceries = category_id(db, 'groceries')

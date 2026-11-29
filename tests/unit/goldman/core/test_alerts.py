@@ -23,8 +23,10 @@ from goldman.core.models import (
     Category,
     Classification,
     ClassificationSource,
+    LinkMethod,
     SentLogKey,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.notifications import CLAIM_TTL
@@ -321,6 +323,41 @@ class TestEvaluateAlertsThresholds:
 
     def test_older_periods_are_not_checked(self, world):
         world.spend('g1', '600', world.groceries, on=date(2026, 10, 30))
+
+        assert world.thresholds() == []
+
+
+class TestEvaluateAlertsLinked:
+    def _link(self, world, detail, settlement):
+        with world.db.unit_of_work() as uow:
+            uow.links.add(
+                TransactionLink(
+                    TransactionId(detail),
+                    TransactionId(settlement),
+                    LinkMethod.AUTO,
+                    builders.T0,
+                )
+            )
+            uow.commit()
+
+    def test_linked_charge_alerts_once_not_also_for_its_detail(self, world):
+        world.spend('charge', '300', None)
+        world.spend('line', '300', None)
+        self._link(world, 'line', 'charge')
+
+        alerts = world.charges()
+
+        assert [a.transaction.transaction_id for a in alerts] == ['charge']
+
+    def test_unlinked_large_detail_still_alerts(self, world):
+        world.spend('line', '300', None)
+
+        assert [a.transaction.transaction_id for a in world.charges()] == ['line']
+
+    def test_linked_charge_does_not_count_toward_a_threshold(self, world):
+        world.spend('charge', '320', world.groceries)
+        world.spend('line', '10', world.groceries)
+        self._link(world, 'line', 'charge')
 
         assert world.thresholds() == []
 

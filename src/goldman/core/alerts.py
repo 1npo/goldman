@@ -44,6 +44,7 @@ from goldman.core.periods import (
     period_containing,
 )
 from goldman.core.ports import Notification, Notifier
+from goldman.core.reconcile import is_superseded
 from goldman.core.repositories import Database, TransactionFilter
 
 log = logging.getLogger(__name__)
@@ -253,15 +254,33 @@ def evaluate_alerts(
         }
         accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
         recent: list[tuple[Transaction, Category | None]] = []
-        for txn in reversed(uow.transactions.list(TransactionFilter(since=since))):
+        with_settlements: list[tuple[Transaction, Category | None]] = []
+        everything = uow.transactions.list(
+            TransactionFilter(since=since, include_superseded=True)
+        )
+        superseded = {
+            t.transaction_id for t in everything if is_superseded(uow, t.transaction_id)
+        }
+        detail_ids = {
+            link.detail_id
+            for settlement_id in superseded
+            for link in uow.links.for_settlement(settlement_id)
+        }
+        for txn in reversed(everything):
             current = uow.classifications.current(txn.transaction_id)
             category_id = None if current is None else current.category_id
-            recent.append((txn, categories.get(category_id)))
+            pair = (txn, categories.get(category_id))
+            with_settlements.append(pair)
+            if txn.transaction_id not in superseded:
+                recent.append(pair)
 
     alerts: list[ThresholdAlert | ChargeAlert] = []
     alerts.extend(_threshold_alerts(db, today, thresholds, week_start, recent))
     charges: dict[SentLogKey, ChargeAlert] = {}
-    for txn, category in recent:
+    for txn, category in with_settlements:
+        if txn.transaction_id in detail_ids:
+            continue  # the charge that paid for it alerts, once
+
         limit = limit_for(category, single_charge_over, category_limits or {})
         if is_large_charge(txn, category, limit):
             alert = ChargeAlert(

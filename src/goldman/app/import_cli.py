@@ -9,10 +9,12 @@ import typer
 
 from goldman.adapters.amazon_export import read_amazon_export
 from goldman.app import container
+from goldman.app.reconcile_cli import describe_reconcile
 from goldman.core.classification import classify_transactions, review_queue
 from goldman.core.errors import GoldmanError
 from goldman.core.models import AMAZON_ACCOUNT_ID
 from goldman.core.orders import ImportResult, apply_amazon_export, default_since
+from goldman.core.reconcile import reconcile_database
 
 import_app = typer.Typer(help='Import data from files.', no_args_is_help=True)
 
@@ -114,7 +116,9 @@ def import_amazon(
             if not dry_run:
                 uow.commit()
         waiting = None
+        reconciled = None
         if not dry_run:
+            reconciled = reconcile_database(db, clock)
             classify_transactions(
                 db,
                 result.changed_ids,
@@ -132,5 +136,7 @@ def import_amazon(
         raise _fail(str(e)) from None
     for line in describe(parsed.rows_read, dict(parsed.skipped), result, start, waiting):
         typer.echo(line)
+    if reconciled is not None:
+        typer.echo(describe_reconcile(reconciled))
     if dry_run:
         typer.echo('Dry run: nothing was written.')

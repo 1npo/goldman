@@ -43,7 +43,8 @@ src/goldman/
                  reports (ReportData, build_report, due_report),
                  notifications (send_once: the sent-log protocol),
                  alerts (threshold and large-charge alerts), webhooks (parse, action_for),
-                 orders (apply_amazon_export: order-history export to transactions)
+                 orders (apply_amazon_export: order-history export to transactions),
+                 reconcile (link order lines to the charges that paid for them)
   adapters/      token_store.py (pass entry goldman/token.json), plaid_gateway.py (plaid-python),
                  amazon_export.py (read_amazon_export: the "Your Orders" zip),
                  jev.py (typesafe-sdk behind Classifier),
@@ -54,6 +55,7 @@ src/goldman/
   app/           entry points and wiring: cli.py, config.py, logging.py, container.py,
                  db_cli.py (goldman db), budget_cli.py (goldman budget),
                  import_cli.py (goldman import amazon),
+                 reconcile_cli.py (goldman reconcile, reconcile link, reconcile unlink),
                  sync_cli.py (goldman sync, goldman transactions), output.py (tables),
                  classify_cli.py (goldman rules, categorize, review, reclassify),
                  report_cli.py (goldman report, goldman email test),
@@ -118,6 +120,7 @@ grep -rnE '^(from|import) (goldman\.(adapters|app)|sqlite3|plaid|flask|textual)'
 | [`core/webhooks.py`](../src/goldman/core/webhooks.py) | `parse_webhook(attributes, data) -> Webhook` (attributes first, the JSON body as a fallback; `InvalidWebhookError` without a type and code) and `action_for(webhook)`, which maps each webhook to `SyncItem`, `SetItemStatus(status, error_code)`, or `Ignore(reason, warn)`. See [Listen loop](#listen-loop). |
 | [`core/sync.py`](../src/goldman/core/sync.py) | `sync_item(uow_factory, gateway, item, clock, sleep=)` returns a `SyncResult` (counts plus `new_transaction_ids` and `modified_transaction_ids` for later classification and alerts); `sync_items` runs several `LinkedItem`s and returns one `ItemOutcome` each. See [Sync](#sync). |
 | [`core/orders.py`](../src/goldman/core/orders.py) | See [Amazon import and transaction links](#amazon-import-and-transaction-links). |
+| [`core/reconcile.py`](../src/goldman/core/reconcile.py) | See [Reconciliation](#reconciliation). |
 | [`core/classification.py`](../src/goldman/core/classification.py) | See [Classification](#classification). |
 | [`core/reports.py`](../src/goldman/core/reports.py), [`core/notifications.py`](../src/goldman/core/notifications.py) | See [Reports and email](#reports-and-email). |
 | [`core/alerts.py`](../src/goldman/core/alerts.py) | See [Alerts](#alerts). |
@@ -259,7 +262,29 @@ Amazon is an Item (`amazon`, `source = 'amazon'`) with one account (`amazon-orde
 
 A merchant rule never matches an Amazon account's transactions (`classification._texts` returns the name), so lines reach Jev instead of one rule swallowing them all.
 
-**Links.** `transaction_links` says a settlement (a bank or card charge) is explained by detail transactions (order lines). A settlement with a link whose detail is not removed is superseded: `v_transactions` and `TransactionRepository.list` leave it out unless `TransactionFilter(include_superseded=True)`. A link to a removed detail is ignored, and removing the link restores the settlement. `TransactionLinkRepository` (`uow.links`) has `add` (replaces the detail's link), `remove`, `for_detail`, `for_settlement`, and `settlements_with_links`. Nothing creates links yet; the plumbing is tested with hand-made ones (`tests/integration/conformance/test_links.py`).
+**Links.** `transaction_links` says a settlement (a bank or card charge) is explained by detail transactions (order lines). A settlement with a link whose detail is not removed is superseded: `v_transactions` and `TransactionRepository.list` leave it out unless `TransactionFilter(include_superseded=True)`. A link to a removed detail is ignored, and removing the link restores the settlement. `TransactionLinkRepository` (`uow.links`) has `add` (replaces the detail's link), `remove`, `for_detail`, `for_settlement`, and `settlements_with_links`. `core/reconcile.py` creates them (next section); the plumbing is also tested with hand-made ones (`tests/integration/conformance/test_links.py`).
+
+### Reconciliation
+
+`core/reconcile.py` links details to the settlement that paid for them. It is source-agnostic: a `ClaimSource` (`handles(account)`, `claims_from(details)`, `looks_like(txn)`) turns unlinked detail transactions into `Claim`s (detail ids, signed `total`, `on` date, a `window` of day offsets, optional `card_last4`, an optional `group`, `unique_only`). `AmazonClaims` is the only source so far; PayPal adds another and the matcher doesn't change.
+
+`reconcile(uow, clock, sources, since=)` writes `auto` links into the unit of work (the caller commits); `reconcile_database(db, clock, ..., dry_run=)` wraps it. It returns a `ReconcileResult` with ids, amounts, and dates only.
+
+| Rule | Value |
+|---|---|
+| Candidate settlement | a posted, live transaction on an account that is not a detail account (the Amazon account, or Plaid subtype `paypal`), not already a settlement or a detail |
+| Match | `amount == claim.total` (exact, same currency), on the account whose `mask` is the claim's `card_last4` when it has one, `claim.window[0] <= period_date - claim.on <= claim.window[1]` |
+| Windows (named constants) | `AMAZON_WINDOW = (-5, 3)`, `AMAZON_REFUND_WINDOW = (-3, 10)` |
+| Ranking of several candidates | nearest date, then `looks_like`; a tie that remains is reported as ambiguous and links nothing. `unique_only` claims (an Amazon shipment with no card, a refund) never rank |
+| One charge, one claim | claims run oldest first; a charge that a claim took, or that tied for one, is not offered to another claim (that claim is reported ambiguous) |
+| Lump | unmatched claims of one order are retried together as one claim; only an exact sum links |
+| Confidence | 1.0 for a single candidate, 0.9 when ranking decided |
+| Stale | each run first removes `auto` links whose settlement is gone or no longer equals the sum of its live details; `manual` links are kept and flagged in `stale_manual` |
+| Free shipments | a claim whose total is 0 is not made |
+
+`is_superseded(uow, id)` answers "does a live detail link here"; classification skips such transactions (no Jev call), and alerts evaluate large charges over the settlements, skipping their linked details, so one purchase alerts once. Threshold alerts and budgets use `v_transactions`, which already leaves settlements out.
+
+Where it runs: the end of `goldman import amazon`, `classify_synced` (so after `goldman sync` and each `listen` sync, before classifying), and `goldman reconcile`. The manual commands are `goldman reconcile link|unlink` because `goldman link` is Plaid linking. `unlink` of an `auto` link does not stick: nothing records a rejection, so the next run remakes it while the totals match.
 
 Test exports are synthetic: `builders.amazon_export_zip(tmp_path, orders, refunds)` writes a small zip with the real column order. Never put a real export in the repo.
 
@@ -636,6 +661,7 @@ The buildpack installs the relay's dependencies from `relay/uv.lock` with uv (no
 - After a version bump, `uv run goldman --version` can still print the old version, because the editable install's metadata is stale. Refresh it with `uv sync --reinstall-package goldman`.
 - Plaid sandbox can report `HISTORICAL_UPDATE_COMPLETE` for a new Item before any transactions exist, and raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` while history is still loading. The sandbox recorder waits for data and restarts; `sync_item` restarts too.
 - Amazon's export has quirks the parser handles and the tests reproduce: one row per order *line*; `Total Amount` is per line and includes tax; two timestamps joined by ` and ` in `Ship Date` (the first wins); `Not Available` for unshipped; amounts like `'-0.65'` with literal quotes; a blank `Payment Method Type`; non-USD rows (kept in their own currency); cancelled orders (skipped); and a UTF-8 BOM, which `utf-8-sig` strips.
+- Reconciliation facts from real data: every linked order sat 0 to 4 days before its ship date (inside the `(-5, 3)` window), the card's last four agreed on every link, and a shipment is the unit that matches a charge, not an order. Zero-dollar shipments (gift cards, free items) make no claim. Two orders of the same amount on the same card within the window share candidate charges, so they come out ambiguous rather than guessed.
 - `Digital Content Orders.csv` in the export is not imported. Its `Transaction Amount` is positive on some rows, so it may be real spend; see the plan's phase 1 record.
 - `~` in config and env paths expands from the `HOME` in the `environ` passed to `load_config`, not the process's, so tests stay inside `tmp_path`.
 

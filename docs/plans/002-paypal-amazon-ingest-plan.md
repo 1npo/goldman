@@ -243,11 +243,11 @@ Must ship: steps 2–5, 7, 8, 10 and `goldman reconcile`. Cut in this order if n
 
 ### Record (the session fills this in)
 
-- Date, branch, version shipped:
-- Real-data results (linked / ambiguous / unmatched / dollars de-duplicated):
-- Window and other constants as tuned:
-- Cut or moved to phase 3:
-- Surprises worth a Gotchas entry:
+- Date, branch, version shipped: 2026-11-29, `feat/reconcile`, 0.15.0.
+- Real-data results (linked / ambiguous / unmatched / dollars de-duplicated), on a copy of the production database: 414 order lines and 16 refunds imported; 388 settlements linked (409 detail rows, 395 of them order lines; $14,057.83 de-duplicated), 5 ambiguous (4 shown by the second `--verbose` run, which can no longer see the first claim's candidate), 16 order shipments without a charge, 5 Amazon-looking charges without an order. Of about 410 shipments and refunds that is over 94% linked. Hand check: 20 random pairs by amount and date, all consistent, and the card's last four agreed on all 395 order links; all offsets were 0 to 4 days before the ship date. October 2026 outflows (all accounts, no category filter) went from $21,899.03 to $20,843.73, so $1,055.30 stopped counting twice.
+- Window and other constants as tuned: `AMAZON_WINDOW = (-5, 3)` unchanged (observed 0 to -4); `AMAZON_REFUND_WINDOW = (-3, 10)`, an untuned guess that linked the refunds that had a credit.
+- Cut or moved to phase 3: the TUI side of link/unlink (planned for phase 3). Not done: per-consumer agreement tests for the TUI Analytics tab, net cash flow, and recurring detection (they read `transactions.list`, which the conformance suite covers; report, budgets, spend-by-category, monthly trend, and alerts have tests). `goldman link`/`unlink` became `goldman reconcile link`/`unlink` because `goldman link` is Plaid linking. `unlink` of an auto link does not stick (the next run remakes it); making it stick needs a rejection table, which is not built.
+- Surprises worth a Gotchas entry: free ($0.00) shipments and refunds made noise as unmatched claims, so they make no claim. A charge tied between claims must be reserved, or a later claim could take it. Amazon's charge date never fell after the ship date.
 
 ---
 

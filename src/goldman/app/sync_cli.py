@@ -15,6 +15,7 @@ from goldman.app.output import table
 from goldman.core.classification import ClassifySummary, classify_transactions
 from goldman.core.errors import GoldmanError, ItemLoginRequiredError, PlaidError
 from goldman.core.models import Account, ItemId, Transaction
+from goldman.core.reconcile import reconcile_database
 from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
 from goldman.core.sync import ItemOutcome, LinkedItem, SyncResult, sync_items
 
@@ -126,8 +127,10 @@ def sync(
 def classify_synced(
     config: Config, db: Database, results: Sequence[SyncResult]
 ) -> ClassifySummary | None:
-    """Classify what syncs added or changed (those not yet classified). None when
+    """Link new charges to the order lines that explain them, then classify what syncs
+    added or changed (those not yet classified; a linked charge is skipped). None when
     there was nothing to classify. Raises `GoldmanError`."""
+    reconcile_database(db, container.build_clock(config))
     ids = [
         tid
         for r in results

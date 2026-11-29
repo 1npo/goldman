@@ -6,7 +6,9 @@ from goldman.core.models import (
     Classification,
     ClassificationSource,
     ItemStatus,
+    LinkMethod,
     TransactionId,
+    TransactionLink,
 )
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind, period_containing
@@ -107,6 +109,26 @@ class TestBuildReport:
 
         assert report.money_in == Money(50000)
         assert report.money_out == Money(9000)
+        assert report.spend == Money(9000)
+
+    def test_linked_charge_counts_once_through_its_detail(self):
+        db = _database()
+        with db.unit_of_work() as uow:
+            uow.transactions.upsert(
+                builders.transaction('line', spend='40.00', on=date(2026, 11, 3))
+            )
+            uow.links.add(
+                TransactionLink(
+                    TransactionId('line'),
+                    TransactionId('g1'),
+                    LinkMethod.AUTO,
+                    builders.T0,
+                )
+            )
+            uow.commit()
+
+        report = build_report(NOV, db)
+
         assert report.spend == Money(9000)
 
     def test_spend_compares_with_the_previous_period(self):

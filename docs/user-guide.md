@@ -23,6 +23,7 @@
   - [Relinked accounts](#relinked-accounts)
   - [Sandbox and production data](#sandbox-and-production-data)
 - [Importing Amazon orders](#importing-amazon-orders)
+- [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled)
   - [Request the export](#request-the-export)
   - [Import it](#import-it)
   - [What an imported order looks like](#what-an-imported-order-looks-like)
@@ -92,6 +93,7 @@
   - [`goldman sync`](#goldman-sync)
   - [`goldman transactions`](#goldman-transactions)
   - [`goldman recurring`](#goldman-recurring)
+  - [`goldman reconcile`](#goldman-reconcile)
   - [`goldman import amazon`](#goldman-import-amazon)
   - [`goldman rules`](#goldman-rules)
   - [`goldman categorize`](#goldman-categorize)
@@ -413,6 +415,7 @@ goldman import amazon "Your Orders.zip"
 # Refunds: 1 added, 0 updated, 0 unchanged
 # Skipped 4: 3 before the start date, 1 cancelled order
 # 8 transactions waiting for classification
+# Reconciled: 5 purchases linked ($84.17), 0 ambiguous, 1 order shipment without a charge, 0 Amazon-looking charges without an order
 ```
 
 Importing is safe to repeat on every new export. Lines already imported and unchanged are left alone, and an order that has shipped since the last import is updated. Nothing is ever removed, so a smaller export doesn't undo earlier ones.
@@ -428,7 +431,29 @@ New lines are categorized like any other transaction: rules first, then Jev, the
 - A refund is a deposit named `Refund: <product>`.
 - Non-dollar orders keep their own currency and are not converted.
 
-This release imports the lines but does not yet match them to the card charges that paid for them, so a purchase that appears both as an order line and as a card charge counts twice in budgets and reports until that matching ships. Don't rely on Amazon-heavy budget totals yet.
+An order line and the card charge that paid for it are the same purchase, so goldman links them and counts it once. See [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled).
+
+## How Amazon purchases are reconciled
+
+A $25 order is an order line in the Amazon export and a $25 charge on your card. Counting both would double your spending, so goldman links the two: the order line carries the description and the category, and the card charge is left out of budgets, reports, spending totals, and the review queue. Nothing is deleted; unlinking brings the charge back.
+
+goldman links automatically after `goldman import amazon`, after `goldman sync`, and when `goldman listen` syncs. You can also run it any time with [`goldman reconcile`](#goldman-reconcile).
+
+**The rule is exact totals only.** Lines of one order that shipped on the same day are added up, and that total must equal a card charge to the cent, on the card the order was paid with (the last four digits in Amazon's export), dated from five days before to three days after the ship date. An order whose shipments were charged as one lump is matched as a lump. A refund links to the credit of the same amount on your card.
+
+If more than one charge fits, goldman prefers the nearest date, then a charge whose merchant looks like Amazon. If it still can't tell, it links nothing and lists the case as *ambiguous*. It never guesses.
+
+What "unmatched" means, as `goldman reconcile --verbose` shows:
+
+- **no charge**: an order shipment with no card charge of that exact total. Gift-card or split payments, a card goldman doesn't know, or a charge that hasn't posted yet. The order line still counts, once.
+- **no order**: a charge that looks like Amazon but no order line explains it (Prime fees, digital items, an order newer than your last export). It still counts, once.
+- **ambiguous**: several charges fit. Both sides still count until you decide.
+
+To decide by hand, `goldman reconcile link LINE-ID CHARGE-ID` links an order line to a charge, and `goldman reconcile unlink LINE-ID` undoes a link. `goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`. A link you make by hand is never removed or remade by the automatic run; if its totals stop adding up, `--verbose` flags it.
+
+`unlink` on an automatic link is only a pause: the next run links the pair again while the totals still match. Use it to see the charge counted again, not to make a lasting change.
+
+PayPal purchases are not reconciled yet; that comes in a later release.
 
 ## Budgets
 
@@ -1360,13 +1385,23 @@ acct-2      First Platypus Bank  Plaid Saving    1111  savings   8RqXyz
 
 With none stored it prints `No accounts. Run goldman sync.`
 
+### `goldman reconcile`
+
+```sh
+goldman reconcile [--dry-run] [--since YYYY-MM-DD] [--verbose]
+goldman reconcile link LINE-ID CHARGE-ID
+goldman reconcile unlink LINE-ID
+```
+
+Links order lines to the card charges that paid for them so each purchase counts once. See [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled). Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.83), 5 ambiguous, 16 order shipments without a charge, 5 Amazon-looking charges without an order`. `--dry-run` writes nothing, `--since` ignores order shipments before that day, and `--verbose` lists the ambiguous and unmatched rows with their ids. `link` and `unlink` work by hand; `goldman link` is already Plaid linking, hence the `reconcile` prefix.
+
 ### `goldman import amazon`
 
 ```sh
 goldman import amazon ZIP [--since YYYY-MM-DD | --all] [--dry-run]
 ```
 
-Imports an Amazon "Your Orders" export. See [Importing Amazon orders](#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category.
+Imports an Amazon "Your Orders" export. See [Importing Amazon orders](#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category, then runs [`goldman reconcile`](#goldman-reconcile) and prints its summary line.
 
 | Option | Description |
 |---|---|
