@@ -19,3 +19,5 @@ tokens.json
 *.pem
 *-key.json
 snapshot_report.html
+.venv-ci/
+.venv-ci-relay/
