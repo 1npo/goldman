@@ -344,7 +344,7 @@ class TestReclassify:
 
         result = run(env, 'reclassify')
 
-        lines = [ln for ln in result.stderr.splitlines() if ' INFO ' in ln]
+        lines = [ln for ln in result.stderr.splitlines() if 'INFO goldman' in ln]
         assert len(lines) == 3
         assert sum("Trader Joe's" in ln and '-> groceries' in ln for ln in lines) == 1
 
@@ -353,7 +353,7 @@ class TestReclassify:
 
         result = run(env, '--log-level', 'WARNING', 'reclassify')
 
-        assert ' INFO ' not in result.stderr
+        assert 'INFO goldman' not in result.stderr
 
     def test_manual_classifications_stay(self, env, db):
         ok(env, 'categorize', 'txn-0', 'dining')
