@@ -4,7 +4,7 @@ goldman gets one new data source, Amazon (a monthly order-history export), and l
 
 PayPal is **not** a new source: the user's PayPal account is already linked through Plaid (563 transactions), and the PayPal REST API is deliberately not used (see [Decision: no PayPal API](#decision-no-paypal-api)).
 
-Three implementation sessions. Each phase below is self-contained: a session told "Start phase N as outlined in docs/plans/002-paypal-amazon-ingest-plan.md" reads [Shared context](#shared-context), then its own phase section, and nothing else.
+Four implementation sessions (phase 4 added 2026-11-29). Each phase below is self-contained: a session told "Start phase N as outlined in docs/plans/002-paypal-amazon-ingest-plan.md" reads [Shared context](#shared-context), then its own phase section, and nothing else.
 
 Revision 2026-11-29: the PayPal API work (gateway, credentials, sync, CSV fallback) was dropped at the user's request. Phase 3 is now PayPal reconciliation over Plaid's data plus the TUI work.
 
@@ -17,8 +17,9 @@ Revision 2026-11-29: the PayPal API work (gateway, credentials, sync, CSV fallba
 - [Phase 1: Source model, link plumbing, and the Amazon import](#phase-1-source-model-link-plumbing-and-the-amazon-import)
 - [Phase 2: The reconciliation engine, with Amazon](#phase-2-the-reconciliation-engine-with-amazon)
 - [Phase 3: PayPal reconciliation and the TUI](#phase-3-paypal-reconciliation-and-the-tui)
+- [Phase 4: The approved extras](#phase-4-the-approved-extras)
 - [Risks](#risks)
-- [Open decisions](#open-decisions)
+- [Open decisions](#open-decisions) (all decided; they became phase 4)
 
 ---
 
@@ -315,8 +316,27 @@ Must ship: steps 2, 3, 4a, 6, 8 (PayPal claims, nothing wrongly dropped, the rea
 
 ## Open decisions
 
-None block phase 1. To confirm when convenient:
+All decided on 2026-11-29 (the user approved every one, including the one the plan had left out). They become phase 4, below.
 
-1. Should old Amazon history (before Plaid's first transaction, 2024-11-28) be imported with `--all` once, so history charts include it? The default skips it.
-2. Should Amazon refunds inherit the category of the order lines they refund? Phase 1 leaves them to the classifier.
-3. PayPal's own Activity CSV download is **not** planned. It would be a separate, manual import in the same style as Amazon's, and it would not add item descriptions for most purchases, so it is left out unless the user asks.
+1. Import old Amazon history (before 2024-11-28) with `--all`, once, on the live database. Yes.
+2. Amazon refunds inherit the category of the order lines they refund. Yes.
+3. Import `Digital Content Orders.csv` (found in phase 1: 14 of 34 rows have a positive `Transaction Amount`). Yes.
+4. PayPal's Activity CSV as a manual import in the style of Amazon's. Yes. This reverses the plan's earlier "not planned"; the PayPal REST API stays ruled out ([Decision: no PayPal API](#decision-no-paypal-api)).
+
+## Phase 4: The approved extras
+
+Version 0.17.0, after phase 3. A session told "Start phase 4" reads Shared context, the Records of phases 1 to 3, and this section. Branch `feat/import-extras`. Design each item at the start of its step, write the decisions into this section, then build. Each step ships tested and documented, and the whole follows the Shared context rules (synthetic fixtures only, no real rows in the repo or logs).
+
+1. **Refund inheritance.** At import, a refund takes the category of the order's lines when they all share one (inherited classification, source `inherited`); when they differ, it goes to the classifier as today. Test both.
+2. **Digital Content Orders.** A third CSV in the same zip, parsed by `adapters/amazon_export.py` (name a missing column, as for the other two), ids in the `amazon:` scheme, ingested as order lines. First find out what its rows mean: whether a positive `Transaction Amount` is a charge to a card, which card, and what date to use. Then add a claim shape to `AmazonClaims` if reconcile can match them. Real-data check on a copy.
+3. **PayPal Activity CSV.** `goldman import paypal <csv>`. PayPal's own CSV lists transactions with names and sometimes item details, so it may enrich the Plaid-linked PayPal account's transactions, not duplicate them. Decide at the start how a row is matched to the existing Plaid transaction (amount and date, as reconcile does) and what is written (an update of `name`/`raw_json` on the matched transaction, never a second transaction). No PayPal credentials, no API. Inspect the real file's columns on the user's export first (aggregates only).
+4. **The one-time history import, last.** Take `goldman db backup`, then `goldman import amazon "Your Orders.zip" --all` on the live database, then `goldman reconcile`. Expect about 1,400 older lines in the review queue and Jev calls; say so before running, and run only when the user is present. Report counts. This is the only step that touches the live database.
+5. **Docs, ship.** User guide, developer guide, README; closing note in this plan; bump to 0.17.0, `scripts/ci-check.sh`, merge, push, watch CI.
+
+Cut line: must ship steps 1, 2, 4; step 3 may be cut and recorded here.
+
+### Record (the session fills this in)
+
+- Date, branch, version shipped:
+- Results:
+- Cut:
