@@ -51,7 +51,12 @@ AMAZON_WINDOW: Window = (-5, 3)
 AMAZON_REFUND_WINDOW: Window = (-3, 10)
 """A refund shows as a card credit some days after Amazon's refund date."""
 
+PAYPAL_WINDOW: Window = (-2, 5)
+"""Real data: the funding charge is 2 days before to 5 days after the PayPal date
+(most within a day; -2 is rare, and nothing real needed more than +5)."""
+
 _AMAZON_MERCHANT = re.compile(r'amazon|amzn', re.IGNORECASE)
+_PAYPAL_MARKER = re.compile(r'paypal', re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +165,47 @@ class AmazonClaims:
         )
 
 
-DEFAULT_SOURCES: tuple[ClaimSource, ...] = (AmazonClaims(),)
+# --- PayPal ------------------------------------------------------------------------
+
+
+def _paypal_processor(txn: Transaction) -> bool:
+    meta = _raw(txn).get('payment_meta')
+    processor = meta.get('payment_processor') if isinstance(meta, dict) else None
+    return isinstance(processor, str) and bool(_PAYPAL_MARKER.search(processor))
+
+
+class PayPalClaims:
+    """Each transaction on a PayPal account is its own claim: the card or bank charge
+    that funded it has the same amount. PayPal does not say which card paid, so a claim
+    matches any account, and a tie is broken by date, then by a PayPal marker on the
+    charge."""
+
+    name = 'paypal'
+
+    def handles(self, account: Account) -> bool:
+        return account.subtype == PAYPAL_SUBTYPE
+
+    def looks_like(self, txn: Transaction) -> bool:
+        return bool(
+            _PAYPAL_MARKER.search(f'{txn.merchant_name or ""} {txn.name}')
+        ) or _paypal_processor(txn)
+
+    def claims_from(self, details: Sequence[Transaction]) -> list[Claim]:
+        return [
+            Claim(
+                self.name,
+                str(t.transaction_id),
+                (t.transaction_id,),
+                t.amount,
+                t.date,
+                PAYPAL_WINDOW,
+            )
+            for t in details
+            if not t.pending and t.removed_at is None and t.amount.cents != 0
+        ]
+
+
+DEFAULT_SOURCES: tuple[ClaimSource, ...] = (AmazonClaims(), PayPalClaims())
 
 
 # --- Results -----------------------------------------------------------------------
@@ -186,6 +231,7 @@ class UnmatchedCharge:
     transaction_id: TransactionId
     amount: Money
     on: date
+    source: str = 'amazon'
 
 
 @dataclass(slots=True)
@@ -351,6 +397,11 @@ def _is_detail_account(account: Account, sources: Sequence[ClaimSource]) -> bool
     return account.subtype == PAYPAL_SUBTYPE or any(s.handles(account) for s in sources)
 
 
+def is_detail_account(account: Account) -> bool:
+    """Whether transactions on `account` are details (Amazon, PayPal), never charges."""
+    return _is_detail_account(account, DEFAULT_SOURCES)
+
+
 def reconcile(
     uow: UnitOfWork,
     clock: Clock,
@@ -397,7 +448,12 @@ def reconcile(
 
     def attempt(claim: Claim, source: ClaimSource) -> bool:
         """Link, or record ambiguity. False when there is no candidate."""
-        free = [(t, m) for t, m in pool if t.transaction_id not in taken]
+        rejected = uow.links.rejected_for(claim.detail_ids)
+        free = [
+            (t, m)
+            for t, m in pool
+            if t.transaction_id not in taken and t.transaction_id not in rejected
+        ]
         found = eligible(claim, free)
         chosen, tied = choose(claim, found, source)
         if chosen is not None:
@@ -411,7 +467,11 @@ def reconcile(
                 AmbiguousClaim(claim, tuple(t.transaction_id for t in tied))
             )
             return True
-        claimed = [t for t, _ in eligible(claim, pool) if t.transaction_id in taken]
+        claimed = [
+            t
+            for t, _ in eligible(claim, pool)
+            if t.transaction_id in taken and t.transaction_id not in rejected
+        ]
         if claimed:  # every candidate is spoken for: reported, never guessed
             result.ambiguous.append(
                 AmbiguousClaim(claim, tuple(t.transaction_id for t in claimed))
@@ -441,10 +501,13 @@ def reconcile(
     for txn, _ in pool:
         if txn.transaction_id in taken:
             continue
-        if any(s.looks_like(txn) for s in sources):
-            result.unmatched_charges.append(
-                UnmatchedCharge(txn.transaction_id, txn.amount, txn.period_date)
-            )
+        for source in sources:
+            if source.looks_like(txn):
+                result.unmatched_charges.append(
+                    UnmatchedCharge(
+                        txn.transaction_id, txn.amount, txn.period_date, source.name
+                    )
+                )
     return result
 
 

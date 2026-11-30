@@ -294,12 +294,12 @@ Must ship: steps 2, 3, 4a, 6, 8 (PayPal claims, nothing wrongly dropped, the rea
 
 ### Record (the session fills this in)
 
-- Date, branch, version shipped:
-- Real-data results (linked / ambiguous / unmatched, and dollars de-duplicated):
-- Window as tuned:
-- Top-up guard: needed or not:
-- Cut:
-- Closing note:
+- Date, branch, version shipped: 2026-11-29, `feat/paypal-reconcile`, 0.16.0.
+- Real-data results (linked / ambiguous / unmatched, and dollars de-duplicated), on a copy of the production database with the full Amazon export imported: 230 of the 563 PayPal-account transactions linked to a funding charge (132 on credit cards, 98 on checking), which is 97.9% of the 235 expected; $11,212.23 stopped counting twice. About 10 PayPal claims were ambiguous (equal small amounts, such as $5.00 and $15.00, on nearby days) and 323 had no funding charge and still count ($7,505.53 across the unmatched outflows, single records). Amazon was unchanged (409 order lines on 388 charges), no charge was claimed by both sources, and the earlier Etsy $23.35 payment linked to the card charge. Hand check of 20 random PayPal pairs by amount and date: all consistent (offsets -1 to +2, card or checking, equal amounts). October 2026 outflows (all accounts, categories that count) went from $21,899.03 with no links to $20,843.73 with Amazon linked to $19,617.73 with PayPal linked too ($1,226.00 less, 26 charges). The copy has no categories at all, so shopping-type category totals could not be compared.
+- Window as tuned: `PAYPAL_WINDOW = (-2, 5)`. Offsets seen: -2: 5, -1: 57, 0: 73, 1: 65, 2: 16, 3: 9, 4: 3, 5: 1. A first try at `(-2, 6)` also linked one $5.00 payment at +6 with two same-amount neighbours; nothing needed it, so it was cut back.
+- Top-up guard: not needed. The real data has no bank rows that look like a PayPal balance top-up. A test confirms such a row (Plaid `TRANSFER_OUT`) classifies to `transfers` through the existing seed.
+- Cut: nothing from the cut line. Link rejections (4a) shipped: `goldman reconcile unlink` of an automatic link sticks, and a manual link of the pair clears it.
+- Closing note: PayPal is reconciled over Plaid's data; there is no PayPal API code. Superseded charges stay visible in the TUI (dimmed, `matched (n)`), and `u` unlinks, `l` links, `g` shows a row with what it is linked to. Phase 4 (the approved extras) is still to do.
 
 ---
 

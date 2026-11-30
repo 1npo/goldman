@@ -13,7 +13,7 @@ Common rules for every repository:
   only after `commit()`.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Protocol, Self
@@ -164,6 +164,17 @@ class TransactionLinkRepository(Protocol):
 
     def settlements_with_links(self) -> list[TransactionId]:
         """Settlements that have at least one link, ordered by id."""
+        ...
+
+    def reject(
+        self, detail_id: TransactionId, settlement_id: TransactionId, created_at: datetime
+    ) -> None:
+        """Remember that the pair must not be linked automatically. Idempotent.
+        `NotFoundError` if either transaction doesn't exist."""
+        ...
+
+    def rejected_for(self, detail_ids: Sequence[TransactionId]) -> set[TransactionId]:
+        """Settlements rejected for any of the details."""
         ...
 
 

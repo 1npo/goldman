@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from textual.widgets import DataTable, Input, OptionList, TabbedContent
 
@@ -12,7 +12,12 @@ from goldman.app.tui.app import (
     sparkline,
 )
 from goldman.app.tui.screens import PickScreen, PromptScreen
-from goldman.core.models import ClassificationSource, MatchKind
+from goldman.core.models import (
+    ClassificationSource,
+    LinkMethod,
+    MatchKind,
+    TransactionLink,
+)
 from goldman.core.periods import PeriodKind
 from tests import builders
 from tests.fakes.tui import seeded_service
@@ -390,6 +395,196 @@ class TestRecategorize:
             table = app.query_one('#txn-table', DataTable)
             assert column(table, 5)[0] == 'travel'
             assert 'review queue: 1' in str(app.query_one('#status').render())
+
+
+ETSY_DAY = date(2026, 11, 17)
+
+
+def with_paypal_purchase(db, *, linked: bool):
+    """A $23.35 Etsy payment on a PayPal account and the card charge that funded it."""
+    with db.unit_of_work() as uow:
+        uow.accounts.upsert(
+            builders.account(
+                'paypal-1',
+                name='PayPal',
+                mask=None,
+                subtype='paypal',
+            )
+        )
+        uow.transactions.upsert(
+            builders.transaction(
+                'pp1',
+                'paypal-1',
+                spend='23.35',
+                on=ETSY_DAY,
+                merchant_name='Etsy',
+                name='Payment to ETSY INC',
+            )
+        )
+        uow.transactions.upsert(
+            builders.transaction(
+                'card1',
+                'acct-2',
+                spend='23.35',
+                on=ETSY_DAY + timedelta(days=1),
+                merchant_name='Etsy',
+                name='ETSY INC',
+            )
+        )
+        if linked:
+            uow.links.add(
+                TransactionLink('pp1', 'card1', LinkMethod.AUTO, builders.T0, 1.0)
+            )
+        uow.commit()
+
+
+def row_of(table: DataTable, merchant: str, account: str) -> int:
+    for n in range(table.row_count):
+        cells = table.get_row_at(n)
+        if str(cells[2]) == merchant and str(cells[1]) == account:
+            return n
+    raise AssertionError(f'no {merchant} row on {account}')
+
+
+class TestLinks:
+    async def test_linked_rows_are_marked_and_the_replaced_charge_stays_visible(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+
+            table = app.query_one('#txn-table', DataTable)
+            marks = {
+                column(table, 1)[n]: column(table, 8)[n]
+                for n in range(table.row_count)
+                if column(table, 2)[n] == 'Etsy'
+            }
+            assert marks == {'PayPal': 'linked', 'Card': 'matched (1)'}
+
+    async def test_review_queue_leaves_out_the_replaced_charge(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2', 'r')
+            await pilot.pause()
+
+            table = app.query_one('#txn-table', DataTable)
+            etsy = [
+                a
+                for m, a in zip(column(table, 2), column(table, 1), strict=True)
+                if m == 'Etsy'
+            ]
+            assert etsy == ['PayPal']
+
+    async def test_u_unlinks_a_purchase_and_remembers_the_rejection(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Etsy', 'PayPal'))
+            await pilot.press('u')
+            await pilot.pause()
+
+            marks = [
+                column(table, 8)[n]
+                for n in range(table.row_count)
+                if column(table, 2)[n] == 'Etsy'
+            ]
+            assert marks == ['', '']
+        with db.unit_of_work() as uow:
+            assert uow.links.for_detail('pp1') is None
+            assert uow.links.rejected_for(['pp1']) == {'card1'}
+
+    async def test_u_on_a_replaced_charge_unlinks_its_purchases(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Etsy', 'Card'))
+            await pilot.press('u')
+            await pilot.pause()
+
+        with db.unit_of_work() as uow:
+            assert uow.links.for_settlement('card1') == []
+
+    async def test_u_on_an_unlinked_row_changes_nothing(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Corner Deli', 'Checking'))
+            await pilot.press('u')
+            await pilot.pause()
+
+        with db.unit_of_work() as uow:
+            assert uow.links.for_detail('pp1') is not None
+
+    async def test_l_links_a_purchase_to_the_chosen_charge_by_hand(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=False)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Etsy', 'PayPal'))
+            await pilot.press('l')
+            await pilot.pause()
+            assert isinstance(app.screen, PickScreen)
+            await pilot.press('enter')  # the exact-amount charge comes first
+            await pilot.pause()
+
+        with db.unit_of_work() as uow:
+            link = uow.links.for_detail('pp1')
+        assert (link.settlement_id, link.method) == ('card1', LinkMethod.MANUAL)
+
+    async def test_l_on_an_ordinary_transaction_does_nothing(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=False)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Etsy', 'Card'))
+            await pilot.press('l')
+            await pilot.pause()
+
+            assert not isinstance(app.screen, PickScreen)
+
+    async def test_g_shows_a_row_with_what_it_is_linked_to(self):
+        service, db = seeded_service()
+        with_paypal_purchase(db, linked=True)
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+            table = app.query_one('#txn-table', DataTable)
+            table.move_cursor(row=row_of(table, 'Etsy', 'Card'))
+            await pilot.press('g')
+            await pilot.pause()
+
+            assert sorted(column(table, 1)) == ['Card', 'PayPal']
 
 
 class TestParseDateRange:

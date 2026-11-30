@@ -23,7 +23,7 @@
   - [Relinked accounts](#relinked-accounts)
   - [Sandbox and production data](#sandbox-and-production-data)
 - [Importing Amazon orders](#importing-amazon-orders)
-- [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled)
+- [How Amazon and PayPal purchases are reconciled](#how-amazon-and-paypal-purchases-are-reconciled)
   - [Request the export](#request-the-export)
   - [Import it](#import-it)
   - [What an imported order looks like](#what-an-imported-order-looks-like)
@@ -431,9 +431,9 @@ New lines are categorized like any other transaction: rules first, then Jev, the
 - A refund is a deposit named `Refund: <product>`.
 - Non-dollar orders keep their own currency and are not converted.
 
-An order line and the card charge that paid for it are the same purchase, so goldman links them and counts it once. See [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled).
+An order line and the card charge that paid for it are the same purchase, so goldman links them and counts it once. See [How Amazon and PayPal purchases are reconciled](#how-amazon-and-paypal-purchases-are-reconciled).
 
-## How Amazon purchases are reconciled
+## How Amazon and PayPal purchases are reconciled
 
 A $25 order is an order line in the Amazon export and a $25 charge on your card. Counting both would double your spending, so goldman links the two: the order line carries the description and the category, and the card charge is left out of budgets, reports, spending totals, and the review queue. Nothing is deleted; unlinking brings the charge back.
 
@@ -449,11 +449,23 @@ What "unmatched" means, as `goldman reconcile --verbose` shows:
 - **no order**: a charge that looks like Amazon but no order line explains it (Prime fees, digital items, an order newer than your last export). It still counts, once.
 - **ambiguous**: several charges fit. Both sides still count until you decide.
 
-To decide by hand, `goldman reconcile link LINE-ID CHARGE-ID` links an order line to a charge, and `goldman reconcile unlink LINE-ID` undoes a link. `goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`. A link you make by hand is never removed or remade by the automatic run; if its totals stop adding up, `--verbose` flags it.
+To decide by hand, `goldman reconcile link LINE-ID CHARGE-ID` links an order line to a charge, and `goldman reconcile unlink LINE-ID` undoes a link. `goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`. A link you make by hand is never removed by the automatic run; if its totals stop adding up, `--verbose` flags it.
 
-`unlink` on an automatic link is only a pause: the next run links the pair again while the totals still match. Use it to see the charge counted again, not to make a lasting change.
+`unlink` on an automatic link sticks: goldman remembers the pair and never links it again, though the claim is still listed as unmatched. Linking the pair by hand forgets that, and a link you make by hand is never undone by the automatic run. In the TUI, `u` on the Transactions tab does the same as `unlink`.
 
-PayPal purchases are not reconciled yet; that comes in a later release.
+### PayPal
+
+PayPal is linked to your bank through Plaid like any other account, so goldman sees each PayPal payment twice: once on the PayPal account (`Payment to ETSY INC`) and once on the card or bank account that funded it (`ETSY INC`, or `PAYPAL *ETSY`). The same rule applies, with PayPal's side as the *purchase* and the funding charge as the *charge*: the PayPal payment links to the card or bank charge of exactly the same amount, dated from two days before to five days after the PayPal date. PayPal does not say which card paid, so any card or bank account can match; when several charges fit, the nearest date wins, then a charge that says PayPal, and a tie that remains is reported as ambiguous. A PayPal refund (money in) links to the matching credit the same way.
+
+What is **not** de-duplicated, and why:
+
+- **A PayPal payment with no funding charge** (on real data, more than half of them, mostly food delivery and rides) is the only record of that spend, so it keeps counting. `goldman reconcile` reports these as a count and a dollar total, not row by row.
+- **A card or bank charge that mentions PayPal but has no PayPal payment** (a purchase paid straight from a card through PayPal's checkout, say) is also the only record, and keeps counting. `--verbose` lists them as `no PayPal`.
+- **A transfer that tops up your PayPal balance** moves your own money between accounts. Plaid labels these as transfers, which goldman's `transfers` category (after `goldman rules init`) leaves out of spending.
+
+PayPal purchases stay at the level of a vendor (`Etsy`, `Valve`): goldman has no list of what you bought, because PayPal doesn't give it to goldman. The PayPal REST API would add that for some payments, but goldman deliberately does not use it, so there is nothing to set up and no PayPal credentials to keep.
+
+On the Transactions tab, a purchase that is linked shows `linked`; the charge it replaces stays in the list, dimmed, with `matched (1)`, and no longer counts toward budgets or the review queue. `u` unlinks the selected row (a purchase, or a charge and all its purchases), `l` links a purchase to a charge you pick from the nearby ones, and `g` shows the selected row together with what it is linked to. `x` clears that.
 
 ## Budgets
 
@@ -815,7 +827,7 @@ When input or output is not a terminal (a pipe, a script, cron), plain `goldman`
 
 Both the Budgets and Transactions tables sort on any column. Press `s` to pick a column (picking the column that is already the key flips between ascending and descending), `S` to reverse the current sort, or click a column header. An arrow in the header shows the key and direction; "Default order" in the `s` list restores the original order. Empty values (a transaction with no category, a budget with no cap) sort last in either direction. The Transactions tab sorts the rows it loaded, which are the newest 500 that match the filters.
 
-On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `x` clears every filter. The line above the table lists the active filters.
+On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `u` unlinks the selected row from the charge or purchase it was matched with, `l` links an Amazon or PayPal purchase to a charge you pick, and `g` shows a linked row together with what it is linked to (see [PayPal](#paypal)). `x` clears every filter. The line above the table lists the active filters.
 
 ### Analytics views
 
@@ -1393,7 +1405,7 @@ goldman reconcile link LINE-ID CHARGE-ID
 goldman reconcile unlink LINE-ID
 ```
 
-Links order lines to the card charges that paid for them so each purchase counts once. See [How Amazon purchases are reconciled](#how-amazon-purchases-are-reconciled). Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.83), 5 ambiguous, 16 order shipments without a charge, 5 Amazon-looking charges without an order`. `--dry-run` writes nothing, `--since` ignores order shipments before that day, and `--verbose` lists the ambiguous and unmatched rows with their ids. `link` and `unlink` work by hand; `goldman link` is already Plaid linking, hence the `reconcile` prefix.
+Links order lines and PayPal payments to the card or bank charges that paid for them so each purchase counts once. See [How Amazon and PayPal purchases are reconciled](#how-amazon-and-paypal-purchases-are-reconciled). Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.83), 5 ambiguous, 16 order shipments without a charge, 5 Amazon-looking charges without an order`. `--dry-run` writes nothing, `--since` ignores order shipments before that day, and `--verbose` lists the ambiguous and unmatched rows with their ids. `link` and `unlink` work by hand (`unlink` of an automatic link is remembered, so it stays unlinked); `goldman link` is already Plaid linking, hence the `reconcile` prefix.
 
 ### `goldman import amazon`
 

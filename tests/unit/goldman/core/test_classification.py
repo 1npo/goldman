@@ -468,6 +468,34 @@ class TestInitRules:
 
         assert current(db, 0).category_id == category_id(db, 'groceries')
 
+    def test_paypal_balance_top_up_classifies_to_transfers(self):
+        db = InMemoryDatabase()
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item())
+            uow.accounts.upsert(builders.account('bank-1'))
+            uow.categories.add(Category('transfers', counts_toward_spend=False))
+            uow.transactions.upsert(
+                builders.transaction(
+                    'topup',
+                    'bank-1',
+                    spend='50.00',
+                    name='TRANSFER PAYPAL ADD TO BALANCE',
+                    merchant_name='PayPal',
+                    pfc_primary='TRANSFER_OUT',
+                    pfc_detailed='TRANSFER_OUT_ACCOUNT_TRANSFER',
+                )
+            )
+            init_rules(uow)
+            uow.commit()
+
+        classify_transactions(db, [TransactionId('topup')], None, CLOCK, 0.7)
+
+        with db.unit_of_work() as uow:
+            (found,) = uow.classifications.history(TransactionId('topup'))
+            transfers = uow.categories.by_name('transfers')
+        assert found.category_id == transfers.category_id
+        assert not transfers.counts_toward_spend
+
 
 class TestReviewQueue:
     def test_lists_unclassified_and_queued_oldest_first(self, db):
