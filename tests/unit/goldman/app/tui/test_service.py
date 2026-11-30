@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from goldman.app.tui.service import TransactionQuery
+from goldman.app.tui.service import TransactionQuery, TransactionRow
 from goldman.core.errors import BudgetError, InvalidAmountError, RuleError
 from goldman.core.models import (
     ClassificationSource,
@@ -48,6 +48,26 @@ class TestBudgets:
         assert statuses['groceries'].spent.cents == 12000
         assert statuses['groceries'].remaining.cents == 28000
         assert statuses['dining'].fraction > 1.0
+
+
+class TestTransactionDescription:
+    def row(self, **fields):
+        return TransactionRow(
+            transaction=builders.transaction(**fields),
+            account_name='Checking',
+            category=None,
+            source=None,
+        )
+
+    def test_shows_the_bank_description_behind_a_merchant_name(self):
+        row = self.row(merchant_name='PayPal', name='PAYPAL PURCHASE')
+
+        assert row.merchant == 'PayPal'
+        assert row.description == 'PAYPAL PURCHASE'
+
+    def test_is_empty_when_the_description_is_just_the_merchant(self):
+        assert self.row(merchant_name='Blue Bottle', name='BLUE BOTTLE').description == ''
+        assert self.row(merchant_name=None, name='ACH PAYMENT').description == ''
 
 
 class TestTransactions:

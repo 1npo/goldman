@@ -14,6 +14,7 @@ from goldman.app.tui.app import (
 from goldman.app.tui.screens import PickScreen, PromptScreen
 from goldman.core.models import ClassificationSource, MatchKind
 from goldman.core.periods import PeriodKind
+from tests import builders
 from tests.fakes.tui import seeded_service
 
 SIZE = (120, 40)
@@ -197,6 +198,26 @@ class TestTransactionsTab:
                 "Trader Joe's",
             ]
 
+    async def test_transactions_show_the_bank_description_next_to_the_merchant(self):
+        service, db = seeded_service()
+        with db.unit_of_work() as uow:
+            uow.transactions.upsert(
+                builders.transaction(
+                    'pp', spend='27.00', merchant_name='PayPal', name='PAYPAL PURCHASE'
+                )
+            )
+            uow.commit()
+        app = GoldmanApp(service)
+
+        async with app.run_test(size=SIZE) as pilot:
+            await pilot.press('2')
+            await pilot.pause()
+
+            table = app.query_one('#txn-table', DataTable)
+            rows = dict(zip(column(table, 2), column(table, 3), strict=True))
+            assert rows['PayPal'] == 'PAYPAL PURCHASE'
+            assert rows['Blue Bottle'] == ''
+
     async def test_slash_filters_by_text_as_you_type(self):
         service, _ = seeded_service()
         app = GoldmanApp(service)
@@ -367,7 +388,7 @@ class TestRecategorize:
             await pilot.pause()
 
             table = app.query_one('#txn-table', DataTable)
-            assert column(table, 4)[0] == 'travel'
+            assert column(table, 5)[0] == 'travel'
             assert 'review queue: 1' in str(app.query_one('#status').render())
 
 
@@ -479,21 +500,21 @@ class TestSorting:
         async with app.run_test(size=SIZE) as pilot:
             await pilot.press('2')
             table = app.query_one('#txn-table', DataTable)
-            app.sort_by('transactions', 3)  # Amount, most negative first
+            app.sort_by('transactions', 4)  # Amount, most negative first
             await pilot.pause()
             assert column(table, 2)[0] == 'Blue Bottle'
 
-            app.sort_by('transactions', 3)
+            app.sort_by('transactions', 4)
             await pilot.pause()
             assert column(table, 2)[0] == 'Corner Deli'
 
-            app.sort_by('transactions', 4)  # Category: uncategorized rows last
+            app.sort_by('transactions', 5)  # Category: uncategorized rows last
             await pilot.pause()
-            assert column(table, 4)[:3] == ['dining', 'groceries', 'groceries']
-            app.sort_by('transactions', 4)
+            assert column(table, 5)[:3] == ['dining', 'groceries', 'groceries']
+            app.sort_by('transactions', 5)
             await pilot.pause()
-            assert column(table, 4)[:3] == ['groceries', 'groceries', 'dining']
-            assert column(table, 4)[3:] == ['—', '—']
+            assert column(table, 5)[:3] == ['groceries', 'groceries', 'dining']
+            assert column(table, 5)[3:] == ['—', '—']
 
     async def test_recategorize_acts_on_the_sorted_row(self):
         service, _ = seeded_service()
