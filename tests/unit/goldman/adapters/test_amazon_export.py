@@ -16,6 +16,88 @@ def read(tmp_path, orders=None, refunds=None, **kwargs):
     )
 
 
+class TestReadDigitalContent:
+    def digital(self, tmp_path, rows):
+        return read(tmp_path, [], digital=rows)
+
+    def test_an_item_is_one_line_summing_its_price_and_tax_rows(self, tmp_path):
+        export = self.digital(tmp_path, builders.amazon_digital_rows('4.99', '0.40'))
+
+        [line] = export.lines
+        assert line.order_id == 'D01-0000001-0000001'
+        assert line.asin == 'B000DIGI01'
+        assert line.product_name == 'Test Ebook'
+        assert line.total == Money(539)
+        assert line.order_date == line.ship_date == date(2026, 11, 5)
+        assert line.card_last4 is None
+        assert export.rows_read == 2
+
+    def test_raw_is_marked_digital_and_has_no_addresses(self, tmp_path):
+        [line] = self.digital(tmp_path, builders.amazon_digital_rows()).lines
+
+        assert line.raw['Digital'] == 'yes'
+        assert line.raw['Order ID'] == 'D01-0000001-0000001'
+        assert 'Billing Address' not in line.raw
+        assert 'Shipping Address' not in line.raw
+
+    def test_free_item_is_skipped_and_counted(self, tmp_path):
+        export = self.digital(tmp_path, builders.amazon_digital_rows('0.0'))
+
+        assert export.lines == ()
+        assert export.skipped == {'free digital item': 1}
+
+    def test_item_that_did_not_complete_is_skipped_and_counted(self, tmp_path):
+        rows = builders.amazon_digital_rows(**{'Order Status': 'FAILED'})
+
+        export = self.digital(tmp_path, rows)
+
+        assert export.lines == ()
+        assert export.skipped == {'digital order not completed': 1}
+
+    def test_two_items_are_two_lines(self, tmp_path):
+        rows = [
+            *builders.amazon_digital_rows('1.00'),
+            *builders.amazon_digital_rows(
+                '2.00', **{'Digital Order Item ID': 'item-2', 'ASIN': 'B000DIGI02'}
+            ),
+        ]
+
+        export = self.digital(tmp_path, rows)
+
+        assert [line.total for line in export.lines] == [Money(100), Money(200)]
+
+    def test_zip_without_the_digital_file_still_reads(self, tmp_path):
+        export = read(tmp_path)
+
+        assert len(export.lines) == 1
+
+    def test_changed_digital_header_raises_naming_the_missing_column(self, tmp_path):
+        rows = [
+            {k: v for k, v in r.items() if k != 'Transaction Amount'}
+            for r in builders.amazon_digital_rows()
+        ]
+        header = [c for c in builders.DIGITAL_HEADER if c != 'Transaction Amount']
+        path = tmp_path / 'x.zip'
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr(
+                'Your Amazon Orders/Order History.csv',
+                builders._csv_text(builders.ORDER_HEADER, []),
+            )
+            archive.writestr(
+                'Your Returns & Refunds/Refund Details.csv',
+                builders._csv_text(
+                    ['Order ID', 'Refund Amount', 'Refund Date', 'Currency'], []
+                ),
+            )
+            archive.writestr(
+                'Your Amazon Orders/Digital Content Orders.csv',
+                builders._csv_text(header, rows),
+            )
+
+        with pytest.raises(ExportFormatError, match="'Transaction Amount'"):
+            read_amazon_export(path)
+
+
 class TestReadAmazonExport:
     def test_reads_a_shipped_line_with_every_field(self, tmp_path):
         export = read(tmp_path)

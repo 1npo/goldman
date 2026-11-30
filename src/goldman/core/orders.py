@@ -16,6 +16,8 @@ from goldman.core.models import (
     AMAZON_ACCOUNT_ID,
     AMAZON_ITEM_ID,
     Account,
+    Classification,
+    ClassificationSource,
     Item,
     ItemSource,
     ItemStatus,
@@ -222,3 +224,57 @@ def apply_amazon_export(
         name = f'refunds_{outcome}' if is_refund else outcome
         setattr(result, name, getattr(result, name) + 1)
     return result
+
+
+def _order_id(txn: Transaction) -> str | None:
+    try:
+        return json.loads(txn.raw_json or '{}').get('Order ID') or None
+    except ValueError:
+        return None
+
+
+def inherit_refund_categories(
+    uow: UnitOfWork, refund_ids_: list[TransactionId], clock: Clock
+) -> int:
+    """Give each refund the category of the order's lines when they all have one and
+    it is the same, as an `inherited` classification. Returns how many were given.
+
+    A refund that already has a classification, or whose order has no lines, an
+    uncategorised line, or lines in different categories, is left for the classifier.
+    """
+    wanted: dict[TransactionId, str] = {}
+    for tid in refund_ids_:
+        txn = uow.transactions.get(tid)
+        order = _order_id(txn) if txn is not None else None
+        if order is not None and uow.classifications.current(tid) is None:
+            wanted[tid] = order
+    if not wanted:
+        return 0
+    orders = set(wanted.values())
+    categories: dict[str, set[int | None]] = {}
+    for txn in uow.transactions.list(
+        TransactionFilter(account_id=AMAZON_ACCOUNT_ID, include_superseded=True)
+    ):
+        if txn.transaction_id.startswith(f'{ID_PREFIX}refund:'):
+            continue
+        order = _order_id(txn)
+        if order in orders:
+            current = uow.classifications.current(txn.transaction_id)
+            categories.setdefault(order, set()).add(
+                current.category_id if current is not None else None
+            )
+    given = 0
+    for tid, order in wanted.items():
+        found = categories.get(order, set())
+        if len(found) == 1 and None not in found:
+            uow.classifications.add(
+                Classification(
+                    tid,
+                    next(iter(found)),
+                    ClassificationSource.INHERITED,
+                    clock.now(),
+                    1.0,
+                )
+            )
+            given += 1
+    return given

@@ -30,7 +30,7 @@ goldman transactions --limit 1
 # 2026-11-20  Plaid Credit Card  -$500.00  Tectra Inc
 ```
 
-Import your Amazon order history, so each line item gets its own category. goldman also links each order to the card charge that paid for it, so the purchase counts once:
+Import your Amazon order history (orders, refunds, and digital purchases), so each line item gets its own category. goldman also links each order to the card charge that paid for it, so the purchase counts once:
 
 ```sh
 goldman import amazon "Your Orders.zip"

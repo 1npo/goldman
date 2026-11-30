@@ -1,10 +1,12 @@
 """Read an Amazon "Your Orders" export (a zip) without extracting it.
 
 The export is mostly delivery photos, so this opens the zip with `zipfile` and
-streams the two CSVs it needs from inside it; nothing is written to disk.
+streams the CSVs it needs from inside it; nothing is written to disk.
 
 - `Your Amazon Orders/Order History.csv`: one row per order line.
 - `Your Returns & Refunds/Refund Details.csv`: one row per refund.
+- `Your Amazon Orders/Digital Content Orders.csv` (optional): two rows per digital
+  item (price and tax); the charge is the sum of their `Transaction Amount`.
 
 Rows that can't be used are counted by reason in `OrderExport.skipped`, never printed.
 """
@@ -38,6 +40,19 @@ ORDER_COLUMNS = (
     'Currency',
 )
 REFUND_COLUMNS = ('Order ID', 'Refund Amount', 'Refund Date', 'Currency')
+DIGITAL_FILE = 'Your Amazon Orders/Digital Content Orders.csv'
+DIGITAL_COLUMNS = (
+    'Order ID',
+    'Digital Order Item ID',
+    'Order Date',
+    'Order Status',
+    'ASIN',
+    'Product Name',
+    'Transaction Amount',
+    'Base Currency Code',
+)
+DIGITAL_KEPT_COLUMNS = ('Order ID', 'Order Date', 'Order Status', 'ASIN', 'Product Name')
+"""Kept in a digital item's `raw_json`; addresses and payment details are not."""
 
 KEPT_COLUMNS = (
     *ORDER_COLUMNS,
@@ -60,12 +75,22 @@ _CURRENCY = re.compile(r'^[A-Z]{3}$')
 _CENT = Decimal('0.01')
 
 
+def _find(archive: zipfile.ZipFile, name: str) -> str | None:
+    members = archive.namelist()
+    return (
+        name
+        if name in members
+        else next((n for n in members if n.endswith('/' + name)), None)
+    )
+
+
+def _has_member(archive: zipfile.ZipFile, name: str) -> bool:
+    return _find(archive, name) is not None
+
+
 def _open_csv(archive: zipfile.ZipFile, name: str, required: tuple[str, ...]):
     """The rows of `name` (found at the top level or under one folder) as dicts."""
-    members = {n: n for n in archive.namelist()}
-    found = members.get(name) or next(
-        (n for n in members if n.endswith('/' + name)), None
-    )
+    found = _find(archive, name)
     if found is None:
         raise ExportFormatError(f'The export has no "{name}"; is it a "Your Orders" zip?')
     text = io.TextIOWrapper(archive.open(found), encoding='utf-8-sig', newline='')
@@ -145,6 +170,53 @@ def _lines(archive: zipfile.ZipFile, skipped: Counter[str]) -> Iterator[ExportOr
             )
 
 
+def _digital(
+    archive: zipfile.ZipFile, skipped: Counter[str]
+) -> Iterator[ExportOrderLine]:
+    """One line per digital item. Amazon writes two rows per item (`Price Amount` and
+    `Tax`) and puts the charge in `Transaction Amount`, so the item's rows are summed.
+    The export names no card for these, so `card_last4` is None. The file is optional:
+    older exports lack it."""
+    if not _has_member(archive, DIGITAL_FILE):
+        return
+    items: dict[str, list[dict[str, str]]] = {}
+    for row in _open_csv(archive, DIGITAL_FILE, DIGITAL_COLUMNS):
+        skipped[_ORDERS_READ] += 1
+        items.setdefault(_clean(row['Digital Order Item ID']), []).append(row)
+    for rows in items.values():
+        first = rows[0]
+        currency = _currency(first['Base Currency Code'])
+        order_id = _clean(first['Order ID'])
+        order_date = _day(first['Order Date'])
+        amounts = (
+            [_amount(r['Transaction Amount'], currency) for r in rows] if currency else []
+        )
+        if _clean(first['Order Status']).upper() != 'SUCCESS':
+            skipped['digital order not completed'] += 1
+        elif currency is None or None in amounts:
+            skipped['unreadable digital amount'] += 1
+        elif order_date is None or not order_id:
+            skipped['no order id or date'] += 1
+        else:
+            cents = sum(a.cents for a in amounts if a is not None)
+            if cents <= 0:
+                skipped['free digital item'] += 1
+                continue
+            kept = {c: (first.get(c) or '').strip() for c in DIGITAL_KEPT_COLUMNS}
+            kept['Total Amount'] = str(Decimal(cents) / 100)
+            kept['Digital'] = 'yes'
+            yield ExportOrderLine(
+                order_id=order_id,
+                asin=_clean(first['ASIN']),
+                product_name=(first['Product Name'] or '').strip(),
+                order_date=order_date,
+                ship_date=order_date,
+                total=Money(cents, currency),
+                card_last4=None,
+                raw=kept,
+            )
+
+
 def _refunds(archive: zipfile.ZipFile, skipped: Counter[str]) -> Iterator[ExportRefund]:
     for row in _open_csv(archive, REFUNDS_FILE, REFUND_COLUMNS):
         skipped[_REFUNDS_READ] += 1
@@ -169,7 +241,7 @@ def read_amazon_export(path: Path) -> OrderExport:
         raise ExportFormatError(f'{path} is not a readable zip file: {e}') from None
     counts: Counter[str] = Counter()
     with archive:
-        lines = tuple(_lines(archive, counts))
+        lines = (*_lines(archive, counts), *_digital(archive, counts))
         refunds = tuple(_refunds(archive, counts))
     rows_read = counts.pop(_ORDERS_READ, 0) + counts.pop(_REFUNDS_READ, 0)
     return OrderExport(lines, refunds, rows_read, dict(counts))

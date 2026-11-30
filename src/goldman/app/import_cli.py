@@ -13,7 +13,13 @@ from goldman.app.reconcile_cli import describe_reconcile
 from goldman.core.classification import classify_transactions, review_queue
 from goldman.core.errors import GoldmanError
 from goldman.core.models import AMAZON_ACCOUNT_ID
-from goldman.core.orders import ImportResult, apply_amazon_export, default_since
+from goldman.core.orders import (
+    ID_PREFIX,
+    ImportResult,
+    apply_amazon_export,
+    default_since,
+    inherit_refund_categories,
+)
 from goldman.core.reconcile import reconcile_database
 
 import_app = typer.Typer(help='Import data from files.', no_args_is_help=True)
@@ -119,12 +125,18 @@ def import_amazon(
         reconciled = None
         if not dry_run:
             reconciled = reconcile_database(db, clock)
+            classifier = container.build_classifier(config, os.environ)
+            refund_prefix = f'{ID_PREFIX}refund:'
+            line_ids_ = [t for t in result.changed_ids if not t.startswith(refund_prefix)]
+            refund_ids_ = [t for t in result.changed_ids if t.startswith(refund_prefix)]
             classify_transactions(
-                db,
-                result.changed_ids,
-                container.build_classifier(config, os.environ),
-                clock,
-                config.classification.min_confidence,
+                db, line_ids_, classifier, clock, config.classification.min_confidence
+            )
+            with db.unit_of_work() as uow:
+                inherit_refund_categories(uow, refund_ids_, clock)
+                uow.commit()
+            classify_transactions(
+                db, refund_ids_, classifier, clock, config.classification.min_confidence
             )
             with db.unit_of_work() as uow:
                 waiting = sum(
