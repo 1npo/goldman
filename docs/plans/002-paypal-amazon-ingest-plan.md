@@ -299,7 +299,7 @@ Must ship: steps 2, 3, 4a, 6, 8 (PayPal claims, nothing wrongly dropped, the rea
 - Window as tuned: `PAYPAL_WINDOW = (-2, 5)`. Offsets seen: -2: 5, -1: 57, 0: 73, 1: 65, 2: 16, 3: 9, 4: 3, 5: 1. A first try at `(-2, 6)` also linked one $5.00 payment at +6 with two same-amount neighbours; nothing needed it, so it was cut back.
 - Top-up guard: not needed. The real data has no bank rows that look like a PayPal balance top-up. A test confirms such a row (Plaid `TRANSFER_OUT`) classifies to `transfers` through the existing seed.
 - Cut: nothing from the cut line. Link rejections (4a) shipped: `goldman reconcile unlink` of an automatic link sticks, and a manual link of the pair clears it.
-- Closing note: PayPal is reconciled over Plaid's data; there is no PayPal API code. Superseded charges stay visible in the TUI (dimmed, `matched (n)`), and `u` unlinks, `l` links, `g` shows a row with what it is linked to. Phase 4 (the approved extras) is still to do.
+- Closing note: PayPal is reconciled over Plaid's data; there is no PayPal API code. Superseded charges stay visible in the TUI (dimmed, `matched (n)`), and `u` unlinks, `l` links, `g` shows a row with what it is linked to. Phase 4 (the approved extras) followed.
 
 ---
 
@@ -321,7 +321,7 @@ All decided on 2026-11-29 (the user approved every one, including the one the pl
 1. Import old Amazon history (before 2024-11-28) with `--all`, once, on the live database. Yes.
 2. Amazon refunds inherit the category of the order lines they refund. Yes.
 3. Import `Digital Content Orders.csv` (found in phase 1: 14 of 34 rows have a positive `Transaction Amount`). Yes.
-4. PayPal's Activity CSV as a manual import in the style of Amazon's. Yes. This reverses the plan's earlier "not planned"; the PayPal REST API stays ruled out ([Decision: no PayPal API](#decision-no-paypal-api)).
+4. PayPal's Activity CSV as a manual import in the style of Amazon's. Approved, then dropped later the same day: the user says the Activity CSV has nothing useful in it. No PayPal import of any kind is planned; the REST API stays ruled out too ([Decision: no PayPal API](#decision-no-paypal-api)).
 
 ## Phase 4: The approved extras
 
@@ -329,11 +329,10 @@ Version 0.17.0, after phase 3. A session told "Start phase 4" reads Shared conte
 
 1. **Refund inheritance.** At import, a refund takes the category of the order's lines when they all share one (inherited classification, source `inherited`); when they differ, it goes to the classifier as today. Test both.
 2. **Digital Content Orders.** A third CSV in the same zip, parsed by `adapters/amazon_export.py` (name a missing column, as for the other two), ids in the `amazon:` scheme, ingested as order lines. First find out what its rows mean: whether a positive `Transaction Amount` is a charge to a card, which card, and what date to use. Then add a claim shape to `AmazonClaims` if reconcile can match them. Real-data check on a copy.
-3. **PayPal Activity CSV.** `goldman import paypal <csv>`. PayPal's own CSV lists transactions with names and sometimes item details, so it may enrich the Plaid-linked PayPal account's transactions, not duplicate them. Decide at the start how a row is matched to the existing Plaid transaction (amount and date, as reconcile does) and what is written (an update of `name`/`raw_json` on the matched transaction, never a second transaction). No PayPal credentials, no API. Inspect the real file's columns on the user's export first (aggregates only).
-4. **The one-time history import, last.** Take `goldman db backup`, then `goldman import amazon "Your Orders.zip" --all` on the live database, then `goldman reconcile`. Expect about 1,400 older lines in the review queue and Jev calls; say so before running, and run only when the user is present. Report counts. This is the only step that touches the live database.
-5. **Docs, ship.** User guide, developer guide, README; closing note in this plan; bump to 0.17.0, `scripts/ci-check.sh`, merge, push, watch CI.
+3. **The one-time history import, last.** Take `goldman db backup`, then `goldman import amazon "Your Orders.zip" --all` on the live database, then `goldman reconcile`. Expect about 1,400 older lines in the review queue and Jev calls; say so before running, and run only when the user is present. Report counts. This is the only step that touches the live database.
+4. **Docs, ship.** User guide, developer guide, README; closing note in this plan; bump to 0.17.0, `scripts/ci-check.sh`, merge, push, watch CI.
 
-Cut line: must ship steps 1, 2, 4; step 3 may be cut and recorded here.
+No PayPal import is part of phase 4 (see open decision 4). Cut line: must ship steps 1 to 3.
 
 ### Record (the session fills this in)
 
@@ -341,7 +340,7 @@ Cut line: must ship steps 1, 2, 4; step 3 may be cut and recorded here.
 - Progress so far:
   - Step 1 (refund inheritance) done: `core/orders.inherit_refund_categories`, called by `goldman import amazon` between classifying the order lines and classifying the refunds. Tests for the same category, differing categories, an uncategorised line, and an existing classification.
   - Step 2 (digital content) done. What the rows mean: two rows per item (`Price Amount`, `Tax`), the charge is the sum of `Transaction Amount` (the tax row is 0.0), dated by `Order Date`, no card named (`Payment Instrument Details Not Available`). 17 items, 3 free (skipped), 14 charged (mostly the annual Prime fee). No new claim shape was needed: with no card, `AmazonClaims` makes the shipment `unique_only`, so it links only to a single candidate. Real data on a copy: 2 digital items fall inside the Plaid history (the 2025 and 2026 Prime renewals) and both linked; order shipments without a charge went 16 to 12 and Amazon-looking charges without an order 5 to 3.
-  - Step 3 (PayPal Activity CSV) not started: there is no PayPal export on this machine to inspect.
-  - Step 4 (live history import) not run: it needs the user present.
+  - The PayPal Activity CSV import was removed from the plan at the user's request (the file has nothing useful in it).
+  - Step 3 (live history import) not run: it needs the user present.
 - Results:
 - Cut:
