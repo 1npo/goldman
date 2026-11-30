@@ -56,6 +56,12 @@ class TransactionRow:
     def merchant(self) -> str:
         return self.transaction.merchant_name or self.transaction.name
 
+    @property
+    def description(self) -> str:
+        """The bank's description, or '' when it is just the merchant again."""
+        name = self.transaction.name
+        return '' if name.casefold() == self.merchant.casefold() else name
+
 
 @dataclass(frozen=True, slots=True)
 class TransactionQuery:
