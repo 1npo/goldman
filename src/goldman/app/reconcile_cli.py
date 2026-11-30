@@ -12,6 +12,7 @@ import typer
 from goldman.app import container
 from goldman.core.errors import GoldmanError
 from goldman.core.models import LinkMethod, TransactionId, TransactionLink
+from goldman.core.money import Money
 from goldman.core.reconcile import ReconcileResult, reconcile_database
 
 reconcile_app = typer.Typer(
@@ -36,19 +37,32 @@ def _plural(count: int, noun: str) -> str:
     return f'{count} {noun}' if count == 1 else f'{count} {noun}s'
 
 
+def _count(result: ReconcileResult, source: str) -> tuple[int, Money]:
+    claims = [c for c in result.unmatched_claims if c.source == source]
+    return len(claims), Money(sum(abs(c.total.cents) for c in claims))
+
+
 def describe_reconcile(result: ReconcileResult) -> str:
-    """One summary line."""
+    """One summary line, then one for PayPal payments that nothing funds."""
+    orders, _ = _count(result, 'amazon')
+    amazon_charges = [u for u in result.unmatched_charges if u.source == 'amazon']
     parts = [
         f'{_plural(len(result.linked), "purchase")} linked '
         f'({result.linked_dollars.format()})',
         f'{len(result.ambiguous)} ambiguous',
-        f'{_plural(len(result.unmatched_claims), "order shipment")} without a charge',
-        f'{_plural(len(result.unmatched_charges), "Amazon-looking charge")} '
-        'without an order',
+        f'{_plural(orders, "order shipment")} without a charge',
+        f'{_plural(len(amazon_charges), "Amazon-looking charge")} without an order',
     ]
     line = 'Reconciled: ' + ', '.join(parts)
     if result.dropped_stale:
         line += f'; {result.dropped_stale} stale links dropped'
+    paypal, dollars = _count(result, 'paypal')
+    if paypal:
+        line += (
+            f'\n{_plural(paypal, "PayPal payment")} ({dollars.format()}) have no '
+            'charge on a card or bank account; they are the only record of that '
+            'spend and stay counted'
+        )
     return line
 
 
@@ -61,9 +75,11 @@ def _verbose(result: ReconcileResult) -> list[str]:
             f'{a.claim.key}  candidates: {ids}'
         )
     for c in result.unmatched_claims:
-        lines.append(f'no charge  {c.on}  {c.total.format()}  {c.key}')
+        if c.source == 'amazon':
+            lines.append(f'no charge  {c.on}  {c.total.format()}  {c.key}')
     for u in result.unmatched_charges:
-        lines.append(f'no order   {u.on}  {u.amount.format()}  {u.transaction_id}')
+        what = 'no order  ' if u.source == 'amazon' else 'no PayPal '
+        lines.append(f'{what} {u.on}  {u.amount.format()}  {u.transaction_id}')
     for settlement_id in result.stale_manual:
         lines.append(f'manual link no longer adds up: {settlement_id}')
     return lines
@@ -149,13 +165,21 @@ def unlink(
     ctx: typer.Context,
     detail_id: Annotated[str, typer.Argument(help='The order line or refund id.')],
 ) -> None:
-    """Undo a link. The charge counts again. The next reconcile makes an automatic
-    link again if the totals still match; a manual link is never remade."""
+    """Undo a link. The charge counts again. An automatic link that you undo is
+    remembered, and reconcile never makes that pair again; linking it by hand
+    forgets that."""
     config = _config(ctx)
     try:
         db = container.build_database(config)
         with db.unit_of_work() as uow:
+            existing = uow.links.for_detail(TransactionId(detail_id))
             removed = uow.links.remove(TransactionId(detail_id))
+            if existing is not None and existing.method is LinkMethod.AUTO:
+                uow.links.reject(
+                    existing.detail_id,
+                    existing.settlement_id,
+                    container.build_clock(config).now(),
+                )
             uow.commit()
     except GoldmanError as e:
         raise _fail(str(e)) from None

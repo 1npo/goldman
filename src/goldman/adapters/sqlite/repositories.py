@@ -1,7 +1,7 @@
 """SQLite implementations of the repository protocols and the unit of work."""
 
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +20,7 @@ from goldman.core.models import (
     Item,
     ItemId,
     ItemStatus,
+    LinkMethod,
     Rule,
     SentLogEntry,
     SentLogKey,
@@ -262,6 +263,35 @@ class _Links(_Repo):
             _insert('transaction_links', row, upsert_key='detail_id'),
             row,
         )
+        if link.method is LinkMethod.MANUAL:
+            self._run(
+                'Clearing a link rejection',
+                'DELETE FROM transaction_link_rejections'
+                ' WHERE detail_id = ? AND settlement_id = ?',
+                (link.detail_id, link.settlement_id),
+            )
+
+    def reject(
+        self, detail_id: TransactionId, settlement_id: TransactionId, created_at: datetime
+    ) -> None:
+        self._run(
+            'Saving a link rejection',
+            'INSERT OR IGNORE INTO transaction_link_rejections'
+            ' (detail_id, settlement_id, created_at) VALUES (?, ?, ?)',
+            (detail_id, settlement_id, m.ts(created_at)),
+        )
+
+    def rejected_for(self, detail_ids: Sequence[TransactionId]) -> set[TransactionId]:
+        found: set[TransactionId] = set()
+        for detail_id in detail_ids:
+            rows = self._run(
+                'Reading link rejections',
+                'SELECT settlement_id FROM transaction_link_rejections'
+                ' WHERE detail_id = ?',
+                (detail_id,),
+            )
+            found.update(TransactionId(r['settlement_id']) for r in rows)
+        return found
 
     def remove(self, detail_id: TransactionId) -> bool:
         cur = self._run(

@@ -25,6 +25,7 @@ from goldman.core.models import (
     Item,
     ItemId,
     ItemStatus,
+    LinkMethod,
     MonthSpend,
     Rule,
     SentLogEntry,
@@ -54,6 +55,7 @@ class _State:
     balances: list[BalanceSnapshot] = field(default_factory=list)
     transactions: dict[str, Transaction] = field(default_factory=dict)
     links: dict[str, TransactionLink] = field(default_factory=dict)
+    rejections: set[tuple[str, str]] = field(default_factory=set)
     categories: dict[int, Category] = field(default_factory=dict)
     budgets: dict[int, Budget] = field(default_factory=dict)
     classifications: dict[int, Classification] = field(default_factory=dict)
@@ -219,6 +221,18 @@ class _Links(_Repo):
             if transaction_id not in self._s.transactions:
                 raise NotFoundError(f'No transaction {transaction_id}')
         self._s.links[link.detail_id] = link
+        if link.method is LinkMethod.MANUAL:
+            self._s.rejections.discard((link.detail_id, link.settlement_id))
+
+    def reject(self, detail_id, settlement_id, created_at) -> None:
+        for transaction_id in (detail_id, settlement_id):
+            if transaction_id not in self._s.transactions:
+                raise NotFoundError(f'No transaction {transaction_id}')
+        self._s.rejections.add((detail_id, settlement_id))
+
+    def rejected_for(self, detail_ids) -> set[TransactionId]:
+        wanted = set(detail_ids)
+        return {TransactionId(s) for d, s in self._s.rejections if d in wanted}
 
     def remove(self, detail_id: TransactionId) -> bool:
         return self._s.links.pop(detail_id, None) is not None

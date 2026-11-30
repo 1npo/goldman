@@ -200,3 +200,48 @@ class TestSupersededTransactions:
         [status] = db.analytics().budget_status(NOV)
 
         assert status.spent == Money(5000)
+
+
+class TestLinkRejections:
+    def test_rejected_settlements_are_listed_for_the_detail(self, uow):
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+
+        assert uow.links.rejected_for([DETAIL]) == {SETTLEMENT}
+
+    def test_rejecting_twice_is_harmless(self, uow):
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+
+        assert uow.links.rejected_for([DETAIL]) == {SETTLEMENT}
+
+    def test_rejections_of_several_details_are_combined(self, uow):
+        uow.transactions.upsert(builders.transaction('charge-2', 'card'))
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+        uow.links.reject(OTHER_DETAIL, TransactionId('charge-2'), T0)
+
+        found = uow.links.rejected_for([DETAIL, OTHER_DETAIL])
+
+        assert found == {SETTLEMENT, TransactionId('charge-2')}
+
+    def test_other_details_are_unaffected(self, uow):
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+
+        assert uow.links.rejected_for([OTHER_DETAIL]) == set()
+
+    def test_unknown_transaction_raises_not_found(self, uow):
+        with pytest.raises(NotFoundError):
+            uow.links.reject(DETAIL, TransactionId('nope'), T0)
+
+    def test_manual_link_of_the_pair_clears_the_rejection(self, uow):
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+
+        uow.links.add(link(method=LinkMethod.MANUAL, confidence=None))
+
+        assert uow.links.rejected_for([DETAIL]) == set()
+
+    def test_auto_link_keeps_the_rejection(self, uow):
+        uow.links.reject(DETAIL, SETTLEMENT, T0)
+
+        uow.links.add(link())
+
+        assert uow.links.rejected_for([DETAIL]) == {SETTLEMENT}

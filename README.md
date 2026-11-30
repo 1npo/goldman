@@ -42,6 +42,8 @@ goldman import amazon "Your Orders.zip"
 # Reconciled: 5 purchases linked ($84.17), 0 ambiguous, 1 order shipment without a charge, 0 Amazon-looking charges without an order
 ```
 
+PayPal needs no import: it is linked through Plaid like a bank. goldman links each PayPal payment to the card or bank charge that funded it, and counts the purchase once (`goldman reconcile`). It does not see what you bought, only the vendor.
+
 Sort them into categories with rules and Jev, and review what is left:
 
 ```sh
@@ -116,7 +118,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Linking accounts](docs/user-guide.md#linking-accounts)
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
 - [Importing Amazon orders](docs/user-guide.md#importing-amazon-orders)
-- [How Amazon purchases are reconciled](docs/user-guide.md#how-amazon-purchases-are-reconciled)
+- [How Amazon and PayPal purchases are reconciled](docs/user-guide.md#how-amazon-and-paypal-purchases-are-reconciled)
 - [Budgets](docs/user-guide.md#budgets)
 - [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
 - [Real-time updates](docs/user-guide.md#real-time-updates)

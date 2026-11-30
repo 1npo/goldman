@@ -32,7 +32,7 @@ from goldman.app.tui.service import (
 )
 from goldman.core import insights as ins
 from goldman.core.errors import GoldmanError
-from goldman.core.models import BudgetStatus, Category, ItemStatus
+from goldman.core.models import BudgetStatus, Category, ItemStatus, TransactionId
 from goldman.core.money import Money
 from goldman.core.periods import Period, PeriodKind
 
@@ -64,6 +64,10 @@ a   filter by account      d   filter by date range
 r   review queue only      x   clear filters
 s   sort by a column       S   reverse the sort
 Enter   re-categorize the selected transaction, optionally with a rule
+u   unlink: a purchase from its charge, or a charge from its purchases
+l   link a purchase (Amazon, PayPal) to the charge that paid for it
+g   show a linked row together with what it is linked to
+    A dimmed "matched" row is a charge that its purchases replace; it no longer counts.
 
 Balances
 s   sort by a column       S   reverse the sort
@@ -80,6 +84,12 @@ class SortColumn[T]:
 
     label: str
     key: Callable[[T], object]
+
+
+def _link_label(row: TransactionRow) -> str:
+    if row.covers:
+        return f'matched ({row.covers})'
+    return 'linked' if row.linked_to is not None else ''
 
 
 BUDGET_COLUMNS: tuple[SortColumn[BudgetStatus], ...] = (
@@ -99,6 +109,7 @@ TRANSACTION_COLUMNS: tuple[SortColumn[TransactionRow], ...] = (
     SortColumn('Category', lambda r: r.category.name.casefold() if r.category else None),
     SortColumn('Source', lambda r: r.source.value if r.source else None),
     SortColumn('Pending', lambda r: r.transaction.pending),
+    SortColumn('Linked', lambda r: _link_label(r) or None),
 )
 BALANCE_COLUMNS: tuple[SortColumn[BalanceRow], ...] = (
     SortColumn('Institution', lambda r: r.institution.casefold()),
@@ -189,6 +200,9 @@ class GoldmanApp(App[None]):
         Binding('v', 'next_view(1)', 'Next view'),
         Binding('V', 'next_view(-1)', 'Prev view', show=False),
         Binding('x', 'clear_filters', 'Clear'),
+        Binding('u', 'unlink_row', 'Unlink'),
+        Binding('l', 'link_row', 'Link'),
+        Binding('g', 'show_linked', 'Show linked'),
         Binding('1', 'show_tab(0)', 'Budgets', show=False),
         Binding('2', 'show_tab(1)', 'Transactions', show=False),
         Binding('3', 'show_tab(2)', 'Analytics', show=False),
@@ -379,7 +393,7 @@ class GoldmanApp(App[None]):
         )
         for n, row in enumerate(self._rows):
             t = row.transaction
-            table.add_row(
+            cells = [
                 t.period_date.isoformat(),
                 row.account_name,
                 row.merchant,
@@ -388,8 +402,11 @@ class GoldmanApp(App[None]):
                 row.category.name if row.category else Text('—', style='dim'),
                 row.source.value if row.source else '',
                 'yes' if t.pending else '',
-                key=str(n),
-            )
+                _link_label(row),
+            ]
+            if row.superseded:  # replaced by its purchases: shown, but not counted
+                cells = [Text(str(c), style='dim') for c in cells]
+            table.add_row(*cells, key=str(n))
         self.query_one('#filters', Static).update(self._filter_summary())
 
     def _filter_summary(self) -> str:
@@ -415,6 +432,8 @@ class GoldmanApp(App[None]):
             parts.append(f'dates {q.since or ""}..{q.until or ""}')
         if q.review_only:
             parts.append('review queue only')
+        if q.only_ids is not None:
+            parts.append('linked rows only')
         shown = f'{len(self._rows)} transactions'
         return f'{shown}; filters: ' + (', '.join(parts) if parts else 'none')
 
@@ -666,6 +685,9 @@ class GoldmanApp(App[None]):
             'toggle_review',
             'clear_filters',
             'recategorize',
+            'unlink_row',
+            'link_row',
+            'show_linked',
         }:
             return on_transactions
         if action in {'edit_budget', 'add_budget'}:
@@ -890,6 +912,74 @@ class GoldmanApp(App[None]):
             PickScreen(f'Category for {row.merchant}', choices),
             lambda category: self._chosen(row, category),
         )
+
+    # --- links -------------------------------------------------------------------
+
+    def action_unlink_row(self) -> None:
+        row = self._selected_row()
+        if row is None:
+            return
+        if row.linked_to is None and not row.covers:
+            self.notify('This row is not linked', severity='warning')
+            return
+        count = self.service.unlink(row.transaction.transaction_id)
+        self.notify(f'{row.merchant}: {count} link{"" if count == 1 else "s"} removed')
+        self.action_refresh()
+
+    def action_link_row(self) -> None:
+        row = self._selected_row()
+        if row is None:
+            return
+        if not row.is_detail:
+            self.notify(
+                'Select the Amazon or PayPal purchase to link to a charge',
+                severity='warning',
+            )
+            return
+        if row.linked_to is not None:
+            self.notify('Already linked; unlink it first (u)', severity='warning')
+            return
+        found = self.service.link_candidates(row.transaction.transaction_id)
+        if not found:
+            self.notify('No charge near that date', severity='warning')
+            return
+        choices = [
+            Choice(
+                f'{c.transaction.period_date}  {c.transaction.amount.format():>10}  '
+                f'{c.merchant[:18]}  {c.account_name[:14]}',
+                c.transaction.transaction_id,
+            )
+            for c in found
+        ]
+        self.push_screen(
+            PickScreen(
+                f'Charge that paid {row.merchant} {row.transaction.amount.format()}',
+                choices,
+            ),
+            lambda settlement: self._linked(row, settlement),
+        )
+
+    def _linked(self, row: TransactionRow, settlement_id: TransactionId | None) -> None:
+        if settlement_id is None:
+            return
+        try:
+            self.service.link(row.transaction.transaction_id, settlement_id)
+        except GoldmanError as e:
+            self.notify(str(e), severity='error')
+            return
+        self.notify(f'{row.merchant} linked; the charge no longer counts')
+        self.action_refresh()
+
+    def action_show_linked(self) -> None:
+        row = self._selected_row()
+        if row is None:
+            return
+        if row.linked_to is None and not row.covers:
+            self.notify('This row is not linked', severity='warning')
+            return
+        ids = self.service.linked_ids(row.transaction.transaction_id)
+        self.filters = TransactionQuery(only_ids=ids)
+        self._refresh_transactions()
 
     def _selected_row(self) -> TransactionRow | None:
         table = self.query_one('#txn-table', DataTable)

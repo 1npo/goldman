@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from goldman.adapters.sqlite import open_database
 from goldman.app.cli import app
+from goldman.core.models import TransactionId
 from goldman.core.repositories import TransactionFilter
 from tests import builders
 from tests.builders import amazon_order_row
@@ -100,13 +101,35 @@ class TestReconcile:
 
     def test_dry_run_writes_nothing(self, env, world):
         runner.invoke(app, ['import', 'amazon', str(world), '--all'], env=env)
-        runner.invoke(app, ['reconcile', 'unlink', LINE], env=env)
+        with sandbox_db(env).unit_of_work() as uow:
+            uow.links.remove(TransactionId(LINE))
+            uow.commit()
 
         result = runner.invoke(app, ['reconcile', '--dry-run'], env=env)
 
         assert '1 purchase linked' in result.stdout
         assert 'Dry run: nothing was written.' in result.stdout
         assert visible(env) == {'c1', LINE}
+
+    def test_unlinked_auto_link_is_not_made_again(self, env, world):
+        runner.invoke(app, ['import', 'amazon', str(world), '--all'], env=env)
+        runner.invoke(app, ['reconcile', 'unlink', LINE], env=env)
+
+        result = runner.invoke(app, ['reconcile'], env=env)
+
+        assert 'Reconciled: 0 purchases linked' in plain(result.stdout)
+        assert visible(env) == {'c1', LINE}
+
+    def test_manual_link_clears_the_rejection(self, env, world):
+        runner.invoke(app, ['import', 'amazon', str(world), '--all'], env=env)
+        runner.invoke(app, ['reconcile', 'unlink', LINE], env=env)
+
+        runner.invoke(app, ['reconcile', 'link', LINE, 'c1'], env=env)
+
+        with sandbox_db(env).unit_of_work() as uow:
+            rejected = uow.links.rejected_for([TransactionId(LINE)])
+        assert rejected == set()
+        assert visible(env) == {LINE}
 
     def test_verbose_lists_unmatched_rows(self, env, world):
         runner.invoke(app, ['import', 'amazon', str(world), '--all'], env=env)
