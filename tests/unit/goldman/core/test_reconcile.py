@@ -36,10 +36,12 @@ LINE = 'amazon:111-0000001-0000001:B000TEST01:1'
 SHIP = date(2026, 11, 11)
 
 
-def make_db(tmp_path, orders=None, refunds=None):
+def make_db(tmp_path, orders=None, refunds=None, digital=None):
     """A database with a Visa (mask 1111) and an Amazon import of the given rows."""
     db = InMemoryDatabase()
-    export = read_amazon_export(builders.amazon_export_zip(tmp_path, orders, refunds))
+    export = read_amazon_export(
+        builders.amazon_export_zip(tmp_path, orders, refunds, digital=digital)
+    )
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account('card-1', mask='1111', type='credit'))
@@ -73,6 +75,38 @@ def links(db):
             )
             if uow.links.for_detail(tid)
         }
+
+
+class TestReconcileDigitalContent:
+    DIGITAL = 'amazon:D01-0000001-0000001:B000DIGI01:1'
+    ORDERED = date(2026, 11, 5)
+
+    def test_a_digital_item_links_to_the_one_charge_of_its_amount(self, tmp_path):
+        db = make_db(tmp_path, [], digital=builders.amazon_digital_rows('4.99'))
+        charge(db, spend='4.99', on=self.ORDERED)
+
+        result = run(db)
+
+        assert [x.settlement_id for x in result.linked] == ['c1']
+        assert links(db)[self.DIGITAL].settlement_id == 'c1'
+
+    def test_two_charges_of_that_amount_are_ambiguous_and_nothing_links(self, tmp_path):
+        db = make_db(tmp_path, [], digital=builders.amazon_digital_rows('4.99'))
+        charge(db, 'c1', spend='4.99', on=self.ORDERED)
+        charge(db, 'c2', spend='4.99', on=self.ORDERED, account_id='card-2')
+
+        result = run(db)
+
+        assert result.linked == []
+        assert len(result.ambiguous) == 1
+
+    def test_a_digital_item_with_no_charge_stays_counted(self, tmp_path):
+        db = make_db(tmp_path, [], digital=builders.amazon_digital_rows('4.99'))
+
+        result = run(db)
+
+        assert result.linked == []
+        assert len(result.unmatched_claims) == 1
 
 
 class TestReconcile:

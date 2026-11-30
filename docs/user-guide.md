@@ -428,7 +428,8 @@ New lines are categorized like any other transaction: rules first, then Jev, the
 
 - Each line is a transaction in an account named `Amazon orders` (it shows in `goldman accounts` and has no balance, so it never appears in Balances or net worth).
 - The amount is the line's total including tax. The date is the ship date; until the order ships the line is pending and dated by the order date.
-- A refund is a deposit named `Refund: <product>`.
+- A refund is a deposit named `Refund: <product>`. It gets the category of its order's lines when they all share one (shown as `inherited`); otherwise it is classified like any other transaction.
+- Digital purchases (Kindle books, Prime Video, the annual Prime fee) come from the export's `Digital Content Orders.csv` and are imported the same way, dated by the order date. Amazon doesn't say which card paid for them, so goldman links one only when exactly one charge of that amount fits. Free digital items are skipped.
 - Non-dollar orders keep their own currency and are not converted.
 
 An order line and the card charge that paid for it are the same purchase, so goldman links them and counts it once. See [How Amazon and PayPal purchases are reconciled](#how-amazon-and-paypal-purchases-are-reconciled).
@@ -446,7 +447,7 @@ If more than one charge fits, goldman prefers the nearest date, then a charge wh
 What "unmatched" means, as `goldman reconcile --verbose` shows:
 
 - **no charge**: an order shipment with no card charge of that exact total. Gift-card or split payments, a card goldman doesn't know, or a charge that hasn't posted yet. The order line still counts, once.
-- **no order**: a charge that looks like Amazon but no order line explains it (Prime fees, digital items, an order newer than your last export). It still counts, once.
+- **no order**: a charge that looks like Amazon but no order line explains it (a Prime fee that isn't in the digital export, an order newer than your last export). It still counts, once.
 - **ambiguous**: several charges fit. Both sides still count until you decide.
 
 To decide by hand, `goldman reconcile link LINE-ID CHARGE-ID` links an order line to a charge, and `goldman reconcile unlink LINE-ID` undoes a link. `goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`. A link you make by hand is never removed by the automatic run; if its totals stop adding up, `--verbose` flags it.

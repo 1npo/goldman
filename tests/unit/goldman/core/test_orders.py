@@ -2,9 +2,22 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from goldman.adapters.amazon_export import read_amazon_export
-from goldman.core.models import AMAZON_ACCOUNT_ID, AMAZON_ITEM_ID, ItemSource
+from goldman.core.models import (
+    AMAZON_ACCOUNT_ID,
+    AMAZON_ITEM_ID,
+    Category,
+    Classification,
+    ClassificationSource,
+    ItemSource,
+)
 from goldman.core.money import Money
-from goldman.core.orders import apply_amazon_export, default_since, line_ids, refund_ids
+from goldman.core.orders import (
+    apply_amazon_export,
+    default_since,
+    inherit_refund_categories,
+    line_ids,
+    refund_ids,
+)
 from goldman.core.ports import ExportRefund
 from goldman.core.repositories import TransactionFilter
 from tests import builders
@@ -198,6 +211,76 @@ class TestApplyAmazonExport:
         run(db, [], [])
 
         assert len(stored(db)) == 1
+
+
+class TestInheritRefundCategories:
+    REFUND = 'amazon:refund:111-0000001-0000001:2026-11-20:1'
+
+    def seeded(self, tmp_path, line_categories):
+        """An imported order with one line per entry of `line_categories` (a category
+        name, or None for an uncategorised line) and a refund of the order."""
+        db = InMemoryDatabase()
+        rows = [
+            amazon_order_row(ASIN=f'B000TEST0{i}') for i in range(len(line_categories))
+        ]
+        lines, refunds = parse(tmp_path, rows, [amazon_refund_row()])
+        run(db, lines, refunds)
+        with db.unit_of_work() as uow:
+            ids = {name: uow.categories.add(Category(name)) for name in ('a', 'b')}
+            for tid, name in zip(line_ids(lines), line_categories, strict=True):
+                if name is not None:
+                    uow.classifications.add(
+                        Classification(
+                            tid, ids[name].category_id, ClassificationSource.RULE, T0
+                        )
+                    )
+            uow.commit()
+        return db, ids
+
+    def inherit(self, db):
+        with db.unit_of_work() as uow:
+            given = inherit_refund_categories(uow, [self.REFUND], FixedClock(T0))
+            current = uow.classifications.current(self.REFUND)
+            uow.commit()
+        return given, current
+
+    def test_lines_in_one_category_give_the_refund_that_category(self, tmp_path):
+        db, ids = self.seeded(tmp_path, ['a', 'a'])
+
+        given, current = self.inherit(db)
+
+        assert given == 1
+        assert current.category_id == ids['a'].category_id
+        assert current.source is ClassificationSource.INHERITED
+
+    def test_lines_in_different_categories_leave_the_refund_alone(self, tmp_path):
+        db, _ = self.seeded(tmp_path, ['a', 'b'])
+
+        given, current = self.inherit(db)
+
+        assert (given, current) == (0, None)
+
+    def test_an_uncategorised_line_leaves_the_refund_alone(self, tmp_path):
+        db, _ = self.seeded(tmp_path, ['a', None])
+
+        given, current = self.inherit(db)
+
+        assert (given, current) == (0, None)
+
+    def test_a_refund_that_is_already_classified_is_not_replaced(self, tmp_path):
+        db, ids = self.seeded(tmp_path, ['a'])
+        with db.unit_of_work() as uow:
+            uow.classifications.add(
+                Classification(
+                    self.REFUND, ids['b'].category_id, ClassificationSource.MANUAL, T0
+                )
+            )
+            uow.commit()
+
+        given, current = self.inherit(db)
+
+        assert given == 0
+        assert current.category_id == ids['b'].category_id
 
 
 class TestDefaultSince:

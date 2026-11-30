@@ -337,6 +337,11 @@ Cut line: must ship steps 1, 2, 4; step 3 may be cut and recorded here.
 
 ### Record (the session fills this in)
 
-- Date, branch, version shipped:
+- Date, branch, version shipped: 2026-11-29 (in progress), `feat/import-extras`, not yet shipped (0.17.0 planned).
+- Progress so far:
+  - Step 1 (refund inheritance) done: `core/orders.inherit_refund_categories`, called by `goldman import amazon` between classifying the order lines and classifying the refunds. Tests for the same category, differing categories, an uncategorised line, and an existing classification.
+  - Step 2 (digital content) done. What the rows mean: two rows per item (`Price Amount`, `Tax`), the charge is the sum of `Transaction Amount` (the tax row is 0.0), dated by `Order Date`, no card named (`Payment Instrument Details Not Available`). 17 items, 3 free (skipped), 14 charged (mostly the annual Prime fee). No new claim shape was needed: with no card, `AmazonClaims` makes the shipment `unique_only`, so it links only to a single candidate. Real data on a copy: 2 digital items fall inside the Plaid history (the 2025 and 2026 Prime renewals) and both linked; order shipments without a charge went 16 to 12 and Amazon-looking charges without an order 5 to 3.
+  - Step 3 (PayPal Activity CSV) not started: there is no PayPal export on this machine to inspect.
+  - Step 4 (live history import) not run: it needs the user present.
 - Results:
 - Cut:

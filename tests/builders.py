@@ -214,6 +214,48 @@ def amazon_refund_row(**changes: str) -> dict[str, str]:
     return row
 
 
+DIGITAL_HEADER = [
+    'ASIN',
+    'Base Currency Code',
+    'Billing Address',
+    'Component Type',
+    'Digital Order Item ID',
+    'Order Date',
+    'Order ID',
+    'Order Status',
+    'Product Name',
+    'Shipping Address',
+    'Transaction Amount',
+]
+"""A few of the real `Digital Content Orders.csv` columns (it has about 80)."""
+
+
+def amazon_digital_rows(
+    price: str = '4.99', tax: str = '0.0', **changes: str
+) -> list[dict[str, str]]:
+    """The two rows Amazon writes for one synthetic digital item: the `Price Amount`
+    row holds the charge and the `Tax` row usually 0.0."""
+    base = dict.fromkeys(DIGITAL_HEADER, '')
+    base.update(
+        {
+            'ASIN': 'B000DIGI01',
+            'Base Currency Code': 'USD',
+            'Billing Address': '1 Example Street, Nowhere',
+            'Digital Order Item ID': 'item-1',
+            'Order Date': '2026-11-05T12:00:00Z',
+            'Order ID': 'D01-0000001-0000001',
+            'Order Status': 'SUCCESS',
+            'Product Name': 'Test Ebook',
+            'Shipping Address': '1 Example Street, Nowhere',
+        }
+    )
+    base.update(changes)
+    return [
+        {**base, 'Component Type': 'Tax', 'Transaction Amount': tax},
+        {**base, 'Component Type': 'Price Amount', 'Transaction Amount': price},
+    ]
+
+
 def _csv_text(header: list[str], rows: list[dict[str, str]]) -> str:
     out = io.StringIO(newline='')
     writer = csv.DictWriter(out, fieldnames=header, lineterminator='\n')
@@ -230,6 +272,7 @@ def amazon_export_zip(
     name: str = 'Your Orders.zip',
     order_header: list[str] | None = None,
     include_refunds: bool = True,
+    digital: list[dict[str, str]] | None = None,
 ) -> Path:
     """A small synthetic "Your Orders.zip" in `directory`: the two CSVs goldman reads
     (with a UTF-8 BOM, as Amazon writes them), plus a stand-in for a delivery photo."""
@@ -249,6 +292,11 @@ def amazon_export_zip(
                     ['Order ID', 'Refund Amount', 'Refund Date', 'Currency'],
                     [] if refunds is None else refunds,
                 ),
+            )
+        if digital is not None:
+            archive.writestr(
+                'Your Amazon Orders/Digital Content Orders.csv',
+                _csv_text(DIGITAL_HEADER, digital),
             )
         archive.writestr('Your Amazon Orders/Delivery Photos/photo.jpg', b'\xff\xd8')
     return path
