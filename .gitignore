@@ -21,3 +21,6 @@ tokens.json
 snapshot_report.html
 .venv-ci/
 .venv-ci-relay/
+
+# Rust
+/target/

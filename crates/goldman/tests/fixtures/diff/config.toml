@@ -1,0 +1,39 @@
+# The config the differential harness runs both builds against. Every key is set, so
+# `config show` exercises every line. Relative paths resolve beside this file.
+timezone = "America/New_York"
+week_start = "sunday"
+database = "data/goldman.db"
+token_entry = "goldman/token.json"
+
+[plaid]
+environment = "production"
+country_codes = ["US", "CA"]
+days_requested = 365
+webhook_url = "https://relay.example.com/plaid"
+redirect_uri = ""
+refresh_enabled = true
+
+[link]
+port = 9876
+
+[alerts]
+thresholds = [1, 0.75, 0.5]
+single_charge_over = "1,000.00"
+
+[alerts.category_limits]
+Dining = "50"
+"Eating Out" = "75.25"
+
+[email]
+host = "192.168.1.10"
+port = 1026
+starttls = false
+ca_file = "certs/bridge.pem"
+username = "me@example.com"
+from = "goldman@example.com"
+to = ["me@example.com", "partner@example.com"]
+
+[pubsub]
+subscription = "goldman-sub"
+debounce_seconds = 5
+max_wait_seconds = 30

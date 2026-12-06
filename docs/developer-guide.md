@@ -11,6 +11,7 @@
 - [Code conventions](#code-conventions)
 - [Configuration and environment](#configuration-and-environment)
 - [Build, release, and deploy](#build-release-and-deploy)
+- [Rust build](#rust-build)
 - [GCP infrastructure](#gcp-infrastructure)
 - [Gotchas](#gotchas)
 - [LLM prompts](#llm-prompts)
@@ -555,6 +556,93 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 - Deployment to the home server is manual (`uv tool install`, `systemctl --user`); the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server).
 - `deploy/systemd/` holds the user units: `goldman-sync.service` and `.timer`, `goldman-report@.service` (the instance name is the report kind), one `goldman-report-<kind>.timer` per kind, and `goldman-refresh.service` and `.timer` (06:45: `sync --refresh`, `sleep 120`, `sync`; the same secrets and hardening as sync; not enabled by default because the add-on is billed), `goldman-backup.service` and `.timer` (nightly `goldman db backup`; no secrets, so no `pass`), and `goldman-listen.service` (`Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min with `RestartSteps`/`RestartMaxDelaySec` so a locked store at boot doesn't log every 30 s all day; `TimeoutStopSec=2min` lets a sync finish on stop). Each service sets `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error` and fills its secrets as env vars from `pass` in `ExecStart`: `/bin/sh -c 'set -e; X="$$(pass show ...)"; export X; exec goldman ...'`. `$$` is systemd's escape for `$`, and `set -e` makes a locked store stop the run before goldman starts. The sync and listen services load `SMTP_PASSWORD` too, because they send alerts; listen also loads `GCP_HOME_KEY`.
 - `tests/unit/deploy/systemd/test_units.py` parses the units with configparser, so a typo fails CI. After editing a unit, also run `systemd-analyze verify --user deploy/systemd/*` and `systemd-analyze calendar '<expr>'` locally, since CI may not have systemd.
+
+## Rust build
+
+goldman is being rewritten in Rust on the long-lived branch `rewrite/rust`, following [docs/plans/003-rust-rewrite-plan.md](plans/003-rust-rewrite-plan.md). The Python build stays in production on `main` until the plan's phase 6. Until then both builds live in this tree and CI checks both.
+
+Prerequisites: [rustup](https://rustup.rs/). The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repo root installs it.
+
+```sh
+cargo build                     # target/debug/goldman
+cargo run -- --version          # goldman 0.20.0 (api v1)
+cargo run -- config show        # the same output as the Python build
+TZ=UTC cargo test --locked      # every Rust test; the harness skips itself
+```
+
+### Layout
+
+```
+Cargo.toml               workspace: one version for every crate, shared lints
+rust-toolchain.toml      the pinned stable toolchain
+clippy.toml              words clippy accepts in docs (SQLite)
+crates/goldman/
+  migrations/            the numbered SQL files, embedded in the binary
+  src/main.rs            calls cli::run
+  src/cli.rs             clap commands; prints results, maps errors to exit codes
+  src/config/            Env (environment snapshot), Paths, config.toml loading and rendering
+  src/secrets.rs         SecretName, Secret, redaction, env-then-pass resolution, GpgPass
+  src/domain/            pure core: Money, Period, Clock. No I/O
+  src/storage/           SQLite: connect, migrate
+  src/logging.rs         tracing to stderr through the redactor
+  src/error.rs           the one Error enum
+  tests/                 integration tests, one file per seam (see Testing below)
+scripts/make-db-fixtures.py   rebuilds tests/fixtures/python-db from the Python migrations
+```
+
+Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `server/`, `client/`, and `ui/` beside these. Each module has a small public interface; the rest stays private.
+
+### Design rules
+
+- Behaviour, inputs, and outputs match the Python build (the plan's compatibility contract). The code doesn't: read the Python and its tests to learn what a feature does, then write idiomatic Rust.
+- Nothing reads the process environment or the clock directly. Code takes an `Env` (built once in `main.rs` by `Env::from_process`) and a `Clock`, so tests build both by hand.
+- One error type, `goldman::Error`. Its variants match the Python error kinds, and messages are worded as the Python build worded them (`quote` gives Python's `repr` quoting). The CLI prints `error: <message>` and exits 1; clap usage errors exit 2.
+- Money is `i64` cents plus a `Currency`. Adding or subtracting across currencies is a bug and panics, and `Money` is `PartialOrd` but not `Ord`.
+- `[secrets]` in `config.toml` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
+- `[server]`, `[client]`, and `[schedule]` are parsed and validated, but nothing uses them yet. `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are dropped.
+
+### Testing
+
+Tests sit at the seams agreed for each phase and port the Python tests' cases, not their code:
+
+| File | Seam |
+|---|---|
+| `tests/money.rs`, `tests/periods.rs` | `Money`, `Period`, `Clock` |
+| `tests/paths.rs` | `Paths::from_env` (Linux XDG, Windows `%APPDATA%`) |
+| `tests/config.rs` | `Config::load_in` and `Config::render` |
+| `tests/secrets.rs` | `Secrets::resolve` against a fake `PassStore`; `Secret`; `redact` |
+| `tests/storage.rs` | `storage::open` and `migrate`, including Python-built databases at every schema version |
+| `tests/cli.rs` | the `goldman` binary end to end |
+| `tests/diff.rs` | the differential harness |
+
+Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
+
+**Python-built databases.** `tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN, with rows seeded at version 1. `tests/storage.rs` loads each one, migrates it with the Rust code, and requires the schema and every row to equal the Python-migrated v9. After adding or changing a migration, copy it into `crates/goldman/migrations/`, list it in `MIGRATIONS` in `src/storage/mod.rs`, and regenerate the dumps:
+
+```sh
+uv run python scripts/make-db-fixtures.py
+```
+
+A test fails if a file in `migrations/` is missing from `MIGRATIONS`, or if a Rust copy differs from the Python one.
+
+**Differential harness.** `tests/diff.rs` runs each case's command line through the Python CLI and the Rust CLI with the same clean environment and fixture configs (`tests/fixtures/diff/`). Exit codes must match, and stdout and stderr must match byte for byte, except in help and usage-error cases. It runs only when `GOLDMAN_DIFF_PY` names the Python executable:
+
+```sh
+uv sync
+GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test diff
+```
+
+To add a case, add an entry to `CASES`. Use `normalize` only for differences the plan makes on purpose, such as `(api v1)` in `--version`. Running against a copy of the real database comes with the phase 2 commands that read it.
+
+### Checks and CI
+
+`scripts/ci-check.sh` runs the Python checks, then `cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` (pedantic lints, `unsafe_code` forbidden), and `cargo test --locked` with the harness pointed at `.venv-ci`. The `rust` job in `integration.yaml` runs the same on `ubuntu-latest` and on `windows-latest`, where the harness skips itself.
+
+### Gotchas
+
+- rusqlite's bundled SQLite turns foreign keys on by default, and Python's `sqlite3` doesn't. To load a SQL dump, run `PRAGMA foreign_keys = OFF` first.
+- `.gitattributes` keeps `crates/**` at LF on Windows checkouts, because the SQL is embedded with `include_str!` and the fixtures are compared byte for byte.
+- `goldman` and `goldman config` without a subcommand print clap's help, not the Python build's Rich help. The exit codes match (0 and 2).
 
 ## GCP infrastructure
 

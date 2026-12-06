@@ -1,0 +1,227 @@
+//! `config.toml`, environment overrides, and where files live.
+//!
+//! Environment overrides beat the file, which beats the built-in defaults. A missing
+//! file is fine: every key has a default. Validation collects every problem and
+//! reports them together. Secret values are refused anywhere in the file; `[secrets]`
+//! may only name `pass` entries.
+
+mod env;
+mod load;
+mod paths;
+mod render;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+
+use jiff::civil::Weekday;
+use jiff::tz::TimeZone;
+
+pub use env::Env;
+pub use paths::{APP_NAME, Paths};
+
+use crate::domain::Money;
+use crate::error::{Error, Result};
+use crate::secrets::SecretName;
+
+/// The pass entry that holds Plaid access tokens, unless configured otherwise.
+pub const DEFAULT_TOKEN_ENTRY: &str = "goldman/token.json";
+
+/// The effective configuration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    /// The file that was read, or would have been.
+    pub file: PathBuf,
+    pub file_found: bool,
+    /// An IANA time zone name.
+    pub timezone: String,
+    pub week_start: Weekday,
+    /// The production database; the sandbox one sits beside it ([`Config::database_for`]).
+    pub database: PathBuf,
+    pub token_entry: String,
+    pub plaid: PlaidConfig,
+    pub link: LinkConfig,
+    pub alerts: AlertsConfig,
+    pub email: EmailConfig,
+    pub pubsub: PubSubConfig,
+    /// The pass entry named for each secret in `[secrets]`.
+    pub secrets: BTreeMap<SecretName, String>,
+    pub server: ServerConfig,
+    pub client: ClientConfig,
+    /// `[schedule]`, kept as written until the server reads it.
+    pub schedule: toml::Table,
+    /// Problems that don't stop goldman, such as keys that are no longer used.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PlaidEnvironment {
+    Sandbox,
+    Production,
+}
+
+impl PlaidEnvironment {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sandbox => "sandbox",
+            Self::Production => "production",
+        }
+    }
+}
+
+impl fmt::Display for PlaidEnvironment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaidConfig {
+    pub environment: PlaidEnvironment,
+    pub country_codes: Vec<String>,
+    pub days_requested: u16,
+    pub webhook_url: String,
+    /// No longer used (OAuth redirects are not supported); kept so old files load.
+    pub redirect_uri: String,
+    pub refresh_enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkConfig {
+    pub port: u16,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlertsConfig {
+    /// Sorted, without duplicates.
+    pub thresholds: Vec<f64>,
+    pub single_charge_over: Money,
+    /// Single-charge limits by lower-cased category name; each replaces the default.
+    pub category_limits: BTreeMap<String, Money>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EmailConfig {
+    pub host: Option<String>,
+    pub port: u16,
+    pub starttls: bool,
+    pub ca_file: Option<PathBuf>,
+    pub username: Option<String>,
+    pub from: Option<String>,
+    pub to: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PubSubConfig {
+    pub subscription: String,
+    pub debounce_seconds: u32,
+    pub max_wait_seconds: u32,
+}
+
+/// `[server]`: read now, used once `goldman server` exists.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ServerConfig {
+    pub bind: Option<IpAddr>,
+    pub port: Option<u16>,
+}
+
+/// `[client]`: read now, used once the client connects to a server.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ClientConfig {
+    pub url: Option<String>,
+    pub fingerprint: Option<String>,
+    pub theme: Theme,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Theme {
+    Light,
+    Dark,
+    #[default]
+    System,
+}
+
+impl Config {
+    /// Loads the configuration. `path` beats `$GOLDMAN_CONFIG`, which beats
+    /// `<config dir>/config.toml`. Without a `timezone` key, the system's zone is used.
+    pub fn load(path: Option<&Path>, env: &Env) -> Result<Self> {
+        Self::load_in(
+            path,
+            env,
+            &system_timezone(env, Path::new("/etc/localtime")),
+        )
+    }
+
+    /// [`Config::load`] with `system_zone` as the zone when the file names none.
+    pub fn load_in(path: Option<&Path>, env: &Env, system_zone: &str) -> Result<Self> {
+        load::load(path, env, system_zone)
+    }
+
+    /// The database for a Plaid environment: production uses `database`; sandbox uses
+    /// the same name with `-sandbox` before the extension, beside it.
+    #[must_use]
+    pub fn database_for(&self, environment: PlaidEnvironment) -> PathBuf {
+        match environment {
+            PlaidEnvironment::Production => self.database.clone(),
+            PlaidEnvironment::Sandbox => {
+                let stem = self
+                    .database
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let name = match self.database.extension() {
+                    Some(ext) => format!("{stem}-sandbox.{}", ext.to_string_lossy()),
+                    None => format!("{stem}-sandbox"),
+                };
+                self.database.with_file_name(name)
+            }
+        }
+    }
+
+    /// The database for the configured Plaid environment.
+    #[must_use]
+    pub fn active_database(&self) -> PathBuf {
+        self.database_for(self.plaid.environment)
+    }
+
+    pub fn zone(&self) -> Result<TimeZone> {
+        TimeZone::get(&self.timezone)
+            .map_err(|e| Error::Config(format!("Cannot load the time zone {}: {e}", self.timezone)))
+    }
+
+    /// The effective configuration as TOML that loads back to the same settings, for
+    /// `goldman config show`. Unset values and secret status are comments; secret
+    /// values never appear.
+    #[must_use]
+    pub fn render(&self, env: &Env) -> String {
+        render::render(self, env)
+    }
+}
+
+/// The system's IANA zone name: `$TZ` (unless it is a path), else the name the
+/// `localtime` symlink points at under `zoneinfo/`, else `UTC`.
+#[must_use]
+pub fn system_timezone(env: &Env, localtime: &Path) -> String {
+    if let Some(tz) = env.get("TZ").map(|tz| tz.strip_prefix(':').unwrap_or(tz))
+        && !tz.is_empty()
+        && !tz.starts_with('/')
+    {
+        return tz.to_owned();
+    }
+    if cfg!(windows) {
+        return TimeZone::try_system()
+            .ok()
+            .and_then(|tz| tz.iana_name().map(str::to_owned))
+            .unwrap_or_else(|| "UTC".to_owned());
+    }
+    let Ok(target) = localtime.canonicalize() else {
+        return "UTC".to_owned();
+    };
+    let target = target.to_string_lossy();
+    match target.split_once("zoneinfo/") {
+        Some((_, name)) if !name.is_empty() => name.to_owned(),
+        _ => "UTC".to_owned(),
+    }
+}

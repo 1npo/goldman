@@ -217,7 +217,24 @@ The Rust build must work, unmodified, on a machine that ran the Python build:
 
 **Results**
 
-_(filled in by the phase 1 session)_
+Done on 2026-12-06 (branch `feat/rust-foundations`, merged into `rewrite/rust`).
+
+- **Setup**: the plan was merged to `main` and pushed, which also released v0.20.0 (the user chose to). `rewrite/rust` was branched from it with a worktree at `~/goldman-rust`. The workspace version is 0.20.0, the toolchain is pinned to 1.96.0, and lints are clippy pedantic plus `unsafe_code = "forbid"`.
+- **Module layout** of `crates/goldman/src` (recorded in the developer guide's [Rust build](../developer-guide.md#rust-build) section): `cli.rs`; `config/` (`Env`, `Paths`, loading, rendering); `secrets.rs`; `domain/` (pure: `Money`, `Period`, `Clock`); `storage/` (SQLite); `logging.rs`; `error.rs`. Later phases add `services/`, `server/`, `client/`, and `ui/` beside them. `Env` is a snapshot of the environment that every function takes instead of reading the process, so tests build it by hand.
+- **Crates used so far**: clap, jiff 1.x (where `Zoned` is now `ZonedDateTime`), rusqlite (bundled), thiserror, toml (with `preserve_order`, so errors list keys in file order), tracing, tracing-subscriber; tempfile for tests. There is no serde, regex, or anyhow yet. Money is `i64` cents plus `Currency`, not `rust_decimal`.
+- **Decisions**:
+  - One `Error` enum (`Config`, `Secret`, `InvalidAmount`, `Storage`), with messages worded as the Python build words them. Later phases add variants as they need them.
+  - `[secrets]` values must be `"pass:<entry>"`; anything else there is refused as a possible secret, without echoing it. Only the first line of a pass entry is used, except for `gcp-home-key` (multi-line JSON).
+  - `[server]` (`bind`, `port`) and `[client]` (`url`, `fingerprint`, `theme`) are validated, while `[schedule]` is kept as a raw table. Phase 4 sets the server port's default and the schedule keys.
+  - `plaid.redirect_uri` loads with a warning and still renders, so `config show` matches Python; a localhost URI is still refused in production.
+  - `config show` renders `[secrets]` and its status lines only when the file has `[secrets]`. It doesn't render `[server]`, `[client]`, or `[schedule]` yet (phase 5's `config show` split).
+  - On Windows, the home directory is `%USERPROFILE%`, the password store is `%USERPROFILE%\.password-store` (or `PASSWORD_STORE_DIR`), and the time zone comes from jiff's system lookup.
+  - The lock directory is `$XDG_RUNTIME_DIR/goldman` if set, else `~/.local/state/goldman`, as in Python (not `$XDG_STATE_HOME`).
+- **Migrations**: `crates/goldman/migrations/` holds copies of 001–009, listed in `storage::MIGRATIONS`. A test fails if one differs from the Python copy while the Python copy exists. `scripts/make-db-fixtures.py` dumps the databases the Python migrations build at each version 1–9 (rows seeded at v1) to `tests/fixtures/python-db/`. The Rust migration of every one equals Python's v9, schema and rows.
+- **Harness**: a Rust integration test (`tests/diff.rs`), chosen over an `xtask` because it needs no extra crate and `cargo test` already runs it. It runs when `GOLDMAN_DIFF_PY` names the Python CLI; CI and `ci-check.sh` set it to the locked venv's `goldman`. There are 7 cases (`--version` normalized, four `config show` variants with stdout and stderr byte-identical, and two usage errors compared by exit status), all passing.
+- **Cut** (moved to phase 2, as the cut line allows): the fixture database built through the Python repositories, and harness runs against a copy of the real database. No phase 1 command reads the database, so both would have been untested plumbing. The `python-db` dumps are a starting point for the fixture.
+- **Acceptance**: `goldman config show` from the Rust build prints exactly what the Python build prints for the user's real config. 99 Rust tests pass locally and `ci-check.sh` is green. CI results on Linux and Windows are below.
+- **Hook gap**: the pre-push hook in `.claude/settings.json` runs `scripts/ci-check.sh` from `$CLAUDE_PROJECT_DIR`, which is the `main` checkout, not the worktree being pushed. Until the user decides otherwise, phases 2–5 run `~/goldman-rust/scripts/ci-check.sh` by hand before every push.
 
 ---
 

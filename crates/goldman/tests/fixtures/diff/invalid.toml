@@ -1,0 +1,10 @@
+# Values each build must refuse with the same message.
+[link]
+port = 0
+
+[pubsub]
+debounce_seconds = 30
+max_wait_seconds = 10
+
+[alerts]
+single_charge_over = "2.505"
