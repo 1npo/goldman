@@ -379,15 +379,9 @@ class _Classifications(_Repo):
         c = classification
         if c.transaction_id not in self._s.transactions:
             raise NotFoundError(f'No transaction {c.transaction_id}')
-        for category_id in (
-            c.transaction_category_id,
-            c.suggested_transaction_category_id,
-        ):
-            if (
-                category_id is not None
-                and category_id not in self._s.transaction_categories
-            ):
-                raise NotFoundError(f'No transaction category {category_id}')
+        category_id = c.transaction_category_id
+        if category_id is not None and category_id not in self._s.transaction_categories:
+            raise NotFoundError(f'No transaction category {category_id}')
         if c.rule_id is not None and c.rule_id not in self._s.rules:
             raise NotFoundError(f'No rule {c.rule_id}')
         for old in list(self._s.classifications.values()):

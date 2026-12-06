@@ -143,7 +143,6 @@ def classify_synced(
         ids,
         container.build_classifier(config, os.environ),
         container.build_clock(config),
-        config.classification.min_confidence,
     )
 
 

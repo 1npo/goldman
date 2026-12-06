@@ -288,7 +288,6 @@ def classification_row(c: Classification) -> dict[str, Any]:
         'model': c.model,
         'created_at': ts(c.created_at),
         'is_current': int(c.is_current),
-        'suggested_transaction_category_id': c.suggested_transaction_category_id,
     }
 
 
@@ -303,7 +302,6 @@ def to_classification(row: Row) -> Classification:
         model=row['model'],
         is_current=bool(row['is_current']),
         classification_id=row['id'],
-        suggested_transaction_category_id=row['suggested_transaction_category_id'],
     )
 
 

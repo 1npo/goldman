@@ -4,9 +4,9 @@ Everything here chooses a transaction category (`utility-electric`); the budget
 category it belongs to is looked up only when spend is counted.
 
 The pipeline for a transaction: the first enabled rule that matches wins; otherwise the
-classifier is asked; a confident answer is kept, and anything else is queued for review
-(a classification with no category, plus the classifier's guess as a suggestion). A
-transaction with a current `manual` classification is never touched.
+classifier's most probable transaction category is kept. Only a classifier error queues
+it for review (a classification with no category). A transaction with a current
+`manual` classification is never touched.
 
 `classify` decides for one transaction and touches nothing. `classify_transactions`
 reads in one unit of work, calls the classifier with none open, and writes in another.
@@ -213,15 +213,14 @@ def classify(
     rules: Iterable[Rule],
     classifier: Classifier | None,
     categories: Sequence[TransactionCategory],
-    min_confidence: float,
     now: datetime,
 ) -> Classification | None:
     """Decide `txn`'s classification, or None if no rule matched and there is no
     classifier. `rules` must be in the order they are tried.
 
-    A classifier error or a low-confidence answer gives a queued classification
-    (`transaction_category_id=None`) so the transaction isn't asked about again on
-    every sync.
+    The classifier's answer is always kept. A classifier error gives a queued
+    classification (`transaction_category_id=None`) so the transaction isn't asked
+    about again on every sync.
     """
     for rule in rules:
         if rule_matches(rule, txn, account.name):
@@ -240,17 +239,13 @@ def classify(
     except ClassificationError as e:
         log.warning('Could not classify %s: %s', txn.transaction_id, e)
         return Classification(txn.transaction_id, None, ClassificationSource.JEV, now)
-    confident = answer.confidence >= min_confidence
     return Classification(
         txn.transaction_id,
-        answer.transaction_category_id if confident else None,
+        answer.transaction_category_id,
         ClassificationSource.JEV,
         now,
         answer.confidence,
         model=answer.model,
-        suggested_transaction_category_id=(
-            None if confident else answer.transaction_category_id
-        ),
     )
 
 
@@ -297,9 +292,7 @@ def _describe_outcome(c: Classification, names: Mapping[int | None, str]) -> str
         detail = f'rule {c.rule_id}' if c.rule_id is not None else f'{c.confidence:.2f}'
         name = names.get(c.transaction_category_id, c.transaction_category_id)
         return f'{name} ({source}, {detail})'
-    hint = names.get(c.suggested_transaction_category_id)
-    maybe = f'; maybe {hint}' if hint else ''
-    return f'needs review ({source}{maybe})'
+    return f'needs review ({source})'
 
 
 def classify_transactions(
@@ -307,7 +300,6 @@ def classify_transactions(
     transaction_ids: Iterable[TransactionId],
     classifier: Classifier | None,
     clock: Clock,
-    min_confidence: float,
     *,
     redo: Collection[ClassificationSource] = (),
 ) -> ClassifySummary:
@@ -345,9 +337,7 @@ def classify_transactions(
     names = {c.transaction_category_id: c.name for c in categories}
     decided: list[Classification] = []
     for txn, account in todo:
-        c = classify(
-            txn, account, rules, classifier, categories, min_confidence, clock.now()
-        )
+        c = classify(txn, account, rules, classifier, categories, clock.now())
         if c is None:
             log.info('%s (no rule matched, no classifier)', _describe_txn(txn))
         else:
@@ -399,13 +389,11 @@ def correct(
 
 @dataclass(frozen=True, slots=True)
 class ReviewItem:
-    """A transaction waiting for a transaction category, with the classifier's guess
-    if any."""
+    """A transaction waiting for a transaction category."""
 
     transaction: Transaction
     account_name: str
     classification: Classification | None
-    suggestion: TransactionCategory | None
 
 
 def review_queue(uow: UnitOfWork) -> list[ReviewItem]:
@@ -416,15 +404,8 @@ def review_queue(uow: UnitOfWork) -> list[ReviewItem]:
         current = uow.classifications.current(txn.transaction_id)
         if current is not None and current.transaction_category_id is not None:
             continue
-        suggestion = None
-        if current is not None and current.suggested_transaction_category_id is not None:
-            suggestion = uow.transaction_categories.get(
-                current.suggested_transaction_category_id
-            )
         queue.append(
-            ReviewItem(
-                txn, accounts.get(txn.account_id, txn.account_id), current, suggestion
-            )
+            ReviewItem(txn, accounts.get(txn.account_id, txn.account_id), current)
         )
     queue.sort(key=lambda q: (q.transaction.period_date, q.transaction.transaction_id))
     return queue

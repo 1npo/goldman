@@ -354,20 +354,17 @@ def _describe(item: cls.ReviewItem, position: int, total: int) -> str:
 
 
 def _choose(
-    categories: list[TransactionCategory], suggestion: TransactionCategory | None
+    categories: list[TransactionCategory],
 ) -> tuple[str, TransactionCategory | None]:
-    """Prompt until the user gives a valid answer: `('accept'|'pick', category)`,
+    """Prompt until the user gives a valid answer: `('pick', category)`,
     `('skip', None)`, or `('quit', None)`."""
-    hint = 'number' if suggestion is None else f'Enter = {suggestion.name}, number'
     while True:
         try:
             answer = typer.prompt(
-                f'Category ({hint}, s = skip, q = quit)', default='', show_default=False
+                'Category (number, s = skip, q = quit)', default='', show_default=False
             ).strip()
         except typer.Abort:
             return 'quit', None
-        if answer == '' and suggestion is not None:
-            return 'accept', suggestion
         if answer.lower() == 's':
             return 'skip', None
         if answer.lower() == 'q':
@@ -406,14 +403,13 @@ def _offer_rule(txn: Transaction, category: TransactionCategory) -> Rule | None:
 
 def _print_queue(queue: list[cls.ReviewItem]) -> None:
     table(
-        ['DATE', 'ACCOUNT', 'AMOUNT', 'DESCRIPTION', 'SUGGESTION', 'ID'],
+        ['DATE', 'ACCOUNT', 'AMOUNT', 'DESCRIPTION', 'ID'],
         [
             [
                 q.transaction.period_date.isoformat(),
                 q.account_name,
                 q.transaction.amount.format(),
                 q.transaction.merchant_name or q.transaction.name,
-                '' if q.suggestion is None else q.suggestion.name,
                 q.transaction.transaction_id,
             ]
             for q in queue
@@ -467,13 +463,13 @@ def _walk(
         if current is not None and current.transaction_category_id is not None:
             continue
         typer.echo('\n' + _describe(item, position, len(queue)))
-        action, chosen = _choose(categories, item.suggestion)
+        action, chosen = _choose(categories)
         if action == 'quit':
             break
         if action == 'skip' or chosen is None:
             skipped += 1
             continue
-        proposed = _offer_rule(item.transaction, chosen) if action == 'pick' else None
+        proposed = _offer_rule(item.transaction, chosen)
         with c.db.unit_of_work() as uow:
             cls.correct(uow, tid, chosen, c.clock.now())
             if proposed is not None:
@@ -491,7 +487,6 @@ def _walk(
                 rest,
                 None,
                 c.clock,
-                c.config.classification.min_confidence,
                 redo={ClassificationSource.JEV},
             )
             typer.echo(f'Added rule {added.rule_id}; it categorized {summary.rule} more')
@@ -547,7 +542,6 @@ def reclassify(
             ids,
             classifier,
             c.clock,
-            c.config.classification.min_confidence,
             redo=redo,
         )
         typer.echo(summary.describe())

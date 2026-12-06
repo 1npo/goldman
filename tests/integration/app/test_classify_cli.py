@@ -232,54 +232,34 @@ class TestReview:
 
         assert ok(env, 'review') == 'Nothing to review\n'
 
-    def test_list_mode_prints_the_queue_oldest_first_with_suggestions(self, env, db):
-        dining = category(db, 'dining')
+    def test_list_mode_prints_the_queue_oldest_first(self, env, db):
         with db.unit_of_work() as uow:
             uow.classifications.add(
                 Classification(
-                    TransactionId('txn-1'),
-                    None,
-                    ClassificationSource.JEV,
-                    NOW,
-                    0.4,
-                    suggested_transaction_category_id=dining,
+                    TransactionId('txn-1'), None, ClassificationSource.JEV, NOW
                 )
             )
             uow.commit()
 
         lines = ok(env, 'review', '--list').splitlines()
 
+        assert lines[0].split() == ['DATE', 'ACCOUNT', 'AMOUNT', 'DESCRIPTION', 'ID']
         assert [line.split()[0] for line in lines[1:]] == [
             '2026-11-10',
             '2026-11-11',
             '2026-11-12',
         ]
-        assert 'dining' in lines[2]
 
     def test_without_a_terminal_it_lists(self, env, db):
         assert ok(env, 'review').startswith('DATE')
 
-    def test_enter_accepts_the_suggestion(self, env, db):
-        dining = category(db, 'dining')
-        with db.unit_of_work() as uow:
-            uow.classifications.add(
-                Classification(
-                    TransactionId('txn-1'),
-                    None,
-                    ClassificationSource.JEV,
-                    NOW,
-                    0.4,
-                    suggested_transaction_category_id=dining,
-                )
-            )
-            uow.commit()
+    def test_enter_without_a_number_asks_again(self, env, db):
+        output = ok(env, 'review', '--interactive', input='\ns\nq\n')
 
-        output = ok(env, 'review', '--interactive', input='s\n\nq\n')
-
-        assert current(db, 1).transaction_category_id == dining
-        assert current(db, 1).source is ClassificationSource.MANUAL
-        assert 'Enter = dining' in output
-        assert 'Reviewed: 1 categorized, 1 skipped' in output
+        assert current(db, 0) is None
+        assert 'Category (number, s = skip, q = quit)' in output
+        assert 'Enter a number from 1 to' in output
+        assert 'Reviewed: 0 categorized, 1 skipped' in output
 
     def test_pick_then_decline_the_rule(self, env, db):
         output = ok(env, 'review', '--interactive', input='1\nn\nq\n')

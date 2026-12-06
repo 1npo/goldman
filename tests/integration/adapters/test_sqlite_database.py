@@ -191,8 +191,11 @@ class TestMigration006:
                         f'INSERT INTO {table} VALUES ({marks})', [tuple(r) for r in rows]
                     )
             rows = src.execute('SELECT * FROM classifications').fetchall()
+            # Today's columns are 005's first nine (category_id was renamed since).
             dst.executemany(
-                f'INSERT INTO classifications VALUES ({", ".join("?" * len(rows[0]))})',
+                'INSERT INTO classifications (id, transaction_id, category_id, source,'
+                ' confidence, rule_id, model, created_at, is_current)'
+                ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [tuple(r) for r in rows],
             )
         before = self._view_output(old)
@@ -400,15 +403,6 @@ class TestViews:
         rows = conn.execute('SELECT transaction_id FROM v_review_queue').fetchall()
 
         assert [r[0] for r in rows] == ['u1']
-
-    def test_v_review_queue_shows_the_suggestion(self, conn):
-        conn, _ = conn
-        columns = [c[1] for c in conn.execute('PRAGMA table_info(v_review_queue)')]
-
-        assert columns[-2:] == [
-            'suggested_transaction_category_id',
-            'suggested_transaction_category_name',
-        ]
 
     def test_v_account_balances_shows_the_newest_snapshot_of_live_accounts(
         self, tmp_path

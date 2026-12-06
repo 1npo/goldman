@@ -54,7 +54,6 @@ class TestLoadConfig:
         assert config.plaid.redirect_uri == ''
         assert config.plaid.refresh_enabled is False
         assert config.link.port == 8765
-        assert config.classification.min_confidence == 0.7
         assert config.alerts.thresholds == (0.5, 0.8, 1.0)
         assert config.alerts.single_charge_over == Money(25000)
         assert config.email.host is None
@@ -129,9 +128,6 @@ refresh_enabled = true
 [link]
 port = 9999
 
-[classification]
-min_confidence = 0.85
-
 [alerts]
 thresholds = [1.0, 0.75]
 single_charge_over = "1,000.00"
@@ -170,7 +166,6 @@ max_wait_seconds = 30
         assert config.plaid.redirect_uri == 'https://host.example.ts.net/oauth-return'
         assert config.plaid.refresh_enabled is True
         assert config.link.port == 9999
-        assert config.classification.min_confidence == 0.85
         assert config.alerts.thresholds == (0.75, 1.0)
         assert config.alerts.single_charge_over == Money(100000)
         assert config.alerts.category_limits == {
@@ -269,7 +264,6 @@ max_wait_seconds = 30
             ('[link]\nport = 0\n', 'link.port'),
             ('[link]\nport = true\n', 'link.port'),
             ('[link]\nport = 80.5\n', 'link.port'),
-            ('[classification]\nmin_confidence = 1.5\n', 'classification.min_confidence'),
             ('[alerts]\nthresholds = []\n', 'alerts.thresholds'),
             ('[alerts]\nthresholds = [0, 0.5]\n', 'alerts.thresholds'),
             ('[alerts]\nsingle_charge_over = 250.0\n', 'alerts.single_charge_over'),
@@ -308,7 +302,6 @@ max_wait_seconds = 30
             'port-zero',
             'port-bool',
             'port-float',
-            'confidence-above-one',
             'no-thresholds',
             'zero-threshold',
             'single-charge-as-float',
@@ -664,7 +657,6 @@ def _comparable(config: Config) -> object:
         config.token_entry,
         config.plaid,
         config.link,
-        config.classification,
         config.alerts,
         config.email,
         config.pubsub,

@@ -259,8 +259,7 @@ class ClassificationSource(StrEnum):
 @dataclass(frozen=True, slots=True)
 class Classification:
     """A transaction category decision for a transaction. `transaction_category_id is
-    None` means review it, and `suggested_transaction_category_id` then holds the
-    classifier's best guess, if any."""
+    None` means review it: the classifier failed."""
 
     transaction_id: TransactionId
     transaction_category_id: int | None
@@ -271,7 +270,6 @@ class Classification:
     model: str | None = None
     is_current: bool = True
     classification_id: int | None = None
-    suggested_transaction_category_id: int | None = None
 
     def __post_init__(self) -> None:
         _require_aware(self, created_at=self.created_at)
