@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use goldman::Error;
-use goldman::config::{Config, Env, PlaidEnvironment, Theme, system_timezone};
+use goldman::config::{Config, Env, PlaidEnvironment, Theme};
 use goldman::domain::Money;
 use jiff::civil::Weekday;
 use tempfile::TempDir;
@@ -697,6 +697,7 @@ fn the_zone_is_usable() {
 #[cfg(unix)]
 mod system_zone {
     use super::*;
+    use goldman::config::system_timezone;
 
     fn link_to(dir: &Path, zone: &str) -> PathBuf {
         let target = dir.join("usr/share/zoneinfo").join(zone);
