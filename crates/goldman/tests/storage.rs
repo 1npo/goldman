@@ -132,7 +132,10 @@ fn migrations_match_the_python_build_while_it_exists() {
         return;
     }
     for m in MIGRATIONS {
-        let theirs = std::fs::read_to_string(python.join(m.name)).unwrap();
+        // The Python copies sit outside `crates/`, so Windows checks them out with CRLF.
+        let theirs = std::fs::read_to_string(python.join(m.name))
+            .unwrap()
+            .replace("\r\n", "\n");
         assert_eq!(m.sql, theirs, "{} differs from the Python copy", m.name);
     }
 }
