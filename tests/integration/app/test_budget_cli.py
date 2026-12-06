@@ -40,6 +40,12 @@ def ok(env, *args: str) -> str:
     return result.stdout
 
 
+def archive_txn_category(env, name: str) -> None:
+    """A budget category with transaction categories can't be archived; clear them."""
+    result = runner.invoke(app, ['txn-category', 'archive', name], env=env)
+    assert result.exit_code == 0, result.output
+
+
 class TestBudgetInit:
     def test_creates_fourteen_categories(self, env):
         assert ok(env, 'init') == 'Created 14 categories\n'
@@ -61,6 +67,7 @@ class TestBudgetCategories:
 
     def test_archived_are_hidden_unless_all(self, env):
         ok(env, 'category', 'add', 'Pets')
+        archive_txn_category(env, 'Pets')
         ok(env, 'category', 'archive', 'Pets')
 
         assert 'Pets' not in ok(env, 'categories')
@@ -101,6 +108,7 @@ class TestCategoryArchive:
     def test_refused_with_a_budget_unless_forced(self, env):
         ok(env, 'init')
         ok(env, 'set', 'groceries', '600', '--now')
+        archive_txn_category(env, 'groceries')
 
         refused = run(env, 'category', 'archive', 'groceries')
         forced = run(env, 'category', 'archive', 'groceries', '--force')

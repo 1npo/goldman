@@ -30,6 +30,7 @@ from goldman.core.models import (
     Rule,
     RuleField,
     Transaction,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -44,6 +45,9 @@ from goldman.core.periods import (
 )
 from goldman.core.reconcile import is_detail_account
 from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
+from goldman.core.transaction_categories import (
+    budget_categories_by_transaction_category,
+)
 
 TREND_MONTHS = ins.TREND_MONTHS
 
@@ -52,8 +56,11 @@ TREND_MONTHS = ins.TREND_MONTHS
 class TransactionRow:
     transaction: Transaction
     account_name: str
-    category: Category | None
+    category: TransactionCategory | None
+    """The transaction category: what the user sees and changes."""
     source: ClassificationSource | None
+    budget_category: Category | None = None
+    """The budget category the transaction category belongs to."""
     is_detail: bool = False
     """On an Amazon or PayPal account: can be linked to the charge that paid it."""
     linked_to: TransactionId | None = None
@@ -142,7 +149,7 @@ class RuleOption:
 
 @dataclass(frozen=True, slots=True)
 class Recategorized:
-    category: Category
+    category: TransactionCategory
     rule: Rule | None
     also_categorized: int
     """Other review-queue transactions the new rule categorized."""
@@ -210,6 +217,10 @@ class TuiService:
         with self._db.unit_of_work() as uow:
             return uow.categories.list()
 
+    def transaction_categories(self) -> list[TransactionCategory]:
+        with self._db.unit_of_work() as uow:
+            return uow.transaction_categories.list()
+
     def accounts(self) -> list[tuple[AccountId, str]]:
         with self._db.unit_of_work() as uow:
             return [(a.account_id, a.name) for a in uow.accounts.list()]
@@ -220,8 +231,10 @@ class TuiService:
                 a.account_id: a.name for a in uow.accounts.list(include_retired=True)
             }
             categories = {
-                c.category_id: c for c in uow.categories.list(include_archived=True)
+                c.transaction_category_id: c
+                for c in uow.transaction_categories.list(include_archived=True)
             }
+            budget_of = budget_categories_by_transaction_category(uow)
             until = (
                 None
                 if query.until is None
@@ -253,14 +266,19 @@ class TuiService:
                     continue
                 current = uow.classifications.current(txn.transaction_id)
                 category = (
-                    categories.get(current.category_id)
-                    if current is not None and current.category_id is not None
+                    categories.get(current.transaction_category_id)
+                    if current is not None and current.transaction_category_id is not None
+                    else None
+                )
+                budget = (
+                    budget_of.get(category.transaction_category_id)
+                    if category is not None
                     else None
                 )
                 if query.review_only and category is not None:
                     continue
                 if query.category_id is not None and (
-                    category is None or category.category_id != query.category_id
+                    budget is None or budget.category_id != query.category_id
                 ):
                     continue
                 rows.append(
@@ -269,6 +287,7 @@ class TuiService:
                         names.get(txn.account_id, txn.account_id),
                         category,
                         None if current is None else current.source,
+                        budget_category=budget,
                         is_detail=_is_detail(accounts.get(txn.account_id)),
                         linked_to=_linked_to(uow, txn.transaction_id),
                         covers=covers,
@@ -295,15 +314,13 @@ class TuiService:
     def _entries(self, since: date, until: date) -> list[ins.Entry]:
         """Transactions in `[since, until)` with their current category's name."""
         with self._db.unit_of_work() as uow:
-            categories = {
-                c.category_id: c for c in uow.categories.list(include_archived=True)
-            }
+            budget_of = budget_categories_by_transaction_category(uow)
             entries = []
             for txn in uow.transactions.list(TransactionFilter(since=since, until=until)):
                 current = uow.classifications.current(txn.transaction_id)
                 category = (
-                    categories.get(current.category_id)
-                    if current is not None and current.category_id is not None
+                    budget_of.get(current.transaction_category_id)
+                    if current is not None and current.transaction_category_id is not None
                     else None
                 )
                 entries.append(
@@ -462,14 +479,14 @@ class TuiService:
         return budget
 
     def rule_options(
-        self, transaction_id: TransactionId, category: Category
+        self, transaction_id: TransactionId, category: TransactionCategory
     ) -> list[RuleOption]:
         """The rules the TUI offers after a correction, "no rule" first."""
-        assert category.category_id is not None
+        assert category.transaction_category_id is not None
         with self._db.unit_of_work() as uow:
             txn = uow.transactions.get(transaction_id)
         assert txn is not None
-        base = cls.rule_for_correction(txn, category.category_id)
+        base = cls.rule_for_correction(txn, category.transaction_category_id)
         options = [RuleOption('No rule', None)]
         label = 'merchant' if base.field is RuleField.MERCHANT else 'name'
         options.append(RuleOption(f'Exact {label} {base.pattern!r}', base))
@@ -488,16 +505,18 @@ class TuiService:
             )
         return options
 
-    def proposed_rule(self, transaction_id: TransactionId, category: Category) -> Rule:
+    def proposed_rule(
+        self, transaction_id: TransactionId, category: TransactionCategory
+    ) -> Rule:
         with self._db.unit_of_work() as uow:
             txn = uow.transactions.get(transaction_id)
-        assert txn is not None and category.category_id is not None
-        return cls.rule_for_correction(txn, category.category_id)
+        assert txn is not None and category.transaction_category_id is not None
+        return cls.rule_for_correction(txn, category.transaction_category_id)
 
     def recategorize(
         self,
         transaction_id: TransactionId,
-        category: Category,
+        category: TransactionCategory,
         rule: Rule | None = None,
     ) -> Recategorized:
         """Record the manual choice, add `rule` if given, and re-run the rules over the

@@ -18,6 +18,9 @@ from goldman.core.periods import (
     previous_period,
 )
 from goldman.core.repositories import UNCLASSIFIED, Database, TransactionFilter
+from goldman.core.transaction_categories import (
+    budget_categories_by_transaction_category,
+)
 
 REPORT_KINDS: dict[str, PeriodKind] = {
     'daily': PeriodKind.DAY,
@@ -173,12 +176,7 @@ def build_report(period: Period, database: Database) -> ReportData:
             for cid, line in budgets.items()
             if cid not in shown and cid in names
         )
-        counting = {c.category_id for c in uow.categories.list() if c.counts_toward_spend}
-        income = {
-            c.category_id
-            for c in uow.categories.list()
-            if c.name.casefold() == INCOME_CATEGORY
-        }
+        budget_of = budget_categories_by_transaction_category(uow)
         accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
         transactions = uow.transactions.list(
             TransactionFilter(since=period.start, until=period.end)
@@ -187,11 +185,14 @@ def build_report(period: Period, database: Database) -> ReportData:
         deposits = []
         for txn in transactions:
             current = uow.classifications.current(txn.transaction_id)
-            cid = current.category_id if current is not None else None
-            category = names[cid] if cid is not None else UNCLASSIFIED
-            if cid is None or cid in counting:
+            tcid = current.transaction_category_id if current is not None else None
+            budget = budget_of.get(tcid) if tcid is not None else None
+            category = budget.name if budget is not None else UNCLASSIFIED
+            counts = budget is None or budget.counts_toward_spend
+            if counts:
                 classified.append((txn, category))
-            if txn.amount.cents > 0 and (cid is None or cid in counting or cid in income):
+            is_income = budget is not None and budget.name.casefold() == INCOME_CATEGORY
+            if txn.amount.cents > 0 and (counts or is_income):
                 deposits.append(txn)
         review_count = len(review_queue(uow))
         attention = tuple(

@@ -11,13 +11,15 @@ from typesafe_sdk import (
 
 from goldman.adapters.jev import QUESTION_ID, JevClassifier, build_state
 from goldman.core.errors import ClassificationError
-from goldman.core.models import Category
+from goldman.core.models import TransactionCategory
 from goldman.core.money import Money
 from tests import builders
 
 CATEGORIES = [
-    Category('groceries', description='Supermarkets', category_id=1),
-    Category('dining', category_id=2),
+    TransactionCategory(
+        'utility-electric', 9, description='Power bills', transaction_category_id=1
+    ),
+    TransactionCategory('dining', 9, transaction_category_id=2),
 ]
 ACCOUNT = builders.account()
 
@@ -76,13 +78,13 @@ class TestBuildState:
 
 class TestJevClassifier:
     def test_returns_the_category_the_model_picked(self, client):
-        client.system_one.return_value = response('groceries', 0.93)
+        client.system_one.return_value = response('utility-electric', 0.93)
 
         result = JevClassifier(client=client).classify(
             builders.transaction(), CATEGORIES, ACCOUNT
         )
 
-        assert (result.category_id, result.confidence, result.model) == (
+        assert (result.transaction_category_id, result.confidence, result.model) == (
             1,
             0.93,
             'jev-test',
@@ -95,7 +97,7 @@ class TestJevClassifier:
 
         questions = client.system_one.call_args.kwargs['questions']
         assert questions[QUESTION_ID].criteria == {
-            'groceries': 'Supermarkets',
+            'utility-electric': 'Power bills',
             'dining': None,
         }
 

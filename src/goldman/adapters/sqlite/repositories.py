@@ -26,6 +26,7 @@ from goldman.core.models import (
     SentLogKey,
     SyncCursor,
     Transaction,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -362,13 +363,72 @@ class _Categories(_Repo):
         cur = self._run(
             f'Updating category {category.name!r}',
             'UPDATE categories SET name = :name,'
-            ' counts_toward_spend = :counts_toward_spend, archived_at = :archived_at,'
-            ' description = :description'
+            ' counts_toward_spend = :counts_toward_spend, archived_at = :archived_at'
             ' WHERE category_id = :category_id',
             m.category_row(category),
         )
         if cur.rowcount == 0:
             raise NotFoundError(f'No category {category.category_id}')
+
+
+class _TransactionCategories(_Repo):
+    def add(self, category: TransactionCategory) -> TransactionCategory:
+        new_id = self._new_row(
+            f'Adding transaction category {category.name!r}',
+            'transaction_categories',
+            m.transaction_category_row(category),
+            'transaction_category_id',
+        )
+        return self.get(new_id)
+
+    def get(self, transaction_category_id: int) -> TransactionCategory | None:
+        row = self._run(
+            'Reading a transaction category',
+            'SELECT * FROM transaction_categories WHERE transaction_category_id = ?',
+            (transaction_category_id,),
+        ).fetchone()
+        return None if row is None else m.to_transaction_category(row)
+
+    def by_name(self, name: str) -> TransactionCategory | None:
+        row = self._run(
+            'Reading a transaction category',
+            'SELECT * FROM transaction_categories WHERE name = ?',
+            (name,),
+        ).fetchone()
+        return None if row is None else m.to_transaction_category(row)
+
+    def list_for_budget(self, category_id: int) -> list[TransactionCategory]:
+        rows = self._run(
+            'Listing transaction categories',
+            'SELECT * FROM transaction_categories'
+            ' WHERE budget_category_id = ? AND archived_at IS NULL'
+            ' ORDER BY name, transaction_category_id',
+            (category_id,),
+        )
+        return [m.to_transaction_category(r) for r in rows]
+
+    def list(self, *, include_archived: bool = False) -> list[TransactionCategory]:
+        rows = self._run(
+            'Listing transaction categories',
+            'SELECT * FROM transaction_categories WHERE (? OR archived_at IS NULL)'
+            ' ORDER BY name, transaction_category_id',
+            (int(include_archived),),
+        )
+        return [m.to_transaction_category(r) for r in rows]
+
+    def update(self, category: TransactionCategory) -> None:
+        cur = self._run(
+            f'Updating transaction category {category.name!r}',
+            'UPDATE transaction_categories SET name = :name,'
+            ' budget_category_id = :budget_category_id, description = :description,'
+            ' archived_at = :archived_at'
+            ' WHERE transaction_category_id = :transaction_category_id',
+            m.transaction_category_row(category),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(
+                f'No transaction category {category.transaction_category_id}'
+            )
 
 
 class _Budgets(_Repo):
@@ -566,6 +626,7 @@ class SqliteUnitOfWork:
         self.transactions = _Transactions(self)
         self.links = _Links(self)
         self.categories = _Categories(self)
+        self.transaction_categories = _TransactionCategories(self)
         self.budgets = _Budgets(self)
         self.classifications = _Classifications(self)
         self.rules = _Rules(self)

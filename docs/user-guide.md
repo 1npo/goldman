@@ -34,6 +34,7 @@
   - [See where you stand](#see-where-you-stand)
   - [End a budget or archive a category](#end-a-budget-or-archive-a-category)
 - [Categorizing transactions](#categorizing-transactions)
+  - [Two levels: transaction categories and budget categories](#two-levels-transaction-categories-and-budget-categories)
   - [How a category is chosen](#how-a-category-is-chosen)
   - [Rules](#rules)
   - [Review what is left](#review-what-is-left)
@@ -97,6 +98,7 @@
   - [`goldman import amazon`](#goldman-import-amazon)
   - [`goldman rules`](#goldman-rules)
   - [`goldman categorize`](#goldman-categorize)
+  - [`goldman txn-category`](#goldman-txn-category)
   - [`goldman review`](#goldman-review)
   - [`goldman reclassify`](#goldman-reclassify)
   - [`goldman budget init`](#goldman-budget-init)
@@ -130,8 +132,9 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Term | Meaning |
 |---|---|
 | Item | One login at one institution in Plaid. It covers one or more accounts. |
-| Category | A budget bucket such as groceries. Transfers and card payments are excluded from spending. |
-| Budget | A spending cap for a category over a day, week, month, quarter, or year. |
+| Transaction category | What one transaction is, as finely as you like, such as `utility-electric` or `utility-gas`. Rules and Jev choose these. Each belongs to one budget category. |
+| Budget category | A budget bucket such as utilities or groceries, made of one or more transaction categories. Transfers and card payments are excluded from spending. |
+| Budget | A spending cap for a budget category over a day, week, month, quarter, or year. |
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
@@ -472,8 +475,8 @@ On the Transactions tab, a purchase that is linked shows `linked`; the charge it
 
 ### Concepts
 
-- **Category:** a budget bucket such as groceries. Names are unique ignoring case. Categories that aren't spending (income, transfers, credit-card-payments) are marked *no spend* and left out of totals.
-- **Budget:** a cap for one category over a period: `week`, `month`, `quarter`, or `year`. A category has one budget at a time.
+- **Budget category:** a bucket such as groceries that budgets, alerts, and reports add up. Names are unique ignoring case. Transactions reach it through their [transaction category](#two-levels-transaction-categories-and-budget-categories). Categories that aren't spending (income, transfers, credit-card-payments) are marked *no spend* and left out of totals.
+- **Budget:** a cap for one budget category over a period: `week`, `month`, `quarter`, or `year`. A category has one budget at a time.
 - **Version:** changing a budget never edits the old one. It adds a version with an *effective date*, and `goldman budget history` lists them all.
 - **Effective date:** a version applies to a whole period, chosen by the period's first day. A version effective on 15 November applies from December, because November began before it. By default a new version starts with the next period; `--now` starts it with the current one; `--effective YYYY-MM-DD` picks a date. If two versions share a date, the one added last wins.
 - **Thresholds:** the shares of a cap (`0.5,0.8,1`) at which alerts are sent. Without `--thresholds` a budget uses `alerts.thresholds` from the config. See [Alerts](#alerts).
@@ -481,14 +484,14 @@ On the Transactions tab, a purchase that is linked shows `linked`; the charge it
 
 ### Set up categories
 
-Create the default set, once:
+These are budget categories. Create the default set, once:
 
 ```sh
 goldman budget init
 # Created 14 categories
 ```
 
-It makes groceries, dining, transport, shopping, utilities, housing, health, entertainment, travel, subscriptions, income, transfers, credit-card-payments, and uncategorized. Income, transfers, and credit-card-payments don't count toward spending. Running it again adds only what's missing.
+It makes groceries, dining, transport, shopping, utilities, housing, health, entertainment, travel, subscriptions, income, transfers, credit-card-payments, and uncategorized. Income, transfers, and credit-card-payments don't count toward spending. Each one also gets a transaction category of the same name, so transactions can go straight into it. Running it again adds only what's missing.
 
 Add your own, rename, or list them:
 
@@ -543,11 +546,11 @@ goldman budget category archive Pets
 # Archived Pets
 ```
 
-`end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget categories` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first.
+`end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget categories` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first. It is also refused while transaction categories still belong to it: move them with `goldman txn-category assign` or archive them first.
 
 ## Categorizing transactions
 
-Every new transaction gets a category so budgets and reports have something to add up. `goldman sync` does this right after it downloads, and prints one more line:
+Every new transaction gets a transaction category, and through it a budget category, so budgets and reports have something to add up. `goldman sync` does this right after it downloads, and prints one more line:
 
 ```sh
 goldman sync
@@ -555,24 +558,47 @@ goldman sync
 # Classified 48: 40 rule, 5 jev, 3 queued for review
 ```
 
-You need the default categories first (`goldman budget init`) and, for rules from Plaid's own categories, `goldman rules init`.
+You need the default categories first (`goldman budget init`, which makes both kinds) and, for rules from Plaid's own categories, `goldman rules init`.
+
+### Two levels: transaction categories and budget categories
+
+Goldman sorts each transaction into a **transaction category**, and each transaction category belongs to one **budget category**. Budgets, alerts, and reports count the budget category; Jev, rules, the review queue, and `goldman categorize` deal in transaction categories. That lets you tell Jev apart things a budget doesn't need to separate. To split `utilities` by kind of bill:
+
+```sh
+goldman txn-category add utility-electric utilities --description 'Electric company bills'
+goldman txn-category add utility-gas utilities
+goldman txn-category add utility-phone utilities
+goldman txn-category list
+# TRANSACTION CATEGORY  BUDGET CATEGORY  DESCRIPTION
+# utility-electric      utilities        Electric company bills
+# utility-gas           utilities
+# utility-phone         utilities
+# utilities             utilities
+# ...
+```
+
+The `utilities` budget now adds up all three. `goldman budget init` made one transaction category per budget category, named the same, so goldman works before you split anything. A database from an earlier release is upgraded the same way: every category you had becomes a transaction category of the same name, so spend and budgets come out as before. Keep `utilities` for what fits no finer category, or archive it with `goldman txn-category archive` once nothing needs it (it is refused while a rule sends transactions there).
+
+The description is a hint for Jev: it sees the transaction category names and their descriptions, and picks one. Jev is the main way transactions are sorted; rules are for tweaks and edge cases.
+
+Moving a transaction category to another budget category (`goldman txn-category assign utility-phone subscriptions`) moves all of its transactions, past ones too, because a transaction's budget category is looked up when spend is counted. Reports, the TUI's Spending views, and `v_spend_by_category_month` use the budget category; `v_spend_by_transaction_category_month` has the finer split.
 
 ### How a category is chosen
 
 For each transaction, in order:
 
-1. **Your choice.** A category you set by hand is never changed.
+1. **Your choice.** A transaction category you set by hand is never changed.
 2. **A rule.** The first enabled rule that matches wins. Rules are tried by priority, lowest number first.
-3. **Jev.** If no rule matches and `TYPESAFE_API_KEY` is set, Jev (TypeSafe's classifier) picks a category. goldman keeps the answer when Jev's confidence is at least `classification.min_confidence` (default 0.7).
+3. **Jev.** If no rule matches and `TYPESAFE_API_KEY` is set, Jev (TypeSafe's classifier) picks a transaction category. goldman keeps the answer when Jev's confidence is at least `classification.min_confidence` (default 0.7).
 4. **The review queue.** Anything else, such as a low-confidence answer or a Jev error, waits for you with no category. Jev's best guess is saved as a suggestion.
 
 Without `TYPESAFE_API_KEY`, only rules run. Transactions no rule matches stay uncategorized, show up in the review queue, and are counted as left for lack of a classifier when something else was classified in the same run.
 
-A posted transaction keeps the category of the pending one it replaces, so you categorize a purchase once.
+A posted transaction keeps the transaction category of the pending one it replaces, so you categorize a purchase once.
 
 ### Rules
 
-A rule says: when this field matches this text, use this category.
+A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; Jev does the bulk of the sorting.
 
 ```sh
 goldman rules init
@@ -593,7 +619,7 @@ goldman rules list
 - **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
 - `goldman rules disable ID` stops using a rule; classifications it already made stay.
 
-`rules init` only creates rules for categories that exist, skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; Jev or you decide.
+`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; Jev or you decide.
 
 ### Review what is left
 
@@ -603,7 +629,7 @@ goldman review --list
 # 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
 ```
 
-On a terminal, `goldman review` walks the queue, oldest first. It lists your categories by number, shows each transaction and Jev's suggestion, and asks:
+On a terminal, `goldman review` walks the queue, oldest first. It lists your transaction categories by number, shows each transaction and Jev's suggestion, and asks:
 
 | Answer | Does |
 |---|---|
@@ -622,7 +648,7 @@ goldman categorize txn-2 shopping --rule
 # Added rule 16: merchant 'Acme Hardware' -> Shopping
 ```
 
-The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected category is never replaced by rules or Jev. `--rule` also adds a rule for that merchant.
+The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or Jev. `--rule` also adds a rule for that merchant.
 
 ### Run the pipeline again
 
@@ -637,7 +663,7 @@ goldman reclassify
 
 ### What is sent to Jev
 
-Only for transactions no rule matched, and only when `TYPESAFE_API_KEY` is set. goldman sends the category names (and descriptions, when a category has one) and, for the transaction: merchant name, name as the bank shows it, whether it is spending or income, the amount in whole dollars, Plaid's category, and the account type (such as `depository / checking`). It sends no ids, dates, account names, or account numbers.
+Only for transactions no rule matched, and only when `TYPESAFE_API_KEY` is set. goldman sends the transaction category names (and descriptions, when one has one) and, for the transaction: merchant name, name as the bank shows it, whether it is spending or income, the amount in whole dollars, Plaid's category, and the account type (such as `depository / checking`). It sends no ids, dates, account names, or account numbers.
 
 ## Reports
 
@@ -820,7 +846,7 @@ When input or output is not a terminal (a pipe, a script, cron), plain `goldman`
 | Tab | Shows |
 |---|---|
 | Budgets | Each category's cap, spend, remaining amount, and percent for a month, with a bar that turns yellow at 80% and red at 100%. |
-| Transactions | Date, account, merchant, amount, category, source (`rule`, `jev`, `manual`, `inherited`), and pending flag, newest first, up to 500 rows. |
+| Transactions | Date, account, merchant, amount, transaction category, source (`rule`, `jev`, `manual`, `inherited`), and pending flag, newest first, up to 500 rows. |
 | Analytics | Five views of your spending: Overview, Trends, Spending, Recurring, and Anomalies (see [Analytics views](#analytics-views)). |
 | Balances | Every account with its institution, type, balance, available balance, credit limit, and when it was last read, plus your net worth and how it has changed (see [Balances](#balances)). |
 
@@ -828,7 +854,7 @@ When input or output is not a terminal (a pipe, a script, cron), plain `goldman`
 
 Both the Budgets and Transactions tables sort on any column. Press `s` to pick a column (picking the column that is already the key flips between ascending and descending), `S` to reverse the current sort, or click a column header. An arrow in the header shows the key and direction; "Default order" in the `s` list restores the original order. Empty values (a transaction with no category, a budget with no cap) sort last in either direction. The Transactions tab sorts the rows it loaded, which are the newest 500 that match the filters.
 
-On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `u` unlinks the selected row from the charge or purchase it was matched with, `l` links an Amazon or PayPal purchase to a charge you pick, and `g` shows a linked row together with what it is linked to (see [PayPal](#paypal)). `x` clears every filter. The line above the table lists the active filters.
+On the Transactions tab, `/` searches merchant and name as you type (`Enter` or `Esc` returns to the table), `c` filters by budget category, `a` by account, `d` by date range (`2026-11-01..2026-11-30`; either end can be left out, and one date means that day), and `r` shows only transactions with no category. `u` unlinks the selected row from the charge or purchase it was matched with, `l` links an Amazon or PayPal purchase to a charge you pick, and `g` shows a linked row together with what it is linked to (see [PayPal](#paypal)). `x` clears every filter. The line above the table lists the active filters.
 
 ### Analytics views
 
@@ -863,7 +889,7 @@ Because every sync adds a reading for each account, the history table grows by o
 
 ### Re-categorize a transaction
 
-Select a transaction and press `Enter`. Pick a category; the TUI then offers to make a rule, as `goldman review` does: no rule (the first choice, so `Enter` skips it), an exact match on the merchant, a match on merchants containing that text, or an exact match on the transaction name. Other rule shapes (regex, spend range) are added with `goldman rules add`. A manual choice is never overwritten. If you add a rule, it also categorizes other waiting transactions that match. Budget alerts are checked after each change, as for `goldman categorize`.
+Select a transaction and press `Enter`. Pick a transaction category; the TUI then offers to make a rule, as `goldman review` does: no rule (the first choice, so `Enter` skips it), an exact match on the merchant, a match on merchants containing that text, or an exact match on the transaction name. Other rule shapes (regex, spend range) are added with `goldman rules add`. A manual choice is never overwritten. If you add a rule, it also categorizes other waiting transactions that match. Budget alerts are checked after each change, as for `goldman categorize`.
 
 ### Edit budgets
 
@@ -881,7 +907,7 @@ On the Budgets tab, `e` edits the cap of the selected budget and `a` adds a budg
 | `?` | everywhere | Show the key help. |
 | `q` | everywhere | Quit. |
 | `/` | Transactions | Search merchant and name. |
-| `c`, `a`, `d` | Transactions | Filter by category, account, date range. |
+| `c`, `a`, `d` | Transactions | Filter by budget category, account, date range. |
 | `r` | Transactions | Toggle "no category" only. |
 | `x` | Transactions | Clear all filters. |
 | `s`, `S` | Budgets, Transactions, Balances | Pick a sort column (again to flip it); reverse the sort. Clicking a header also sorts. |
@@ -1127,12 +1153,13 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 
 | View | One row per | Columns |
 |---|---|---|
-| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. No links exist yet in this release. |
+| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. No links exist yet in this release. |
 | `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
-| `v_spend_by_category_month` | Month and category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
+| `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
+| `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
 | `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
-| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_category_id`, `suggested_category_name` (the classifier's guess when it was not confident enough) |
+| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_transaction_category_id`, `suggested_transaction_category_name` (the classifier's guess when it was not confident enough) |
 
 Views have no order; add `ORDER BY`.
 
@@ -1500,7 +1527,7 @@ goldman rules enable ID
 goldman rules test TEXT
 ```
 
-Manage classification rules; see [Rules](#rules). `init` creates a rule per Plaid category that maps to an existing default category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
+Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
 
 ### `goldman categorize`
 
@@ -1508,7 +1535,20 @@ Manage classification rules; see [Rules](#rules). `init` creates a rule per Plai
 goldman categorize TRANSACTION_ID CATEGORY [--rule]
 ```
 
-Sets the transaction's category by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). Then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a category that is unknown or archived.
+Sets a transaction's category (a transaction category) by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). Then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a transaction category that is unknown or archived.
+
+### `goldman txn-category`
+
+```sh
+goldman txn-category list [--all]
+goldman txn-category add NAME BUDGET_CATEGORY [--description TEXT]
+goldman txn-category rename OLD NEW
+goldman txn-category assign NAME BUDGET_CATEGORY
+goldman txn-category describe NAME [TEXT]
+goldman txn-category archive NAME
+```
+
+Manage transaction categories; see [Two levels](#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint Jev reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
 
 ### `goldman review`
 
@@ -1528,7 +1568,7 @@ Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again).
 
 ### `goldman budget init`
 
-Creates the default categories that don't exist yet. Prints `Created N categories` or `Categories already exist`.
+Creates the default budget categories that don't exist yet, and a transaction category of the same name under each one that has none. Prints `Created N categories` or `Categories already exist`.
 
 ### `goldman budget categories`
 
@@ -1542,9 +1582,9 @@ Lists categories by name with whether they count toward spending. `--all` adds a
 
 | Command | Effect |
 |---|---|
-| `category add NAME [--no-spend]` | Adds a category. `--no-spend` leaves it out of spending (like income). Exits 1 if the name exists. |
+| `category add NAME [--no-spend]` | Adds a budget category, and a transaction category of the same name under it. `--no-spend` leaves it out of spending (like income). Exits 1 if the name exists. |
 | `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
-| `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first. |
+| `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first, or if transaction categories still belong to it. |
 
 ### `goldman budget set`
 

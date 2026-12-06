@@ -217,12 +217,12 @@ def _snapshot_balances(
 
 def _inherit_category(uow: UnitOfWork, pending: Transaction, posted: Transaction):
     previous = uow.classifications.current(pending.transaction_id)
-    if previous is None or previous.category_id is None:
+    if previous is None or previous.transaction_category_id is None:
         return
     uow.classifications.add(
         Classification(
             transaction_id=posted.transaction_id,
-            category_id=previous.category_id,
+            transaction_category_id=previous.transaction_category_id,
             source=ClassificationSource.INHERITED,
             created_at=posted.updated_at,
             confidence=previous.confidence,

@@ -9,6 +9,7 @@ from goldman.core.models import (
     Classification,
     ClassificationSource,
     SentLogKey,
+    TransactionCategory,
     TransactionId,
 )
 from goldman.core.money import Money
@@ -71,6 +72,16 @@ class TestCategory:
     def test_blank_name_raises_value_error(self):
         with pytest.raises(ValueError):
             Category('  ')
+
+
+class TestTransactionCategory:
+    def test_blank_name_raises_value_error(self):
+        with pytest.raises(ValueError):
+            TransactionCategory('  ', 1)
+
+    def test_naive_archived_at_raises_value_error(self):
+        with pytest.raises(ValueError, match='timezone-aware'):
+            TransactionCategory('utility-gas', 1, archived_at=NAIVE)
 
 
 class TestBudget:

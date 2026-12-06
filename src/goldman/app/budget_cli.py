@@ -1,4 +1,4 @@
-"""`goldman budget`: categories, budgets, and budget status."""
+"""`goldman budget`: budget categories, budgets, and budget status."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,7 +19,9 @@ from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
 from goldman.core.repositories import Database
 
-budget_app = typer.Typer(help='Manage categories and budgets.', no_args_is_help=True)
+budget_app = typer.Typer(
+    help='Manage budget categories and budgets.', no_args_is_help=True
+)
 category_app = typer.Typer(
     help='Add, rename, and archive categories.', no_args_is_help=True
 )
@@ -123,7 +125,8 @@ def _budget_json(name: str, b: Budget) -> dict[str, Any]:
 
 @budget_app.command('init')
 def budget_init(ctx: typer.Context) -> None:
-    """Create the default categories (safe to run again)."""
+    """Create the default budget categories, each with a transaction category of the
+    same name (safe to run again)."""
 
     def action(c: Context) -> int:
         with c.db.unit_of_work() as uow:

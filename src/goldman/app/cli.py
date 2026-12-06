@@ -24,6 +24,7 @@ from goldman.app.reconcile_cli import reconcile_app
 from goldman.app.recurring_cli import recurring
 from goldman.app.report_cli import email_app, report
 from goldman.app.sync_cli import sync, transactions
+from goldman.app.txn_category_cli import txn_category_app
 from goldman.core.errors import GoldmanError
 
 app = typer.Typer(
@@ -38,6 +39,7 @@ app.add_typer(budget_app, name='budget')
 app.add_typer(link_app, name='link')
 app.add_typer(db_app, name='db')
 app.add_typer(rules_app, name='rules')
+app.add_typer(txn_category_app, name='txn-category')
 app.add_typer(email_app, name='email')
 app.add_typer(alerts_app, name='alerts')
 app.add_typer(items_app, name='items')

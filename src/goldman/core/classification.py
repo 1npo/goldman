@@ -1,5 +1,8 @@
 """Rules, the classification pipeline, and the review queue.
 
+Everything here chooses a transaction category (`utility-electric`); the budget
+category it belongs to is looked up only when spend is counted.
+
 The pipeline for a transaction: the first enabled rule that matches wins; otherwise the
 classifier is asked; a confident answer is kept, and anything else is queued for review
 (a classification with no category, plus the classifier's guess as a suggestion). A
@@ -22,7 +25,6 @@ from goldman.core.models import (
     AMAZON_ACCOUNT_ID,
     Account,
     AccountId,
-    Category,
     Classification,
     ClassificationSource,
     MatchKind,
@@ -30,6 +32,7 @@ from goldman.core.models import (
     RuleField,
     RuleOrigin,
     Transaction,
+    TransactionCategory,
     TransactionId,
 )
 from goldman.core.pfc import DEFAULT_PFC_SEEDS, PfcSeed
@@ -139,13 +142,14 @@ def rule_matches(
 
 def add_rule(uow: UnitOfWork, rule: Rule) -> Rule:
     """Validate and store `rule`. `RuleError` if invalid, `NotFoundError` if the
-    category doesn't exist."""
+    transaction category doesn't exist."""
     validate_rule(rule)
     return uow.rules.add(rule)
 
 
-def rule_for_correction(txn: Transaction, category_id: int) -> Rule:
-    """The rule a manual correction suggests: this merchant (or name) is `category_id`."""
+def rule_for_correction(txn: Transaction, transaction_category_id: int) -> Rule:
+    """The rule a manual correction suggests: this merchant (or name) belongs to
+    `transaction_category_id`."""
     if txn.merchant_name:
         field, pattern = RuleField.MERCHANT, txn.merchant_name
     else:
@@ -155,7 +159,7 @@ def rule_for_correction(txn: Transaction, category_id: int) -> Rule:
         field=field,
         pattern=pattern,
         match_kind=MatchKind.EXACT,
-        category_id=category_id,
+        transaction_category_id=transaction_category_id,
         created_from=RuleOrigin.MANUAL_CORRECTION,
     )
 
@@ -163,9 +167,11 @@ def rule_for_correction(txn: Transaction, category_id: int) -> Rule:
 def init_rules(
     uow: UnitOfWork, seeds: Sequence[PfcSeed] = DEFAULT_PFC_SEEDS
 ) -> tuple[list[Rule], list[str]]:
-    """Create a rule per seed whose category exists and that has no rule yet.
+    """Create a rule per seed whose transaction category exists and that has no rule
+    yet.
 
-    Returns the new rules and the names of categories that don't exist (skipped).
+    Returns the new rules and the names of transaction categories that don't exist
+    (skipped).
     """
     existing = {
         (r.field, r.pattern.casefold(), r.match_kind)
@@ -174,7 +180,7 @@ def init_rules(
     created: list[Rule] = []
     missing: list[str] = []
     for seed in seeds:
-        category = uow.categories.by_name(seed.category)
+        category = uow.transaction_categories.by_name(seed.category)
         if category is None:
             if seed.category not in missing:
                 missing.append(seed.category)
@@ -190,7 +196,7 @@ def init_rules(
                     field=RuleField.PLAID_PFC,
                     pattern=seed.pfc,
                     match_kind=MatchKind.EXACT,
-                    category_id=category.category_id,
+                    transaction_category_id=category.transaction_category_id,
                     created_from=RuleOrigin.USER,
                 )
             )
@@ -206,7 +212,7 @@ def classify(
     account: Account,
     rules: Iterable[Rule],
     classifier: Classifier | None,
-    categories: Sequence[Category],
+    categories: Sequence[TransactionCategory],
     min_confidence: float,
     now: datetime,
 ) -> Classification | None:
@@ -214,13 +220,14 @@ def classify(
     classifier. `rules` must be in the order they are tried.
 
     A classifier error or a low-confidence answer gives a queued classification
-    (`category_id=None`) so the transaction isn't asked about again on every sync.
+    (`transaction_category_id=None`) so the transaction isn't asked about again on
+    every sync.
     """
     for rule in rules:
         if rule_matches(rule, txn, account.name):
             return Classification(
                 txn.transaction_id,
-                rule.category_id,
+                rule.transaction_category_id,
                 ClassificationSource.RULE,
                 now,
                 1.0,
@@ -236,12 +243,14 @@ def classify(
     confident = answer.confidence >= min_confidence
     return Classification(
         txn.transaction_id,
-        answer.category_id if confident else None,
+        answer.transaction_category_id if confident else None,
         ClassificationSource.JEV,
         now,
         answer.confidence,
         model=answer.model,
-        suggested_category_id=None if confident else answer.category_id,
+        suggested_transaction_category_id=(
+            None if confident else answer.transaction_category_id
+        ),
     )
 
 
@@ -284,10 +293,11 @@ def _describe_txn(txn: Transaction) -> str:
 
 def _describe_outcome(c: Classification, names: Mapping[int | None, str]) -> str:
     source = c.source.value
-    if c.category_id is not None:
+    if c.transaction_category_id is not None:
         detail = f'rule {c.rule_id}' if c.rule_id is not None else f'{c.confidence:.2f}'
-        return f'{names.get(c.category_id, c.category_id)} ({source}, {detail})'
-    hint = names.get(c.suggested_category_id)
+        name = names.get(c.transaction_category_id, c.transaction_category_id)
+        return f'{name} ({source}, {detail})'
+    hint = names.get(c.suggested_transaction_category_id)
     maybe = f'; maybe {hint}' if hint else ''
     return f'needs review ({source}{maybe})'
 
@@ -309,7 +319,7 @@ def classify_transactions(
     """
     with db.unit_of_work() as uow:
         rules = uow.rules.list()
-        categories = uow.categories.list()
+        categories = uow.transaction_categories.list()
         accounts: dict[AccountId, Account] = {}
         todo: list[tuple[Transaction, Account]] = []
         for tid in dict.fromkeys(transaction_ids):
@@ -332,7 +342,7 @@ def classify_transactions(
         len(rules),
         sorted(src.value for src in redo),
     )
-    names = {c.category_id: c.name for c in categories}
+    names = {c.transaction_category_id: c.name for c in categories}
     decided: list[Classification] = []
     for txn, account in todo:
         c = classify(
@@ -351,7 +361,7 @@ def classify_transactions(
                 log.debug('%s: manual classification made meanwhile', c.transaction_id)
                 continue
             uow.classifications.add(c)
-            if c.category_id is None:
+            if c.transaction_category_id is None:
                 counts['queued'] += 1
             else:
                 counts[c.source.value] += 1
@@ -362,7 +372,10 @@ def classify_transactions(
 
 
 def correct(
-    uow: UnitOfWork, transaction_id: TransactionId, category: Category, now: datetime
+    uow: UnitOfWork,
+    transaction_id: TransactionId,
+    category: TransactionCategory,
+    now: datetime,
 ) -> Classification:
     """Record the user's choice. It sticks: the pipeline never replaces it.
 
@@ -373,7 +386,7 @@ def correct(
     return uow.classifications.add(
         Classification(
             transaction_id,
-            category.category_id,
+            category.transaction_category_id,
             ClassificationSource.MANUAL,
             now,
             1.0,
@@ -386,25 +399,28 @@ def correct(
 
 @dataclass(frozen=True, slots=True)
 class ReviewItem:
-    """A transaction waiting for a category, with the classifier's guess if any."""
+    """A transaction waiting for a transaction category, with the classifier's guess
+    if any."""
 
     transaction: Transaction
     account_name: str
     classification: Classification | None
-    suggestion: Category | None
+    suggestion: TransactionCategory | None
 
 
 def review_queue(uow: UnitOfWork) -> list[ReviewItem]:
-    """Current transactions with no category, oldest first."""
+    """Current transactions with no transaction category, oldest first."""
     accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
     queue = []
     for txn in uow.transactions.list(TransactionFilter()):
         current = uow.classifications.current(txn.transaction_id)
-        if current is not None and current.category_id is not None:
+        if current is not None and current.transaction_category_id is not None:
             continue
         suggestion = None
-        if current is not None and current.suggested_category_id is not None:
-            suggestion = uow.categories.get(current.suggested_category_id)
+        if current is not None and current.suggested_transaction_category_id is not None:
+            suggestion = uow.transaction_categories.get(
+                current.suggested_transaction_category_id
+            )
         queue.append(
             ReviewItem(
                 txn, accounts.get(txn.account_id, txn.account_id), current, suggestion

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -15,6 +16,7 @@ from goldman.core.budgets import (
     set_budget,
 )
 from goldman.core.errors import BudgetError, DuplicateError
+from goldman.core.models import TransactionCategory
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
 from tests.fakes.repositories import InMemoryDatabase
@@ -28,6 +30,14 @@ MONTH = PeriodKind.MONTH
 @pytest.fixture
 def db() -> InMemoryDatabase:
     return InMemoryDatabase()
+
+
+def archive_members(uow, name):
+    """Archive the transaction categories `add_category` made, so the budget category
+    can be archived."""
+    parent = uow.categories.by_name(name)
+    for t in uow.transaction_categories.list_for_budget(parent.category_id):
+        uow.transaction_categories.update(replace(t, archived_at=NOW))
 
 
 def set_groceries(db, cap='600', **kwargs):
@@ -80,6 +90,16 @@ class TestInitCategories:
         assert dining.counts_toward_spend is False
 
 
+class TestInitCreatesTransactionCategories:
+    def test_each_default_category_gets_one_of_its_name(self, db):
+        with db.unit_of_work() as uow:
+            init_categories(uow)
+
+            for budget in uow.categories.list():
+                twin = uow.transaction_categories.by_name(budget.name)
+                assert twin.budget_category_id == budget.category_id
+
+
 class TestAddCategory:
     def test_returns_the_stored_category(self, db):
         with db.unit_of_work() as uow:
@@ -95,6 +115,25 @@ class TestAddCategory:
 
             with pytest.raises(DuplicateError):
                 add_category(uow, 'pets')
+
+    def test_creates_a_transaction_category_of_the_same_name(self, db):
+        with db.unit_of_work() as uow:
+            category = add_category(uow, 'Pets')
+            twin = uow.transaction_categories.by_name('pets')
+
+        assert twin.budget_category_id == category.category_id
+
+    def test_keeps_an_existing_transaction_category_of_that_name(self, db):
+        with db.unit_of_work() as uow:
+            parent = add_category(uow, 'bills')
+            uow.transaction_categories.add(
+                TransactionCategory('Pets', parent.category_id)
+            )
+
+            pets = add_category(uow, 'Pets')
+
+            owner = uow.transaction_categories.by_name('pets').budget_category_id
+            assert owner == parent.category_id != pets.category_id
 
 
 class TestRenameCategory:
@@ -127,6 +166,7 @@ class TestArchiveCategory:
     def test_archives_a_category_without_a_budget(self, db):
         with db.unit_of_work() as uow:
             add_category(uow, 'Pets')
+            archive_members(uow, 'Pets')
 
             archived = archive_category(uow, 'Pets', at=NOW, today=TODAY)
 
@@ -135,13 +175,16 @@ class TestArchiveCategory:
     def test_refuses_while_a_budget_exists(self, db):
         set_groceries(db)
 
-        with db.unit_of_work() as uow, pytest.raises(BudgetError, match='has a budget'):
-            archive_category(uow, 'groceries', at=NOW, today=TODAY)
+        with db.unit_of_work() as uow:
+            archive_members(uow, 'groceries')
+            with pytest.raises(BudgetError, match='has a budget'):
+                archive_category(uow, 'groceries', at=NOW, today=TODAY)
 
     def test_force_ends_the_budget_from_the_current_period_then_archives(self, db):
         set_groceries(db, now=True)
 
         with db.unit_of_work() as uow:
+            archive_members(uow, 'groceries')
             archive_category(uow, 'groceries', at=NOW, today=TODAY, force=True)
             history = budget_history(uow, 'groceries')
 
@@ -152,6 +195,7 @@ class TestArchiveCategory:
         set_groceries(db)
 
         with db.unit_of_work() as uow:
+            archive_members(uow, 'groceries')
             archive_category(uow, 'groceries', at=NOW, today=TODAY, force=True)
             history = budget_history(uow, 'groceries')
             current = current_budgets(uow, D('2026-12-05'))
@@ -162,10 +206,45 @@ class TestArchiveCategory:
     def test_already_archived_category_raises(self, db):
         with db.unit_of_work() as uow:
             add_category(uow, 'Pets')
+            archive_members(uow, 'Pets')
             archive_category(uow, 'Pets', at=NOW, today=TODAY)
 
             with pytest.raises(BudgetError, match='already archived'):
                 archive_category(uow, 'Pets', at=NOW, today=TODAY)
+
+    def test_refuses_while_it_has_transaction_categories(self, db):
+        with db.unit_of_work() as uow:
+            add_category(uow, 'utilities')
+            parent = add_category(uow, 'bills')
+            uow.transaction_categories.add(
+                TransactionCategory('utility-gas', parent.category_id)
+            )
+            archive_members(uow, 'bills')
+            uow.transaction_categories.add(
+                TransactionCategory('utility-gas2', parent.category_id)
+            )
+
+            with pytest.raises(BudgetError, match='utility-gas2'):
+                archive_category(uow, 'bills', at=NOW, today=TODAY)
+
+    def test_allowed_once_its_transaction_categories_are_reassigned(self, db):
+        with db.unit_of_work() as uow:
+            add_category(uow, 'utilities')
+            pets = add_category(uow, 'pets')
+            uow.transaction_categories.add(TransactionCategory('vet', pets.category_id))
+            for t in uow.transaction_categories.list_for_budget(pets.category_id):
+                uow.transaction_categories.update(
+                    replace(
+                        t,
+                        budget_category_id=uow.categories.by_name(
+                            'utilities'
+                        ).category_id,
+                    )
+                )
+
+            archived = archive_category(uow, 'pets', at=NOW, today=TODAY)
+
+        assert archived.archived_at == NOW
 
 
 class TestSetBudget:
@@ -221,6 +300,7 @@ class TestSetBudget:
     def test_archived_category_raises_budget_error(self, db):
         with db.unit_of_work() as uow:
             add_category(uow, 'Pets')
+            archive_members(uow, 'Pets')
             archive_category(uow, 'Pets', at=NOW, today=TODAY)
 
             with pytest.raises(BudgetError, match='archived'):

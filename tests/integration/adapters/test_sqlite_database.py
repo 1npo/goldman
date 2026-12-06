@@ -20,7 +20,6 @@ from goldman.core.errors import RepositoryError
 from goldman.core.models import (
     BalanceSnapshot,
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     ItemId,
@@ -31,6 +30,7 @@ from goldman.core.models import (
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
 from tests import builders
+from tests.helpers import add_category
 
 TABLES = {
     'accounts',
@@ -50,6 +50,7 @@ VIEWS = {
     'v_budget_status',
     'v_review_queue',
     'v_spend_by_category_month',
+    'v_spend_by_transaction_category_month',
     'v_transaction_links',
     'v_transactions',
 }
@@ -136,7 +137,8 @@ class TestMigration006:
         with db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account())
-            groceries = uow.categories.add(Category('groceries')).category_id
+            budget, groceries_txn = add_category(uow, 'groceries')
+            groceries = budget.category_id
             uow.budgets.add_version(
                 Budget(groceries, PeriodKind.MONTH, Money(10000), date(2000, 1, 1))
             )
@@ -150,7 +152,7 @@ class TestMigration006:
                 uow.classifications.add(
                     Classification(
                         TransactionId(txn_id),
-                        groceries,
+                        groceries_txn.transaction_category_id,
                         ClassificationSource.RULE,
                         builders.T0,
                     )
@@ -338,14 +340,18 @@ class TestViews:
         with db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account())
-            groceries = uow.categories.add(Category('groceries')).category_id
+            budget, groceries_txn = add_category(uow, 'groceries')
+            groceries = budget.category_id
             uow.budgets.add_version(
                 Budget(groceries, PeriodKind.MONTH, Money(10000), date(2000, 1, 1))
             )
             uow.transactions.upsert(builders.transaction('g1', spend='25.00', on=on))
             uow.classifications.add(
                 Classification(
-                    TransactionId('g1'), groceries, ClassificationSource.RULE, builders.T0
+                    TransactionId('g1'),
+                    groceries_txn.transaction_category_id,
+                    ClassificationSource.RULE,
+                    builders.T0,
                 )
             )
             uow.transactions.upsert(builders.transaction('u1', spend='7.00', on=on))
@@ -399,7 +405,10 @@ class TestViews:
         conn, _ = conn
         columns = [c[1] for c in conn.execute('PRAGMA table_info(v_review_queue)')]
 
-        assert columns[-2:] == ['suggested_category_id', 'suggested_category_name']
+        assert columns[-2:] == [
+            'suggested_transaction_category_id',
+            'suggested_transaction_category_name',
+        ]
 
     def test_v_account_balances_shows_the_newest_snapshot_of_live_accounts(
         self, tmp_path

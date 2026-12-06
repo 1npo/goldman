@@ -261,7 +261,7 @@ def inherit_refund_categories(
         if order in orders:
             current = uow.classifications.current(txn.transaction_id)
             categories.setdefault(order, set()).add(
-                current.category_id if current is not None else None
+                current.transaction_category_id if current is not None else None
             )
     given = 0
     for tid, order in wanted.items():

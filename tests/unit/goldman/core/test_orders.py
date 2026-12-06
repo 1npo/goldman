@@ -5,7 +5,6 @@ from goldman.adapters.amazon_export import read_amazon_export
 from goldman.core.models import (
     AMAZON_ACCOUNT_ID,
     AMAZON_ITEM_ID,
-    Category,
     Classification,
     ClassificationSource,
     ItemSource,
@@ -24,6 +23,7 @@ from tests import builders
 from tests.builders import T0, amazon_order_row, amazon_refund_row
 from tests.fakes.clock import FixedClock
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 
 def parse(tmp_path, orders=None, refunds=None):
@@ -226,12 +226,15 @@ class TestInheritRefundCategories:
         lines, refunds = parse(tmp_path, rows, [amazon_refund_row()])
         run(db, lines, refunds)
         with db.unit_of_work() as uow:
-            ids = {name: uow.categories.add(Category(name)) for name in ('a', 'b')}
+            ids = {name: add_category(uow, name)[1] for name in ('a', 'b')}
             for tid, name in zip(line_ids(lines), line_categories, strict=True):
                 if name is not None:
                     uow.classifications.add(
                         Classification(
-                            tid, ids[name].category_id, ClassificationSource.RULE, T0
+                            tid,
+                            ids[name].transaction_category_id,
+                            ClassificationSource.RULE,
+                            T0,
                         )
                     )
             uow.commit()
@@ -250,7 +253,7 @@ class TestInheritRefundCategories:
         given, current = self.inherit(db)
 
         assert given == 1
-        assert current.category_id == ids['a'].category_id
+        assert current.transaction_category_id == ids['a'].transaction_category_id
         assert current.source is ClassificationSource.INHERITED
 
     def test_lines_in_different_categories_leave_the_refund_alone(self, tmp_path):
@@ -272,7 +275,10 @@ class TestInheritRefundCategories:
         with db.unit_of_work() as uow:
             uow.classifications.add(
                 Classification(
-                    self.REFUND, ids['b'].category_id, ClassificationSource.MANUAL, T0
+                    self.REFUND,
+                    ids['b'].transaction_category_id,
+                    ClassificationSource.MANUAL,
+                    T0,
                 )
             )
             uow.commit()
@@ -280,7 +286,7 @@ class TestInheritRefundCategories:
         given, current = self.inherit(db)
 
         assert given == 0
-        assert current.category_id == ids['b'].category_id
+        assert current.transaction_category_id == ids['b'].transaction_category_id
 
 
 class TestDefaultSince:

@@ -17,7 +17,6 @@ from goldman.core.classification import (
 )
 from goldman.core.errors import ClassificationError, NotFoundError, RuleError
 from goldman.core.models import (
-    Category,
     Classification,
     ClassificationSource,
     LinkMethod,
@@ -25,16 +24,19 @@ from goldman.core.models import (
     Rule,
     RuleField,
     RuleOrigin,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
 from goldman.core.money import Money
+from goldman.core.periods import PeriodKind, period_containing
 from goldman.core.ports import ClassifierResult
 from tests import builders
 from tests.builders import T0
 from tests.fakes.classifier import FakeClassifier
 from tests.fakes.clock import FixedClock
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 ACCOUNT = builders.account()
 
@@ -45,7 +47,7 @@ def rule(**changes) -> Rule:
         field=RuleField.MERCHANT,
         pattern="trader joe's",
         match_kind=MatchKind.EXACT,
-        category_id=1,
+        transaction_category_id=1,
         created_from=RuleOrigin.USER,
     )
     return Rule(**(base | changes))
@@ -165,7 +167,10 @@ class TestValidateRule:
 
 
 class TestClassify:
-    CATEGORIES = [Category('groceries', category_id=1), Category('dining', category_id=2)]
+    CATEGORIES = [
+        TransactionCategory('groceries', 10, transaction_category_id=1),
+        TransactionCategory('dining', 11, transaction_category_id=2),
+    ]
 
     def run(self, txn=None, rules=(), classifier=None, min_confidence=0.7):
         return classify(
@@ -179,11 +184,19 @@ class TestClassify:
         )
 
     def test_first_rule_by_order_wins(self):
-        rules = [rule(rule_id=7, category_id=2), rule(rule_id=8, category_id=1)]
+        rules = [
+            rule(rule_id=7, transaction_category_id=2),
+            rule(rule_id=8, transaction_category_id=1),
+        ]
 
         result = self.run(rules=rules)
 
-        assert (result.category_id, result.source, result.confidence, result.rule_id) == (
+        assert (
+            result.transaction_category_id,
+            result.source,
+            result.confidence,
+            result.rule_id,
+        ) == (
             2,
             ClassificationSource.RULE,
             1.0,
@@ -202,7 +215,12 @@ class TestClassify:
 
         result = self.run(classifier=classifier)
 
-        assert (result.category_id, result.source, result.confidence, result.model) == (
+        assert (
+            result.transaction_category_id,
+            result.source,
+            result.confidence,
+            result.model,
+        ) == (
             2,
             ClassificationSource.JEV,
             0.9,
@@ -214,14 +232,18 @@ class TestClassify:
 
         result = self.run(classifier=classifier, min_confidence=0.7)
 
-        assert result.category_id == 2
+        assert result.transaction_category_id == 2
 
     def test_low_confidence_queues_with_a_suggestion(self):
         classifier = FakeClassifier(default=ClassifierResult(2, 0.4, model='m'))
 
         result = self.run(classifier=classifier)
 
-        assert (result.category_id, result.suggested_category_id, result.confidence) == (
+        assert (
+            result.transaction_category_id,
+            result.suggested_transaction_category_id,
+            result.confidence,
+        ) == (
             None,
             2,
             0.4,
@@ -233,7 +255,11 @@ class TestClassify:
 
         result = self.run(classifier=classifier)
 
-        assert (result.category_id, result.suggested_category_id, result.confidence) == (
+        assert (
+            result.transaction_category_id,
+            result.suggested_transaction_category_id,
+            result.confidence,
+        ) == (
             None,
             None,
             None,
@@ -249,8 +275,8 @@ def db():
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        uow.categories.add(Category('groceries'))
-        uow.categories.add(Category('dining'))
+        add_category(uow, 'groceries')
+        add_category(uow, 'dining')
         for n, merchant in enumerate(["Trader Joe's", 'Blue Bottle', 'Mystery']):
             uow.transactions.upsert(
                 builders.transaction(f'txn-{n}', merchant_name=merchant)
@@ -261,7 +287,7 @@ def db():
 
 def category_id(db, name: str) -> int:
     with db.unit_of_work() as uow:
-        return uow.categories.by_name(name).category_id
+        return uow.transaction_categories.by_name(name).transaction_category_id
 
 
 def current(db, n: int) -> Classification | None:
@@ -277,7 +303,7 @@ class TestClassifyTransactions:
     def test_runs_rules_then_classifier_then_queue(self, db):
         groceries, dining = category_id(db, 'groceries'), category_id(db, 'dining')
         with db.unit_of_work() as uow:
-            add_rule(uow, rule(category_id=groceries))
+            add_rule(uow, rule(transaction_category_id=groceries))
             uow.commit()
         classifier = FakeClassifier(
             {'Blue Bottle': ClassifierResult(dining, 0.95, 'jev-latest')},
@@ -294,15 +320,17 @@ class TestClassifyTransactions:
         )
         assert classifier.asked == ['Blue Bottle', 'Mystery']
         assert current(db, 0).source is ClassificationSource.RULE
-        assert current(db, 1).category_id == dining
-        assert current(db, 2).category_id is None
-        assert current(db, 2).suggested_category_id == groceries
+        assert current(db, 1).transaction_category_id == dining
+        assert current(db, 2).transaction_category_id is None
+        assert current(db, 2).suggested_transaction_category_id == groceries
 
     def test_superseded_transaction_is_not_classified(self, db):
         with db.unit_of_work() as uow:
             uow.links.add(TransactionLink(IDS[0], IDS[1], LinkMethod.AUTO, T0))
             uow.commit()
-        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+        classifier = FakeClassifier(
+            default=ClassifierResult(category_id(db, 'groceries'), 0.9)
+        )
 
         classify_transactions(db, IDS, classifier, CLOCK, 0.7)
 
@@ -312,7 +340,7 @@ class TestClassifyTransactions:
     def test_without_a_classifier_only_rules_apply(self, db):
         groceries = category_id(db, 'groceries')
         with db.unit_of_work() as uow:
-            add_rule(uow, rule(category_id=groceries))
+            add_rule(uow, rule(transaction_category_id=groceries))
             uow.commit()
 
         summary = classify_transactions(db, IDS, None, CLOCK, 0.7)
@@ -321,7 +349,9 @@ class TestClassifyTransactions:
         assert current(db, 1) is None
 
     def test_already_classified_transactions_are_left_alone(self, db):
-        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+        classifier = FakeClassifier(
+            default=ClassifierResult(category_id(db, 'groceries'), 0.9)
+        )
         classify_transactions(db, IDS, classifier, CLOCK, 0.7)
         classifier.asked.clear()
 
@@ -333,9 +363,11 @@ class TestClassifyTransactions:
     def test_manual_classification_sticks_even_when_redoing(self, db):
         groceries = category_id(db, 'groceries')
         with db.unit_of_work() as uow:
-            correct(uow, IDS[1], uow.categories.get(groceries), T0)
+            correct(uow, IDS[1], uow.transaction_categories.get(groceries), T0)
             uow.commit()
-        classifier = FakeClassifier(default=ClassifierResult(2, 0.9))
+        classifier = FakeClassifier(
+            default=ClassifierResult(category_id(db, 'dining'), 0.9)
+        )
 
         classify_transactions(
             db,
@@ -350,28 +382,31 @@ class TestClassifyTransactions:
         assert 'Blue Bottle' not in classifier.asked
 
     def test_redo_replaces_only_the_chosen_sources(self, db):
-        classifier = FakeClassifier(default=ClassifierResult(1, 0.9))
+        groceries, dining = category_id(db, 'groceries'), category_id(db, 'dining')
+        classifier = FakeClassifier(
+            default=ClassifierResult(category_id(db, 'groceries'), 0.9)
+        )
         classify_transactions(db, IDS, classifier, CLOCK, 0.7)
         with db.unit_of_work() as uow:
             uow.classifications.add(
-                Classification(IDS[0], 1, ClassificationSource.INHERITED, T0)
+                Classification(IDS[0], groceries, ClassificationSource.INHERITED, T0)
             )
             uow.commit()
-        redo = FakeClassifier(default=ClassifierResult(2, 0.9))
+        redo = FakeClassifier(default=ClassifierResult(dining, 0.9))
 
         classify_transactions(
             db, IDS, redo, CLOCK, 0.7, redo=frozenset({ClassificationSource.JEV})
         )
 
         assert current(db, 0).source is ClassificationSource.INHERITED
-        assert current(db, 1).category_id == 2
+        assert current(db, 1).transaction_category_id == dining
 
     def test_classifier_runs_with_no_unit_of_work_open(self, db):
         class Probe(FakeClassifier):
             def classify(self, txn, categories, account):
                 with db.unit_of_work():
                     pass
-                return ClassifierResult(1, 0.9)
+                return ClassifierResult(category_id(db, 'groceries'), 0.9)
 
         summary = classify_transactions(db, IDS[:1], Probe(), CLOCK, 0.7)
 
@@ -392,12 +427,12 @@ class TestClassifyTransactions:
 class TestCorrect:
     def test_records_a_manual_classification(self, db):
         with db.unit_of_work() as uow:
-            groceries = uow.categories.by_name('groceries')
+            groceries = uow.transaction_categories.by_name('groceries')
 
             result = correct(uow, IDS[0], groceries, T0 + timedelta(hours=1))
 
-            assert (result.category_id, result.source, result.confidence) == (
-                groceries.category_id,
+            assert (result.transaction_category_id, result.source, result.confidence) == (
+                groceries.transaction_category_id,
                 ClassificationSource.MANUAL,
                 1.0,
             )
@@ -405,14 +440,24 @@ class TestCorrect:
 
     def test_unknown_transaction_raises_not_found(self, db):
         with db.unit_of_work() as uow, pytest.raises(NotFoundError):
-            correct(uow, TransactionId('nope'), uow.categories.by_name('dining'), T0)
+            correct(
+                uow,
+                TransactionId('nope'),
+                uow.transaction_categories.by_name('dining'),
+                T0,
+            )
 
 
 class TestRuleForCorrection:
     def test_uses_the_merchant_when_there_is_one(self):
         result = rule_for_correction(builders.transaction(), 3)
 
-        assert (result.field, result.pattern, result.match_kind, result.category_id) == (
+        assert (
+            result.field,
+            result.pattern,
+            result.match_kind,
+            result.transaction_category_id,
+        ) == (
             RuleField.MERCHANT,
             "Trader Joe's",
             MatchKind.EXACT,
@@ -466,14 +511,14 @@ class TestInitRules:
             uow.commit()
         classify_transactions(db, IDS[:1], None, CLOCK, 0.7)
 
-        assert current(db, 0).category_id == category_id(db, 'groceries')
+        assert current(db, 0).transaction_category_id == category_id(db, 'groceries')
 
     def test_paypal_balance_top_up_classifies_to_transfers(self):
         db = InMemoryDatabase()
         with db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account('bank-1'))
-            uow.categories.add(Category('transfers', counts_toward_spend=False))
+            add_category(uow, 'transfers', counts_toward_spend=False)
             uow.transactions.upsert(
                 builders.transaction(
                     'topup',
@@ -492,13 +537,15 @@ class TestInitRules:
 
         with db.unit_of_work() as uow:
             (found,) = uow.classifications.history(TransactionId('topup'))
-            transfers = uow.categories.by_name('transfers')
-        assert found.category_id == transfers.category_id
-        assert not transfers.counts_toward_spend
+            transfers = uow.transaction_categories.by_name('transfers')
+            budget = uow.categories.get(transfers.budget_category_id)
+        assert found.transaction_category_id == transfers.transaction_category_id
+        assert not budget.counts_toward_spend
 
 
 class TestReviewQueue:
     def test_lists_unclassified_and_queued_oldest_first(self, db):
+        first = category_id(db, 'groceries')
         with db.unit_of_work() as uow:
             uow.transactions.upsert(
                 replace(
@@ -513,16 +560,88 @@ class TestReviewQueue:
                     ClassificationSource.JEV,
                     T0,
                     0.3,
-                    suggested_category_id=1,
+                    suggested_transaction_category_id=first,
                 )
             )
             uow.classifications.add(
-                Classification(IDS[0], 1, ClassificationSource.RULE, T0)
+                Classification(IDS[0], first, ClassificationSource.RULE, T0)
             )
 
             queue = review_queue(uow)
 
             assert [(q.transaction.transaction_id, q.suggestion) for q in queue] == [
                 (IDS[2], None),
-                (IDS[1], uow.categories.get(1)),
+                (IDS[1], uow.transaction_categories.get(first)),
             ]
+
+
+class TestTwoLevels:
+    """Rules and the classifier choose transaction categories; budgets see only the
+    budget category they roll up into."""
+
+    @pytest.fixture
+    def utilities_db(self):
+        db = InMemoryDatabase()
+        with db.unit_of_work() as uow:
+            uow.items.upsert(builders.item())
+            uow.accounts.upsert(builders.account())
+            utilities, _ = add_category(uow, 'utilities')
+            for name in ('utility-electric', 'utility-gas'):
+                uow.transaction_categories.add(
+                    TransactionCategory(
+                        name, utilities.category_id, description=f'{name} bills'
+                    )
+                )
+            for n, merchant in enumerate(['Edison', 'Gas Co']):
+                uow.transactions.upsert(
+                    builders.transaction(f'txn-{n}', merchant_name=merchant)
+                )
+            uow.commit()
+        return db
+
+    def test_rules_and_classifier_pick_fine_categories_in_one_budget_category(
+        self, utilities_db
+    ):
+        electric = category_id(utilities_db, 'utility-electric')
+        gas = category_id(utilities_db, 'utility-gas')
+        with utilities_db.unit_of_work() as uow:
+            add_rule(
+                uow,
+                rule(pattern='Edison', transaction_category_id=electric),
+            )
+            uow.commit()
+        classifier = FakeClassifier(default=ClassifierResult(gas, 0.9))
+
+        classify_transactions(utilities_db, IDS[:2], classifier, CLOCK, 0.7)
+
+        assert current(utilities_db, 0).transaction_category_id == electric
+        assert current(utilities_db, 1).transaction_category_id == gas
+        with utilities_db.unit_of_work() as uow:
+            utilities = uow.categories.by_name('utilities')
+            assert {
+                t.name
+                for t in uow.transaction_categories.list_for_budget(utilities.category_id)
+            } >= {'utility-electric', 'utility-gas'}
+        spend = utilities_db.analytics().spend_by_category(
+            period_containing(PeriodKind.MONTH, builders.transaction().period_date)
+        )
+        assert [(c.name, c.count) for c in spend] == [('utilities', 2)]
+
+    def test_the_classifier_is_offered_transaction_categories_not_budget_ones(
+        self, utilities_db
+    ):
+        offered = []
+
+        class Spy(FakeClassifier):
+            def classify(self, txn, categories, account):
+                offered.extend(categories)
+                return ClassifierResult(categories[0].transaction_category_id, 0.9)
+
+        classify_transactions(utilities_db, IDS[:1], Spy(), CLOCK, 0.7)
+
+        assert all(isinstance(c, TransactionCategory) for c in offered)
+        assert {c.name for c in offered} == {
+            'utilities',
+            'utility-electric',
+            'utility-gas',
+        }

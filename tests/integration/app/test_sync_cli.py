@@ -16,7 +16,6 @@ from goldman.core.errors import (
 )
 from goldman.core.models import (
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     ItemId,
@@ -31,7 +30,7 @@ from tests.fakes.clock import FixedClock
 from tests.fakes.notifier import FakeNotifier
 from tests.fakes.plaid import FakeItem, FakePlaidGateway, fake_access_token
 from tests.fakes.token_backend import fake_token_store
-from tests.helpers import CLEARED_ENV, plain
+from tests.helpers import CLEARED_ENV, add_category, plain
 
 runner = CliRunner()
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -332,7 +331,7 @@ class TestSyncAlerts:
         self, env, store, gateway, notifier
     ):
         with database(env).unit_of_work() as uow:
-            dining = uow.categories.add(Category('dining'))
+            dining, _ = add_category(uow, 'dining')
             uow.budgets.add_version(
                 Budget(
                     dining.category_id, PeriodKind.MONTH, Money(5000), date(2026, 1, 1)
@@ -452,11 +451,11 @@ class TestTransactions:
 
     def test_category_is_shown_when_classified(self, env, synced):
         with database(env).unit_of_work() as uow:
-            groceries = uow.categories.add(Category('groceries'))
+            _, groceries = add_category(uow, 'groceries')
             uow.classifications.add(
                 Classification(
                     TransactionId('t1'),
-                    groceries.category_id,
+                    groceries.transaction_category_id,
                     ClassificationSource.MANUAL,
                     NOW,
                 )

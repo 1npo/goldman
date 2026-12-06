@@ -32,7 +32,13 @@ from goldman.app.tui.service import (
 )
 from goldman.core import insights as ins
 from goldman.core.errors import GoldmanError
-from goldman.core.models import BudgetStatus, Category, ItemStatus, TransactionId
+from goldman.core.models import (
+    BudgetStatus,
+    Category,
+    ItemStatus,
+    TransactionCategory,
+    TransactionId,
+)
 from goldman.core.money import Money
 from goldman.core.periods import Period, PeriodKind
 
@@ -59,7 +65,7 @@ s   sort by a column (again to flip)  S   reverse the sort
     (clicking a column header also sorts)
 
 Transactions
-/   filter by text         c   filter by category
+/   filter by text         c   filter by budget category
 a   filter by account      d   filter by date range
 r   review queue only      x   clear filters
 s   sort by a column       S   reverse the sort
@@ -907,7 +913,7 @@ class GoldmanApp(App[None]):
         row = self._selected_row()
         if row is None:
             return
-        choices = [Choice(c.name, c) for c in self.service.categories()]
+        choices = [Choice(c.name, c) for c in self.service.transaction_categories()]
         self.push_screen(
             PickScreen(f'Category for {row.merchant}', choices),
             lambda category: self._chosen(row, category),
@@ -988,7 +994,7 @@ class GoldmanApp(App[None]):
         index = table.cursor_row
         return self._rows[index] if 0 <= index < len(self._rows) else None
 
-    def _chosen(self, row: TransactionRow, category: Category | None) -> None:
+    def _chosen(self, row: TransactionRow, category: TransactionCategory | None) -> None:
         if category is None:
             return
         options = self.service.rule_options(row.transaction.transaction_id, category)
@@ -1001,7 +1007,10 @@ class GoldmanApp(App[None]):
         )
 
     def _apply(
-        self, row: TransactionRow, category: Category, option: RuleOption | None
+        self,
+        row: TransactionRow,
+        category: TransactionCategory,
+        option: RuleOption | None,
     ) -> None:
         if option is None:
             return

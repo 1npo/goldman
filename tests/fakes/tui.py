@@ -6,7 +6,6 @@ from goldman.app.tui.service import TuiService
 from goldman.core.models import (
     BalanceSnapshot,
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     SyncCursor,
@@ -16,6 +15,7 @@ from goldman.core.periods import PeriodKind
 from tests import builders
 from tests.fakes.clock import FixedClock
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
@@ -40,9 +40,9 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
                 'acct-2', 'item-2', name='Card', type='credit', subtype='credit card'
             )
         )
-        groceries = uow.categories.add(Category('groceries'))
-        dining = uow.categories.add(Category('dining'))
-        uow.categories.add(Category('travel'))
+        groceries, groceries_txn = add_category(uow, 'groceries')
+        dining, dining_txn = add_category(uow, 'dining')
+        add_category(uow, 'travel')
         uow.budgets.add_version(
             Budget(
                 groceries.category_id, PeriodKind.MONTH, Money(40000), date(2026, 1, 1)
@@ -52,9 +52,9 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
             Budget(dining.category_id, PeriodKind.MONTH, Money(10000), date(2026, 1, 1))
         )
         rows = [
-            ('t1', 'acct-1', '80.00', date(2026, 11, 3), "Trader Joe's", groceries),
-            ('t2', 'acct-1', '40.00', date(2026, 11, 9), 'Whole Foods', groceries),
-            ('t3', 'acct-2', '108.50', date(2026, 11, 12), 'Blue Bottle', dining),
+            ('t1', 'acct-1', '80.00', date(2026, 11, 3), "Trader Joe's", groceries_txn),
+            ('t2', 'acct-1', '40.00', date(2026, 11, 9), 'Whole Foods', groceries_txn),
+            ('t3', 'acct-2', '108.50', date(2026, 11, 12), 'Blue Bottle', dining_txn),
             ('t4', 'acct-2', '19.99', date(2026, 11, 15), 'Mystery Shop', None),
             ('t5', 'acct-1', '5.25', date(2026, 11, 18), 'Corner Deli', None),
         ]
@@ -67,7 +67,11 @@ def seeded() -> tuple[InMemoryDatabase, FixedClock]:
             if category is not None:
                 uow.classifications.add(
                     Classification(
-                        tid, category.category_id, ClassificationSource.RULE, NOW, 1.0
+                        tid,
+                        category.transaction_category_id,
+                        ClassificationSource.RULE,
+                        NOW,
+                        1.0,
                     )
                 )
         uow.accounts.upsert(builders.account('acct-3', name='Savings', subtype='savings'))

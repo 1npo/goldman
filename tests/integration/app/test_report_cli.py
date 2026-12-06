@@ -8,11 +8,10 @@ from goldman.adapters.sqlite import open_database
 from goldman.app import container
 from goldman.app.cli import app
 from goldman.core.errors import NotifierError, SecretError
-from goldman.core.models import Category
 from tests import builders
 from tests.fakes.clock import FixedClock
 from tests.fakes.notifier import FakeNotifier
-from tests.helpers import CLEARED_ENV
+from tests.helpers import CLEARED_ENV, add_category
 
 runner = CliRunner()
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -53,7 +52,7 @@ def db(env):
     with database.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        uow.categories.add(Category('dining'))
+        add_category(uow, 'dining')
         uow.transactions.upsert(
             builders.transaction('txn-1', spend='12.50', on=date(2026, 11, 21))
         )

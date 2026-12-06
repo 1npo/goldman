@@ -2,11 +2,11 @@ from datetime import date
 
 from goldman.core.models import (
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     ItemStatus,
     LinkMethod,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -16,6 +16,7 @@ from goldman.core.reports import INCOME_CATEGORY as INCOME
 from goldman.core.reports import build_report, due_report
 from tests import builders
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 NOV = period_containing(PeriodKind.MONTH, date(2026, 11, 10))
 
@@ -35,29 +36,29 @@ def _database() -> InMemoryDatabase:
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        groceries = uow.categories.add(Category('groceries'))
-        dining = uow.categories.add(Category('dining'))
-        transfers = uow.categories.add(Category('transfers', counts_toward_spend=False))
-        income = uow.categories.add(Category(INCOME, counts_toward_spend=False))
-        uow.categories.add(Category('travel'))
+        groceries, groceries_txn = add_category(uow, 'groceries')
+        dining, dining_txn = add_category(uow, 'dining')
+        _, transfers_txn = add_category(uow, 'transfers', counts_toward_spend=False)
+        _, income_txn = add_category(uow, INCOME, counts_toward_spend=False)
+        add_category(uow, 'travel')
         rows = [
-            ('g1', '40.00', date(2026, 11, 3), "Trader Joe's", groceries),
-            ('g2', '20.00', date(2026, 11, 9), "Trader Joe's", groceries),
-            ('d1', '25.00', date(2026, 11, 5), 'Blue Bottle', dining),
-            ('t1', '200.00', date(2026, 11, 6), 'Savings', transfers),
+            ('g1', '40.00', date(2026, 11, 3), "Trader Joe's", groceries_txn),
+            ('g2', '20.00', date(2026, 11, 9), "Trader Joe's", groceries_txn),
+            ('d1', '25.00', date(2026, 11, 5), 'Blue Bottle', dining_txn),
+            ('t1', '200.00', date(2026, 11, 6), 'Savings', transfers_txn),
             ('u1', '5.00', date(2026, 11, 7), 'Mystery', None),
-            ('o1', '50.00', date(2026, 10, 15), "Trader Joe's", groceries),
+            ('o1', '50.00', date(2026, 10, 15), "Trader Joe's", groceries_txn),
         ]
         for txn_id, spend, on, merchant, category in rows:
             uow.transactions.upsert(
                 builders.transaction(txn_id, spend=spend, on=on, merchant_name=merchant)
             )
             if category is not None:
-                _classify(uow, txn_id, category.category_id)
+                _classify(uow, txn_id, category.transaction_category_id)
         uow.transactions.upsert(
             builders.transaction('pay', amount=Money(50000), on=date(2026, 11, 1))
         )
-        _classify(uow, 'pay', income.category_id)
+        _classify(uow, 'pay', income_txn.transaction_category_id)
         uow.budgets.add_version(
             Budget(
                 groceries.category_id, PeriodKind.MONTH, Money(40000), date(2026, 1, 1)
@@ -136,6 +137,27 @@ class TestBuildReport:
 
         assert report.previous_spend == Money(5000)
         assert report.spend_change == Money(4000)
+
+    def test_transaction_categories_roll_up_into_one_category_line(self):
+        db = _database()
+        with db.unit_of_work() as uow:
+            groceries = uow.categories.by_name('groceries')
+            produce = uow.transaction_categories.add(
+                TransactionCategory('produce', groceries.category_id)
+            )
+            uow.transactions.upsert(
+                builders.transaction('p1', spend='10.00', on=date(2026, 11, 8))
+            )
+            _classify(uow, 'p1', produce.transaction_category_id)
+            uow.commit()
+
+        report = build_report(NOV, db)
+
+        lines = [c for c in report.categories if c.name == 'groceries']
+        assert len(lines) == 1
+        assert lines[0].spend == Money(7000)
+        assert lines[0].count == 3
+        assert 'produce' not in [c.name for c in report.categories]
 
     def test_categories_carry_budgets_largest_first(self):
         report = build_report(NOV, _database())

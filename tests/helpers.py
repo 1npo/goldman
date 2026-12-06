@@ -5,6 +5,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from goldman.core.models import Category, TransactionCategory
+from goldman.core.repositories import UnitOfWork
+
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 CLEARED_ENV = (
@@ -39,3 +42,15 @@ FIXTURES = Path(__file__).parent / 'fixtures'
 def plaid_fixture(name: str) -> dict[str, Any]:
     """A Plaid response from `tests/fixtures/plaid/<name>.json`."""
     return json.loads((FIXTURES / 'plaid' / f'{name}.json').read_text())
+
+
+def add_category(
+    uow: UnitOfWork, name: str, *, counts_toward_spend: bool = True
+) -> tuple[Category, TransactionCategory]:
+    """A budget category and a transaction category of the same name under it: the
+    shape `goldman budget init` gives, and what most tests want."""
+    budget = uow.categories.add(Category(name, counts_toward_spend=counts_toward_spend))
+    assert budget.category_id is not None
+    return budget, uow.transaction_categories.add(
+        TransactionCategory(name, budget.category_id)
+    )

@@ -6,7 +6,6 @@ import pytest
 from goldman.adapters.amazon_export import read_amazon_export
 from goldman.core.models import (
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     LinkMethod,
@@ -31,6 +30,7 @@ from tests import builders
 from tests.builders import T0, amazon_order_row, amazon_refund_row
 from tests.fakes.clock import FixedClock
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 LINE = 'amazon:111-0000001-0000001:B000TEST01:1'
 SHIP = date(2026, 11, 11)
@@ -396,10 +396,10 @@ class TestNoDoubleCount:
     def _world(self, tmp_path):
         db = make_db(tmp_path, [amazon_order_row(**{'Total Amount': '25.00'})])
         with db.unit_of_work() as uow:
-            shopping = uow.categories.add(Category('shopping'))
+            shopping_budget, shopping = add_category(uow, 'shopping')
             uow.budgets.add_version(
                 Budget(
-                    shopping.category_id,
+                    shopping_budget.category_id,
                     PeriodKind.MONTH,
                     Money.parse('500'),
                     date(2026, 1, 1),
@@ -412,7 +412,7 @@ class TestNoDoubleCount:
                 uow.classifications.add(
                     Classification(
                         TransactionId(tid),
-                        shopping.category_id,
+                        shopping.transaction_category_id,
                         ClassificationSource.RULE,
                         T0,
                     )
@@ -773,10 +773,10 @@ class TestPayPalNoDoubleCount:
         paypal_payment(db)
         funding(db)
         with db.unit_of_work() as uow:
-            shopping = uow.categories.add(Category('shopping'))
+            shopping_budget, shopping = add_category(uow, 'shopping')
             uow.budgets.add_version(
                 Budget(
-                    shopping.category_id,
+                    shopping_budget.category_id,
                     PeriodKind.MONTH,
                     Money.parse('500'),
                     date(2026, 1, 1),
@@ -786,7 +786,7 @@ class TestPayPalNoDoubleCount:
                 uow.classifications.add(
                     Classification(
                         TransactionId(tid),
-                        shopping.category_id,
+                        shopping.transaction_category_id,
                         ClassificationSource.RULE,
                         T0,
                     )
