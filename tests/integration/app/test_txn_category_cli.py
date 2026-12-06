@@ -54,13 +54,19 @@ def ok_txn_category(env, *args: str) -> str:
 
 @pytest.fixture
 def initialized(env):
-    ok(env, 'budget', 'init')
+    """The default budget categories, each with a transaction category of its name."""
+    ok(env, 'budget', 'init', '--with-txn-categories')
     return env
 
 
 class TestBudgetInit:
-    def test_creates_a_transaction_category_per_budget_category(self, env):
+    def test_creates_no_transaction_categories_by_default(self, env):
         ok(env, 'budget', 'init')
+
+        assert 'No transaction categories' in ok_txn_category(env, 'list')
+
+    def test_flag_creates_a_transaction_category_per_budget_category(self, env):
+        ok(env, 'budget', 'init', '--with-txn-categories')
 
         listing = ok_txn_category(env, 'list')
 
@@ -69,10 +75,17 @@ class TestBudgetInit:
         assert ('utilities', 'utilities') in pairs
         assert len(listing.splitlines()) == 15  # header + 14
 
-    def test_adding_a_budget_category_adds_its_transaction_category(self, env):
+    def test_adding_a_budget_category_adds_no_transaction_category_by_default(self, env):
         ok(env, 'budget', 'category', 'add', 'Pets')
 
-        assert 'Pets' in ok_txn_category(env, 'list')
+        assert 'No transaction categories' in ok_txn_category(env, 'list')
+
+    def test_flag_adds_a_transaction_category_of_the_same_name(self, env):
+        ok(env, 'budget', 'category', 'add', 'Pets', '--with-txn-category')
+
+        listing = ok_txn_category(env, 'list')
+
+        assert [x.split()[:2] for x in listing.splitlines()[1:]] == [['Pets', 'Pets']]
 
 
 class TestList:

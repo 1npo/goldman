@@ -102,7 +102,6 @@
   - [`goldman review`](#goldman-review)
   - [`goldman reclassify`](#goldman-reclassify)
   - [`goldman budget init`](#goldman-budget-init)
-  - [`goldman budget categories`](#goldman-budget-categories)
   - [`goldman budget category`](#goldman-budget-category)
   - [`goldman budget set`](#goldman-budget-set)
   - [`goldman budget end`](#goldman-budget-end)
@@ -465,7 +464,7 @@ What is **not** de-duplicated, and why:
 
 - **A PayPal payment with no funding charge** (on real data, more than half of them, mostly food delivery and rides) is the only record of that spend, so it keeps counting. `goldman reconcile` reports these as a count and a dollar total, not row by row.
 - **A card or bank charge that mentions PayPal but has no PayPal payment** (a purchase paid straight from a card through PayPal's checkout, say) is also the only record, and keeps counting. `--verbose` lists them as `no PayPal`.
-- **A transfer that tops up your PayPal balance** moves your own money between accounts. Plaid labels these as transfers, which goldman's `transfers` category (after `goldman rules init`) leaves out of spending.
+- **A transfer that tops up your PayPal balance** moves your own money between accounts. Plaid labels these as transfers, which a `transfers` transaction category under the `transfers` budget category (see `goldman rules init`) leaves out of spending.
 
 PayPal purchases stay at the level of a vendor (`Etsy`, `Valve`): goldman has no list of what you bought, because PayPal doesn't give it to goldman. The PayPal REST API would add that for some payments, but goldman deliberately does not use it, so there is nothing to set up and no PayPal credentials to keep.
 
@@ -491,7 +490,7 @@ goldman budget init
 # Created 14 categories
 ```
 
-It makes groceries, dining, transport, shopping, utilities, housing, health, entertainment, travel, subscriptions, income, transfers, credit-card-payments, and uncategorized. Income, transfers, and credit-card-payments don't count toward spending. Each one also gets a transaction category of the same name, so transactions can go straight into it. Running it again adds only what's missing.
+It makes groceries, dining, transport, shopping, utilities, housing, health, entertainment, travel, subscriptions, income, transfers, credit-card-payments, and uncategorized. Income, transfers, and credit-card-payments don't count toward spending. It makes no transaction categories: add your own under these with `goldman txn-category add`. `--with-txn-categories` also gives each budget category a transaction category of the same name. Running it again adds only what's missing.
 
 Add your own, rename, or list them:
 
@@ -546,7 +545,7 @@ goldman budget category archive Pets
 # Archived Pets
 ```
 
-`end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget categories` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first. It is also refused while transaction categories still belong to it: move them with `goldman txn-category assign` or archive them first.
+`end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget category list` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first. It is also refused while transaction categories still belong to it: move them with `goldman txn-category assign` or archive them first.
 
 ## Categorizing transactions
 
@@ -558,7 +557,7 @@ goldman sync
 # Classified 48: 40 rule, 5 jev, 3 queued for review
 ```
 
-You need the default categories first (`goldman budget init`, which makes both kinds) and, for rules from Plaid's own categories, `goldman rules init`.
+You need budget categories (`goldman budget init`) and transaction categories under them (`goldman txn-category add`) first. For rules from Plaid's own categories, `goldman rules init` needs transaction categories named like the default budget categories, which `goldman budget init --with-txn-categories` makes.
 
 ### Two levels: transaction categories and budget categories
 
@@ -573,11 +572,10 @@ goldman txn-category list
 # utility-electric      utilities        Electric company bills
 # utility-gas           utilities
 # utility-phone         utilities
-# utilities             utilities
 # ...
 ```
 
-The `utilities` budget now adds up all three. `goldman budget init` made one transaction category per budget category, named the same, so goldman works before you split anything. A database from an earlier release is upgraded the same way: every category you had becomes a transaction category of the same name, so spend and budgets come out as before. Keep `utilities` for what fits no finer category, or archive it with `goldman txn-category archive` once nothing needs it (it is refused while a rule sends transactions there).
+The `utilities` budget now adds up all three. A database from an earlier release was upgraded by giving every category it had a transaction category of the same name, so spend and budgets came out as before. Archive any of those you don't want Jev to pick with `goldman txn-category archive` (it is refused while a rule sends transactions there).
 
 The description is a hint for Jev: it sees the transaction category names and their descriptions, and picks one. Jev is the main way transactions are sorted; rules are for tweaks and edge cases.
 
@@ -1565,21 +1563,18 @@ Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again).
 
 ### `goldman budget init`
 
-Creates the default budget categories that don't exist yet, and a transaction category of the same name under each one that has none. Prints `Created N categories` or `Categories already exist`.
-
-### `goldman budget categories`
-
 ```sh
-goldman budget categories [--all]
+goldman budget init [--with-txn-categories]
 ```
 
-Lists categories by name with whether they count toward spending. `--all` adds archived ones and an `ARCHIVED` column.
+Creates the default budget categories that don't exist yet. `--with-txn-categories` also adds a transaction category of the same name under each budget category that has none. Prints `Created N categories` or `Categories already exist`.
 
 ### `goldman budget category`
 
 | Command | Effect |
 |---|---|
-| `category add NAME [--no-spend]` | Adds a budget category, and a transaction category of the same name under it. `--no-spend` leaves it out of spending (like income). Exits 1 if the name exists. |
+| `category list [--all]` | Lists budget categories by name with whether they count toward spending. `--all` adds archived ones and an `ARCHIVED` column. |
+| `category add NAME [--no-spend] [--with-txn-category]` | Adds a budget category. `--no-spend` leaves it out of spending (like income). `--with-txn-category` also adds a transaction category of the same name under it. Exits 1 if the name exists. |
 | `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
 | `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first, or if transaction categories still belong to it. |
 
