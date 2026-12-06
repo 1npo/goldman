@@ -237,7 +237,7 @@ class TestArchive:
             uow.transactions.upsert(builders.transaction('t1'))
             uow.commit()
 
-        classify_transactions(db, [TransactionId('t1')], Spy(), FixedClock(T0), 0.7)
+        classify_transactions(db, [TransactionId('t1')], Spy(), FixedClock(T0))
 
         assert offered == ['electric']
 

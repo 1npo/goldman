@@ -150,9 +150,7 @@ def import_amazon(
             log.info(
                 'Classifying %s', _plural(len(line_ids_), 'new or changed order line')
             )
-            classify_transactions(
-                db, line_ids_, classifier, clock, config.classification.min_confidence
-            )
+            classify_transactions(db, line_ids_, classifier, clock)
             with db.unit_of_work() as uow:
                 inherited = inherit_refund_categories(uow, refund_ids_, clock)
                 uow.commit()
@@ -161,9 +159,7 @@ def import_amazon(
                     '%s took the category of their order', _plural(inherited, 'refund')
                 )
             log.info('Classifying %s', _plural(len(refund_ids_), 'new or changed refund'))
-            classify_transactions(
-                db, refund_ids_, classifier, clock, config.classification.min_confidence
-            )
+            classify_transactions(db, refund_ids_, classifier, clock)
             with db.unit_of_work() as uow:
                 waiting = sum(
                     1

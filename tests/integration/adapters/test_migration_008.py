@@ -72,7 +72,7 @@ def conn(tmp_path):
         _classify(conn, 'g1', 1, 'rule', rule_id=7)
         _classify(conn, 'u1', 2, 'manual')
         _classify(conn, 'q1', None, 'jev', suggested=2)
-        migrate(conn)
+        migrate(conn, load_migrations()[:8])
         yield conn
 
 

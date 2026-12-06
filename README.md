@@ -52,8 +52,8 @@ goldman rules init
 goldman sync
 # First Platypus Bank: +0 ~0 -0
 goldman review --list
-# DATE        ACCOUNT          AMOUNT  DESCRIPTION    SUGGESTION  ID
-# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
+# DATE        ACCOUNT          AMOUNT  DESCRIPTION    ID
+# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware  txn-2
 goldman categorize txn-2 shopping --rule
 # txn-2 -> shopping
 ```

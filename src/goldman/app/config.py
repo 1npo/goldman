@@ -50,11 +50,6 @@ class LinkConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class ClassificationConfig:
-    min_confidence: float = 0.7
-
-
-@dataclass(frozen=True, slots=True)
 class AlertsConfig:
     thresholds: tuple[float, ...] = (0.5, 0.8, 1.0)
     single_charge_over: Money = Money(25000)
@@ -91,7 +86,6 @@ class Config:
     week_start: int = MONDAY
     plaid: PlaidConfig = field(default_factory=PlaidConfig)
     link: LinkConfig = field(default_factory=LinkConfig)
-    classification: ClassificationConfig = field(default_factory=ClassificationConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     email: EmailConfig = field(default_factory=EmailConfig)
     pubsub: PubSubConfig = field(default_factory=PubSubConfig)
@@ -280,16 +274,6 @@ def _bool(value: Any) -> bool:
     return value
 
 
-def _fraction(value: Any) -> float:
-    if (
-        not isinstance(value, int | float)
-        or isinstance(value, bool)
-        or not 0 <= value <= 1
-    ):
-        raise _Invalid('must be a number from 0 to 1')
-    return float(value)
-
-
 def _path(base: Path, environ: Mapping[str, str]) -> Callable[[Any], Path]:
     def convert(value: Any) -> Path:
         path = _expand(_str(value), environ)
@@ -458,7 +442,7 @@ def load_config(
     _reject_secrets(data, '', where)
 
     top = _Table(data, '', where, base, errors)
-    sections = ('plaid', 'link', 'classification', 'alerts', 'email', 'pubsub')
+    sections = ('plaid', 'link', 'alerts', 'email', 'pubsub')
     top.used.update(sections)
     timezone = top.get('timezone', None, _timezone) or system_timezone(environ, localtime)
     week_start = top.get('week_start', MONDAY, _week_start)
@@ -485,12 +469,6 @@ def load_config(
 
     t = _section(data, 'link', where, base, errors)
     link = LinkConfig(port=t.get('port', 8765, _int(1, 65535)))
-    t.finish()
-
-    t = _section(data, 'classification', where, base, errors)
-    classification = ClassificationConfig(
-        min_confidence=t.get('min_confidence', 0.7, _fraction)
-    )
     t.finish()
 
     t = _section(data, 'alerts', where, base, errors)
@@ -559,7 +537,6 @@ def load_config(
         token_entry=token_entry,
         plaid=plaid,
         link=link,
-        classification=classification,
         alerts=alerts,
         email=email,
         pubsub=pubsub,
@@ -664,7 +641,6 @@ def render_config(config: Config, environ: Mapping[str, str]) -> str:
             ],
         ),
         ('link', [('port', config.link.port)]),
-        ('classification', [('min_confidence', config.classification.min_confidence)]),
         (
             'alerts',
             [

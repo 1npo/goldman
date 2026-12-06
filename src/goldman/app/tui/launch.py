@@ -34,7 +34,6 @@ def build_app(config: Config) -> GoldmanApp:
         clock,
         environment=config.plaid.environment,
         week_start=config.week_start,
-        min_confidence=config.classification.min_confidence,
         on_categorized=check_alerts,
     )
     return GoldmanApp(service)

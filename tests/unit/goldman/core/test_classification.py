@@ -172,14 +172,13 @@ class TestClassify:
         TransactionCategory('dining', 11, transaction_category_id=2),
     ]
 
-    def run(self, txn=None, rules=(), classifier=None, min_confidence=0.7):
+    def run(self, txn=None, rules=(), classifier=None):
         return classify(
             txn or builders.transaction(),
             ACCOUNT,
             rules,
             classifier,
             self.CATEGORIES,
-            min_confidence,
             T0,
         )
 
@@ -210,7 +209,7 @@ class TestClassify:
 
         assert classifier.asked == []
 
-    def test_confident_answer_is_a_jev_classification(self):
+    def test_answer_is_a_jev_classification(self):
         classifier = FakeClassifier(default=ClassifierResult(2, 0.9, model='jev-latest'))
 
         result = self.run(classifier=classifier)
@@ -227,41 +226,33 @@ class TestClassify:
             'jev-latest',
         )
 
-    def test_confidence_at_the_threshold_is_accepted(self):
-        classifier = FakeClassifier(default=ClassifierResult(2, 0.7))
-
-        result = self.run(classifier=classifier, min_confidence=0.7)
-
-        assert result.transaction_category_id == 2
-
-    def test_low_confidence_queues_with_a_suggestion(self):
-        classifier = FakeClassifier(default=ClassifierResult(2, 0.4, model='m'))
+    def test_low_confidence_answer_is_kept(self):
+        classifier = FakeClassifier(default=ClassifierResult(2, 0.05, model='m'))
 
         result = self.run(classifier=classifier)
 
         assert (
             result.transaction_category_id,
-            result.suggested_transaction_category_id,
+            result.source,
             result.confidence,
         ) == (
-            None,
             2,
-            0.4,
+            ClassificationSource.JEV,
+            0.05,
         )
-        assert result.source is ClassificationSource.JEV
 
-    def test_classifier_error_queues_without_a_suggestion(self):
+    def test_classifier_error_queues_for_review(self):
         classifier = FakeClassifier(default=ClassificationError('down', transient=True))
 
         result = self.run(classifier=classifier)
 
         assert (
             result.transaction_category_id,
-            result.suggested_transaction_category_id,
+            result.source,
             result.confidence,
         ) == (
             None,
-            None,
+            ClassificationSource.JEV,
             None,
         )
 
@@ -306,11 +297,11 @@ class TestClassifyTransactions:
             add_rule(uow, rule(transaction_category_id=groceries))
             uow.commit()
         classifier = FakeClassifier(
-            {'Blue Bottle': ClassifierResult(dining, 0.95, 'jev-latest')},
-            default=ClassifierResult(groceries, 0.2),
+            {'Blue Bottle': ClassifierResult(dining, 0.2, 'jev-latest')},
+            default=ClassificationError('down', transient=True),
         )
 
-        summary = classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        summary = classify_transactions(db, IDS, classifier, CLOCK)
 
         assert (summary.rule, summary.jev, summary.queued, summary.unclassified) == (
             1,
@@ -322,7 +313,6 @@ class TestClassifyTransactions:
         assert current(db, 0).source is ClassificationSource.RULE
         assert current(db, 1).transaction_category_id == dining
         assert current(db, 2).transaction_category_id is None
-        assert current(db, 2).suggested_transaction_category_id == groceries
 
     def test_superseded_transaction_is_not_classified(self, db):
         with db.unit_of_work() as uow:
@@ -332,7 +322,7 @@ class TestClassifyTransactions:
             default=ClassifierResult(category_id(db, 'groceries'), 0.9)
         )
 
-        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        classify_transactions(db, IDS, classifier, CLOCK)
 
         assert current(db, 1) is None
         assert current(db, 0) is not None
@@ -343,7 +333,7 @@ class TestClassifyTransactions:
             add_rule(uow, rule(transaction_category_id=groceries))
             uow.commit()
 
-        summary = classify_transactions(db, IDS, None, CLOCK, 0.7)
+        summary = classify_transactions(db, IDS, None, CLOCK)
 
         assert (summary.rule, summary.unclassified) == (1, 2)
         assert current(db, 1) is None
@@ -352,10 +342,10 @@ class TestClassifyTransactions:
         classifier = FakeClassifier(
             default=ClassifierResult(category_id(db, 'groceries'), 0.9)
         )
-        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        classify_transactions(db, IDS, classifier, CLOCK)
         classifier.asked.clear()
 
-        summary = classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        summary = classify_transactions(db, IDS, classifier, CLOCK)
 
         assert classifier.asked == []
         assert summary.total == 0
@@ -374,7 +364,6 @@ class TestClassifyTransactions:
             IDS,
             classifier,
             CLOCK,
-            0.7,
             redo=frozenset(ClassificationSource),
         )
 
@@ -386,7 +375,7 @@ class TestClassifyTransactions:
         classifier = FakeClassifier(
             default=ClassifierResult(category_id(db, 'groceries'), 0.9)
         )
-        classify_transactions(db, IDS, classifier, CLOCK, 0.7)
+        classify_transactions(db, IDS, classifier, CLOCK)
         with db.unit_of_work() as uow:
             uow.classifications.add(
                 Classification(IDS[0], groceries, ClassificationSource.INHERITED, T0)
@@ -395,7 +384,7 @@ class TestClassifyTransactions:
         redo = FakeClassifier(default=ClassifierResult(dining, 0.9))
 
         classify_transactions(
-            db, IDS, redo, CLOCK, 0.7, redo=frozenset({ClassificationSource.JEV})
+            db, IDS, redo, CLOCK, redo=frozenset({ClassificationSource.JEV})
         )
 
         assert current(db, 0).source is ClassificationSource.INHERITED
@@ -408,7 +397,7 @@ class TestClassifyTransactions:
                     pass
                 return ClassifierResult(category_id(db, 'groceries'), 0.9)
 
-        summary = classify_transactions(db, IDS[:1], Probe(), CLOCK, 0.7)
+        summary = classify_transactions(db, IDS[:1], Probe(), CLOCK)
 
         assert summary.jev == 1
 
@@ -418,7 +407,7 @@ class TestClassifyTransactions:
             uow.commit()
 
         summary = classify_transactions(
-            db, [*IDS[:1], TransactionId('nope')], None, CLOCK, 0.7
+            db, [*IDS[:1], TransactionId('nope')], None, CLOCK
         )
 
         assert summary.total == 0
@@ -509,7 +498,7 @@ class TestInitRules:
         with db.unit_of_work() as uow:
             init_rules(uow, self.SEEDS)
             uow.commit()
-        classify_transactions(db, IDS[:1], None, CLOCK, 0.7)
+        classify_transactions(db, IDS[:1], None, CLOCK)
 
         assert current(db, 0).transaction_category_id == category_id(db, 'groceries')
 
@@ -533,7 +522,7 @@ class TestInitRules:
             init_rules(uow)
             uow.commit()
 
-        classify_transactions(db, [TransactionId('topup')], None, CLOCK, 0.7)
+        classify_transactions(db, [TransactionId('topup')], None, CLOCK)
 
         with db.unit_of_work() as uow:
             (found,) = uow.classifications.history(TransactionId('topup'))
@@ -554,14 +543,7 @@ class TestReviewQueue:
                 )
             )
             uow.classifications.add(
-                Classification(
-                    IDS[1],
-                    None,
-                    ClassificationSource.JEV,
-                    T0,
-                    0.3,
-                    suggested_transaction_category_id=first,
-                )
+                Classification(IDS[1], None, ClassificationSource.JEV, T0)
             )
             uow.classifications.add(
                 Classification(IDS[0], first, ClassificationSource.RULE, T0)
@@ -569,10 +551,9 @@ class TestReviewQueue:
 
             queue = review_queue(uow)
 
-            assert [(q.transaction.transaction_id, q.suggestion) for q in queue] == [
-                (IDS[2], None),
-                (IDS[1], uow.transaction_categories.get(first)),
-            ]
+            assert [
+                (q.transaction.transaction_id, q.classification is None) for q in queue
+            ] == [(IDS[2], True), (IDS[1], False)]
 
 
 class TestTwoLevels:
@@ -612,7 +593,7 @@ class TestTwoLevels:
             uow.commit()
         classifier = FakeClassifier(default=ClassifierResult(gas, 0.9))
 
-        classify_transactions(utilities_db, IDS[:2], classifier, CLOCK, 0.7)
+        classify_transactions(utilities_db, IDS[:2], classifier, CLOCK)
 
         assert current(utilities_db, 0).transaction_category_id == electric
         assert current(utilities_db, 1).transaction_category_id == gas
@@ -637,7 +618,7 @@ class TestTwoLevels:
                 offered.extend(categories)
                 return ClassifierResult(categories[0].transaction_category_id, 0.9)
 
-        classify_transactions(utilities_db, IDS[:1], Spy(), CLOCK, 0.7)
+        classify_transactions(utilities_db, IDS[:1], Spy(), CLOCK)
 
         assert all(isinstance(c, TransactionCategory) for c in offered)
         assert {c.name for c in offered} == {

@@ -185,14 +185,12 @@ class TuiService:
         *,
         environment: str = 'sandbox',
         week_start: int = MONDAY,
-        min_confidence: float = 0.7,
         on_categorized: Callable[[], None] | None = None,
     ):
         self._db = db
         self._clock = clock
         self.environment = environment
         self._week_start = week_start
-        self._min_confidence = min_confidence
         self._on_categorized = on_categorized
 
     # --- periods ---------------------------------------------------------------
@@ -537,7 +535,6 @@ class TuiService:
                 rest,
                 None,
                 self._clock,
-                self._min_confidence,
                 redo={ClassificationSource.JEV},
             )
             also = summary.rule

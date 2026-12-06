@@ -589,8 +589,8 @@ For each transaction, in order:
 
 1. **Your choice.** A transaction category you set by hand is never changed.
 2. **A rule.** The first enabled rule that matches wins. Rules are tried by priority, lowest number first.
-3. **Jev.** If no rule matches and `TYPESAFE_API_KEY` is set, Jev (TypeSafe's classifier) picks a transaction category. goldman keeps the answer when Jev's confidence is at least `classification.min_confidence` (default 0.7).
-4. **The review queue.** Anything else, such as a low-confidence answer or a Jev error, waits for you with no category. Jev's best guess is saved as a suggestion.
+3. **Jev.** If no rule matches and `TYPESAFE_API_KEY` is set, Jev (TypeSafe's classifier) is offered every transaction category and picks the most probable one, which goldman keeps. Its confidence is saved alongside (`classification_confidence` in `v_transactions`).
+4. **The review queue.** If the call to Jev fails, the transaction waits for you with no category.
 
 Without `TYPESAFE_API_KEY`, only rules run. Transactions no rule matches stay uncategorized, show up in the review queue, and are counted as left for lack of a classifier when something else was classified in the same run.
 
@@ -625,15 +625,14 @@ goldman rules list
 
 ```sh
 goldman review --list
-# DATE        ACCOUNT          AMOUNT  DESCRIPTION    SUGGESTION  ID
-# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware              txn-2
+# DATE        ACCOUNT          AMOUNT  DESCRIPTION    ID
+# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware  txn-2
 ```
 
-On a terminal, `goldman review` walks the queue, oldest first. It lists your transaction categories by number, shows each transaction and Jev's suggestion, and asks:
+On a terminal, `goldman review` walks the queue, oldest first. It lists your transaction categories by number, shows each transaction, and asks:
 
 | Answer | Does |
 |---|---|
-| Enter | Accept the suggestion (when there is one). |
 | A number | Use that category, then offer to make a rule. |
 | `s` | Skip it for now. |
 | `q` | Stop. |
@@ -1159,7 +1158,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 | `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses the server's local time. A budget change dated mid-month applies from the next month. |
 | `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
-| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence`, `suggested_transaction_category_id`, `suggested_transaction_category_name` (the classifier's guess when it was not confident enough) |
+| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
 
 Views have no order; add `ORDER BY`.
 
@@ -1254,9 +1253,6 @@ refresh_enabled = false              # allow on-demand refresh (a separately bil
 [link]
 port = 8765                          # port of the local account-linking page
 
-[classification]
-min_confidence = 0.7                 # below this, a transaction goes to the review queue
-
 [alerts]
 thresholds = [0.5, 0.8, 1.0]         # alert at 50%, 80%, and 100% of a budget
 single_charge_over = "250.00"        # alert on any single charge above this; a quoted string
@@ -1294,7 +1290,6 @@ max_wait_seconds = 60
 | `plaid.redirect_uri` | `https://` URL or `""` | `""` | OAuth redirect URI. `http://localhost` or `http://127.0.0.1` is accepted only in sandbox. |
 | `plaid.refresh_enabled` | boolean | `false` | Allows `goldman sync --refresh`, which uses Plaid's separately billed refresh add-on. |
 | `link.port` | integer 1-65535 | `8765` | Port of the local linking page. |
-| `classification.min_confidence` | number 0-1 | `0.7` | Minimum classifier confidence to accept a category. |
 | `alerts.thresholds` | list of numbers > 0 | `[0.5, 0.8, 1.0]` | Budget fractions that trigger an alert. Order does not matter; duplicates are dropped. |
 | `alerts.single_charge_over` | quoted amount > 0 | `"250.00"` | Single-charge alert limit. Must be a string such as `"250.00"` or `"1,000"`, not a TOML number, and have at most two decimal places. |
 | `alerts.category_limits` | table of name = quoted amount > 0 | empty | Per-category single-charge limits, matched by category name ignoring case. Each replaces `alerts.single_charge_over` for that category. |
