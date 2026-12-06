@@ -23,7 +23,7 @@ budget_app = typer.Typer(
     help='Manage budget categories and budgets.', no_args_is_help=True
 )
 category_app = typer.Typer(
-    help='Add, rename, and archive categories.', no_args_is_help=True
+    help='List, add, rename, and archive budget categories.', no_args_is_help=True
 )
 budget_app.add_typer(category_app, name='category')
 
@@ -124,13 +124,23 @@ def _budget_json(name: str, b: Budget) -> dict[str, Any]:
 
 
 @budget_app.command('init')
-def budget_init(ctx: typer.Context) -> None:
-    """Create the default budget categories, each with a transaction category of the
-    same name (safe to run again)."""
+def budget_init(
+    ctx: typer.Context,
+    with_txn_categories: Annotated[
+        bool,
+        typer.Option(
+            '--with-txn-categories',
+            help='Also give each budget category a transaction category of its name.',
+        ),
+    ] = False,
+) -> None:
+    """Create the default budget categories (safe to run again)."""
 
     def action(c: Context) -> int:
         with c.db.unit_of_work() as uow:
-            created = budgets.init_categories(uow)
+            created = budgets.init_categories(
+                uow, with_transaction_categories=with_txn_categories
+            )
             uow.commit()
         return len(created)
 
@@ -139,14 +149,14 @@ def budget_init(ctx: typer.Context) -> None:
     typer.echo(f'Created {count} {noun}' if count else 'Categories already exist')
 
 
-@budget_app.command('categories')
-def budget_categories(
+@category_app.command('list')
+def category_list(
     ctx: typer.Context,
     show_all: Annotated[
         bool, typer.Option('--all', help='Include archived categories.')
     ] = False,
 ) -> None:
-    """List categories."""
+    """List budget categories."""
 
     def action(c: Context):
         with c.db.unit_of_work() as uow:
@@ -173,12 +183,24 @@ def category_add(
         bool,
         typer.Option('--no-spend', help="Don't count it toward spending (e.g. Income)."),
     ] = False,
+    with_txn_category: Annotated[
+        bool,
+        typer.Option(
+            '--with-txn-category',
+            help='Also add a transaction category of the same name under it.',
+        ),
+    ] = False,
 ) -> None:
-    """Add a category."""
+    """Add a budget category."""
 
     def action(c: Context) -> None:
         with c.db.unit_of_work() as uow:
-            budgets.add_category(uow, name, counts_toward_spend=not no_spend)
+            budgets.add_category(
+                uow,
+                name,
+                counts_toward_spend=not no_spend,
+                with_transaction_category=with_txn_category,
+            )
             uow.commit()
 
     _run(ctx, action)

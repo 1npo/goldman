@@ -63,7 +63,7 @@ class TestFirstUse:
         runner.invoke(app, ['budget', 'init'], env=self.env(tmp_path, 'sandbox'))
 
         result = runner.invoke(
-            app, ['budget', 'categories'], env=self.env(tmp_path, 'production')
+            app, ['budget', 'category', 'list'], env=self.env(tmp_path, 'production')
         )
 
         assert result.stdout == 'CATEGORY  COUNTS TOWARD SPEND\n'
@@ -74,7 +74,7 @@ class TestFirstUse:
         sandbox = tmp_path / '.local/share/goldman/goldman-sandbox.db'
         sandbox.unlink()
 
-        runner.invoke(app, ['budget', 'categories'], env=env)
+        runner.invoke(app, ['budget', 'category', 'list'], env=env)
 
         assert sandbox.is_file()
 

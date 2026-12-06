@@ -58,27 +58,39 @@ def _latest(uow: UnitOfWork, category: Category) -> Budget | None:
     return history[-1]
 
 
-def init_categories(uow: UnitOfWork) -> list[Category]:
-    """Create the default budget categories that don't exist yet, each with a
-    transaction category of the same name; return the new budget categories."""
+def init_categories(
+    uow: UnitOfWork, *, with_transaction_categories: bool = False
+) -> list[Category]:
+    """Create the default budget categories that don't exist yet; return them.
+
+    `with_transaction_categories` also gives every budget category without one a
+    transaction category of the same name."""
     created = []
     for name, counts in DEFAULT_CATEGORIES:
         if uow.categories.by_name(name) is None:
             created.append(add_category(uow, name, counts_toward_spend=counts))
-    init_transaction_categories(uow)
+    if with_transaction_categories:
+        init_transaction_categories(uow)
     return created
 
 
 def add_category(
-    uow: UnitOfWork, name: str, *, counts_toward_spend: bool = True
+    uow: UnitOfWork,
+    name: str,
+    *,
+    counts_toward_spend: bool = True,
+    with_transaction_category: bool = False,
 ) -> Category:
-    """Add a budget category, with a transaction category of the same name so that
-    transactions can be put in it at once (unless one by that name exists).
+    """Add a budget category. `with_transaction_category` also adds a transaction
+    category of the same name under it, unless one by that name exists.
     `DuplicateError` if the name is taken (ignoring case)."""
     category = uow.categories.add(
         Category(name.strip(), counts_toward_spend=counts_toward_spend)
     )
-    if uow.transaction_categories.by_name(category.name) is None:
+    if (
+        with_transaction_category
+        and uow.transaction_categories.by_name(category.name) is None
+    ):
         assert category.category_id is not None
         uow.transaction_categories.add(
             TransactionCategory(category.name, category.category_id)

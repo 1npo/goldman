@@ -91,9 +91,15 @@ class TestInitCategories:
 
 
 class TestInitCreatesTransactionCategories:
-    def test_each_default_category_gets_one_of_its_name(self, db):
+    def test_none_by_default(self, db):
         with db.unit_of_work() as uow:
             init_categories(uow)
+
+            assert uow.transaction_categories.list() == []
+
+    def test_each_default_category_gets_one_of_its_name_when_asked(self, db):
+        with db.unit_of_work() as uow:
+            init_categories(uow, with_transaction_categories=True)
 
             for budget in uow.categories.list():
                 twin = uow.transaction_categories.by_name(budget.name)
@@ -116,9 +122,15 @@ class TestAddCategory:
             with pytest.raises(DuplicateError):
                 add_category(uow, 'pets')
 
-    def test_creates_a_transaction_category_of_the_same_name(self, db):
+    def test_creates_no_transaction_category_by_default(self, db):
         with db.unit_of_work() as uow:
-            category = add_category(uow, 'Pets')
+            add_category(uow, 'Pets')
+
+            assert uow.transaction_categories.by_name('pets') is None
+
+    def test_creates_a_transaction_category_of_the_same_name_when_asked(self, db):
+        with db.unit_of_work() as uow:
+            category = add_category(uow, 'Pets', with_transaction_category=True)
             twin = uow.transaction_categories.by_name('pets')
 
         assert twin.budget_category_id == category.category_id
@@ -130,7 +142,7 @@ class TestAddCategory:
                 TransactionCategory('Pets', parent.category_id)
             )
 
-            pets = add_category(uow, 'Pets')
+            pets = add_category(uow, 'Pets', with_transaction_category=True)
 
             owner = uow.transaction_categories.by_name('pets').budget_category_id
             assert owner == parent.category_id != pets.category_id

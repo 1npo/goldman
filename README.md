@@ -47,21 +47,22 @@ PayPal needs no import: it is linked through Plaid like a bank. goldman links ea
 Sort them into transaction categories with Jev and rules, and review what is left. Each transaction category counts toward one budget category, so you can classify finely (`utility-electric`, `utility-gas`) and still budget broadly (`utilities`):
 
 ```sh
-goldman rules init
-# Created 14 rules from Plaid categories
+goldman budget init
+# Created 14 categories
+goldman txn-category add hardware shopping
+# Added transaction category hardware under shopping
 goldman sync
 # First Platypus Bank: +0 ~0 -0
 goldman review --list
 # DATE        ACCOUNT          AMOUNT  DESCRIPTION    ID
 # 2026-11-12  Plaid Checking  -$23.10  Acme Hardware  txn-2
-goldman categorize txn-2 shopping --rule
-# txn-2 -> shopping
+goldman categorize txn-2 hardware --rule
+# txn-2 -> hardware
 ```
 
 Set budgets and see where you stand:
 
 ```sh
-goldman budget init
 goldman budget set groceries 600 --period month --now
 goldman budget status
 # CATEGORY       CAP  SPENT  REMAINING  USED
