@@ -1,5 +1,6 @@
 """`goldman import amazon`: load an Amazon order-history export."""
 
+import logging
 import os
 from datetime import date
 from pathlib import Path
@@ -21,6 +22,8 @@ from goldman.core.orders import (
     inherit_refund_categories,
 )
 from goldman.core.reconcile import reconcile_database
+
+log = logging.getLogger(__name__)
 
 import_app = typer.Typer(help='Import data from files.', no_args_is_help=True)
 
@@ -104,18 +107,32 @@ def import_amazon(
 
     Safe to run on every new export: unchanged lines are left alone and orders that
     have since shipped are updated.
+
+    Logs a line as each step starts, and one per transaction it classifies, unless
+    --log-level says otherwise.
     """
+    from goldman.app.cli import log_level_is_default
+    from goldman.app.logging import configure_logging
+
+    if log_level_is_default(ctx):
+        configure_logging('WARNING', goldman_level='INFO')
     if all_history and since is not None:
         raise _fail('Give --since or --all, not both')
     start = _parse_since(since)
     config = _config(ctx)
     try:
+        log.info('Reading %s', export)
         parsed = read_amazon_export(export)
         db = container.build_database(config)
         clock = container.build_clock(config)
         with db.unit_of_work() as uow:
             if not all_history and start is None:
                 start = default_since(uow)
+            log.info(
+                'Comparing %s and %s with the database',
+                _plural(len(parsed.lines), 'order line'),
+                _plural(len(parsed.refunds), 'refund'),
+            )
             result = apply_amazon_export(
                 uow, list(parsed.lines), list(parsed.refunds), clock, start
             )
@@ -124,17 +141,26 @@ def import_amazon(
         waiting = None
         reconciled = None
         if not dry_run:
+            log.info('Linking order lines to the card charges that paid for them')
             reconciled = reconcile_database(db, clock)
             classifier = container.build_classifier(config, os.environ)
             refund_prefix = f'{ID_PREFIX}refund:'
             line_ids_ = [t for t in result.changed_ids if not t.startswith(refund_prefix)]
             refund_ids_ = [t for t in result.changed_ids if t.startswith(refund_prefix)]
+            log.info(
+                'Classifying %s', _plural(len(line_ids_), 'new or changed order line')
+            )
             classify_transactions(
                 db, line_ids_, classifier, clock, config.classification.min_confidence
             )
             with db.unit_of_work() as uow:
-                inherit_refund_categories(uow, refund_ids_, clock)
+                inherited = inherit_refund_categories(uow, refund_ids_, clock)
                 uow.commit()
+            if inherited:
+                log.info(
+                    '%s took the category of their order', _plural(inherited, 'refund')
+                )
+            log.info('Classifying %s', _plural(len(refund_ids_), 'new or changed refund'))
             classify_transactions(
                 db, refund_ids_, classifier, clock, config.classification.min_confidence
             )
