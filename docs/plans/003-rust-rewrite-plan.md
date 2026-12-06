@@ -1,0 +1,458 @@
+# goldman: Rust rewrite, client/server split, and Tauri UI
+
+This plan rewrites goldman in Rust, splits it into a server and clients that talk over the LAN, replaces the Textual TUI with a native Tauri app (`goldman ui`), and ports the Cloud Run webhook relay to Rust.
+
+The decisions below came out of a design interview with the user on 2026-12-06. Each phase is self-contained: a session told "Start phase N as outlined in docs/plans/003-rust-rewrite-plan.md" reads [Shared context](#shared-context) and then its own phase section, and nothing else is needed.
+
+## Contents
+
+- [Shared context](#shared-context)
+  - [The rewrite principle](#the-rewrite-principle)
+  - [Skills every phase loads](#skills-every-phase-loads)
+  - [Working rules](#working-rules)
+  - [Decisions](#decisions)
+  - [Workspace layout](#workspace-layout)
+  - [Compatibility contract](#compatibility-contract)
+  - [Server, API, and security](#server-api-and-security)
+  - [Commands: where they run](#commands-where-they-run)
+  - [Config, secrets, and files](#config-secrets-and-files)
+  - [The UI](#the-ui)
+  - [Testing and parity](#testing-and-parity)
+  - [Branches, CI, builds, and releases](#branches-ci-builds-and-releases)
+  - [Reminders owed to the user](#reminders-owed-to-the-user)
+- [Phase 1: Worktree, workspace, CI, and foundations](#phase-1-worktree-workspace-ci-and-foundations)
+- [Phase 2: Domain core and repositories](#phase-2-domain-core-and-repositories)
+- [Phase 3: External services and sync](#phase-3-external-services-and-sync)
+- [Phase 4: The server](#phase-4-the-server)
+- [Phase 5: The CLI as a client, and parity](#phase-5-the-cli-as-a-client-and-parity)
+- [Phase 6: Cutover](#phase-6-cutover)
+- [Phase 7: Tauri UI foundation](#phase-7-tauri-ui-foundation)
+- [Phase 8: Tauri UI complete, and UI releases](#phase-8-tauri-ui-complete-and-ui-releases)
+- [Phase 9: The relay in Rust](#phase-9-the-relay-in-rust)
+- [Risks](#risks)
+
+---
+
+## Shared context
+
+Every phase reads this whole section first.
+
+### The rewrite principle
+
+This is **not** a line-by-line translation of the Python. Parity is required only for:
+
+- **functionality**: everything goldman does today, it still does;
+- **inputs**: CLI commands, arguments, flags, exit codes, config files and keys, environment variables, secret names, file and database paths, the database schema, the token store;
+- **outputs**: CLI output, exports (JSON/CSV), emails, the data points the UI shows.
+
+Everything behind those is designed fresh, as the most idiomatic, simple, clear, concise, maintainable, performant, and safe Rust. Read the Python to learn *what* a feature does and what its edge cases are (its tests are the best record of that), never to copy *how*. Don't port Python module boundaries, class hierarchies, or helper functions because they exist; don't keep a Python workaround unless the problem it works around also exists in Rust.
+
+### Skills every phase loads
+
+- `git-workflow` and `git-commit` before any branch or commit.
+- `docs-project` (and `docs-user-guide` / `docs-dev-guide` when a change touches them).
+- `mattpocock-skills:tdd` when writing a feature test-first.
+- `git-release` in the phases that release (6, 8, 9).
+
+There is no Rust conventions skill yet. Phase 6 asks the user whether to write one (`rust-projects`), alongside the Rust sections it adds to `git-release`.
+
+### Working rules
+
+- Follow `CLAUDE.md` exactly. In particular: run `scripts/ci-check.sh` before every push (the hook enforces it), watch the CI run afterwards, and never pin a test to the machine (time zone, locale, terminal size, file order). From phase 1 on, `ci-check.sh` runs the Rust checks too.
+- Never read from or write to the user's real database, token store, or password store in tests. The [differential harness](#testing-and-parity) works on a *copy* of the real database, read-only commands only.
+- Python stays in production on `main` until [Phase 6](#phase-6-cutover). Fixes made on `main` in the meantime are merged into `rewrite/rust` and given a Rust equivalent.
+- At the end of each phase, record what was done, cut, or decided under that phase's **Results** heading, and commit the plan with the work.
+- Each phase starts by reading the **Results** of the earlier phases and `git log` for work that was moved to it.
+
+### Decisions
+
+| Area | Decision |
+|---|---|
+| Language | Rust, stable toolchain pinned in `rust-toolchain.toml`. |
+| Delivery | Phases 1–5 on a long-lived branch `rewrite/rust`, worked in a git worktree at `~/goldman-rust`, pushed to the same remote. Merging it to `main` (phase 6) is the production switch. |
+| Binaries | **One binary per target, `goldman`**, doing everything: CLI, server, and (with the `ui` feature) the Tauri app. Headless installs build without `ui`. |
+| Targets | Linux x86_64 and Windows x86_64. |
+| Client/server | All data access goes through the server's HTTPS API, including the CLI on the server machine itself. Only `goldman server` (alias `listen`) is server-only. |
+| Security | TLS 1.3, self-signed server cert pinned by the client after the user confirms its fingerprint (trust on first use). Per-device bearer tokens, stored hashed, revocable. No mTLS. |
+| Discovery | mDNS (`_goldman._tcp.local`, crate `mdns-sd`) plus manual URL entry; the client saves the URL. |
+| Scheduling | The server daemon owns every schedule: webhook-driven sync, scheduled sync, refresh, the five reports, and backup, all configured in `config.toml`. One systemd user service on Linux; on Windows, no service support (the user guide gives suggestions only). |
+| Webhooks | Kept: Plaid → relay (Cloud Run) → Pub/Sub → server. Pub/Sub accessed by unary REST calls (pull, acknowledge, modifyAckDeadline, testIamPermissions), keeping today's hold-until-committed semantics. |
+| Relay | Rewritten in Rust (crate `goldman-relay`, `publish = false`) with a Dockerfile that Cloud Build builds remotely; deployed by hand, never in CI. Last phase. |
+| UI | Tauri v2; vanilla HTML/CSS/a little JS; Basecoat UI with the **Nova** style plus Chart.js; assets vendored and embedded, no build step, no CDN. Functional parity with the TUI, fresh design. |
+| Plaid Link | Runs inside the Tauri webview. No OAuth redirect support. |
+| Versioning | One app version in `[workspace.package]`, bumped with `cargo set-version --workspace --bump <part>` (cargo-edit). Separate API version (`/api/v1`). |
+| Releases | Unchanged trigger: a version bump merged to `main` makes CI tag `vX.Y.Z` and release. Artifacts: Linux `.tar.gz` and `.deb`, Windows `.exe` in a `.zip`, each with and without UI; `cargo publish` for `goldman`. |
+
+### Workspace layout
+
+```
+Cargo.toml              [workspace], [workspace.package] version, shared lints
+rust-toolchain.toml
+crates/
+  goldman/              the published crate: lib + `goldman` binary
+    migrations/         the numbered SQL files (001_initial.sql …), embedded
+    templates/          minijinja email templates (and the Link page)
+    ui/                 frontend assets, embedded (feature `ui`)
+    src/ …              module layout decided in phase 1
+  goldman-relay/        Cloud Run relay (publish = false), phase 9
+deploy/                 goldman-server.service (systemd user unit)
+scripts/ci-check.sh
+```
+
+The module layout inside `crates/goldman` is a phase 1 design decision. Aim for a few deep modules with small interfaces (domain, storage, external services, server, client, CLI, UI) rather than mirroring `src/goldman/`.
+
+Likely crates (confirm each when it's first needed; prefer fewer dependencies): `clap` (derive), `serde`, `toml`, `rusqlite` (bundled), `tokio`, `axum`, `rustls`/`tokio-rustls`, `rcgen`, `reqwest` (rustls), `google-cloud-auth`, `lettre`, `minijinja`, `mdns-sd`, `tracing`, `thiserror`, `anyhow` (binary edges only), `rust_decimal` or integer cents for money, `jiff` or `chrono` for dates, `fs4` for file locks, `tauri` v2 (feature `ui`), `jsonwebtoken` (relay).
+
+### Compatibility contract
+
+The Rust build must work, unmodified, on a machine that ran the Python build:
+
+- **Database**: opens the existing `goldman.db`, same schema. Migrations are the existing `001`–`009` SQL files plus any new ones, tracked by `PRAGMA user_version`; each runs in its own `BEGIN IMMEDIATE` transaction with the version re-read under the lock; a database newer than the newest migration is refused; WAL mode.
+- **Config**: the same `config.toml`, same keys and meaning, same XDG paths on Linux (`$XDG_CONFIG_HOME/goldman`, `$XDG_DATA_HOME/goldman`, …). New tables: `[server]`, `[client]`, `[secrets]`, `[schedule]`. A key that is no longer used (for example `plaid.redirect_uri`, since OAuth redirects are dropped) is accepted with a warning, not an error.
+- **Token store**: `~/.password-store/goldman/token.json.gpg`, version 1 JSON keyed by item_id, written with `gpg --encrypt` to recipients from the nearest `.gpg-id`, tmp file then rename, under an exclusive file lock. The legacy Quickstart shape is still read.
+- **Secrets**: the same names and environment variables (`PLAID_CLIENT_ID`, `PLAID_SECRET`, `TYPESAFE_API_KEY`, `SMTP_PASSWORD`, `GCP_HOME_KEY`, …).
+- **CLI**: the same commands, subcommands, arguments, flags, and exit codes, except `tui` (removed; `ui` replaces it) and `listen` (now `server`, with `listen` kept as a hidden alias). New commands: `server token add|list|revoke`, `connect`, `ui`.
+- **Outputs**: JSON and CSV byte-identical; human tables equivalent (same data, same order, same formatting of money and dates); emails equivalent in content and look.
+- **Windows** has no Python predecessor: it uses `%APPDATA%\goldman` for config, data, and state, Gpg4win for the token store and secrets, and Windows file locking.
+
+### Server, API, and security
+
+- `goldman server` runs the HTTPS API, the scheduler, and the Pub/Sub webhook source in one process. Bind address and port come from `[server]` (default `0.0.0.0` and one fixed port chosen in phase 4, avoiding common ones).
+- **TLS**: on first start the server generates a key and self-signed cert covering its hostname, `localhost`, and its current LAN IPs (`rcgen`), stored with mode 0600 in its data directory. TLS 1.3 only.
+- **Tokens**: `goldman server token add <device>` prints a random 256-bit token once; the server stores its hash with the device name. `token list` and `token revoke <device>` manage them.
+- **Connecting**: `goldman connect [URL]` (or the UI's connect screen) browses mDNS when no URL is given, shows the server cert's SHA-256 fingerprint for the user to confirm, pins it, asks for the token, and saves URL + fingerprint in `[client]` and the token in `client-token`.
+- **API**: JSON under `/api/v1`. Every response carries an `X-Goldman-Version` header (app version) and the API version. A client refuses a server whose API major version differs and says which side to upgrade; other differences only produce a notice.
+- **Events**: `GET /api/v1/events` is a Server-Sent Events stream. The server sends a small typed event when data changes (sync committed, budget edited, link changed, job finished); clients refetch what is on screen.
+- **Plaid secrets never leave the server.** Link tokens are created and public tokens exchanged through the API.
+
+### Commands: where they run
+
+| Command | Behaviour |
+|---|---|
+| `server` (`listen`) | Server only. |
+| `db migrate` | Asks the server to migrate. |
+| `db backup [--download FILE]` | The server backs up to its configured location; `--download` also copies it to the client. |
+| `db path` | Prints the server's database path. |
+| `db shell` | On the server machine (local DB present): read-write `sqlite3` shell, as today. From a client: read-only SQL REPL, queries run by the server. |
+| `import amazon FILE` | Uploads the file; the server imports it. |
+| `doctor` | The server's checks (config, secrets, token store, database, items) then the client's (connection, pin, token, version). |
+| `config show` | Server config with secrets redacted, then client config. |
+| `link …` | `link` opens a temporary localhost page on the client machine that drives Plaid Link through the server API. `list`, `import`, `remove`, `reset-login` go through the API. |
+| everything else | Through the API. |
+
+### Config, secrets, and files
+
+- Secret resolution order: environment variable, then `[secrets]` in `config.toml`, whose values name a password-store entry (`plaid-client-id = "pass:plaid/client_id"`) that goldman decrypts itself with `gpg`. If the store is locked when the daemon starts or a job runs, the daemon logs it and retries with backoff rather than exiting.
+- Client files, next to `config.toml`: `[client]` table (server URL, pinned fingerprint, UI settings such as theme), `client-token` (0600 on Linux, user-only ACL on Windows), `keybindings.toml`.
+- A machine that is both server and client has both sets; its client connects to `https://localhost:<port>`.
+
+### The UI
+
+- `goldman ui`, or bare `goldman` when the build has `ui` and a display (`$DISPLAY`/`$WAYLAND_DISPLAY` on Linux; always on Windows), opens the app. Otherwise bare `goldman` prints the CLI help. A headless build answers `goldman ui` with "this build has no UI; install the `goldman` build with the UI".
+- Frontend: vanilla HTML and CSS, a little vanilla JS for transitions and flourishes. Basecoat UI `basecoat-nova` stylesheet (no Tailwind; Basecoat component classes plus our own CSS), Basecoat JS for interactive components, Chart.js for charts. All vendored under `crates/goldman/ui/` and embedded in the binary.
+- The JS never touches the network. It calls Tauri commands; the Rust side holds the API client (TLS pin, token) and the SSE subscription and forwards events to the webview.
+- **Functionality**: everything the TUI does (Budgets with editing and adding caps; Transactions with search, filters by category/account/dates, review-only, sorting, re-categorizing, linking and unlinking orders, showing linked; Analytics: Overview, Trends, Spending, Recurring, Anomalies; Balances; period navigation), plus connect, Link, settings, and About. The look is new, following UI/UX best practice. The user reviews visuals and asks for changes; don't imitate the TUI.
+- **Keybindings**: every action is a named command (`transactions.filter.category`, `budget.edit-cap`, …) with a default key or chord, all listed in a command palette (`Ctrl+K`). A settings screen rebinds by key capture, flags conflicts, and resets to defaults. Overrides live in `keybindings.toml`, editable by hand.
+- Theme follows the system light/dark setting, with a light/dark/system override saved in `[client]`.
+- About shows client and server app versions and the API version. Manual refresh is always available.
+
+### Testing and parity
+
+- **Unit and integration tests** are written fresh in Rust for the behaviour the Python tests pin down: port the *cases*, not the test code. Sources: `tests/unit` (1152 tests), `tests/integration/conformance` (273 repository contract tests), `tests/integration/app` (243 CLI tests), `tests/integration/adapters` and `core`. The 72 TUI tests are dropped.
+- Tests use fakes behind traits for Plaid, Jev, Pub/Sub, SMTP, gpg, and the clock. Live sandbox tests (Plaid sandbox, GCP, Jev) are `#[ignore]` and run only on request, like today's `sandbox` marker.
+- **Differential harness** (built in phase 1, completed in phase 5): runs the same read-only command lines through the Python CLI (from the `main` checkout at `~/goldman`) and the Rust CLI against copies of the same database, and diffs the results. JSON and CSV must match byte for byte; tables are compared after normalizing whitespace. It runs against (1) a committed fixture database built from deterministic data and (2) a temporary copy of the user's real database, which is never modified and never committed. It runs in CI on the branch (fixture only) and locally (both).
+- Every test pins its environment: `TZ=UTC`, fixed clock, fixed locale, no reliance on the terminal or installed tools.
+
+### Branches, CI, builds, and releases
+
+- **Branches**: phases 1–5 branch off `rewrite/rust` and merge back into it (per `git-workflow`). Phase 6 merges `rewrite/rust` into `main`. Phases 7–9 are normal feature branches off `main`.
+- **CI on the branch** (`integration.yaml`): Rust jobs on `ubuntu-latest` and `windows-latest`: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` (Linux; Windows without `ui` until phase 7), `cargo test --locked` with `TZ=UTC`; the differential harness on the fixture; and the existing Python and relay jobs, unchanged, until the Python they test is deleted.
+- **`scripts/ci-check.sh`** mirrors CI exactly on the local machine (Linux jobs), with the pinned toolchain, `--locked`, and `TZ=UTC`. Whenever CI gains a step, `ci-check.sh` gains it in the same commit.
+- **Builds**: the `ui` Cargo feature is on by default. With UI: `cargo install goldman`; headless: `cargo install goldman --no-default-features`. The UI build on Linux needs the webkit2gtk-4.1 development packages (documented).
+- **Release artifacts** (from phase 6 for headless, phase 8 for UI):
+  - `goldman-X.Y.Z-linux-x86_64.tar.gz` and `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` (one binary each);
+  - `goldman_X.Y.Z_amd64.deb` and `goldman-headless_X.Y.Z_amd64.deb` (conflicting packages; full metadata; the UI one depends on webkit2gtk and ships a desktop entry and icon; both ship `/usr/lib/systemd/user/goldman-server.service`, not enabled);
+  - `goldman-X.Y.Z-windows-x86_64.zip` and `goldman-headless-X.Y.Z-windows-x86_64.zip` (one `goldman.exe` each);
+  - `cargo publish -p goldman`, with a `CARGO_REGISTRY_TOKEN` repository secret the user adds once.
+- **Release notes** say which components changed (server, client, UI, CLI) and whether the API version moved.
+- `goldman --version` prints `goldman X.Y.Z (api v1)`.
+
+### Reminders owed to the user
+
+- **After phase 9**, once the user says their own checks of the Rust relay are done: remind them to replace the deployed Python relay with the Rust one, and give copy-pasteable `gcloud` commands (see [Phase 9](#phase-9-the-relay-in-rust)).
+
+---
+
+## Phase 1: Worktree, workspace, CI, and foundations
+
+**Read first**: [Shared context](#shared-context); `CLAUDE.md`; `docs/developer-guide.md`; `pyproject.toml`; `.github/workflows/`; `scripts/ci-check.sh`, `scripts/claude-pre-push.sh`, `.claude/settings.json`; `src/goldman/app/config.py`, `src/goldman/app/logging.py`; `src/goldman/core/money.py`, `clock.py`, `errors.py`, `models.py`; `src/goldman/adapters/sqlite/` (connection, migrations); the matching tests.
+
+**Steps**
+
+1. Make sure this plan is committed on `main`. Create branch `rewrite/rust` from `main`, add a worktree at `~/goldman-rust`, push the branch. Work in the worktree from here on.
+2. Create the Cargo workspace ([Workspace layout](#workspace-layout)): root `Cargo.toml` with `[workspace.package]` (version continuing from `_version.py`, edition 2024, license MIT, repository), workspace lints (clippy pedantic where it helps, `unsafe_code = "forbid"`), `rust-toolchain.toml` pinning a stable version, `crates/goldman` with a lib and a `goldman` binary. Add `.gitignore` entries for `target/`.
+3. Decide and write down (in **Results**) the module layout of `crates/goldman`.
+4. CI: add the Rust jobs to `integration.yaml` (Linux and Windows) and the same Linux steps to `scripts/ci-check.sh`. Keep the Python and relay jobs.
+5. Foundations, test-first:
+   - platform paths (XDG on Linux, matching today's resolution rules exactly; `%APPDATA%\goldman` on Windows);
+   - config loading for every existing key, with the same defaults, validation, and error messages (new tables only parsed, not used yet);
+   - secrets resolution (env, then `[secrets]` via gpg) behind a trait, with a fake for tests;
+   - money, dates/periods, clock, the error type, logging with `tracing`;
+   - the SQLite layer: open with WAL, embedded migrations (copy `001`–`009` into `crates/goldman/migrations/`), the migration runner with today's locking and refusal rules. Test it against databases created by the Python migrations at each version.
+6. Differential harness skeleton: the runner (a Rust integration test that is skipped unless `GOLDMAN_DIFF_PY` points at the Python CLI, or a small `xtask`; choose and record), the fixture database builder (deterministic data written through the Python CLI or repositories, committed as a SQL text dump), and one passing case (`goldman --version` normalized, or `config show` on a fixture config).
+7. Minimal `goldman` CLI skeleton with clap: `--version`, `config show` for local config, help. Bare `goldman` prints help.
+8. Update `docs/developer-guide.md` on the branch with a "Rust build" section (toolchain, layout, how to run checks, the harness).
+
+**Deliverables and checks**
+
+- Worktree and branch exist and are pushed; CI green on Linux and Windows; `ci-check.sh` green locally.
+- Paths, config, secrets, migrations covered by tests; Python-created databases at versions 1–9 open and migrate.
+- The harness runs one case against the fixture DB.
+
+**Cut line**: if time runs short, the fixture database builder can move to phase 2; the paths, config, and migration work cannot.
+
+**Acceptance**: `cargo test` green on both OSes; `goldman config show` in Rust prints the same as Python for the user's real config (secrets redacted).
+
+**Branch and release**: work on a feature branch off `rewrite/rust`, merge into it, push. No release.
+
+**Results**
+
+_(filled in by the phase 1 session)_
+
+---
+
+## Phase 2: Domain core and repositories
+
+**Read first**: [Shared context](#shared-context); phase 1 **Results**; `src/goldman/core/` (models, budgets, categories, transaction_categories, classification, alerts, insights, reports, reconcile, orders, recurring, repositories, ports); `src/goldman/adapters/sqlite/` (repositories, mappers); `tests/unit/`, `tests/integration/conformance/`; `docs/user-guide.md` sections Budgets, Categorizing transactions, Reports, Alerts, Reconciliation.
+
+**Steps**
+
+1. List every domain behaviour the Python tests pin down, grouped by area, and record the list in **Results** as the phase's checklist. Mark which are behaviours (port them) and which are Python implementation details (skip them).
+2. Design the domain types and storage interface fresh. Prefer plain data types and functions over trait objects; use a trait only where a second implementation exists (fakes, other backends).
+3. Implement, test-first, area by area: categories and transaction categories, budgets and periods, classification rules and the review queue, alerts (budget and large-charge), insights and analytics data, reports (data, not rendering), reconciliation (Amazon and PayPal orders), recurring.
+4. Implement the SQLite storage and port the repository conformance cases against it.
+5. Extend the fixture database to cover every area.
+
+**Deliverables and checks**: the checklist from step 1, every item ticked or recorded as cut; tests green on Linux and Windows.
+
+**Cut line**: insights/analytics may move to phase 4 (where the API needs them) if the phase runs long; record it.
+
+**Acceptance**: every domain behaviour on the checklist has a passing Rust test.
+
+**Branch and release**: feature branch off `rewrite/rust`, merge into it. No release.
+
+**Results**
+
+_(filled in by the phase 2 session)_
+
+---
+
+## Phase 3: External services and sync
+
+**Read first**: [Shared context](#shared-context); phase 1–2 **Results**; `src/goldman/adapters/` (plaid_gateway, token_store, jev, email, amazon_export, pubsub); `src/goldman/core/sync.py`, `webhooks.py`; `src/goldman/app/link/`; `src/goldman/templates/email/`; their tests; `docs/developer-guide.md` sections on Plaid, the token store, Jev, email, and webhooks.
+
+**Steps**
+
+1. **Plaid client** with `reqwest` + `serde` for the endpoints goldman uses: `/link/token/create`, `/item/public_token/exchange`, `/item/get`, `/accounts/get`, `/institutions/get_by_id`, `/item/remove`, `/item/webhook/update`, `/transactions/sync`, `/transactions/recurring/get`, `/transactions/refresh`, `/sandbox/item/reset_login`, `/sandbox/item/fire_webhook`. Typed errors that separate permanent from transient failures.
+2. **Token store**: gpg read/write with the [compatibility contract](#compatibility-contract) rules; `fs4` locking; works with Gpg4win on Windows.
+3. **Jev client**: `POST https://api.typesafe.ai/v1/systemone` with bearer auth; the same request content goldman sends today (merchant, name, direction, whole-dollar amount, Plaid category, account type; one `category` choice with criteria); 10 s timeout, 2 retries; auth errors permanent, rate limit/5xx/connection transient. Check the OpenAPI spec at `https://api.typesafe.ai/openapi.json`.
+4. **Email**: `lettre` SMTP with STARTTLS and the configured CA file (Proton Bridge); port the five templates to `minijinja` with the `money`, `signed_money`, `percent`, `ljust`, `rjust` filters and strict undefined. Compare rendered output with the Python renderer on fixture data.
+5. **Amazon export import**.
+6. **Pub/Sub source** over REST: `google-cloud-auth` (service-account JSON from `GCP_HOME_KEY`, else ADC); `pull`, `acknowledge`, `modifyAckDeadline`, `testIamPermissions`. Webhook parsing and the action mapping (transactions sync, item status changes, ignore).
+7. **Sync**: the sync pipeline (fetch, store, classify, alert, item status) as a library function the server and tests call.
+8. Sandbox tests behind `#[ignore]`.
+
+**Deliverables and checks**: each service has a fake and tests; email output compared with Python; sandbox tests pass when run by hand with credentials (ask the user before running them).
+
+**Cut line**: none of steps 1–7 can be cut; sandbox tests can move to phase 5.
+
+**Acceptance**: a sync against fakes produces the same database state as the Python sync on the same inputs.
+
+**Branch and release**: feature branch off `rewrite/rust`, merge into it. No release.
+
+**Results**
+
+_(filled in by the phase 3 session)_
+
+---
+
+## Phase 4: The server
+
+**Read first**: [Shared context](#shared-context), especially [Server, API, and security](#server-api-and-security) and [Commands: where they run](#commands-where-they-run); phase 1–3 **Results**; `src/goldman/app/listen.py`, `listen_cli.py`, `sync_cli.py`, `report_cli.py`, `alerts_cli.py`, `db_cli.py`, `doctor.py`; `src/goldman/app/tui/service.py` (what the UI needs); `deploy/systemd/` (today's schedules and secrets).
+
+**Steps**
+
+1. Choose the default port; record it.
+2. `goldman server` (+ hidden `listen` alias): `tokio` runtime, `axum` over `rustls` with TLS 1.3 only, cert generation and reuse, token auth middleware, mDNS advertisement, graceful shutdown (finish the current sync, start no other, return held messages unacked).
+3. `server token add|list|revoke`.
+4. API v1: endpoints for every read and write the CLI and UI need (the TUI's `service.py` plus every CLI command), versioning headers, consistent JSON errors. Document the API in `docs/developer-guide.md`.
+5. SSE event stream and the events listed in the shared context.
+6. Scheduler, configured in `[schedule]`, with today's systemd schedules as defaults: sync every 4 h at :15, refresh 06:45 followed by a sync, daily/weekly/monthly/quarterly/annual reports at today's times, backup 03:30, idle sync after 6 h. Job history kept in memory and exposed via the API.
+7. Webhook loop on the scheduler: hold TRANSACTIONS messages per Item, debounce, extend deadlines, ack only after the sync commits, retry with backoff, item-status messages at once; today's constants.
+8. Secrets loaded through the resolver at job time; locked store → retry.
+9. `deploy/goldman-server.service` (one user unit, replacing all of today's units).
+
+**Deliverables and checks**: integration tests that start the server on an ephemeral port with a temp data dir and exercise auth (missing, wrong, revoked token), version headers, every endpoint, SSE, the scheduler (fake clock), and the webhook loop (fake Pub/Sub).
+
+**Cut line**: mDNS advertisement can move to phase 5 (with the browsing side).
+
+**Acceptance**: a server running against a copy of the real database answers every endpoint; a fake webhook produces a sync and an SSE event.
+
+**Branch and release**: feature branch off `rewrite/rust`, merge into it. No release.
+
+**Results**
+
+_(filled in by the phase 4 session)_
+
+---
+
+## Phase 5: The CLI as a client, and parity
+
+**Read first**: [Shared context](#shared-context), especially [Commands: where they run](#commands-where-they-run) and [Testing and parity](#testing-and-parity); phase 1–4 **Results**; `src/goldman/app/*_cli.py`, `src/goldman/app/output.py`, `src/goldman/app/link/`; `tests/integration/app/`; `docs/user-guide.md`.
+
+**Steps**
+
+1. The API client module (shared later with the UI): pinned-cert `rustls` config, token, version check, SSE consumer.
+2. `goldman connect [URL]`: mDNS browse, fingerprint confirmation, token prompt, saves `[client]` and `client-token`.
+3. Every CLI command through the API, with identical arguments, flags, exit codes, and output. `db shell` local read-write on the server machine, read-only REPL from clients. `import amazon` uploads. `doctor` and `config show` report both sides. `link` runs its temporary localhost page.
+4. Port the CLI test cases (243) as tests of the Rust CLI against an in-process server.
+5. Complete the differential harness: every read-only command and its main flag combinations, against the fixture DB (CI) and a copy of the real DB (local). Fix every difference or record it in **Results** as accepted, with the user's agreement.
+6. Run the Rust server and Python side by side on a copy of the real data for at least one sync cycle (ask the user how and where), and compare the resulting databases.
+
+**Deliverables and checks**: harness green on both databases; CLI tests green on Linux and Windows; side-by-side comparison recorded.
+
+**Cut line**: none. This phase is the gate for the cutover.
+
+**Acceptance**: the user agrees the Rust CLI and server can replace Python in production.
+
+**Branch and release**: feature branch off `rewrite/rust`, merge into it. No release.
+
+**Results**
+
+_(filled in by the phase 5 session)_
+
+---
+
+## Phase 6: Cutover
+
+**Read first**: [Shared context](#shared-context); phase 1–5 **Results**; `.github/workflows/release.yaml`; `README.md`; `docs/user-guide.md`; `docs/developer-guide.md`; `CLAUDE.md`; the `git-release` skill.
+
+Note for the user: between this phase and phase 7 there is no TUI and no UI yet; all data is available through the CLI.
+
+**Steps**
+
+1. Merge `main` into `rewrite/rust` one last time; port any fixes.
+2. Delete the Python application, its tests, `pyproject.toml`, `uv.lock`, `_version.py`, and the old systemd units. Keep `relay/` (Python) until phase 9, with its CI job.
+3. Release workflow: read the version from `Cargo.toml`; on a new version, tag, then build the headless artifacts (Linux `.tar.gz` and `.deb` via `cargo-deb` or equivalent; Windows `.zip`), create the GitHub Release with component-tagged notes, and `cargo publish -p goldman`. Ask the user to add `CARGO_REGISTRY_TOKEN`.
+4. `ci-check.sh` and `integration.yaml`: Rust jobs only, plus the relay's Python job; drop the differential harness job (keep the harness code only if the user wants it).
+5. Update `CLAUDE.md`'s rules for the Rust checks (same intent, new commands).
+6. Rewrite `README.md`, `docs/user-guide.md` (install via cargo/.deb/GitHub, connect, server setup with the systemd unit, Windows guidance without service support, every command), and `docs/developer-guide.md`.
+7. Add a Rust section to the user's `git-release` skill (`cargo set-version --workspace --bump <part>`, the release flow). Ask the user whether to also write a `rust-projects` skill.
+8. Bump the version (ask the user: next minor or 1.0.0), merge `rewrite/rust` into `main`, push, and watch the release run.
+9. Deploy on the user's server machine with them: stop and disable the old units, install the release, run `goldman server token add`, `goldman connect`, enable `goldman-server.service`, check `goldman doctor`.
+
+**Deliverables and checks**: green release run with all headless artifacts attached; crate published; the user's server running the Rust build; docs updated.
+
+**Cut line**: `cargo publish` may wait if the token isn't ready; record it.
+
+**Acceptance**: production runs on Rust; the first scheduled sync and report succeed.
+
+**Branch and release**: `rewrite/rust` → `main`; release per `git-release`. Remove the `~/goldman-rust` worktree afterwards (ask first).
+
+**Results**
+
+_(filled in by the phase 6 session)_
+
+---
+
+## Phase 7: Tauri UI foundation
+
+**Read first**: [Shared context](#shared-context), especially [The UI](#the-ui); phase 6 **Results**; the API section of `docs/developer-guide.md`; Basecoat docs (`https://basecoatui.com/llms.txt`, installation, customization, components used); Tauri v2 docs (prerequisites, commands, events, embedding assets); `docs/user-guide.md` "Using the TUI" for the functionality list.
+
+**Steps**
+
+1. The `ui` feature (default on): Tauri v2 inside the `goldman` binary; `goldman ui` and bare-`goldman` behaviour; the headless build's message. Windows uses WebView2.
+2. Vendor `basecoat-nova` CSS, Basecoat JS, and Chart.js into `crates/goldman/ui/` with their licences and pinned versions recorded; strict CSP (no remote origins except what Plaid Link needs in phase 8).
+3. Tauri commands that wrap the API client; SSE forwarded as Tauri events.
+4. App shell: navigation, connect screen (mDNS list, manual URL, fingerprint, token), theme (system/light/dark), About, version notice, manual refresh, loading and error states.
+5. Command registry, command palette (`Ctrl+K`), keybinding engine with defaults for nearly every action, keybindings settings screen (key capture, conflicts, reset), `keybindings.toml`.
+6. Budgets view (with edit and add cap) and Transactions view (search, filters, review-only, sort, re-categorize, link/unlink/show linked).
+7. Build and smoke-test on Linux and Windows; show the user screenshots or the running app for review.
+
+**Deliverables and checks**: Rust tests for the command layer and keybinding config; a manual checklist run on both OSes, recorded; user review.
+
+**Cut line**: re-categorize and order linking may move to phase 8.
+
+**Acceptance**: the user can connect, browse budgets and transactions, edit a budget, and rebind a key; live updates arrive after a sync.
+
+**Branch and release**: feature branch off `main`. No release (the UI artifacts start in phase 8), unless the user asks.
+
+**Results**
+
+_(filled in by the phase 7 session)_
+
+---
+
+## Phase 8: Tauri UI complete, and UI releases
+
+**Read first**: [Shared context](#shared-context); phase 7 **Results** and the user's review notes; Basecoat chart docs; Plaid Link web docs.
+
+**Steps**
+
+1. Analytics: Overview, Trends, Spending, Recurring, Anomalies (Chart.js through Basecoat's chart helper).
+2. Balances.
+3. Anything cut from phase 7; alerts and review queue screens if the TUI or CLI exposes them.
+4. Plaid Link inside the webview (Link JS; link token and exchange through the API; update mode for fixing logins). No OAuth redirect.
+5. Apply the user's review notes from phase 7.
+6. Release: add the UI artifacts (Linux `.tar.gz` and `.deb` with desktop entry, icon, webkit2gtk dependency; Windows `.zip`) to the release workflow; document all three install methods for both variants.
+7. Bump, release, and watch the run.
+
+**Deliverables and checks**: every TUI capability present (tick the list in [The UI](#the-ui)); six artifacts on the release; the user installs from the `.deb` and from GitHub on their machines.
+
+**Cut line**: none for functionality; design polish can continue in later feature branches.
+
+**Acceptance**: the user uses the UI instead of the CLI for daily review.
+
+**Branch and release**: feature branch off `main`; release per `git-release`.
+
+**Results**
+
+_(filled in by the phase 8 session)_
+
+---
+
+## Phase 9: The relay in Rust
+
+**Read first**: [Shared context](#shared-context); `relay/main.py` and `relay/tests/`; `docs/developer-guide.md` sections "Webhook relay" and the GCP setup (project `goldman-1npo`, region `us-east1`, service `goldman-relay`, topic `goldman-plaid`).
+
+**Steps**
+
+1. `crates/goldman-relay` (`publish = false`): a small HTTP server on `$PORT` that accepts only `POST` with a body up to 64 KiB, verifies the `Plaid-Verification` JWT (ES256 only, key from Plaid's `/webhook_verification_key/get` for the configured environment with the same caching rules, at most five minutes old, body SHA-256 matches), and publishes the body to Pub/Sub over REST using the Cloud Run service account. Same env vars (`PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PUBSUB_TOPIC`), same status codes and log lines.
+2. Port the relay's test cases (59) as Rust tests with a generated ES256 key and fakes.
+3. `relay/Dockerfile` (or `crates/goldman-relay/Dockerfile`): a Rust build stage producing a static binary, then a minimal distroless base. Built remotely by Cloud Build via `gcloud run deploy --source`; never run Docker locally or in CI.
+4. Delete the Python relay and its CI job; update `ci-check.sh`, `integration.yaml`, and the developer guide.
+5. Release as usual (relay-only changes need no app release unless shared code changed).
+
+**Deliverables and checks**: relay tests green; the Dockerfile builds in Cloud Build (deploy to a *separate* test service name first, with the user's agreement, and fire a sandbox webhook at it).
+
+**Acceptance**: the user's own checks pass.
+
+**Then**, once the user confirms their checks: remind them to switch production to the Rust relay and give them copy-pasteable commands: `gcloud run deploy goldman-relay --source <dir> --region us-east1 --project goldman-1npo` with the same service account, env vars, secrets, `--allow-unauthenticated`, and `--max-instances 2` as today (read the developer guide for the exact current flags); a `curl` check that an unsigned request gets 401; `goldman items fire-webhook` in sandbox or a wait for the next real webhook; and the rollback command (redeploy the previous revision with `gcloud run services update-traffic`). Deleting the test service last.
+
+**Branch and release**: feature branch off `main`.
+
+**Results**
+
+_(filled in by the phase 9 session)_
+
+---
+
+## Risks
+
+- **Scope**: about 15k lines of Python and 1800 tests. Phases 2–5 are the bulk; split a phase into numbered sessions and record the split if one can't finish in a session.
+- **Output parity**: small formatting differences (rounding, date formats, column widths) are easy to miss. The differential harness is the guard; don't merge phase 5 with unexplained diffs.
+- **Pub/Sub semantics**: the hold-until-committed behaviour depends on correct deadline extension. Test with a fake that enforces deadlines.
+- **gpg on Windows**: Gpg4win paths and agent behaviour differ; test early in phase 3.
+- **Tauri + webkit2gtk on `cargo install`**: needs system packages; the docs must say so before the user hits a build error.
+- **Plaid Link in a webview**: Plaid supports webview integrations, but check the current guidance in phase 8 before building on it.
+- **The gap between phases 6 and 8**: no graphical UI. The CLI covers all data.
