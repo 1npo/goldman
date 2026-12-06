@@ -166,3 +166,40 @@ class TestImportAmazon:
         result = runner.invoke(app, ['accounts'], env=env)
 
         assert 'amazon-orders' in result.stdout
+
+    def test_logs_each_step_and_each_classified_transaction(self, env, export):
+        seed_plaid_history(env)
+
+        result = runner.invoke(app, ['import', 'amazon', str(export)], env=env)
+
+        assert result.exit_code == 0, result.output
+        lines = [ln for ln in result.stderr.splitlines() if 'INFO goldman' in ln]
+        steps = [
+            'Reading ',
+            'Comparing 2 order lines and 1 refund with the database',
+            'Linking order lines to the card charges',
+            'Classifying 1 new or changed order line',
+            'Classifying 1 new or changed refund',
+        ]
+        found = [next(i for i, ln in enumerate(lines) if s in ln) for s in steps]
+        assert found == sorted(found)
+        # one line per classified transaction, after the step that announced it
+        assert len(lines) == len(steps) + 2
+
+    def test_log_level_warning_silences_the_lines(self, env, export):
+        seed_plaid_history(env)
+
+        result = runner.invoke(
+            app, ['--log-level', 'WARNING', 'import', 'amazon', str(export)], env=env
+        )
+
+        assert result.exit_code == 0, result.output
+        assert 'INFO goldman' not in result.stderr
+
+    def test_report_stays_on_stdout(self, env, export):
+        seed_plaid_history(env)
+
+        result = runner.invoke(app, ['import', 'amazon', str(export)], env=env)
+
+        assert 'INFO goldman' not in result.stdout
+        assert result.stdout.startswith('Read 4 rows')

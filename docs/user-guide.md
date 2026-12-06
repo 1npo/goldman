@@ -1443,6 +1443,8 @@ goldman import amazon ZIP [--since YYYY-MM-DD | --all] [--dry-run]
 
 Imports an Amazon "Your Orders" export. See [Importing Amazon orders](#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category, then runs [`goldman reconcile`](#goldman-reconcile) and prints its summary line.
 
+While it works, it logs a line to stderr as each step starts (reading the zip, comparing it with the database, linking, classifying) and one line per transaction it classifies, such as `2026-11-11 Amazon -$10.00 -> shopping-books (jev, 0.91)`. Classifying asks Jev about each new or changed order line, so a large export takes a while. `--log-level WARNING` silences the lines.
+
 | Option | Description |
 |---|---|
 | `--since YYYY-MM-DD` | Skip orders before this day. Default: the oldest transaction from any other account. |
