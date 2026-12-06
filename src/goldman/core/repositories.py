@@ -36,6 +36,7 @@ from goldman.core.models import (
     SentLogKey,
     SyncCursor,
     Transaction,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -202,6 +203,37 @@ class CategoryRepository(Protocol):
         ...
 
 
+class TransactionCategoryRepository(Protocol):
+    def add(self, category: TransactionCategory) -> TransactionCategory:
+        """Store a new transaction category and return it with its id.
+
+        Names are unique ignoring ASCII case, among all transaction categories; a clash
+        raises `DuplicateError`. `NotFoundError` if the budget category doesn't exist.
+        """
+        ...
+
+    def get(self, transaction_category_id: int) -> TransactionCategory | None: ...
+
+    def by_name(self, name: str) -> TransactionCategory | None:
+        """The transaction category whose name matches ignoring ASCII case, archived
+        or not."""
+        ...
+
+    def list_for_budget(self, category_id: int) -> list[TransactionCategory]:
+        """The non-archived transaction categories assigned to a budget category."""
+        ...
+
+    def list(self, *, include_archived: bool = False) -> list[TransactionCategory]:
+        """Transaction categories ordered by name (ASCII case-insensitive)."""
+        ...
+
+    def update(self, category: TransactionCategory) -> None:
+        """Replace the stored fields of `category` (matched by its id): renames,
+        archiving, the description, and the budget category it belongs to.
+        `NotFoundError` or `DuplicateError`."""
+        ...
+
+
 class BudgetRepository(Protocol):
     def add_version(self, budget: Budget) -> Budget:
         """Store a new version and return it with its `budget_id`.
@@ -228,7 +260,7 @@ class ClassificationRepository(Protocol):
         """Store `classification` as the transaction's current one, mark any earlier
         one not current, and return it with its id and `is_current=True`.
 
-        `NotFoundError` if the transaction or category doesn't exist.
+        `NotFoundError` if the transaction or transaction category doesn't exist.
         """
         ...
 
@@ -242,7 +274,7 @@ class ClassificationRepository(Protocol):
 class RuleRepository(Protocol):
     def add(self, rule: Rule) -> Rule:
         """Store a new rule and return it with its `rule_id`. `NotFoundError` if
-        the category doesn't exist."""
+        the transaction category doesn't exist."""
         ...
 
     def get(self, rule_id: int) -> Rule | None: ...
@@ -308,6 +340,7 @@ class UnitOfWork(Protocol):
     transactions: TransactionRepository
     links: TransactionLinkRepository
     categories: CategoryRepository
+    transaction_categories: TransactionCategoryRepository
     budgets: BudgetRepository
     classifications: ClassificationRepository
     rules: RuleRepository

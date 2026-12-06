@@ -2,8 +2,9 @@
 
 Repositories take and return these, never rows or SDK objects. Timestamps are
 timezone-aware `datetime`s; calendar days are `date`s; amounts are `Money`.
-Local ids (categories, budgets, rules, classifications) are `int`s assigned by the
-repository: build the object with `id=None` and use the copy `add` returns.
+Local ids (categories, transaction categories, budgets, rules, classifications) are
+`int`s assigned by the repository: build the object with `id=None` and use the copy
+`add` returns.
 """
 
 from dataclasses import dataclass
@@ -193,18 +194,37 @@ class SyncCursor:
 
 @dataclass(frozen=True, slots=True)
 class Category:
-    """A budget category. `counts_toward_spend` is false for transfers and income."""
+    """A budget category: what budgets and spend reports group by. `counts_toward_spend`
+    is false for transfers and income. Transactions reach it through their
+    `TransactionCategory`."""
 
     name: str
     counts_toward_spend: bool = True
     archived_at: datetime | None = None
     category_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValueError('Category name must not be empty')
+        _require_aware(self, archived_at=self.archived_at)
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionCategory:
+    """What a transaction is, as finely as the user wants (`utility-electric`,
+    `utility-gas`). The classifier and the rules choose these; each one belongs to one
+    budget category, which is where its spend is counted."""
+
+    name: str
+    budget_category_id: int
+    archived_at: datetime | None = None
+    transaction_category_id: int | None = None
     description: str | None = None
     """A short hint for the classifier about what belongs here."""
 
     def __post_init__(self) -> None:
         if not self.name.strip():
-            raise ValueError('Category name must not be empty')
+            raise ValueError('Transaction category name must not be empty')
         _require_aware(self, archived_at=self.archived_at)
 
 
@@ -238,11 +258,12 @@ class ClassificationSource(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Classification:
-    """A category decision for a transaction. `category_id is None` means review it,
-    and `suggested_category_id` then holds the classifier's best guess, if any."""
+    """A transaction category decision for a transaction. `transaction_category_id is
+    None` means review it, and `suggested_transaction_category_id` then holds the
+    classifier's best guess, if any."""
 
     transaction_id: TransactionId
-    category_id: int | None
+    transaction_category_id: int | None
     source: ClassificationSource
     created_at: datetime
     confidence: float | None = None
@@ -250,7 +271,7 @@ class Classification:
     model: str | None = None
     is_current: bool = True
     classification_id: int | None = None
-    suggested_category_id: int | None = None
+    suggested_transaction_category_id: int | None = None
 
     def __post_init__(self) -> None:
         _require_aware(self, created_at=self.created_at)
@@ -276,7 +297,8 @@ class RuleOrigin(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Rule:
-    """Maps matching transactions to a category. Lower `priority` is tried first.
+    """Maps matching transactions to a transaction category. Lower `priority` is tried
+    first.
 
     `min_spend` / `max_spend` bound the transaction's spend (inclusive) when set.
     """
@@ -285,7 +307,7 @@ class Rule:
     field: RuleField
     pattern: str
     match_kind: MatchKind
-    category_id: int
+    transaction_category_id: int
     created_from: RuleOrigin
     min_spend: Money | None = None
     max_spend: Money | None = None

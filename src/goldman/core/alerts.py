@@ -46,6 +46,9 @@ from goldman.core.periods import (
 from goldman.core.ports import Notification, Notifier
 from goldman.core.reconcile import is_superseded
 from goldman.core.repositories import Database, TransactionFilter
+from goldman.core.transaction_categories import (
+    budget_categories_by_transaction_category,
+)
 
 log = logging.getLogger(__name__)
 
@@ -249,9 +252,7 @@ def evaluate_alerts(
     """
     since = today - timedelta(days=RECENT_DAYS)
     with db.unit_of_work() as uow:
-        categories = {
-            c.category_id: c for c in uow.categories.list(include_archived=True)
-        }
+        budget_of = budget_categories_by_transaction_category(uow)
         accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
         recent: list[tuple[Transaction, Category | None]] = []
         with_settlements: list[tuple[Transaction, Category | None]] = []
@@ -268,8 +269,8 @@ def evaluate_alerts(
         }
         for txn in reversed(everything):
             current = uow.classifications.current(txn.transaction_id)
-            category_id = None if current is None else current.category_id
-            pair = (txn, categories.get(category_id))
+            tcid = None if current is None else current.transaction_category_id
+            pair = (txn, budget_of.get(tcid) if tcid is not None else None)
             with_settlements.append(pair)
             if txn.transaction_id not in superseded:
                 recent.append(pair)

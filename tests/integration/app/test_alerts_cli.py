@@ -10,7 +10,6 @@ from goldman.app.cli import app
 from goldman.core.errors import NotifierError
 from goldman.core.models import (
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     TransactionId,
@@ -20,7 +19,7 @@ from goldman.core.periods import PeriodKind
 from tests import builders
 from tests.fakes.clock import FixedClock
 from tests.fakes.notifier import FakeNotifier
-from tests.helpers import CLEARED_ENV
+from tests.helpers import CLEARED_ENV, add_category
 
 runner = CliRunner()
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -62,8 +61,8 @@ def db(env):
     with database.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        groceries = uow.categories.add(Category('groceries'))
-        uow.categories.add(Category('dining'))
+        groceries, groceries_txn = add_category(uow, 'groceries')
+        add_category(uow, 'dining')
         uow.budgets.add_version(
             Budget(
                 groceries.category_id, PeriodKind.MONTH, Money(10000), date(2026, 1, 1)
@@ -74,7 +73,7 @@ def db(env):
             uow.classifications.add(
                 Classification(
                     TransactionId(txn_id),
-                    groceries.category_id,
+                    groceries_txn.transaction_category_id,
                     ClassificationSource.RULE,
                     builders.T0,
                 )

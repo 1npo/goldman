@@ -33,6 +33,7 @@ from goldman.core.models import (
     SentStatus,
     SyncCursor,
     Transaction,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -57,6 +58,7 @@ class _State:
     links: dict[str, TransactionLink] = field(default_factory=dict)
     rejections: set[tuple[str, str]] = field(default_factory=set)
     categories: dict[int, Category] = field(default_factory=dict)
+    transaction_categories: dict[int, TransactionCategory] = field(default_factory=dict)
     budgets: dict[int, Budget] = field(default_factory=dict)
     classifications: dict[int, Classification] = field(default_factory=dict)
     rules: dict[int, Rule] = field(default_factory=dict)
@@ -288,6 +290,60 @@ class _Categories(_Repo):
         self._s.categories[category.category_id] = category
 
 
+class _TransactionCategories(_Repo):
+    def _check(self, category: TransactionCategory, own_id: int | None) -> None:
+        if category.budget_category_id not in self._s.categories:
+            raise NotFoundError(f'No category {category.budget_category_id}')
+        for c in self._s.transaction_categories.values():
+            if (
+                _fold(c.name) == _fold(category.name)
+                and c.transaction_category_id != own_id
+            ):
+                raise DuplicateError(
+                    f'A transaction category named {c.name!r} already exists'
+                )
+
+    def add(self, category: TransactionCategory) -> TransactionCategory:
+        self._check(category, None)
+        stored = replace(category, transaction_category_id=self._s.new_id())
+        self._s.transaction_categories[stored.transaction_category_id] = stored
+        return stored
+
+    def get(self, transaction_category_id: int) -> TransactionCategory | None:
+        return self._s.transaction_categories.get(transaction_category_id)
+
+    def by_name(self, name: str) -> TransactionCategory | None:
+        return next(
+            (
+                c
+                for c in self._s.transaction_categories.values()
+                if _fold(c.name) == _fold(name)
+            ),
+            None,
+        )
+
+    def list_for_budget(self, category_id: int) -> list[TransactionCategory]:
+        return [c for c in self.list() if c.budget_category_id == category_id]
+
+    def list(self, *, include_archived: bool = False) -> list[TransactionCategory]:
+        return sorted(
+            (
+                c
+                for c in self._s.transaction_categories.values()
+                if include_archived or c.archived_at is None
+            ),
+            key=lambda c: (_fold(c.name), c.transaction_category_id),
+        )
+
+    def update(self, category: TransactionCategory) -> None:
+        if category.transaction_category_id not in self._s.transaction_categories:
+            raise NotFoundError(
+                f'No transaction category {category.transaction_category_id}'
+            )
+        self._check(category, category.transaction_category_id)
+        self._s.transaction_categories[category.transaction_category_id] = category
+
+
 class _Budgets(_Repo):
     def add_version(self, budget: Budget) -> Budget:
         if budget.category_id not in self._s.categories:
@@ -323,9 +379,15 @@ class _Classifications(_Repo):
         c = classification
         if c.transaction_id not in self._s.transactions:
             raise NotFoundError(f'No transaction {c.transaction_id}')
-        for category_id in (c.category_id, c.suggested_category_id):
-            if category_id is not None and category_id not in self._s.categories:
-                raise NotFoundError(f'No category {category_id}')
+        for category_id in (
+            c.transaction_category_id,
+            c.suggested_transaction_category_id,
+        ):
+            if (
+                category_id is not None
+                and category_id not in self._s.transaction_categories
+            ):
+                raise NotFoundError(f'No transaction category {category_id}')
         if c.rule_id is not None and c.rule_id not in self._s.rules:
             raise NotFoundError(f'No rule {c.rule_id}')
         for old in list(self._s.classifications.values()):
@@ -366,8 +428,8 @@ def _current_classification(
 
 class _Rules(_Repo):
     def add(self, rule: Rule) -> Rule:
-        if rule.category_id not in self._s.categories:
-            raise NotFoundError(f'No category {rule.category_id}')
+        if rule.transaction_category_id not in self._s.transaction_categories:
+            raise NotFoundError(f'No transaction category {rule.transaction_category_id}')
         stored = replace(rule, rule_id=self._s.new_id())
         self._s.rules[stored.rule_id] = stored
         return stored
@@ -456,6 +518,7 @@ class InMemoryUnitOfWork:
         self.transactions = _Transactions(self)
         self.links = _Links(self)
         self.categories = _Categories(self)
+        self.transaction_categories = _TransactionCategories(self)
         self.budgets = _Budgets(self)
         self.classifications = _Classifications(self)
         self.rules = _Rules(self)
@@ -498,11 +561,12 @@ class InMemoryAnalytics:
             if _is_superseded(state, t.transaction_id):
                 continue
             current = _current_classification(state, t.transaction_id)
-            category = (
-                state.categories[current.category_id]
-                if current is not None and current.category_id is not None
+            tcat = (
+                state.transaction_categories[current.transaction_category_id]
+                if current is not None and current.transaction_category_id is not None
                 else None
             )
+            category = state.categories[tcat.budget_category_id] if tcat else None
             if category is None or category.counts_toward_spend:
                 rows.append((category, t))
         return rows

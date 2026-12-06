@@ -224,12 +224,13 @@ def transactions(
 def _rows(uow: UnitOfWork, found: Sequence[Transaction]) -> list[list[str]]:
     accounts = {a.account_id: a.name for a in uow.accounts.list(include_retired=True)}
     categories = {
-        c.category_id: c.name for c in uow.categories.list(include_archived=True)
+        c.transaction_category_id: c.name
+        for c in uow.transaction_categories.list(include_archived=True)
     }
     rows = []
     for t in found:
         current = uow.classifications.current(t.transaction_id)
-        category_id = None if current is None else current.category_id
+        category_id = None if current is None else current.transaction_category_id
         rows.append(
             [
                 t.period_date.isoformat(),

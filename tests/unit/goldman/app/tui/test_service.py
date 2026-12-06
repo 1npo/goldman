@@ -6,11 +6,13 @@ import pytest
 from goldman.app.tui.service import TransactionQuery, TransactionRow
 from goldman.core.errors import BudgetError, InvalidAmountError, RuleError
 from goldman.core.models import (
+    Classification,
     ClassificationSource,
     ItemSource,
     ItemStatus,
     MatchKind,
     RuleField,
+    TransactionCategory,
 )
 from goldman.core.money import Money
 from goldman.core.periods import PeriodKind
@@ -97,6 +99,42 @@ class TestTransactions:
 
         assert merchants(rows) == ['Whole Foods', "Trader Joe's"]
 
+    def test_rows_carry_both_category_levels(self, service):
+        rows = service.transactions(TransactionQuery())
+
+        row = next(r for r in rows if r.merchant == "Trader Joe's")
+        assert row.category.name == 'groceries'
+        assert row.category.transaction_category_id is not None
+        assert row.budget_category.name == 'groceries'
+        assert row.budget_category.category_id == row.category.budget_category_id
+
+    def test_budget_category_filter_matches_all_its_transaction_categories(self):
+        service, db = seeded_service()
+        with db.unit_of_work() as uow:
+            groceries = uow.categories.by_name('groceries')
+            produce = uow.transaction_categories.add(
+                TransactionCategory('produce', groceries.category_id)
+            )
+            uow.classifications.add(
+                Classification(
+                    't4',
+                    produce.transaction_category_id,
+                    ClassificationSource.MANUAL,
+                    builders.T0,
+                )
+            )
+            uow.commit()
+
+        rows = service.transactions(TransactionQuery(category_id=groceries.category_id))
+
+        assert sorted(merchants(rows)) == [
+            'Mystery Shop',
+            "Trader Joe's",
+            'Whole Foods',
+        ]
+        assert {r.category.name for r in rows} == {'groceries', 'produce'}
+        assert {r.budget_category.name for r in rows} == {'groceries'}
+
     def test_account_filter(self, service):
         card = next(a for a, name in service.accounts() if name == 'Card')
 
@@ -154,19 +192,19 @@ class TestStatus:
 class TestRecategorize:
     def test_records_a_manual_classification(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
 
         service.recategorize('t4', travel)
 
         with db.unit_of_work() as uow:
             current = uow.classifications.current('t4')
-        assert current.category_id == travel.category_id
+        assert current.transaction_category_id == travel.transaction_category_id
         assert current.source is ClassificationSource.MANUAL
 
     def test_with_a_rule_stores_it_and_calls_back(self):
         calls = []
         service, db = seeded_service(on_categorized=lambda: calls.append(1))
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
         rule = service.proposed_rule('t4', travel)
 
         result = service.recategorize('t4', travel, rule)
@@ -180,7 +218,7 @@ class TestRecategorize:
 
     def test_rule_categorizes_other_matching_review_items(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
         with db.unit_of_work() as uow:
             uow.transactions.upsert(
                 builders.transaction(
@@ -200,7 +238,7 @@ class TestRecategorize:
 
     def test_invalid_rule_raises_and_changes_nothing(self):
         service, db = seeded_service()
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
         rule = service.proposed_rule('t4', travel)
         with pytest.raises(RuleError):
             service.recategorize('t4', travel, replace(rule, pattern=''))
@@ -241,7 +279,7 @@ class TestSetBudget:
 
 class TestRuleOptions:
     def test_merchant_transaction_offers_exact_contains_and_name(self, service):
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
 
         options = service.rule_options('t4', travel)
 
@@ -259,7 +297,7 @@ class TestRuleOptions:
         ]
 
     def test_transaction_without_a_merchant_offers_name_rules_only(self, service):
-        travel = next(c for c in service.categories() if c.name == 'travel')
+        travel = next(c for c in service.transaction_categories() if c.name == 'travel')
         with service._db.unit_of_work() as uow:
             uow.transactions.upsert(
                 builders.transaction('t9', merchant_name=None, name='ACH PAYMENT')

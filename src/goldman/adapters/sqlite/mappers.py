@@ -31,6 +31,7 @@ from goldman.core.models import (
     SentStatus,
     SyncCursor,
     Transaction,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -218,7 +219,6 @@ def category_row(category: Category) -> dict[str, Any]:
         'name': category.name,
         'counts_toward_spend': int(category.counts_toward_spend),
         'archived_at': ts(category.archived_at),
-        'description': category.description,
     }
 
 
@@ -228,6 +228,25 @@ def to_category(row: Row) -> Category:
         counts_toward_spend=bool(row['counts_toward_spend']),
         archived_at=to_ts(row['archived_at']),
         category_id=row['category_id'],
+    )
+
+
+def transaction_category_row(c: TransactionCategory) -> dict[str, Any]:
+    return {
+        'transaction_category_id': c.transaction_category_id,
+        'name': c.name,
+        'budget_category_id': c.budget_category_id,
+        'description': c.description,
+        'archived_at': ts(c.archived_at),
+    }
+
+
+def to_transaction_category(row: Row) -> TransactionCategory:
+    return TransactionCategory(
+        name=row['name'],
+        budget_category_id=row['budget_category_id'],
+        archived_at=to_ts(row['archived_at']),
+        transaction_category_id=row['transaction_category_id'],
         description=row['description'],
     )
 
@@ -262,21 +281,21 @@ def classification_row(c: Classification) -> dict[str, Any]:
     return {
         'id': c.classification_id,
         'transaction_id': c.transaction_id,
-        'category_id': c.category_id,
+        'transaction_category_id': c.transaction_category_id,
         'source': c.source.value,
         'confidence': c.confidence,
         'rule_id': c.rule_id,
         'model': c.model,
         'created_at': ts(c.created_at),
         'is_current': int(c.is_current),
-        'suggested_category_id': c.suggested_category_id,
+        'suggested_transaction_category_id': c.suggested_transaction_category_id,
     }
 
 
 def to_classification(row: Row) -> Classification:
     return Classification(
         transaction_id=TransactionId(row['transaction_id']),
-        category_id=row['category_id'],
+        transaction_category_id=row['transaction_category_id'],
         source=ClassificationSource(row['source']),
         created_at=to_ts(row['created_at']),
         confidence=row['confidence'],
@@ -284,7 +303,7 @@ def to_classification(row: Row) -> Classification:
         model=row['model'],
         is_current=bool(row['is_current']),
         classification_id=row['id'],
-        suggested_category_id=row['suggested_category_id'],
+        suggested_transaction_category_id=row['suggested_transaction_category_id'],
     )
 
 
@@ -299,7 +318,7 @@ def rule_row(rule: Rule) -> dict[str, Any]:
         'min_cents': _cents(rule.min_spend),
         'max_cents': _cents(rule.max_spend),
         'currency': bounds[0].currency if bounds else 'USD',
-        'category_id': rule.category_id,
+        'transaction_category_id': rule.transaction_category_id,
         'created_from': rule.created_from.value,
         'enabled': int(rule.enabled),
     }
@@ -311,7 +330,7 @@ def to_rule(row: Row) -> Rule:
         field=RuleField(row['field']),
         pattern=row['pattern'],
         match_kind=MatchKind(row['match_kind']),
-        category_id=row['category_id'],
+        transaction_category_id=row['transaction_category_id'],
         created_from=RuleOrigin(row['created_from']),
         min_spend=_money(row['min_cents'], row['currency']),
         max_spend=_money(row['max_cents'], row['currency']),

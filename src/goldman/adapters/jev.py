@@ -1,8 +1,9 @@
 """Jev, TypeSafe's classifier, behind goldman's `Classifier` port.
 
-One `Choice` question per transaction: the options are the category names (with their
-descriptions, when set). Only transaction fields are sent (merchant, name, amount in
-whole dollars, Plaid's category, account type), never ids, account numbers, or dates.
+One `Choice` question per transaction: the options are the transaction category
+names (with their descriptions, when set). Only transaction fields are sent
+(merchant, name, amount in whole dollars, Plaid's category, account type), never ids,
+account numbers, or dates.
 """
 
 import logging
@@ -22,7 +23,7 @@ from typesafe_sdk import (
 )
 
 from goldman.core.errors import ClassificationError
-from goldman.core.models import Account, Category, Transaction
+from goldman.core.models import Account, Transaction, TransactionCategory
 from goldman.core.ports import ClassifierResult
 from goldman.core.secrets import Secret
 
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 
 QUESTION_ID = 'category'
 INSTRUCTIONS = (
-    'Pick the budget category that best fits this bank transaction. '
+    'Pick the transaction category that best fits this bank transaction. '
     'Money going out is spending; money coming in is income or a refund.'
 )
 
@@ -68,7 +69,7 @@ def _map_error(e: TypeSafeError) -> ClassificationError:
 
 
 class JevClassifier:
-    """Ask Jev which category a transaction belongs to."""
+    """Ask Jev which transaction category a transaction belongs to."""
 
     def __init__(
         self,
@@ -90,7 +91,10 @@ class JevClassifier:
         self._client = client
 
     def classify(
-        self, txn: Transaction, categories: Sequence[Category], account: Account
+        self,
+        txn: Transaction,
+        categories: Sequence[TransactionCategory],
+        account: Account,
     ) -> ClassifierResult:
         if not categories:
             raise ClassificationError('There are no categories to choose from')
@@ -107,11 +111,13 @@ class JevClassifier:
             raise _map_error(e) from e
         answer = response.choices[QUESTION_ID]
         category = by_name.get(answer.choice)
-        if category is None or category.category_id is None:
+        if category is None or category.transaction_category_id is None:
             raise ClassificationError(
                 f'Jev returned an unknown category {answer.choice!r}', transient=False
             )
-        return ClassifierResult(category.category_id, answer.confidence, response.model)
+        return ClassifierResult(
+            category.transaction_category_id, answer.confidence, response.model
+        )
 
     def close(self) -> None:
         self._client.close()

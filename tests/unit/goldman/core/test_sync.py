@@ -6,7 +6,6 @@ import pytest
 from goldman.core.errors import ItemLoginRequiredError, PlaidError
 from goldman.core.models import (
     AccountId,
-    Category,
     Classification,
     ClassificationSource,
     ItemId,
@@ -27,6 +26,7 @@ from tests.builders import account_info, plaid_txn, sync_page
 from tests.fakes.clock import FixedClock
 from tests.fakes.plaid import FAKE_ACCESS_TOKEN, FakeItem, FakePlaidGateway
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 ITEM = LinkedItem(
@@ -479,11 +479,11 @@ class TestSyncItemPendingToPosted:
     def test_posted_inherits_the_pending_category(self, db, gateway, clock):
         seed(db, gateway, clock, plaid_txn('txn-p', pending=True))
         with db.unit_of_work() as uow:
-            groceries = uow.categories.add(Category('groceries'))
+            groceries = add_category(uow, 'groceries')[1]
             uow.classifications.add(
                 Classification(
                     TransactionId('txn-p'),
-                    groceries.category_id,
+                    groceries.transaction_category_id,
                     ClassificationSource.JEV,
                     NOW,
                     confidence=0.91,
@@ -502,7 +502,7 @@ class TestSyncItemPendingToPosted:
 
         with db.unit_of_work() as uow:
             inherited = uow.classifications.current(TransactionId('txn-q'))
-        assert inherited.category_id == groceries.category_id
+        assert inherited.transaction_category_id == groceries.transaction_category_id
         assert inherited.source is ClassificationSource.INHERITED
         assert inherited.confidence == 0.91
         assert inherited.created_at == NOW + timedelta(minutes=5)
@@ -534,11 +534,11 @@ class TestSyncItemModifiedAndRemoved:
     ):
         seed(db, gateway, clock, plaid_txn('txn-1', spend='4.50', pending=True))
         with db.unit_of_work() as uow:
-            coffee = uow.categories.add(Category('Coffee'))
+            coffee = add_category(uow, 'Coffee')[1]
             uow.classifications.add(
                 Classification(
                     TransactionId('txn-1'),
-                    coffee.category_id,
+                    coffee.transaction_category_id,
                     ClassificationSource.MANUAL,
                     NOW,
                 )
@@ -559,7 +559,7 @@ class TestSyncItemModifiedAndRemoved:
         assert txn.updated_at == NOW + timedelta(days=1)
         with db.unit_of_work() as uow:
             current = uow.classifications.current(TransactionId('txn-1'))
-        assert current.category_id == coffee.category_id
+        assert current.transaction_category_id == coffee.transaction_category_id
 
     def test_modified_for_an_unknown_transaction_is_stored_as_new(
         self, db, gateway, clock

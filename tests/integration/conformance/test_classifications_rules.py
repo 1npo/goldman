@@ -4,7 +4,6 @@ import pytest
 
 from goldman.core.errors import NotFoundError
 from goldman.core.models import (
-    Category,
     Classification,
     ClassificationSource,
     MatchKind,
@@ -16,6 +15,7 @@ from goldman.core.models import (
 from goldman.core.money import Money
 from tests import builders
 from tests.builders import T0
+from tests.helpers import add_category
 
 TXN = TransactionId('txn-1')
 
@@ -31,7 +31,7 @@ def uow(db):
 
 @pytest.fixture
 def groceries(uow) -> int:
-    return uow.categories.add(Category('groceries')).category_id
+    return add_category(uow, 'groceries')[1].transaction_category_id
 
 
 def rule(category_id: int, priority: int = 10, **changes) -> Rule:
@@ -40,7 +40,7 @@ def rule(category_id: int, priority: int = 10, **changes) -> Rule:
         field=RuleField.MERCHANT,
         pattern="Trader Joe's",
         match_kind=MatchKind.EXACT,
-        category_id=category_id,
+        transaction_category_id=category_id,
         created_from=RuleOrigin.USER,
     )
     return Rule(**(base | changes))
@@ -107,7 +107,7 @@ class TestClassificationRepositoryAdd:
         'changes',
         [
             {'transaction_id': TransactionId('missing')},
-            {'category_id': 999},
+            {'transaction_category_id': 999},
             {'rule_id': 999},
         ],
         ids=['transaction', 'category', 'rule'],
@@ -115,7 +115,7 @@ class TestClassificationRepositoryAdd:
     def test_missing_reference_raises_not_found(self, uow, groceries, changes):
         base = dict(
             transaction_id=TXN,
-            category_id=groceries,
+            transaction_category_id=groceries,
             source=ClassificationSource.RULE,
             created_at=T0,
         )
@@ -145,18 +145,22 @@ class TestClassificationRepositoryAdd:
                 T0,
                 0.4,
                 model='jev-latest',
-                suggested_category_id=groceries,
+                suggested_transaction_category_id=groceries,
             )
         )
 
         assert uow.classifications.current(TXN) == added
-        assert added.suggested_category_id == groceries
+        assert added.suggested_transaction_category_id == groceries
 
     def test_missing_suggested_category_raises_not_found(self, uow):
         with pytest.raises(NotFoundError):
             uow.classifications.add(
                 Classification(
-                    TXN, None, ClassificationSource.JEV, T0, suggested_category_id=999
+                    TXN,
+                    None,
+                    ClassificationSource.JEV,
+                    T0,
+                    suggested_transaction_category_id=999,
                 )
             )
 

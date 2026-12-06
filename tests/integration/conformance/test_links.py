@@ -6,7 +6,6 @@ import pytest
 from goldman.core.errors import NotFoundError
 from goldman.core.models import (
     Budget,
-    Category,
     Classification,
     ClassificationSource,
     ItemSource,
@@ -19,6 +18,7 @@ from goldman.core.periods import PeriodKind, period_containing
 from goldman.core.repositories import TransactionFilter
 from tests import builders
 from tests.builders import T0
+from tests.helpers import add_category
 
 NOV = period_containing(PeriodKind.MONTH, date(2026, 11, 1))
 DETAIL = TransactionId('line-1')
@@ -40,7 +40,7 @@ def uow(db):
         uow.items.upsert(builders.item('amazon', source=ItemSource.AMAZON))
         uow.accounts.upsert(builders.account('card'))
         uow.accounts.upsert(builders.account('amazon-orders', 'amazon'))
-        shopping = uow.categories.add(Category('shopping'))
+        shopping, shopping_txn = add_category(uow, 'shopping')
         uow.budgets.add_version(
             Budget(
                 shopping.category_id, PeriodKind.MONTH, Money(10000), date(2026, 11, 1)
@@ -55,7 +55,7 @@ def uow(db):
             uow.classifications.add(
                 Classification(
                     txn.transaction_id,
-                    shopping.category_id,
+                    shopping_txn.transaction_category_id,
                     ClassificationSource.RULE,
                     T0,
                 )

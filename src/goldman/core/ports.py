@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Protocol
 
-from goldman.core.models import Account, Category, SentLogKey, Transaction
+from goldman.core.models import Account, SentLogKey, Transaction, TransactionCategory
 from goldman.core.money import Money
 from goldman.core.secrets import Secret
 
@@ -162,21 +162,25 @@ class PlaidGateway(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ClassifierResult:
-    """The classifier's pick: a category id, how sure it is (0 to 1), and the model."""
+    """The classifier's pick: a transaction category id, how sure it is (0 to 1), and
+    the model."""
 
-    category_id: int
+    transaction_category_id: int
     confidence: float
     model: str | None = None
 
 
 class Classifier(Protocol):
-    """Picks a category for a transaction (Jev, or a fake)."""
+    """Picks a transaction category for a transaction (Jev, or a fake)."""
 
     def classify(
-        self, txn: Transaction, categories: Sequence[Category], account: Account
+        self,
+        txn: Transaction,
+        categories: Sequence[TransactionCategory],
+        account: Account,
     ) -> ClassifierResult:
         """Raises `ClassificationError` when no usable answer comes back. The answer's
-        `category_id` is one of `categories`."""
+        `transaction_category_id` is one of `categories`."""
         ...
 
 

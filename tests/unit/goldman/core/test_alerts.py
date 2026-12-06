@@ -25,6 +25,7 @@ from goldman.core.models import (
     ClassificationSource,
     LinkMethod,
     SentLogKey,
+    TransactionCategory,
     TransactionId,
     TransactionLink,
 )
@@ -36,6 +37,7 @@ from tests import builders
 from tests.fakes.clock import FixedClock
 from tests.fakes.notifier import FakeNotifier
 from tests.fakes.repositories import InMemoryDatabase
+from tests.helpers import add_category
 
 TODAY = date(2026, 11, 22)
 NOV = period_containing(PeriodKind.MONTH, TODAY)
@@ -55,11 +57,22 @@ class _World:
         with self.db.unit_of_work() as uow:
             uow.items.upsert(builders.item())
             uow.accounts.upsert(builders.account())
-            self.groceries = uow.categories.add(Category('groceries'))
-            self.dining = uow.categories.add(Category('dining'))
-            self.transfers = uow.categories.add(
-                Category('transfers', counts_toward_spend=False)
+            self.groceries, self.groceries_txn = add_category(uow, 'groceries')
+            self.dining, self.dining_txn = add_category(uow, 'dining')
+            self.transfers, self.transfers_txn = add_category(
+                uow, 'transfers', counts_toward_spend=False
             )
+            self.produce = uow.transaction_categories.add(
+                TransactionCategory('produce', self.groceries.category_id)
+            )
+            self._txn_of = {
+                c.category_id: t
+                for c, t in (
+                    (self.groceries, self.groceries_txn),
+                    (self.dining, self.dining_txn),
+                    (self.transfers, self.transfers_txn),
+                )
+            }
             uow.budgets.add_version(
                 Budget(
                     self.groceries.category_id,
@@ -74,7 +87,7 @@ class _World:
         self,
         txn_id: str,
         amount: str,
-        category: Category | None,
+        category: Category | TransactionCategory | None,
         on: date = date(2026, 11, 20),
         **changes,
     ) -> None:
@@ -83,10 +96,12 @@ class _World:
                 builders.transaction(txn_id, spend=amount, on=on, **changes)
             )
             if category is not None:
+                if isinstance(category, Category):
+                    category = self._txn_of[category.category_id]
                 uow.classifications.add(
                     Classification(
                         TransactionId(txn_id),
-                        category.category_id,
+                        category.transaction_category_id,
                         ClassificationSource.RULE,
                         builders.T0,
                     )
@@ -267,6 +282,16 @@ class TestEvaluateAlertsThresholds:
         assert alert.crossed == (0.5, 0.8)
         assert alert.threshold == 0.8
 
+    def test_transaction_categories_under_one_budget_alert_once_together(self, world):
+        world.spend('g1', '200', world.groceries_txn)
+        world.spend('g2', '150', world.produce)
+
+        [alert] = world.thresholds()
+
+        assert alert.category == world.groceries
+        assert alert.spent == _money('350')
+        assert alert.threshold == 0.5
+
     def test_pending_spend_counts(self, world):
         world.spend('p1', '320', world.groceries, pending=True)
 
@@ -406,7 +431,7 @@ class TestEvaluateAlertsSequences:
             uow.classifications.add(
                 Classification(
                     TransactionId('g1'),
-                    world.dining.category_id,
+                    world.dining_txn.transaction_category_id,
                     ClassificationSource.MANUAL,
                     builders.T0,
                 )
@@ -422,7 +447,7 @@ class TestEvaluateAlertsSequences:
             uow.classifications.add(
                 Classification(
                     TransactionId('d1'),
-                    world.groceries.category_id,
+                    world.groceries_txn.transaction_category_id,
                     ClassificationSource.MANUAL,
                     builders.T0,
                 )

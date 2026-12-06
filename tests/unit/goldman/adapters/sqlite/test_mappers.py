@@ -18,6 +18,7 @@ from goldman.core.models import (
     SentLogKey,
     SentStatus,
     SyncCursor,
+    TransactionCategory,
     TransactionId,
 )
 from goldman.core.money import Money
@@ -86,6 +87,16 @@ class TestTransactionMapping:
         assert (row['amount_cents'], row['currency']) == (-1234, 'CAD')
         assert (row['date'], row['period_date']) == ('2026-12-01', '2026-11-30')
         assert row['pending'] == 0
+
+
+class TestTransactionCategoryMapping:
+    def test_round_trips_with_description_and_archive(self):
+        category = TransactionCategory('utility-gas', 4, T0, 8, 'Gas bills')
+
+        row = m.transaction_category_row(category)
+
+        assert row['budget_category_id'] == 4
+        assert m.to_transaction_category(row) == category
 
 
 class TestCategoryMapping:

@@ -1,4 +1,7 @@
-"""Categories and effective-dated budgets: the logic behind `goldman budget`.
+"""Budget categories and effective-dated budgets: the logic behind `goldman budget`.
+
+A budget category groups spend; transactions reach it through their transaction
+category (see `transaction_categories`).
 
 Every function takes the unit of work (or analytics repository) to use, and the
 dates it needs, so nothing here reads the clock. A budget's history is its rows: a
@@ -10,10 +13,11 @@ from dataclasses import replace
 from datetime import date, datetime
 
 from goldman.core.errors import BudgetError
-from goldman.core.models import Budget, BudgetStatus, Category
+from goldman.core.models import Budget, BudgetStatus, Category, TransactionCategory
 from goldman.core.money import Money
 from goldman.core.periods import MONDAY, PeriodKind, next_period, period_containing
 from goldman.core.repositories import AnalyticsRepository, UnitOfWork
+from goldman.core.transaction_categories import init_transaction_categories
 
 DEFAULT_CATEGORIES: tuple[tuple[str, bool], ...] = (
     ('groceries', True),
@@ -55,21 +59,31 @@ def _latest(uow: UnitOfWork, category: Category) -> Budget | None:
 
 
 def init_categories(uow: UnitOfWork) -> list[Category]:
-    """Create the default categories that don't exist yet; return the new ones."""
+    """Create the default budget categories that don't exist yet, each with a
+    transaction category of the same name; return the new budget categories."""
     created = []
     for name, counts in DEFAULT_CATEGORIES:
         if uow.categories.by_name(name) is None:
             created.append(add_category(uow, name, counts_toward_spend=counts))
+    init_transaction_categories(uow)
     return created
 
 
 def add_category(
     uow: UnitOfWork, name: str, *, counts_toward_spend: bool = True
 ) -> Category:
-    """Add a category. `DuplicateError` if the name is taken (ignoring case)."""
-    return uow.categories.add(
+    """Add a budget category, with a transaction category of the same name so that
+    transactions can be put in it at once (unless one by that name exists).
+    `DuplicateError` if the name is taken (ignoring case)."""
+    category = uow.categories.add(
         Category(name.strip(), counts_toward_spend=counts_toward_spend)
     )
+    if uow.transaction_categories.by_name(category.name) is None:
+        assert category.category_id is not None
+        uow.transaction_categories.add(
+            TransactionCategory(category.name, category.category_id)
+        )
+    return category
 
 
 def rename_category(uow: UnitOfWork, old: str, new: str) -> Category:
@@ -93,6 +107,13 @@ def archive_category(
     category = _find(uow, name)
     if category.archived_at is not None:
         raise BudgetError(f'Category "{category.name}" is already archived')
+    members = uow.transaction_categories.list_for_budget(_id(category))
+    if members:
+        names = ', '.join(t.name for t in members)
+        raise BudgetError(
+            f'Category "{category.name}" still has transaction categories ({names}); '
+            'assign them to another category or archive them first'
+        )
     budget = _latest(uow, category)
     if budget is not None:
         if not force:

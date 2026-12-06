@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from goldman.core.errors import ClassificationError
-from goldman.core.models import Account, Category, Transaction
+from goldman.core.models import Account, Transaction, TransactionCategory
 from goldman.core.ports import ClassifierResult
 
 
@@ -23,7 +23,10 @@ class FakeClassifier:
         self.asked: list[str] = []
 
     def classify(
-        self, txn: Transaction, categories: Sequence[Category], account: Account
+        self,
+        txn: Transaction,
+        categories: Sequence[TransactionCategory],
+        account: Account,
     ) -> ClassifierResult:
         key = txn.merchant_name or txn.name
         self.asked.append(key)

@@ -333,7 +333,7 @@ class TestRecategorize:
             current = uow.classifications.current('t5')
             rules = uow.rules.list()
         assert current.source is ClassificationSource.MANUAL
-        assert current.category_id is not None
+        assert current.transaction_category_id is not None
         assert rules == []
 
     async def test_picking_an_exact_rule_also_creates_it(self):

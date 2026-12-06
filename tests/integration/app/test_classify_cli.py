@@ -10,7 +10,6 @@ from goldman.app import container
 from goldman.app.cli import app
 from goldman.core.errors import ClassificationError
 from goldman.core.models import (
-    Category,
     Classification,
     ClassificationSource,
     TransactionId,
@@ -23,7 +22,7 @@ from tests.fakes.classifier import FakeClassifier
 from tests.fakes.clock import FixedClock
 from tests.fakes.plaid import FakePlaidGateway, fake_access_token
 from tests.fakes.token_backend import fake_token_store
-from tests.helpers import CLEARED_ENV
+from tests.helpers import CLEARED_ENV, add_category
 
 runner = CliRunner()
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -65,7 +64,7 @@ def db(env):
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
         for name in ('groceries', 'dining', 'transfers'):
-            uow.categories.add(Category(name))
+            add_category(uow, name)
         merchants = ["Trader Joe's", 'Blue Bottle', 'Mystery']
         for n, merchant in enumerate(merchants):
             uow.transactions.upsert(
@@ -97,7 +96,7 @@ def current(db, n: int) -> Classification | None:
 
 def category(db, name: str) -> int:
     with db.unit_of_work() as uow:
-        return uow.categories.by_name(name).category_id
+        return uow.transaction_categories.by_name(name).transaction_category_id
 
 
 class TestRulesInit:
@@ -105,7 +104,7 @@ class TestRulesInit:
         output = ok(env, 'rules', 'init')
 
         assert output.splitlines()[0] == 'Created 4 rules from Plaid categories'
-        assert 'Skipped categories that do not exist: ' in output
+        assert 'Skipped transaction categories that do not exist: ' in output
 
     def test_second_run_says_they_exist(self, env, db):
         ok(env, 'rules', 'init')
@@ -146,7 +145,7 @@ class TestRulesAddAndList:
         result = run(env, 'rules', 'add', 'merchant', 'x', 'Nope')
 
         assert result.exit_code == 1
-        assert 'No category named "Nope"' in result.stderr
+        assert 'No transaction category named "Nope"' in result.stderr
 
     def test_bad_regex_exits_1_and_stores_nothing(self, env, db):
         result = run(env, 'rules', 'add', 'merchant', '(', 'groceries', '--kind', 'regex')
@@ -213,7 +212,7 @@ class TestCategorize:
         assert 'No transaction nope' in result.stderr
 
     def test_archived_category_is_refused(self, env, db):
-        ok(env, 'budget', 'category', 'archive', 'transfers')
+        ok(env, 'txn-category', 'archive', 'transfers')
 
         result = run(env, 'categorize', 'txn-0', 'transfers')
 
@@ -243,7 +242,7 @@ class TestReview:
                     ClassificationSource.JEV,
                     NOW,
                     0.4,
-                    suggested_category_id=dining,
+                    suggested_transaction_category_id=dining,
                 )
             )
             uow.commit()
@@ -270,14 +269,14 @@ class TestReview:
                     ClassificationSource.JEV,
                     NOW,
                     0.4,
-                    suggested_category_id=dining,
+                    suggested_transaction_category_id=dining,
                 )
             )
             uow.commit()
 
         output = ok(env, 'review', '--interactive', input='s\n\nq\n')
 
-        assert current(db, 1).category_id == dining
+        assert current(db, 1).transaction_category_id == dining
         assert current(db, 1).source is ClassificationSource.MANUAL
         assert 'Enter = dining' in output
         assert 'Reviewed: 1 categorized, 1 skipped' in output
@@ -285,7 +284,7 @@ class TestReview:
     def test_pick_then_decline_the_rule(self, env, db):
         output = ok(env, 'review', '--interactive', input='1\nn\nq\n')
 
-        assert current(db, 0).category_id == category(db, 'dining')
+        assert current(db, 0).transaction_category_id == category(db, 'dining')
         assert 'Create a rule? merchant = "Trader Joe\'s" -> dining' in output
         assert ok(env, 'rules', 'list') == 'No rules\n'
 
@@ -361,7 +360,7 @@ class TestReclassify:
 
         ok(env, 'reclassify')
 
-        assert current(db, 0).category_id == category(db, 'dining')
+        assert current(db, 0).transaction_category_id == category(db, 'dining')
 
     def test_source_option_limits_what_is_redone(self, env, db):
         ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')
@@ -370,7 +369,7 @@ class TestReclassify:
 
         ok(env, 'reclassify', '--source', 'jev')
 
-        assert current(db, 0).category_id == category(db, 'groceries')
+        assert current(db, 0).transaction_category_id == category(db, 'groceries')
 
     def test_since_limits_the_transactions(self, env, db):
         ok(env, 'rules', 'add', 'merchant', "Trader Joe's", 'groceries')

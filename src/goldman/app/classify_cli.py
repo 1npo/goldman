@@ -1,4 +1,7 @@
-"""`goldman rules`, `categorize`, `review`, and `reclassify`."""
+"""`goldman rules`, `categorize`, `review`, and `reclassify`.
+
+These all deal in transaction categories (`utility-electric`); `goldman budget` and
+`goldman txn-category` manage the budget categories they roll up into."""
 
 import os
 from collections.abc import Callable
@@ -16,18 +19,19 @@ from goldman.core import classification as cls
 from goldman.core.clock import Clock
 from goldman.core.errors import GoldmanError, InvalidAmountError
 from goldman.core.models import (
-    Category,
     ClassificationSource,
     MatchKind,
     Rule,
     RuleField,
     RuleOrigin,
     Transaction,
+    TransactionCategory,
     TransactionId,
 )
 from goldman.core.money import Money
 from goldman.core.ports import Classifier
 from goldman.core.repositories import Database, TransactionFilter, UnitOfWork
+from goldman.core.transaction_categories import find_active
 
 rules_app = typer.Typer(help='Manage classification rules.', no_args_is_help=True)
 
@@ -60,20 +64,15 @@ def _run[T](ctx: typer.Context, action: Callable[[Context], T]) -> T:
 
 
 def _check_alerts(c: Context) -> None:
-    """A new category can push a budget over a threshold; alert now, not next sync.
+    """A new category choice can push a budget over a threshold; alert now, not next sync.
     Problems are printed but don't fail the command that changed the category."""
     from goldman.app.alerts_cli import check_alerts
 
     check_alerts(c.config, c.db, c.clock, quiet=True)
 
 
-def _category(uow: UnitOfWork, name: str) -> Category:
-    from goldman.core.errors import NotFoundError
-
-    found = uow.categories.by_name(name.strip())
-    if found is None or found.archived_at is not None:
-        raise NotFoundError(f'No category named "{name}"')
-    return found
+def _category(uow: UnitOfWork, name: str) -> TransactionCategory:
+    return find_active(uow, name)
 
 
 def _parse_amount(text: str | None, option: str) -> Money | None:
@@ -120,7 +119,8 @@ class KindChoice(StrEnum):
 
 @rules_app.command('init')
 def rules_init(ctx: typer.Context) -> None:
-    """Create a rule for each Plaid category that maps to a default category."""
+    """Create a rule for each Plaid category that maps to a default transaction
+    category."""
 
     def action(c: Context) -> None:
         with c.db.unit_of_work() as uow:
@@ -132,7 +132,7 @@ def rules_init(ctx: typer.Context) -> None:
             typer.echo('Rules from Plaid categories already exist')
         if missing:
             typer.echo(
-                f'Skipped categories that do not exist: {", ".join(missing)} '
+                f'Skipped transaction categories that do not exist: {", ".join(missing)} '
                 '(run goldman budget init)'
             )
 
@@ -149,8 +149,8 @@ def rules_list(
     def action(c: Context) -> None:
         with c.db.unit_of_work() as uow:
             names = {
-                cat.category_id: cat.name
-                for cat in uow.categories.list(include_archived=True)
+                cat.transaction_category_id: cat.name
+                for cat in uow.transaction_categories.list(include_archived=True)
             }
             rules = uow.rules.list(include_disabled=all_)
         if not rules:
@@ -166,7 +166,7 @@ def rules_list(
                     r.match_kind.value,
                     r.pattern,
                     _spend_text(r),
-                    names.get(r.category_id, str(r.category_id)),
+                    names.get(r.transaction_category_id, str(r.transaction_category_id)),
                     'yes' if r.enabled else 'no',
                 ]
                 for r in rules
@@ -184,7 +184,7 @@ def rules_add(
         FieldChoice, typer.Argument(help='What the pattern is matched against.')
     ],
     pattern: Annotated[str, typer.Argument(help='Text to match, ignoring case.')],
-    category: Annotated[str, typer.Argument(help='Category name.')],
+    category: Annotated[str, typer.Argument(help='Transaction category name.')],
     kind: Annotated[
         KindChoice, typer.Option('--kind', help='How to match.')
     ] = KindChoice.EXACT,
@@ -200,7 +200,8 @@ def rules_add(
         typer.Option('--max', metavar='AMOUNT', help='Only spend of at most this.'),
     ] = None,
 ) -> None:
-    """Add a rule: transactions whose FIELD matches PATTERN go to CATEGORY."""
+    """Add a rule: transactions whose FIELD matches PATTERN go to the transaction
+    category CATEGORY."""
     low = _parse_amount(min_spend, '--min')
     high = _parse_amount(max_spend, '--max')
 
@@ -214,7 +215,7 @@ def rules_add(
                     field=RuleField(field.value),
                     pattern=pattern,
                     match_kind=MatchKind(kind.value),
-                    category_id=target.category_id,
+                    transaction_category_id=target.transaction_category_id,
                     created_from=RuleOrigin.USER,
                     min_spend=low,
                     max_spend=high,
@@ -281,15 +282,18 @@ def rules_test(
         )
         with c.db.unit_of_work() as uow:
             names = {
-                x.category_id: x.name for x in uow.categories.list(include_archived=True)
+                x.transaction_category_id: x.name
+                for x in uow.transaction_categories.list(include_archived=True)
             }
             rules = uow.rules.list()
         for rule in rules:
             if cls.rule_matches(rule, probe, text, check_spend=False):
+                target = names.get(
+                    rule.transaction_category_id, rule.transaction_category_id
+                )
                 typer.echo(
                     f'Rule {rule.rule_id} matches: {rule.field.value} '
-                    f'{rule.match_kind.value} {rule.pattern!r} -> '
-                    f'{names.get(rule.category_id, rule.category_id)}'
+                    f'{rule.match_kind.value} {rule.pattern!r} -> {target}'
                 )
                 return
         typer.echo(f'No rule matches {text!r}')
@@ -303,12 +307,13 @@ def rules_test(
 def categorize(
     ctx: typer.Context,
     transaction_id: Annotated[str, typer.Argument(help='Transaction id.')],
-    category: Annotated[str, typer.Argument(help='Category name.')],
+    category: Annotated[str, typer.Argument(help='Transaction category name.')],
     rule: Annotated[
         bool, typer.Option('--rule', help='Also add a rule for this merchant.')
     ] = False,
 ) -> None:
-    """Set a transaction's category by hand. The choice is never overwritten."""
+    """Set a transaction's transaction category by hand. The choice is never
+    overwritten."""
 
     def action(c: Context) -> None:
         tid = TransactionId(transaction_id)
@@ -317,7 +322,9 @@ def categorize(
             cls.correct(uow, tid, target, c.clock.now())
             txn = uow.transactions.get(tid)
             added = (
-                cls.add_rule(uow, cls.rule_for_correction(txn, target.category_id))
+                cls.add_rule(
+                    uow, cls.rule_for_correction(txn, target.transaction_category_id)
+                )
                 if rule
                 else None
             )
@@ -347,8 +354,8 @@ def _describe(item: cls.ReviewItem, position: int, total: int) -> str:
 
 
 def _choose(
-    categories: list[Category], suggestion: Category | None
-) -> tuple[str, Category | None]:
+    categories: list[TransactionCategory], suggestion: TransactionCategory | None
+) -> tuple[str, TransactionCategory | None]:
     """Prompt until the user gives a valid answer: `('accept'|'pick', category)`,
     `('skip', None)`, or `('quit', None)`."""
     hint = 'number' if suggestion is None else f'Enter = {suggestion.name}, number'
@@ -370,9 +377,9 @@ def _choose(
         typer.echo(f'Enter a number from 1 to {len(categories)}, s, or q.')
 
 
-def _offer_rule(txn: Transaction, category: Category) -> Rule | None:
+def _offer_rule(txn: Transaction, category: TransactionCategory) -> Rule | None:
     """Ask whether to make a rule from a manual pick; returns the rule to add."""
-    proposed = cls.rule_for_correction(txn, category.category_id)
+    proposed = cls.rule_for_correction(txn, category.transaction_category_id)
     question = (
         f'Create a rule? {proposed.field.value} = {proposed.pattern!r} '
         f'-> {category.name} [y/N/e(dit)]'
@@ -426,7 +433,7 @@ def review(
         ),
     ] = None,
 ) -> None:
-    """Give a category to each transaction that has none, oldest first."""
+    """Give a transaction category to each transaction that has none, oldest first."""
     import sys
 
     walk = sys.stdin.isatty() if interactive is None else interactive
@@ -434,7 +441,7 @@ def review(
     def action(c: Context) -> None:
         with c.db.unit_of_work() as uow:
             queue = cls.review_queue(uow)
-            categories = uow.categories.list()
+            categories = uow.transaction_categories.list()
         if not queue:
             typer.echo('Nothing to review')
             return
@@ -446,7 +453,9 @@ def review(
     _run(ctx, action)
 
 
-def _walk(c: Context, queue: list[cls.ReviewItem], categories: list[Category]) -> None:
+def _walk(
+    c: Context, queue: list[cls.ReviewItem], categories: list[TransactionCategory]
+) -> None:
     typer.echo('Categories:')
     for n, cat in enumerate(categories, 1):
         typer.echo(f'  {n:>2}  {cat.name}')
@@ -455,7 +464,7 @@ def _walk(c: Context, queue: list[cls.ReviewItem], categories: list[Category]) -
         tid = item.transaction.transaction_id
         with c.db.unit_of_work() as uow:  # an earlier rule may have classified it
             current = uow.classifications.current(tid)
-        if current is not None and current.category_id is not None:
+        if current is not None and current.transaction_category_id is not None:
             continue
         typer.echo('\n' + _describe(item, position, len(queue)))
         action, chosen = _choose(categories, item.suggestion)

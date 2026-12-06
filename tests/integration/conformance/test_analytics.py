@@ -9,6 +9,7 @@ from goldman.core.models import (
     Classification,
     ClassificationSource,
     MonthSpend,
+    TransactionCategory,
     TransactionId,
 )
 from goldman.core.money import Money
@@ -29,16 +30,20 @@ def data(db):
     with db.unit_of_work() as uow:
         uow.items.upsert(builders.item())
         uow.accounts.upsert(builders.account())
-        ids = {
-            c.name: uow.categories.add(c).category_id
-            for c in (
-                Category('groceries'),
-                Category('dining'),
-                Category('transfers', counts_toward_spend=False),
-                Category('travel'),
-                Category('Old', archived_at=T0),
-            )
-        }
+        ids: dict[str, int] = {}
+        tids: dict[str, int] = {}
+        for c in (
+            Category('groceries'),
+            Category('dining'),
+            Category('transfers', counts_toward_spend=False),
+            Category('travel'),
+            Category('Old', archived_at=T0),
+        ):
+            budget_category = uow.categories.add(c)
+            ids[c.name] = budget_category.category_id
+            tids[c.name] = uow.transaction_categories.add(
+                TransactionCategory(c.name, budget_category.category_id)
+            ).transaction_category_id
 
         def add(txn_id, spend, category, on=date(2026, 11, 10), **changes):
             uow.transactions.upsert(
@@ -48,7 +53,7 @@ def data(db):
                 uow.classifications.add(
                     Classification(
                         TransactionId(txn_id),
-                        ids[category],
+                        tids[category],
                         ClassificationSource.RULE,
                         T0,
                     )
@@ -75,7 +80,7 @@ def data(db):
         uow.classifications.add(
             Classification(
                 TransactionId('g2'),
-                ids['groceries'],
+                tids['groceries'],
                 ClassificationSource.MANUAL,
                 T0 + timedelta(hours=1),
             )
