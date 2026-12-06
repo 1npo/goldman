@@ -26,3 +26,30 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --directory relay
       - run: uv run --directory relay pytest
+
+  # The Rust build (docs/plans/003-rust-rewrite-plan.md). scripts/ci-check.sh runs the
+  # Linux steps locally; keep the two in step.
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TZ: UTC
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      # The differential harness compares against the Python CLI, on Linux only.
+      - if: runner.os == 'Linux'
+        uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'Linux'
+        run: |
+          uv sync --locked
+          echo "GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman" >> "$GITHUB_ENV"
+      - run: cargo test --locked

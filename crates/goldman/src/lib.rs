@@ -1,0 +1,16 @@
+//! goldman: personal finance on a home server.
+//!
+//! The binary in `main.rs` is a thin shell over [`cli::run`].
+
+pub mod cli;
+pub mod config;
+pub mod domain;
+pub mod error;
+mod logging;
+pub mod secrets;
+pub mod storage;
+
+pub use error::{Error, Result};
+
+/// The version of the HTTP API. A client refuses a server whose major version differs.
+pub const API_VERSION: u32 = 1;
