@@ -1,0 +1,525 @@
+//! The records goldman stores, as plain data.
+//!
+//! Timestamps are [`Timestamp`]s (instants); calendar days are [`Date`]s; amounts are
+//! [`Money`]. Records with a local id (categories, budgets, rules, classifications)
+//! carry it in `id`: storage assigns it on insert and ignores the one given, so build
+//! new records with `id: 0`.
+
+use std::fmt;
+use std::str::FromStr;
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+
+use crate::domain::{Money, PeriodKind};
+use crate::error::{Error, Result};
+
+/// An enum stored as its lowercase text value.
+macro_rules! text_enum {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+        pub enum $name { $($(#[$vmeta])* $variant),+ }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = Error;
+
+            fn from_str(s: &str) -> Result<Self> {
+                match s {
+                    $($text => Ok(Self::$variant),)+
+                    _ => Err(Error::Storage(format!(
+                        concat!("Unknown ", stringify!($name), " {}"),
+                        crate::error::quote(s)
+                    ))),
+                }
+            }
+        }
+    };
+}
+
+text_enum!(ItemStatus {
+    Ok = "ok",
+    LoginRequired = "login_required",
+    PendingDisconnect = "pending_disconnect",
+    Removed = "removed",
+});
+
+text_enum!(
+    /// Where an Item's data comes from.
+    ItemSource {
+        Plaid = "plaid",
+        /// An Amazon order-history export, imported by `goldman import amazon`.
+        Amazon = "amazon",
+    }
+);
+
+text_enum!(LinkMethod {
+    Auto = "auto",
+    Manual = "manual",
+});
+
+text_enum!(ClassificationSource {
+    Rule = "rule",
+    Jev = "jev",
+    Manual = "manual",
+    Inherited = "inherited",
+});
+
+text_enum!(RuleField {
+    Merchant = "merchant",
+    Name = "name",
+    PlaidPfc = "plaid_pfc",
+    Account = "account",
+});
+
+text_enum!(MatchKind {
+    Exact = "exact",
+    Contains = "contains",
+    Regex = "regex",
+});
+
+text_enum!(RuleOrigin {
+    ManualCorrection = "manual_correction",
+    User = "user",
+});
+
+text_enum!(SentStatus {
+    Claimed = "claimed",
+    Sent = "sent",
+});
+
+pub const AMAZON_ITEM_ID: &str = "amazon";
+pub const AMAZON_ACCOUNT_ID: &str = "amazon-orders";
+
+/// Plaid account types whose balance is money owed.
+pub const LIABILITY_TYPES: [&str; 2] = ["credit", "loan"];
+
+#[must_use]
+pub fn is_liability(account_type: &str) -> bool {
+    LIABILITY_TYPES.contains(&account_type)
+}
+
+// --- Plaid-side records ------------------------------------------------------------
+
+/// The non-secret state of one Item. A Plaid Item's access token stays in the token
+/// store; an Item from another source has none.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Item {
+    pub item_id: String,
+    pub institution_id: Option<String>,
+    pub institution_name: Option<String>,
+    pub status: ItemStatus,
+    pub error_code: Option<String>,
+    pub updated_at: Timestamp,
+    pub source: ItemSource,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Account {
+    pub account_id: String,
+    pub item_id: String,
+    pub name: String,
+    pub official_name: Option<String>,
+    pub mask: Option<String>,
+    pub kind: String,
+    pub subtype: Option<String>,
+    pub retired_at: Option<Timestamp>,
+}
+
+/// One transaction. `amount` is positive for money in.
+///
+/// `lineage_id` is the id of the first (usually pending) transaction in the chain
+/// pending → posted, or the transaction's own id. `removed_at` marks a soft delete.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Transaction {
+    pub transaction_id: String,
+    pub account_id: String,
+    pub lineage_id: String,
+    pub pending_transaction_id: Option<String>,
+    pub amount: Money,
+    pub date: Date,
+    pub authorized_date: Option<Date>,
+    pub name: String,
+    pub merchant_name: Option<String>,
+    pub pfc_primary: Option<String>,
+    pub pfc_detailed: Option<String>,
+    pub pending: bool,
+    pub raw_json: String,
+    pub first_seen_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub removed_at: Option<Timestamp>,
+}
+
+impl Transaction {
+    /// The day that decides which period the transaction belongs to.
+    #[must_use]
+    pub fn period_date(&self) -> Date {
+        self.authorized_date.unwrap_or(self.date)
+    }
+
+    /// The outflow as a positive amount (a refund is negative spend).
+    #[must_use]
+    pub fn spend(&self) -> Money {
+        -self.amount
+    }
+
+    /// The merchant, or the name when there is none.
+    #[must_use]
+    pub fn merchant_or_name(&self) -> &str {
+        self.merchant_name
+            .as_deref()
+            .filter(|m| !m.is_empty())
+            .unwrap_or(&self.name)
+    }
+}
+
+/// `detail_id` (an Amazon order line, say) is explained by `settlement_id` (the card
+/// or bank charge that paid for it). A detail has at most one settlement; a
+/// settlement may have many details. A settlement with a live detail is superseded:
+/// it is left out of listings and totals unless asked for.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TransactionLink {
+    pub detail_id: String,
+    pub settlement_id: String,
+    pub method: LinkMethod,
+    pub created_at: Timestamp,
+    pub confidence: Option<f64>,
+}
+
+impl TransactionLink {
+    pub fn validate(&self) -> Result<()> {
+        if self.detail_id == self.settlement_id {
+            return Err(Error::Invalid(
+                "A transaction cannot be linked to itself".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// An account's balances as Plaid reported them at `taken_at`, unchanged: on a credit
+/// or loan account `current` is the amount owed, as a positive number. Any balance
+/// may be missing when the institution does not report it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct BalanceSnapshot {
+    pub account_id: String,
+    pub taken_at: Timestamp,
+    pub current: Option<Money>,
+    pub available: Option<Money>,
+    pub limit: Option<Money>,
+}
+
+impl BalanceSnapshot {
+    /// The currency of the first balance given, else USD.
+    #[must_use]
+    pub fn currency(&self) -> crate::domain::Currency {
+        [self.current, self.available, self.limit]
+            .into_iter()
+            .flatten()
+            .next()
+            .map_or(crate::domain::Currency::USD, |m| m.currency())
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct SyncCursor {
+    pub item_id: String,
+    pub cursor: String,
+    pub last_synced_at: Timestamp,
+}
+
+// --- goldman-side records ----------------------------------------------------------
+
+/// A budget category: what budgets and spend reports group by. `counts_toward_spend`
+/// is false for transfers and income. Transactions reach it through their
+/// [`TransactionCategory`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub counts_toward_spend: bool,
+    pub archived_at: Option<Timestamp>,
+}
+
+impl Category {
+    /// A new, unarchived category that counts toward spend.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self {
+            id: 0,
+            name: name.to_owned(),
+            counts_toward_spend: true,
+            archived_at: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.name.trim().is_empty() {
+            return Err(Error::Invalid("Category name must not be empty".to_owned()));
+        }
+        Ok(())
+    }
+}
+
+/// What a transaction is, as finely as the user wants (`utility-electric`,
+/// `utility-gas`). The classifier and the rules choose these; each belongs to one
+/// budget category, which is where its spend is counted.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TransactionCategory {
+    pub id: i64,
+    pub name: String,
+    pub budget_category_id: i64,
+    /// A short hint for the classifier about what belongs here.
+    pub description: Option<String>,
+    pub archived_at: Option<Timestamp>,
+}
+
+impl TransactionCategory {
+    #[must_use]
+    pub fn new(name: &str, budget_category_id: i64) -> Self {
+        Self {
+            id: 0,
+            name: name.to_owned(),
+            budget_category_id,
+            description: None,
+            archived_at: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.name.trim().is_empty() {
+            return Err(Error::Invalid(
+                "Transaction category name must not be empty".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// One version of a category's budget, in effect from `effective_from`.
+///
+/// `cap: None` ends the budget. `thresholds: None` uses the configured default.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Budget {
+    pub id: i64,
+    pub category_id: i64,
+    pub period_kind: PeriodKind,
+    pub cap: Option<Money>,
+    pub effective_from: Date,
+    pub thresholds: Option<Vec<f64>>,
+}
+
+impl Budget {
+    pub fn validate(&self) -> Result<()> {
+        if self.cap.is_some_and(|c| c.cents() <= 0) {
+            return Err(Error::Invalid(
+                "A budget cap must be positive (use None to end it)".to_owned(),
+            ));
+        }
+        if let Some(ts) = &self.thresholds
+            && !ts.iter().all(|t| *t > 0.0)
+        {
+            return Err(Error::Invalid(
+                "Budget thresholds must be positive fractions".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A transaction category decision for a transaction. `transaction_category_id:
+/// None` means review it: the classifier failed.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Classification {
+    pub id: i64,
+    pub transaction_id: String,
+    pub transaction_category_id: Option<i64>,
+    pub source: ClassificationSource,
+    pub created_at: Timestamp,
+    pub confidence: Option<f64>,
+    pub rule_id: Option<i64>,
+    pub model: Option<String>,
+    pub is_current: bool,
+}
+
+impl Classification {
+    /// A new decision with no confidence, rule, or model.
+    #[must_use]
+    pub fn new(
+        transaction_id: &str,
+        transaction_category_id: Option<i64>,
+        source: ClassificationSource,
+        created_at: Timestamp,
+    ) -> Self {
+        Self {
+            id: 0,
+            transaction_id: transaction_id.to_owned(),
+            transaction_category_id,
+            source,
+            created_at,
+            confidence: None,
+            rule_id: None,
+            model: None,
+            is_current: true,
+        }
+    }
+}
+
+/// Maps matching transactions to a transaction category. Lower `priority` is tried
+/// first. `min_spend` / `max_spend` bound the transaction's spend (inclusive) when
+/// set.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Rule {
+    pub id: i64,
+    pub priority: i64,
+    pub field: RuleField,
+    pub pattern: String,
+    pub match_kind: MatchKind,
+    pub transaction_category_id: i64,
+    pub created_from: RuleOrigin,
+    pub min_spend: Option<Money>,
+    pub max_spend: Option<Money>,
+    pub enabled: bool,
+}
+
+/// What makes a report or alert unique. `None` parts mean "not applicable"; an empty
+/// `subject_id` is the same key as `None`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SentLogKey {
+    pub kind: String,
+    pub period_start: Option<Date>,
+    pub category_id: Option<i64>,
+    pub threshold: Option<f64>,
+    pub subject_id: Option<String>,
+}
+
+impl SentLogKey {
+    /// A key of `kind` with every other part not applicable.
+    #[must_use]
+    pub fn new(kind: &str) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            period_start: None,
+            category_id: None,
+            threshold: None,
+            subject_id: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.kind.is_empty() {
+            return Err(Error::Invalid(
+                "SentLogKey.kind must not be empty".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The key as the five text columns that store it, `""` for a part that doesn't
+    /// apply. The threshold is written as Python's `repr(float)` writes it (`0.8`,
+    /// `250.0`), so keys match those the Python build stored.
+    #[must_use]
+    pub fn columns(&self) -> [String; 5] {
+        [
+            self.kind.clone(),
+            self.period_start.map(|d| d.to_string()).unwrap_or_default(),
+            self.category_id.map(|c| c.to_string()).unwrap_or_default(),
+            self.threshold.map(python_float).unwrap_or_default(),
+            self.subject_id.clone().unwrap_or_default(),
+        ]
+    }
+
+    /// The key stored as `columns`.
+    pub fn from_columns(columns: [&str; 5]) -> Result<Self> {
+        let [kind, period_start, category_id, threshold, subject_id] = columns;
+        let bad = |what: &str, text: &str| {
+            Error::Storage(format!("Bad sent-log {what} {}", crate::error::quote(text)))
+        };
+        let part = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+        Ok(Self {
+            kind: kind.to_owned(),
+            period_start: part(period_start)
+                .map(|t| t.parse().map_err(|_| bad("period start", &t)))
+                .transpose()?,
+            category_id: part(category_id)
+                .map(|t| t.parse().map_err(|_| bad("category id", &t)))
+                .transpose()?,
+            threshold: part(threshold)
+                .map(|t| t.parse().map_err(|_| bad("threshold", &t)))
+                .transpose()?,
+            subject_id: part(subject_id),
+        })
+    }
+}
+
+impl fmt::Display for SentLogKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [kind, period, category, threshold, subject] = self.columns();
+        write!(
+            f,
+            "{kind} (period {period:?}, category {category:?}, threshold {threshold:?}, \
+             subject {subject:?})"
+        )
+    }
+}
+
+/// `value` as Python's `repr(float)` writes it: the shortest text that reads back as
+/// the same number, with `.0` on whole numbers.
+#[must_use]
+pub fn python_float(value: f64) -> String {
+    // Rust's `{:?}` is the shortest round-trip form and keeps `.0`, as Python does,
+    // for every value between 1e-4 and 1e16 (where both switch to exponents).
+    format!("{value:?}")
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct SentLogEntry {
+    pub key: SentLogKey,
+    pub status: SentStatus,
+    pub claimed_at: Timestamp,
+    pub sent_at: Option<Timestamp>,
+}
+
+// --- Analytics results -------------------------------------------------------------
+
+/// The `CategorySpend::name` for transactions with no category yet.
+pub const UNCLASSIFIED: &str = "unclassified";
+
+/// Spend in one category over a period. `category_id: None`: not yet classified.
+#[derive(Clone, PartialEq, Debug)]
+pub struct CategorySpend {
+    pub category_id: Option<i64>,
+    pub name: String,
+    pub spend: Money,
+    pub count: u64,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct BudgetStatus {
+    pub category: Category,
+    pub budget: Budget,
+    pub spent: Money,
+    pub remaining: Money,
+    pub fraction: f64,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct MonthSpend {
+    pub month: crate::domain::Period,
+    pub spend: Money,
+}

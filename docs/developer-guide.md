@@ -582,8 +582,10 @@ crates/goldman/
   src/cli.rs             clap commands; prints results, maps errors to exit codes
   src/config/            Env (environment snapshot), Paths, config.toml loading and rendering
   src/secrets.rs         SecretName, Secret, redaction, env-then-pass resolution, GpgPass
-  src/domain/            pure core: Money, Period, Clock. No I/O
-  src/storage/           SQLite: connect, migrate
+  src/domain/            Money, Period, Clock, the records (model.rs), and the operations on
+                         them: categories.rs, budgets.rs, classify.rs. No I/O but through Tx
+  src/storage/           the Database and Tx traits (tx.rs), SqliteDb (sqlite.rs),
+                         MemoryDb (memory.rs), connect, migrate
   src/logging.rs         tracing to stderr through the redactor
   src/error.rs           the one Error enum
   tests/                 integration tests, one file per seam (see Testing below)
@@ -597,6 +599,9 @@ Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `serv
 - Behaviour, inputs, and outputs match the Python build (the plan's compatibility contract). The code doesn't: read the Python and its tests to learn what a feature does, then write idiomatic Rust.
 - Nothing reads the process environment or the clock directly. Code takes an `Env` (built once in `main.rs` by `Env::from_process`) and a `Clock`, so tests build both by hand.
 - One error type, `goldman::Error`. Its variants match the Python error kinds, and messages are worded as the Python build worded them (`quote` gives Python's `repr` quoting). The CLI prints `error: <message>` and exits 1; clap usage errors exit 2.
+- Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back. Two backends implement it: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection) and `MemoryDb` (a copy of the state under a lock). Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
+- Records with a local id (`Category`, `Budget`, `Rule`, `Classification`, …) carry it in `id`; an `insert_*` method assigns it and ignores the one given, so build new records with `id: 0`.
+- SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
 - Money is `i64` cents plus a `Currency`. Adding or subtracting across currencies is a bug and panics, and `Money` is `PartialOrd` but not `Ord`.
 - `[secrets]` in `config.toml` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
 - `[server]`, `[client]`, and `[schedule]` are parsed and validated, but nothing uses them yet. `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are dropped.
@@ -611,9 +616,14 @@ Tests sit at the seams agreed for each phase and port the Python tests' cases, n
 | `tests/paths.rs` | `Paths::from_env` (Linux XDG, Windows `%APPDATA%`) |
 | `tests/config.rs` | `Config::load_in` and `Config::render` |
 | `tests/secrets.rs` | `Secrets::resolve` against a fake `PassStore`; `Secret`; `redact` |
-| `tests/storage.rs` | `storage::open` and `migrate`, including Python-built databases at every schema version |
+| `tests/storage.rs` | `storage::open` and `migrate`, including Python-built databases at every schema version, and reading their rows through `Tx` |
+| `tests/conformance.rs` | every `Tx` contract, on both backends |
+| `tests/budgets.rs` | `domain::categories` and `domain::budgets`, on both backends |
+| `tests/classify.rs` | `domain::classify` (rule matching, the pipeline against a fake `Classifier`, the review queue) |
 | `tests/cli.rs` | the `goldman` binary end to end |
 | `tests/diff.rs` | the differential harness |
+
+`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …) and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`.
 
 Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
 
@@ -642,6 +652,8 @@ To add a case, add an entry to `CASES`. Use `normalize` only for differences the
 
 - rusqlite's bundled SQLite turns foreign keys on by default, and Python's `sqlite3` doesn't. To load a SQL dump, run `PRAGMA foreign_keys = OFF` first.
 - `.gitattributes` keeps `crates/**` at LF on Windows checkouts, because the SQL is embedded with `include_str!` and the fixtures are compared byte for byte.
+- Rule regexes use the `regex` crate, which has no look-around or backreferences, unlike Python's `re`. `validate_rule` refuses such a pattern; a stored one is skipped with a warning when classifying. Check the user's rules before the cutover.
+- Rules match text ignoring case with `to_lowercase`, where Python used `casefold`; they differ only for a few letters such as `ß`.
 - `goldman` and `goldman config` without a subcommand print clap's help, not the Python build's Rich help. The exit codes match (0 and 2).
 
 ## GCP infrastructure

@@ -327,3 +327,67 @@ fn an_unopenable_path_is_refused_naming_it() {
         "{err}"
     );
 }
+
+/// Every kind of row the Python build wrote reads back through the storage
+/// interface, and what Rust writes is stored in the same text formats.
+#[test]
+fn rows_written_by_python_read_back_and_rust_writes_the_same_formats() {
+    use goldman::domain::{Money, PeriodKind, SentStatus};
+    use goldman::storage::{Database, SqliteDb, TransactionFilter, Tx};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = python_db(dir.path(), LATEST);
+    let db = SqliteDb::open(&path).unwrap();
+    let mut tx = db.begin().unwrap();
+    assert_eq!(tx.items().unwrap().len(), 2);
+    assert_eq!(tx.accounts(None, true).unwrap().len(), 2);
+    let txns = tx
+        .transactions(&TransactionFilter {
+            include_removed: true,
+            include_superseded: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(txns.len(), 3);
+    let coffee = tx.transaction("txn-1").unwrap().unwrap();
+    assert_eq!(
+        (coffee.amount, coffee.period_date().to_string()),
+        (Money::usd(-1234), "2026-11-19".to_owned())
+    );
+    assert_eq!(coffee.first_seen_at.to_string(), "2026-11-21T15:00:00Z");
+    let budgets = tx.budget_history(1).unwrap();
+    assert_eq!(budgets[0].thresholds, Some(vec![0.5, 1.0]));
+    assert_eq!(budgets[0].period_kind, PeriodKind::Month);
+    assert_eq!(tx.budget_history(2).unwrap()[0].cap, None);
+    assert_eq!(tx.categories(true).unwrap().len(), 3);
+    assert_eq!(tx.transaction_categories(true).unwrap().len(), 3);
+    assert_eq!(tx.rules(true).unwrap().len(), 1);
+    for t in &txns {
+        tx.classification_history(&t.transaction_id).unwrap();
+    }
+    let log = tx.sent_log(None).unwrap();
+    assert_eq!(
+        (log[0].key.threshold, log[0].key.category_id, log[0].status),
+        (Some(0.5), Some(1), SentStatus::Sent)
+    );
+    assert!(
+        tx.sync_cursor("item-1").unwrap().is_some() || tx.sync_cursor("item-2").unwrap().is_some()
+    );
+
+    let mut budget = budgets[0].clone();
+    budget.thresholds = Some(vec![0.8, 1.0]);
+    let added = tx.insert_budget(&budget).unwrap();
+    tx.commit().unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let (thresholds, currency): (String, String) = conn
+        .query_row(
+            "SELECT thresholds_json, currency FROM budgets WHERE budget_id = ?",
+            [added.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (thresholds.as_str(), currency.as_str()),
+        ("[0.8, 1.0]", "USD")
+    );
+}

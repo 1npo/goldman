@@ -20,6 +20,21 @@ pub enum Error {
     /// The database refused or failed an operation.
     #[error("{0}")]
     Storage(String),
+    /// A record, or a record it refers to, does not exist.
+    #[error("{0}")]
+    NotFound(String),
+    /// A record with the same unique key (such as a category name) already exists.
+    #[error("{0}")]
+    Duplicate(String),
+    /// A record breaks a rule of its own (a blank name, a cap that isn't positive).
+    #[error("{0}")]
+    Invalid(String),
+    /// A category or budget change was refused (unknown category, no budget to end).
+    #[error("{0}")]
+    Budget(String),
+    /// A classification rule is invalid (blank pattern, regex that doesn't compile).
+    #[error("{0}")]
+    Rule(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
