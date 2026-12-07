@@ -38,6 +38,12 @@ pub enum Error {
     /// A notification (an alert or report email) could not be delivered.
     #[error(transparent)]
     Notifier(#[from] crate::domain::notify::NotifierError),
+    /// A Plaid call failed.
+    #[error(transparent)]
+    Plaid(#[from] crate::services::plaid::PlaidError),
+    /// The token store could not be read or written.
+    #[error("{0}")]
+    TokenStore(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

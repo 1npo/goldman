@@ -7,15 +7,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::str::FromStr;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
 use crate::config::Env;
 use crate::error::{Error, Result};
+use crate::services::gpg::{self, Gpg, GpgFailure, SystemGpg};
 
 /// The secrets goldman uses.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -220,25 +218,19 @@ pub fn env_value(env: &Env, name: SecretName) -> Option<&str> {
 pub const UNLOCK_HINT: &str =
     "If the password store is locked, run `encamp secrets unlock` and try again.";
 
-const GPG_TIMEOUT: Duration = Duration::from_mins(2);
-
 /// The real store: `<store>/<entry>.gpg`, decrypted by running `gpg`. Honours
 /// `PASSWORD_STORE_GPG_OPTS` as `pass` does.
 pub struct GpgPass {
     store_dir: PathBuf,
-    gpg_opts: Vec<String>,
+    gpg_args: Vec<String>,
 }
 
 impl GpgPass {
     #[must_use]
     pub fn new(store_dir: PathBuf, env: &Env) -> Self {
-        let gpg_opts = env
-            .get("PASSWORD_STORE_GPG_OPTS")
-            .map(|o| o.split_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default();
         Self {
             store_dir,
-            gpg_opts,
+            gpg_args: gpg::pass_args(env.get("PASSWORD_STORE_GPG_OPTS")),
         }
     }
 }
@@ -249,52 +241,19 @@ impl PassStore for GpgPass {
         if !path.exists() {
             return Ok(None);
         }
-        let fail = |why: &str| Error::Secret(format!("Cannot read the pass entry {entry}{why}"));
-        let mut child = Command::new("gpg")
-            .args(&self.gpg_opts)
-            .args([
-                "--quiet",
-                "--yes",
-                "--compress-algo=none",
-                "--no-encrypt-to",
-                "--decrypt",
-            ])
-            .arg(&path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => fail(": gpg is not installed"),
-                _ => fail(&format!(". {UNLOCK_HINT}")),
-            })?;
-        // gpg may wait on pinentry; read stdout on a thread so the timeout can fire.
-        let mut stdout = child.stdout.take().expect("stdout is piped");
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            stdout.read_to_string(&mut text).map(|_| text)
-        });
-        let started = Instant::now();
-        let status = loop {
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|_| fail(&format!(". {UNLOCK_HINT}")))?
-            {
-                break status;
-            }
-            if started.elapsed() > GPG_TIMEOUT {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Error::Secret(format!(
-                    "Timed out trying to read the pass entry {entry}. {UNLOCK_HINT}"
-                )));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let text = reader.join().ok().and_then(std::result::Result::ok);
-        match text {
-            Some(text) if status.success() => Ok(Some(text)),
-            _ => Err(fail(&format!(". {UNLOCK_HINT}"))),
-        }
+        let mut args = self.gpg_args.clone();
+        args.push("--decrypt".to_owned());
+        args.push(path.to_string_lossy().into_owned());
+        SystemGpg.run(&args, None).map(Some).map_err(|failure| {
+            Error::Secret(match failure {
+                GpgFailure::NotInstalled => {
+                    format!("Cannot read the pass entry {entry}: gpg is not installed")
+                }
+                GpgFailure::TimedOut => {
+                    format!("Timed out trying to read the pass entry {entry}. {UNLOCK_HINT}")
+                }
+                GpgFailure::Failed => format!("Cannot read the pass entry {entry}. {UNLOCK_HINT}"),
+            })
+        })
     }
 }

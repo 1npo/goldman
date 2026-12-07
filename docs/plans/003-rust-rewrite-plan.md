@@ -317,7 +317,29 @@ Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b*
 
 **Results**
 
-_(filled in by the phase 3 session)_
+Phase 3 is split into two sessions, as [Risks](#risks) allows: **3a** (Plaid client, token store, sync, and this phase's acceptance check) and **3b** (Jev, email, the Amazon import, Pub/Sub and webhook parsing, sandbox tests). 3a does steps 1, 2, 7 and the acceptance; 3b does steps 3–6 and 8.
+
+**Machine limits (every session, after a run on 2026-12-06 made the user's 4-core machine unusable for half an hour).** `~/.cargo/config.toml` sets `build.jobs = 2` and `RUST_TEST_THREADS = 2`. Run cargo as `timeout <secs> nice -n 19 cargo …`. Never loop full rebuilds: to check that tests catch a bug, inject at most one or two, one at a time, each under `timeout`, because a mutation can make a loop infinite. Give subagents the same limits.
+
+**Session 3a, done** (2026-12-07, branch `feat/rust-plaid-sync`, merged into `rewrite/rust`): steps 1, 2, and 7, and the acceptance check.
+
+- `services::plaid`: the `Plaid` trait (all twelve endpoints) and `PlaidClient` over reqwest's blocking client, with `PlaidError { message, code, transient }`, `is_login_required()`, and messages worded as Python's (`Plaid item/get failed (CODE): detail`, redacted). Credentials go in the `PLAID-CLIENT-ID` / `PLAID-SECRET` headers with `Plaid-Version: 2020-09-14`. `raw_json` is written as Python's `json.dumps(record, sort_keys=True)` wrote it (`python_json`). `tests/plaid.rs` (39 tests) runs the client against `tests/support/mock_http.rs`, a localhost HTTP server; the recorded Plaid responses were copied to `tests/fixtures/plaid/`.
+- `services::gpg`: the `Gpg` trait and `SystemGpg` (no shell, 2-minute timeout); `secrets::GpgPass` now uses it too.
+- `services::tokens`: `TokenStore<B: TokenBackend>` with `PassBackend<G: Gpg>`, the version 1 document (Quickstart shape read), entries kept in document order, Python's error messages, and the lock through std's `File::lock` (no `fs4`). `tests/tokens.rs` (36 tests) includes one against real gpg with a throwaway keyring, skipped where gpg is missing.
+- `sync.rs` (top level, not in `domain`, because it calls services): `LinkedItem` (from `TokenEntry`), `sync_item`, `sync_items`, `ItemOutcome::summary`, `classify_synced` (reconcile, then classify), and `check_alerts` (evaluate, unsent, send; the notifier is built only when something is due). Lineage inheritance, moved here from phase 2, is in `sync_item`. `tests/sync.rs` (104 tests, both backends, including `classify_synced` and `check_alerts`) ports `tests/unit/goldman/core/test_sync.py` and the recorded-sandbox cases of `tests/integration/core/test_sync_sqlite.py`, with `tests/support/fake_plaid.rs`.
+- `Error` gained `Plaid(PlaidError)` and `TokenStore(String)`.
+- Acceptance: `scripts/sync-snapshot.py` runs `tests/fixtures/sync-parity/scenario.json` through the Python sync, and `tests/sync_parity.rs` requires the Rust sync to leave every table the same.
+- Not checked locally: the Windows target, because `aws-lc-sys` needs a mingw C compiler that this machine doesn't have. The Windows CI job covers it.
+
+Decisions:
+
+- Services are blocking (reqwest's blocking client, like the synchronous `Classifier` and `Notifier`); phase 4's server calls them on blocking threads.
+- TLS is rustls with reqwest's default `aws-lc-rs` provider, because rustls 0.23.48 deprecates its `ring` provider. CI hasn't built it on Windows yet: watch that job.
+- `serde_json` has `float_roundtrip` (Plaid amounts parse exactly; the separate dev-dependency entry is gone) and `preserve_order` (the token document keeps its Items in file order, as Python's dict did).
+- `PlaidSettings` has no `redirect_uri`: OAuth redirects are dropped.
+- `token.json` is written with Python's key order and `indent=2`, but non-ASCII as UTF-8 rather than `\u` escapes; both builds read either.
+
+Next is 3b, in a new session: Jev (step 3), email and the five templates (step 4), the Amazon export import with `inherit_refund_categories`, moved from phase 2 (step 5), Pub/Sub and webhook parsing (step 6), and the sandbox tests (step 8; ask the user before running them).
 
 ---
 

@@ -587,6 +587,10 @@ crates/goldman/
                          per sent-log key), alerts.rs, reports.rs (report data),
                          reconcile.rs, recurring.rs. No I/O but through Tx and the
                          Classifier and Notifier traits
+  src/services/          the outside world, each behind a trait: plaid.rs (Plaid, PlaidClient),
+                         gpg.rs (Gpg, SystemGpg), tokens.rs (TokenStore over PassBackend)
+  src/sync.rs            sync_item and sync_items, then classify_synced and check_alerts; it
+                         sits outside domain/ because it calls services
   src/storage/           the Database and Tx traits (tx.rs), SqliteDb (sqlite.rs),
                          MemoryDb (memory.rs), connect, migrate
   src/logging.rs         tracing to stderr through the redactor
@@ -595,9 +599,10 @@ crates/goldman/
 scripts/make-db-fixtures.py   rebuilds tests/fixtures/python-db from the Python migrations
 scripts/make-fixture-db.py    rebuilds tests/fixtures/fixture-db through the Python repositories
 scripts/domain-snapshot.py    prints what the Python domain code computes from a database
+scripts/sync-snapshot.py      rebuilds tests/fixtures/sync-parity/expected.json with the Python sync
 ```
 
-Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `server/`, `client/`, and `ui/` beside these. Each module has a small public interface; the rest stays private.
+Later phases add Jev, Pub/Sub, and SMTP to `services/`, and `server/`, `client/`, and `ui/` beside these. Each module has a small public interface; the rest stays private.
 
 ### Design rules
 
@@ -606,6 +611,8 @@ Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `serv
 - One error type, `goldman::Error`. Its variants match the Python error kinds, and messages are worded as the Python build worded them (`quote` gives Python's `repr` quoting). The CLI prints `error: <message>` and exits 1; clap usage errors exit 2.
 - Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back. Two backends implement it: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection) and `MemoryDb` (a copy of the state under a lock). Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
 - Services the domain calls are traits with fakes in the tests: `Classifier` (Jev) and `Notifier` (email). A failed send is `Error::Notifier`, so callers such as `send_alerts` can stop at a mail outage yet still return storage errors.
+- Services are blocking (reqwest's blocking client), like the synchronous `Classifier` and `Notifier`; the server will call them on blocking threads. No transaction is open during a network call.
+- `sync_item` fetches every page, then applies them and the new cursor in one transaction, so a failed sync changes nothing and can be run again. Retries wait through a `sleep` the caller passes in.
 - Records with a local id (`Category`, `Budget`, `Rule`, `Classification`, …) carry it in `id`; an `insert_*` method assigns it and ignores the one given, so build new records with `id: 0`.
 - SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
 - Money is `i64` cents plus a `Currency`. Adding or subtracting across currencies is a bug and panics, and `Money` is `PartialOrd` but not `Ord`.
@@ -632,10 +639,14 @@ Tests sit at the seams agreed for each phase and port the Python tests' cases, n
 | `tests/reconcile.rs` | `domain::reconcile`: Amazon and PayPal claims and `reconcile_database` on both backends |
 | `tests/recurring.rs` | `domain::recurring` (pure) |
 | `tests/parity.rs` | the Rust domain code against the Python domain code's results (see below) |
+| `tests/plaid.rs` | `PlaidClient` against a localhost HTTP server, with recorded Plaid responses |
+| `tests/tokens.rs` | `TokenStore` over a fake `Gpg`, plus one test against real gpg with a throwaway keyring (skipped without gpg) |
+| `tests/sync.rs` | `sync`: syncing against a fake `Plaid`, then `classify_synced` and `check_alerts`, on both backends |
+| `tests/sync_parity.rs` | the Rust sync against the Python sync's database (see below) |
 | `tests/cli.rs` | the `goldman` binary end to end |
 | `tests/diff.rs` | the differential harness |
 
-`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …), `FakeNotifier`, and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`.
+`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …), `FakeNotifier`, and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`. `support/fake_plaid.rs` is the fake `Plaid` and its builders, and `support/mock_http.rs` the localhost server.
 
 Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
 
@@ -666,12 +677,20 @@ GOLDMAN_PARITY_DB=~/.local/share/goldman/goldman.db \
 GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity
 ```
 
+**Sync parity.** `tests/fixtures/sync-parity/scenario.json` is a list of syncs, each with Plaid's answers and a fixed time: the recorded sandbox pages, pending to posted with an inherited category, modified and removed transactions, a replaced Item, Items that need a new login, and a failed `/accounts/get`. `scripts/sync-snapshot.py` runs it through the Python sync, each answer parsed by the Python gateway, and writes every table to `expected.json`; `tests/sync_parity.rs` does the same with the Rust code and compares row by row. After changing the scenario or the schema:
+
+```sh
+uv run python scripts/sync-snapshot.py
+```
+
 ### Checks and CI
 
 `scripts/ci-check.sh` runs the Python checks, then `cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` (pedantic lints, `unsafe_code` forbidden), and `cargo test --locked` with the harness pointed at `.venv-ci`. The `rust` job in `integration.yaml` runs the same on `ubuntu-latest` and on `windows-latest`, where the harness skips itself.
 
 ### Gotchas
 
+- TLS uses rustls with the `aws-lc-rs` provider, which compiles C. Checking the Windows target from Linux (`cargo clippy --target x86_64-pc-windows-gnu`) therefore needs `x86_64-w64-mingw32-gcc`; without it, only CI checks Windows.
+- The Rust build writes `token.json` with non-ASCII characters as UTF-8, where Python wrote `\u` escapes. Both builds read either.
 - `MemoryDb` holds its lock for the life of a `Tx`, so beginning a second transaction while one is open deadlocks (on SQLite the second waits for the busy timeout, then fails). Finish one before calling anything that begins another.
 - rusqlite's bundled SQLite turns foreign keys on by default, and Python's `sqlite3` doesn't. To load a SQL dump, run `PRAGMA foreign_keys = OFF` first.
 - `.gitattributes` keeps `crates/**` at LF on Windows checkouts, because the SQL is embedded with `include_str!` and the fixtures are compared byte for byte.
