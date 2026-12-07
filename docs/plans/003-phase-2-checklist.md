@@ -76,7 +76,7 @@ Sources: `tests/unit/goldman/core/`, `tests/unit/goldman/adapters/sqlite/`, `tes
 
 ## Moved to phase 3 (they live in sync and import)
 
-- Lineage inheritance on sync (posted inherits the pending's category and confidence; a queued pending passes nothing; lineage id rules), from `core/sync.py`.
+- Done in phase 3a (`sync.rs`, `tests/sync.rs`): lineage inheritance on sync (posted inherits the pending's category and confidence; a queued pending passes nothing; lineage id rules), from `core/sync.py`.
 - `inherit_refund_categories` and the Amazon import's domain logic (line and refund ids, the Amazon Item and account, idempotent re-import, `default_since`), from `core/orders.py`: they arrive with the export parser.
 
 ## Notifications ([notify.rs], both backends)

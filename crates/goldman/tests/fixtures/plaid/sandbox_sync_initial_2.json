@@ -1,0 +1,1720 @@
+{
+  "accounts": [
+    {
+      "account_id": "acct-1",
+      "apy": null,
+      "balances": {
+        "available": 393.74580000000003,
+        "current": 500.0,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "1000",
+      "name": "Checking",
+      "official_name": "Plaid checking",
+      "subtype": "checking",
+      "type": "depository"
+    }
+  ],
+  "added": [
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 16.0,
+      "authorized_date": "2026-11-02",
+      "authorized_datetime": null,
+      "category": [
+        "Recreation",
+        "Sports and Recreation Camps"
+      ],
+      "category_id": "17041000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "ZEjQeLQvwjXmyb3zOqewZZ68D0bwbJpB9058r",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/topgolf_1032.png",
+          "name": "Topgolf",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "topgolf.com"
+        }
+      ],
+      "date": "2026-11-03",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "1010 Greenwood Blvd",
+        "city": "Lake Mary",
+        "country": "US",
+        "lat": null,
+        "lon": null,
+        "postal_code": "32746",
+        "region": "FL",
+        "store_number": "1010"
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/topgolf_1032.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "ZEjQeLQvwjXmyb3zOqewZZ68D0bwbJpB9058r",
+      "merchant_name": "Topgolf",
+      "name": "TOPGOLF 1010 GREENWOOD BLVD",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "ENTERTAINMENT_SPORTING_EVENTS_AMUSEMENT_PARKS_AND_MUSEUMS",
+        "primary": "ENTERTAINMENT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_ENTERTAINMENT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-26",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "topgolf.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 3.25206,
+      "authorized_date": "2026-11-03",
+      "authorized_datetime": null,
+      "category": [
+        "Shops",
+        "Computers and Electronics"
+      ],
+      "category_id": "19013000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "wQn4M4dwnYzpK156NqjykAN4DJ0KbrEOLZZ8W",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/microsoft_635.png",
+          "name": "Microsoft",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "microsoft.com"
+        }
+      ],
+      "date": "2026-11-04",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "La Jolla",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "CA",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/microsoft_635.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "wQn4M4dwnYzpK156NqjykAN4DJ0KbrEOLZZ8W",
+      "merchant_name": "Microsoft",
+      "name": "MICROSOFT 979333884",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "LOW",
+        "detailed": "GENERAL_SERVICES_OTHER_GENERAL_SERVICES",
+        "primary": "GENERAL_SERVICES",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_GENERAL_SERVICES.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-27",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "microsoft.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 19.0,
+      "authorized_date": "2026-11-03",
+      "authorized_datetime": null,
+      "category": [
+        "Transfer",
+        "Debit"
+      ],
+      "category_id": "21006000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "p2gA8aQwZqERdYzD0qJ4KY534XKrDOp6Ne85X",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/cash_app_75.png",
+          "name": "Cash App",
+          "phone_number": null,
+          "type": "payment_app",
+          "website": "cash.app"
+        }
+      ],
+      "date": "2026-11-04",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": null,
+      "name": "CASH APP TRANSFER",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "TRANSFER_OUT_TRANSFER_OUT_FROM_APPS",
+        "primary": "TRANSFER_OUT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_TRANSFER_OUT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-28",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 38.0,
+      "authorized_date": "2026-11-03",
+      "authorized_datetime": null,
+      "category": [
+        "Transfer",
+        "Withdrawal"
+      ],
+      "category_id": "21012000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "V6Z9Q74EYqJnKQn2MMYQ9VZ3JaR7dAZ0rrzvw",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/pulsz_788.png",
+          "name": "Pulsz",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "pulsz.com"
+        }
+      ],
+      "date": "2026-11-04",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/pulsz_788.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "V6Z9Q74EYqJnKQn2MMYQ9VZ3JaR7dAZ0rrzvw",
+      "merchant_name": "Pulsz",
+      "name": "WITHDRAWAL DEBIT CARD CONSUMER DEBIT PULSZ 252-291-2362 VA DATE 04/12 23978676735612 63546108 CARD 94353",
+      "payment_channel": "online",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "ENTERTAINMENT_CASINOS_AND_GAMBLING",
+        "primary": "ENTERTAINMENT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_ENTERTAINMENT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-29",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": "pulsz.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 20.0,
+      "authorized_date": "2026-11-04",
+      "authorized_datetime": null,
+      "category": [
+        "Transfer",
+        "Debit"
+      ],
+      "category_id": "21006000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "p2gA8aQwZqERdYzD0qJ4KY534XKrDOp6Ne85X",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/cash_app_75.png",
+          "name": "Cash App",
+          "phone_number": null,
+          "type": "payment_app",
+          "website": "cash.app"
+        }
+      ],
+      "date": "2026-11-05",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": null,
+      "name": "CASH APP TRANSFER",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "TRANSFER_OUT_TRANSFER_OUT_FROM_APPS",
+        "primary": "TRANSFER_OUT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_TRANSFER_OUT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-30",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 25.983858,
+      "authorized_date": "2026-11-04",
+      "authorized_datetime": null,
+      "category": [
+        "Recreation",
+        "Gyms and Fitness Centers"
+      ],
+      "category_id": "17018000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "o2ZQBgYwrvw9EJ2wXy922WK0Q3XdvVzYQEmRZ",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/planet_fitness_760.png",
+          "name": "Planet Fitness",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "planetfitness.com"
+        }
+      ],
+      "date": "2026-11-05",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "13320 W 62nd Ter",
+        "city": "Shawnee",
+        "country": null,
+        "lat": 39.016193,
+        "lon": -94.740204,
+        "postal_code": "66216",
+        "region": "KS",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/planet_fitness_760.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "o2ZQBgYwrvw9EJ2wXy922WK0Q3XdvVzYQEmRZ",
+      "merchant_name": "Planet Fitness",
+      "name": "Planet Fitness",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS",
+        "primary": "PERSONAL_CARE",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_PERSONAL_CARE.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-31",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "planetfitness.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 5.5849614,
+      "authorized_date": "2026-11-04",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "HIGH",
+          "entity_id": null,
+          "logo_url": null,
+          "name": "Pour Choices",
+          "phone_number": null,
+          "type": "merchant",
+          "website": null
+        }
+      ],
+      "date": "2026-11-05",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "Carrollton",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "TX",
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Pour Choices",
+      "name": "WITHDRAWAL 02178293119 POS POUR CHOICES",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "LOW",
+        "detailed": "FOOD_AND_DRINK_BEER_WINE_AND_LIQUOR",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-32",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 12.202726,
+      "authorized_date": "2026-11-05",
+      "authorized_datetime": null,
+      "category": [
+        "Travel",
+        "Taxi"
+      ],
+      "category_id": "22016000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "eyg8o776k0QmNgVpAmaQj4WgzW9Qzo6O51gdd",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/uber_1060.png",
+          "name": "Uber",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "uber.com"
+        }
+      ],
+      "date": "2026-11-06",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/uber_1060.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "eyg8o776k0QmNgVpAmaQj4WgzW9Qzo6O51gdd",
+      "merchant_name": "Uber",
+      "name": "UBER 588639690 RIDE 05/12 CA 12095 DEBIT CARD PURCHASE 04/04 TIMESTAMP 8102241",
+      "payment_channel": "online",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "TRANSPORTATION_TAXIS_AND_RIDE_SHARES",
+        "primary": "TRANSPORTATION",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_TRANSPORTATION.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-33",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": "uber.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 20.519363,
+      "authorized_date": "2026-11-05",
+      "authorized_datetime": null,
+      "category": [
+        "Service",
+        "Financial",
+        "Loans and Mortgages"
+      ],
+      "category_id": "18020004",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "0m2JdVWAp341KoEpYn6NjNLM3kmAD7rN5BNJB",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/uplift_35.png",
+          "name": "Uplift",
+          "phone_number": null,
+          "type": "financial_institution",
+          "website": "uplift.com"
+        }
+      ],
+      "date": "2026-11-06",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Uplift",
+      "name": "60904 PURCHASE-SIG 09/21 TIMESTAMP UPLIFT RE 9123348 562542 SC 63432961 3968766",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "MEDIUM",
+        "detailed": "LOAN_PAYMENTS_BNPL",
+        "primary": "LOAN_PAYMENTS",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_LOAN_PAYMENTS.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-34",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 6.2822237,
+      "authorized_date": "2026-11-05",
+      "authorized_datetime": null,
+      "category": [
+        "Shops",
+        "Supermarkets and Groceries"
+      ],
+      "category_id": "19047000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "O5W5j4dN9OR3E6ypQmjdkWZZRoXEzVMz2ByWM",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/walmart_1100.png",
+          "name": "Walmart",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "walmart.com"
+        }
+      ],
+      "date": "2026-11-06",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "6700 Hollywood Blvd",
+        "city": "Murrysville",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "PA",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/walmart_1100.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "O5W5j4dN9OR3E6ypQmjdkWZZRoXEzVMz2ByWM",
+      "merchant_name": "Walmart",
+      "name": "Walmart",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "GENERAL_MERCHANDISE_SUPERSTORES",
+        "primary": "GENERAL_MERCHANDISE",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_GENERAL_MERCHANDISE.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-35",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "walmart.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 4.26607,
+      "authorized_date": "2026-11-05",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": null,
+          "logo_url": null,
+          "name": "Queen's Bakery",
+          "phone_number": null,
+          "type": "merchant",
+          "website": null
+        }
+      ],
+      "date": "2026-11-06",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "15723 W Warren Ave",
+        "city": "Detroit",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": "48228",
+        "region": "MI",
+        "store_number": "9"
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Queen's Bakery",
+      "name": "QUEENS BAR 35 E GRAND RIVER AVE #9 DETROIT MI CARD 29602991",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "MEDIUM",
+        "detailed": "FOOD_AND_DRINK_OTHER_FOOD_AND_DRINK",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-36",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": -810.0,
+      "authorized_date": "2026-11-06",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "Do7pjknKqXrQkMr7qdV9JXrQ3Em8nzny5rOE1",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/sweetgreen_986.png",
+          "name": "Sweetgreen",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "sweetgreen.com"
+        }
+      ],
+      "date": "2026-11-06",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/sweetgreen_986.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "Do7pjknKqXrQkMr7qdV9JXrQ3Em8nzny5rOE1",
+      "merchant_name": "Sweetgreen",
+      "name": "Sweetgreen inc payroll ppd id",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-37",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "sweetgreen.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 2.8096795,
+      "authorized_date": "2026-11-06",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "LOW",
+          "entity_id": null,
+          "logo_url": null,
+          "name": "The Pizza Place",
+          "phone_number": null,
+          "type": "merchant",
+          "website": null
+        }
+      ],
+      "date": "2026-11-07",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "New York",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "NY",
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "The Pizza Place",
+      "name": "POS PUR 449399193 04/07 TIMESTAMP THE PIZZA PLACE 4205 NEW YORK NY 634330",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "LOW",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-38",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": -810.0,
+      "authorized_date": "2026-11-13",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "Do7pjknKqXrQkMr7qdV9JXrQ3Em8nzny5rOE1",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/sweetgreen_986.png",
+          "name": "Sweetgreen",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "sweetgreen.com"
+        }
+      ],
+      "date": "2026-11-13",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/sweetgreen_986.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "Do7pjknKqXrQkMr7qdV9JXrQ3Em8nzny5rOE1",
+      "merchant_name": "Sweetgreen",
+      "name": "Sweetgreen inc payroll ppd id",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-39",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "sweetgreen.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 97.66696,
+      "authorized_date": "2026-11-13",
+      "authorized_datetime": null,
+      "category": [
+        "Shops",
+        "Computers and Electronics"
+      ],
+      "category_id": "19013000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "zbzNyw83zkVDdrdpRo5y1yE67V7vbMWY4LNne",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/apple_63.png",
+          "name": "Apple",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "apple.com"
+        }
+      ],
+      "date": "2026-11-14",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": "4"
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/apple_63.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "zbzNyw83zkVDdrdpRo5y1yE67V7vbMWY4LNne",
+      "merchant_name": "Apple",
+      "name": "APPLE 857979823 NEWKIRK #4",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "ENTERTAINMENT_OTHER_ENTERTAINMENT",
+        "primary": "ENTERTAINMENT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_ENTERTAINMENT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-40",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "apple.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 4.780789,
+      "authorized_date": "2026-11-14",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "0y81d9veNWk3yL7qqoRqQE3Lg3r1062zVAXKM",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/popeyes_768.png",
+          "name": "Popeyes",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "popeyes.com"
+        }
+      ],
+      "date": "2026-11-15",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "1344 N Missouri St",
+        "city": "West Memphis",
+        "country": null,
+        "lat": 35.161304,
+        "lon": -90.18512,
+        "postal_code": "72301",
+        "region": "AR",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/popeyes_768.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "0y81d9veNWk3yL7qqoRqQE3Lg3r1062zVAXKM",
+      "merchant_name": "Popeyes",
+      "name": "Popeyes",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_FAST_FOOD",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-41",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "popeyes.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 91.52556,
+      "authorized_date": "2026-11-14",
+      "authorized_datetime": null,
+      "category": [
+        "Service",
+        "Financial"
+      ],
+      "category_id": "18020000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "1eDor7br409n5WmJm8YQ2B9oD6bgQ2230zvdo",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/earnin_42.png",
+          "name": "Earnin",
+          "phone_number": null,
+          "type": "financial_institution",
+          "website": "earnin.com"
+        }
+      ],
+      "date": "2026-11-15",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Earnin",
+      "name": "671 POS PURCHASE EARNIN RE SC 9671543 349619",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "LOAN_PAYMENTS_EWA",
+        "primary": "LOAN_PAYMENTS",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_LOAN_PAYMENTS.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-42",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 134.0,
+      "authorized_date": "2026-11-14",
+      "authorized_datetime": null,
+      "category": [
+        "Service",
+        "Food and Beverage"
+      ],
+      "category_id": "18021000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "kD50baYgJ00LWAEa574rpeD57v0z4aMoAeVVr",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/grubhub_3.png",
+          "name": "Grubhub",
+          "phone_number": null,
+          "type": "marketplace",
+          "website": "grubhub.com"
+        }
+      ],
+      "date": "2026-11-15",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Grubhub",
+      "name": "GrubHub",
+      "payment_channel": "online",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "MEDIUM",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-43",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": -496.0,
+      "authorized_date": "2026-11-14",
+      "authorized_datetime": null,
+      "category": [
+        "Transfer",
+        "Deposit"
+      ],
+      "category_id": "21007000",
+      "check_number": null,
+      "counterparties": [],
+      "date": "2026-11-15",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": null,
+      "name": "CASH DEPOSIT",
+      "payment_channel": "other",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "LOW",
+        "detailed": "TRANSFER_IN_DEPOSIT",
+        "primary": "TRANSFER_IN",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_TRANSFER_IN.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-44",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": null
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 9.94589,
+      "authorized_date": "2026-11-17",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "VAr2rJRe044NOd6XoE7nZebkQg49YgO0y5Rrp",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/bojangles_128.png",
+          "name": "Bojangles",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "bojangles.com"
+        }
+      ],
+      "date": "2026-11-18",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "Prince",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "WV",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/bojangles_128.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "VAr2rJRe044NOd6XoE7nZebkQg49YgO0y5Rrp",
+      "merchant_name": "Bojangles",
+      "name": "Bojangles",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "FOOD_AND_DRINK_FAST_FOOD",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-45",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "bojangles.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 3.0,
+      "authorized_date": "2026-11-17",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "6p2MMpEdEbQ2rnj2Edpmno88bZjBznvzdnYVw",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/playstudios_765.png",
+          "name": "Playstudios",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "playstudios.com"
+        }
+      ],
+      "date": "2026-11-18",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "Taylor",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "MI",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/playstudios_765.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "6p2MMpEdEbQ2rnj2Edpmno88bZjBznvzdnYVw",
+      "merchant_name": "Playstudios",
+      "name": "3947558 VISA PURCHASE PLAYSTUD 07057808 TAYLOR MI 8840321 748",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "HIGH",
+        "detailed": "ENTERTAINMENT_CASINOS_AND_GAMBLING",
+        "primary": "ENTERTAINMENT",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_ENTERTAINMENT.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-46",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "playstudios.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 186.0,
+      "authorized_date": "2026-11-17",
+      "authorized_datetime": null,
+      "category": [
+        "Travel",
+        "Airlines and Aviation Services"
+      ],
+      "category_id": "22001000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "ZzAQOwb4BD8oN46EAO75yYR3y1BWMZ1Y0Q8NQ",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/american_airlines_51.png",
+          "name": "American Airlines",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "aa.com"
+        }
+      ],
+      "date": "2026-11-18",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "Worth",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "GA",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/american_airlines_51.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "ZzAQOwb4BD8oN46EAO75yYR3y1BWMZ1Y0Q8NQ",
+      "merchant_name": "American Airlines",
+      "name": "American Airlines",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "TRAVEL_FLIGHTS",
+        "primary": "TRAVEL",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_TRAVEL.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-47",
+      "transaction_type": "special",
+      "unofficial_currency_code": null,
+      "website": "aa.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 4.790203,
+      "authorized_date": "2026-11-18",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "EXqpkwmbz7b8mO1A5v24wJMaKONApVvoL9gde",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/dennys_274.png",
+          "name": "Denny's",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "dennys.com"
+        }
+      ],
+      "date": "2026-11-19",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": "900 E County Line Rd",
+        "city": "Ridgeland",
+        "country": null,
+        "lat": 32.399879,
+        "lon": -90.140251,
+        "postal_code": "39157",
+        "region": "MS",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/dennys_274.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "EXqpkwmbz7b8mO1A5v24wJMaKONApVvoL9gde",
+      "merchant_name": "Denny's",
+      "name": "5 PURCHASE-SIG DENNY'S 366992 EUGENE OR 6 039488",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-48",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "dennys.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 15.466949,
+      "authorized_date": "2026-11-18",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "87pgrjrdOOdEkaZEEoOzOZAL7pQzZrQgL8XDo",
+          "logo_url": "https://plaid-merchant-logos.plaid.com/panera_bread_715.png",
+          "name": "Panera Bread",
+          "phone_number": null,
+          "type": "merchant",
+          "website": "panerabread.com"
+        }
+      ],
+      "date": "2026-11-19",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": "Mason",
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": "OH",
+        "store_number": null
+      },
+      "logo_url": "https://plaid-merchant-logos.plaid.com/panera_bread_715.png",
+      "merchant_category_code": null,
+      "merchant_entity_id": "87pgrjrdOOdEkaZEEoOzOZAL7pQzZrQgL8XDo",
+      "merchant_name": "Panera Bread",
+      "name": "Panera Bread",
+      "payment_channel": "in store",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-49",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": "panerabread.com"
+    },
+    {
+      "account_id": "acct-1",
+      "account_owner": null,
+      "amount": 52.34218,
+      "authorized_date": "2026-11-19",
+      "authorized_datetime": null,
+      "category": [
+        "Food and Drink",
+        "Restaurants"
+      ],
+      "category_id": "13005000",
+      "check_number": null,
+      "counterparties": [
+        {
+          "confidence_level": "VERY_HIGH",
+          "entity_id": "EZ92VM3NzEaVdzq5eRB2YOb14a3OYk3gRvyZQ",
+          "logo_url": "https://plaid-counterparty-logos.plaid.com/uber_eats_2.png",
+          "name": "Uber Eats",
+          "phone_number": null,
+          "type": "marketplace",
+          "website": "ubereats.com"
+        }
+      ],
+      "date": "2026-11-20",
+      "datetime": null,
+      "iso_currency_code": "USD",
+      "location": {
+        "address": null,
+        "city": null,
+        "country": null,
+        "lat": null,
+        "lon": null,
+        "postal_code": null,
+        "region": null,
+        "store_number": null
+      },
+      "logo_url": null,
+      "merchant_category_code": null,
+      "merchant_entity_id": null,
+      "merchant_name": "Uber Eats",
+      "name": "Uber Eats",
+      "payment_channel": "online",
+      "payment_meta": {
+        "by_order_of": null,
+        "payee": null,
+        "payer": null,
+        "payment_method": null,
+        "payment_processor": null,
+        "ppd_id": null,
+        "reason": null,
+        "reference_number": null
+      },
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "confidence_level": "VERY_HIGH",
+        "detailed": "FOOD_AND_DRINK_RESTAURANT",
+        "primary": "FOOD_AND_DRINK",
+        "version": "v2"
+      },
+      "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/PFC_FOOD_AND_DRINK.png",
+      "running_balance": null,
+      "transaction_code": null,
+      "transaction_id": "txn-50",
+      "transaction_type": "place",
+      "unofficial_currency_code": null,
+      "website": null
+    }
+  ],
+  "has_more": true,
+  "modified": [],
+  "next_cursor": "cursor-2",
+  "removed": [],
+  "request_id": "req-fixture",
+  "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE"
+}
