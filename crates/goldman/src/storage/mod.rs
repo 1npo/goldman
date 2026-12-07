@@ -1,4 +1,5 @@
-//! The SQLite database: opening it and migrating its schema.
+//! Storage: the [`Database`] and [`Tx`] interface, its SQLite backend, an in-memory
+//! backend for tests, and opening and migrating the SQLite file.
 //!
 //! Migrations are the numbered SQL files in `migrations/`, embedded in the binary. The
 //! database's `PRAGMA user_version` is the number of the last one applied. Each runs in
@@ -12,6 +13,14 @@ use std::time::Duration;
 use rusqlite::{Connection, TransactionBehavior};
 
 use crate::error::{Error, Result};
+
+mod memory;
+mod sqlite;
+mod tx;
+
+pub use memory::{MemoryDb, MemoryTx};
+pub use sqlite::{SqliteDb, SqliteTx, ts};
+pub use tx::{Database, TransactionFilter, Tx};
 
 /// How long a writer waits for another writer before giving up.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

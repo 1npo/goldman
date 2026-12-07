@@ -260,7 +260,22 @@ Done on 2026-12-06 (branch `feat/rust-foundations`, merged into `rewrite/rust`).
 
 **Results**
 
-_(filled in by the phase 2 session)_
+Phase 2 is split into two sessions, as [Risks](#risks) allows: **2a** (done) and **2b** (next). The checklist from step 1 is [003-phase-2-checklist.md](003-phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or left open for 2b.
+
+**Session 2a**, done on 2026-12-06 (branch `feat/rust-domain-core`, merged into `rewrite/rust`): the checklist, the storage interface with both backends and every conformance contract, budget categories, transaction categories, budgets, and classification.
+
+- **Storage design**: one trait, `storage::Tx`, an atomic transaction with a method per read or write, each documented with its contract; `Database::begin` starts one, `commit(self)` ends it, and dropping it rolls back. The user chose to keep a fake backend, so there are two implementations: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection per transaction) and `MemoryDb` (a copy of the state under a mutex, swapped in on commit). The analytics queries (`spend_by_category`, `budget_status`, `monthly_trend`) are `Tx` methods too, rather than a separate repository.
+- **Domain operations** are functions over `&mut impl Tx` in `domain::categories`, `domain::budgets`, and `domain::classify`; `classify_transactions` takes `&impl Database` because it calls the classifier between a read transaction and a write transaction. `Classifier` is a trait (Jev arrives in phase 3), synchronous for now: phase 3 decides whether the server calls it from a blocking task or makes it async.
+- **Records** are plain structs in `domain::model`. Local ids are `i64` in an `id` field that `insert_*` assigns (build new ones with `id: 0`). External ids (Items, accounts, transactions) are `String`s, not newtypes. Enums are stored as their Python text values.
+- **Errors**: `Error` gained `NotFound`, `Duplicate`, `Invalid` (a record breaking its own rules, Python's `ValueError`), `Budget`, and `Rule`.
+- **Formats** the SQLite backend writes match the Python build's byte for byte: timestamps (`2026-11-21T12:00:00.000000+00:00`), thresholds JSON (`[0.5, 1.0]`), sent-log thresholds (`repr(float)`). A test reads every kind of row from the Python-built v9 database through `Tx`.
+- **Decisions**:
+  - `set_budget` takes an `Effective` (next period, current period, or a day); the "both a date and `--now`" error is `Effective::from_flags`, for the CLI to call.
+  - Rule regexes use the `regex` crate (no look-around or backreferences). `validate_rule` refuses such patterns, and a stored one is skipped with a warning when classifying rather than failing the run. Text matching uses `to_lowercase` where Python used `casefold`.
+  - `backup_database` moves to phase 4 with `db backup`. Lineage inheritance (sync) and `inherit_refund_categories` with the Amazon import's domain logic move to phase 3, where sync and the export parser are written.
+- **Tests**: 367 Rust tests pass on Linux (`conformance.rs` 160, `budgets.rs` 58, and `classify.rs` 47, counting both backends, plus phase 1's), `ci-check.sh` is green, and clippy is clean for Windows. Three deliberate bugs (case-sensitive name order, exact matching as contains, overwriting `first_seen_at`) each failed tests before being reverted.
+
+**Session 2b** (next) reads the checklist's open items: notifications and the sent-log protocol, alerts, reports (data), insights (may move to phase 4 under the cut line), reconciliation, recurring streams, and the fixture database moved from phase 1 with harness runs against it and against a copy of the real database. Before the cutover, check the user's stored rules for Python-only regex syntax.
 
 ---
 
