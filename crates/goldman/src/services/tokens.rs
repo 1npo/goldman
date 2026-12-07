@@ -488,7 +488,11 @@ impl<G: Gpg> PassBackend<G> {
         args.push("--output".to_owned());
         args.push(tmp.to_string_lossy().into_owned());
         self.run(&args, Some(text), entry, "write")?;
-        let written = File::open(tmp).map_err(|e| failed(&e))?;
+        // Opened for writing, because Windows refuses to sync a read-only handle.
+        let written = OpenOptions::new()
+            .write(true)
+            .open(tmp)
+            .map_err(|e| failed(&e))?;
         make_private(&written).map_err(|e| failed(&e))?;
         written.sync_all().map_err(|e| failed(&e))?;
         drop(written);
@@ -553,13 +557,15 @@ fn private_file(path: &Path) -> io::Result<File> {
 }
 
 /// Makes `file` readable only by the user, as `pass` does with its umask 077.
+#[cfg(unix)]
 fn make_private(file: &File) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(not(unix))]
-    let _ = file;
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+}
+
+/// Windows has no mode bits; a new file takes its directory's permissions.
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)] // The Unix version can fail.
+fn make_private(_file: &File) -> io::Result<()> {
     Ok(())
 }
