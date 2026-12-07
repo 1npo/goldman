@@ -260,7 +260,7 @@ Done on 2026-12-06 (branch `feat/rust-foundations`, merged into `rewrite/rust`).
 
 **Results**
 
-Phase 2 is split into two sessions, as [Risks](#risks) allows: **2a** (done) and **2b** (next). The checklist from step 1 is [003-phase-2-checklist.md](003-phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or left open for 2b.
+Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b**, both done. The checklist from step 1 is [003-phase-2-checklist.md](003-phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or moved to a later phase.
 
 **Session 2a**, done on 2026-12-06 (branch `feat/rust-domain-core`, merged into `rewrite/rust`): the checklist, the storage interface with both backends and every conformance contract, budget categories, transaction categories, budgets, and classification.
 
@@ -275,7 +275,20 @@ Phase 2 is split into two sessions, as [Risks](#risks) allows: **2a** (done) and
   - `backup_database` moves to phase 4 with `db backup`. Lineage inheritance (sync) and `inherit_refund_categories` with the Amazon import's domain logic move to phase 3, where sync and the export parser are written.
 - **Tests**: 367 Rust tests pass on Linux (`conformance.rs` 160, `budgets.rs` 58, and `classify.rs` 47, counting both backends, plus phase 1's), `ci-check.sh` is green, and clippy is clean for Windows. Three deliberate bugs (case-sensitive name order, exact matching as contains, overwriting `first_seen_at`) each failed tests before being reverted.
 
-**Session 2b** (next) reads the checklist's open items: notifications and the sent-log protocol, alerts, reports (data), insights (may move to phase 4 under the cut line), reconciliation, recurring streams, and the fixture database moved from phase 1 with harness runs against it and against a copy of the real database. Before the cutover, check the user's stored rules for Python-only regex syntax.
+**Session 2b**, done on 2026-12-06 (branch `feat/rust-alerts-reports`, merged into `rewrite/rust`): notifications, alerts, report data, reconciliation, recurring streams, and the fixture database with a domain-level parity test. Every checklist item is ticked or recorded as moved.
+
+- **Modules**: `domain::notify` (the `Notifier` trait, `send_once`, `force_send`), `domain::alerts`, `domain::reports`, `domain::reconcile`, and `domain::recurring`, each a set of functions over `Tx` or `Database` as in 2a.
+- **Decisions**:
+  - A failed send is a new error variant, `Error::Notifier(NotifierError)`, so `send_alerts` stops at a mail outage but still returns storage errors.
+  - `evaluate_alerts` reads everything in one transaction (Python used two), and returns `Alert`, an enum of threshold and charge alerts. `AlertSettings` carries the default thresholds, the single-charge limit, per-category limits (keyed by lowercased name), and the week start.
+  - Threshold crossing is exact decimal arithmetic on the threshold's shortest decimal text, as Python's `Decimal(str(t))` did.
+  - `build_report` takes a `Tx`. It adds amounts as cents in dollars, as the analytics do, so a stray currency can't stop a report.
+  - Reconciliation's claim sources are a closed enum (`ClaimSource::Amazon`, `ClaimSource::PayPal`) rather than Python's protocol, and `reconcile` takes the link time rather than a clock. The tests build Amazon details as the import stores them, since the export parser arrives in phase 3.
+  - `RecurringStream` lives in `domain::recurring`, with `Frequency` and `StreamStatus` enums that read unknown Plaid names as `Unknown`. Phase 3's Plaid client fills it.
+- **Cut** (as the cut line allows): insights move to phase 4, with the analytics endpoints. Phase 4 step 10 picks them up, with `backup_database`.
+- **Fixture database and parity** (the user chose a domain-level diff, since no Rust command reads the database before phase 5): `scripts/make-fixture-db.py` builds the fixture through the Python repositories with rows in every table and writes `tests/fixtures/fixture-db/goldman.sql`. It also writes `expected.json`, the output of `scripts/domain-snapshot.py`, which records what the Python domain code computes: the review queue, budgets, analytics, the five reports (due and so far), alerts, and a reconciliation dry run. `tests/parity.rs` computes the same in Rust and compares. With `GOLDMAN_PARITY_DB` it does this on two `VACUUM INTO` copies of a real database. On the user's real database (as of 2026-12-06) both builds gave identical results, and the original was untouched. CLI harness cases that read the database come in phase 5.
+- **Tests**: 635 Rust tests pass on Linux (268 new: `alerts.rs` 89, `reconcile.rs` 110, `reports.rs` 31, `notify.rs` 24, `recurring.rs` 11, `parity.rs` 3). `ci-check.sh` is green and clippy is clean for Windows. A deliberate bug in each new module failed tests before being reverted. The first float bug survived because the Python test's 0.7 × $100 is exact in floating point, so the test now uses 0.07 × $100 and 1.1 × $1. A report bug survived the first parity run, so the snapshot now covers the reports of the current periods too.
+- **Still owed before the cutover**: check the user's stored rules for Python-only regex syntax.
 
 ---
 
@@ -323,6 +336,7 @@ _(filled in by the phase 3 session)_
 7. Webhook loop on the scheduler: hold TRANSACTIONS messages per Item, debounce, extend deadlines, ack only after the sync commits, retry with backoff, item-status messages at once; today's constants.
 8. Secrets loaded through the resolver at job time; locked store → retry.
 9. `deploy/goldman-server.service` (one user unit, replacing all of today's units).
+10. The work moved here from phase 2 (see the [checklist](003-phase-2-checklist.md#moved-to-phase-4)): insights, test-first from `test_insights.py`, for the analytics endpoints; `backup_database` with `db backup`. Add insights to `scripts/domain-snapshot.py` and `tests/parity.rs`, so the parity test covers them.
 
 **Deliverables and checks**: integration tests that start the server on an ephemeral port with a temp data dir and exercise auth (missing, wrong, revoked token), version headers, every endpoint, SSE, the scheduler (fake clock), and the webhook loop (fake Pub/Sub).
 

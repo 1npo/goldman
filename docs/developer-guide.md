@@ -575,7 +575,7 @@ TZ=UTC cargo test --locked      # every Rust test; the harness skips itself
 ```
 Cargo.toml               workspace: one version for every crate, shared lints
 rust-toolchain.toml      the pinned stable toolchain
-clippy.toml              words clippy accepts in docs (SQLite)
+clippy.toml              words clippy accepts in docs (SQLite, PayPal)
 crates/goldman/
   migrations/            the numbered SQL files, embedded in the binary
   src/main.rs            calls cli::run
@@ -583,13 +583,18 @@ crates/goldman/
   src/config/            Env (environment snapshot), Paths, config.toml loading and rendering
   src/secrets.rs         SecretName, Secret, redaction, env-then-pass resolution, GpgPass
   src/domain/            Money, Period, Clock, the records (model.rs), and the operations on
-                         them: categories.rs, budgets.rs, classify.rs. No I/O but through Tx
+                         them: categories.rs, budgets.rs, classify.rs, notify.rs (send once
+                         per sent-log key), alerts.rs, reports.rs (report data),
+                         reconcile.rs, recurring.rs. No I/O but through Tx and the
+                         Classifier and Notifier traits
   src/storage/           the Database and Tx traits (tx.rs), SqliteDb (sqlite.rs),
                          MemoryDb (memory.rs), connect, migrate
   src/logging.rs         tracing to stderr through the redactor
   src/error.rs           the one Error enum
   tests/                 integration tests, one file per seam (see Testing below)
 scripts/make-db-fixtures.py   rebuilds tests/fixtures/python-db from the Python migrations
+scripts/make-fixture-db.py    rebuilds tests/fixtures/fixture-db through the Python repositories
+scripts/domain-snapshot.py    prints what the Python domain code computes from a database
 ```
 
 Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `server/`, `client/`, and `ui/` beside these. Each module has a small public interface; the rest stays private.
@@ -600,6 +605,7 @@ Later phases add `services/` (Plaid, Jev, Pub/Sub, SMTP, the token store), `serv
 - Nothing reads the process environment or the clock directly. Code takes an `Env` (built once in `main.rs` by `Env::from_process`) and a `Clock`, so tests build both by hand.
 - One error type, `goldman::Error`. Its variants match the Python error kinds, and messages are worded as the Python build worded them (`quote` gives Python's `repr` quoting). The CLI prints `error: <message>` and exits 1; clap usage errors exit 2.
 - Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back. Two backends implement it: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection) and `MemoryDb` (a copy of the state under a lock). Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
+- Services the domain calls are traits with fakes in the tests: `Classifier` (Jev) and `Notifier` (email). A failed send is `Error::Notifier`, so callers such as `send_alerts` can stop at a mail outage yet still return storage errors.
 - Records with a local id (`Category`, `Budget`, `Rule`, `Classification`, …) carry it in `id`; an `insert_*` method assigns it and ignores the one given, so build new records with `id: 0`.
 - SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
 - Money is `i64` cents plus a `Currency`. Adding or subtracting across currencies is a bug and panics, and `Money` is `PartialOrd` but not `Ord`.
@@ -620,10 +626,16 @@ Tests sit at the seams agreed for each phase and port the Python tests' cases, n
 | `tests/conformance.rs` | every `Tx` contract, on both backends |
 | `tests/budgets.rs` | `domain::categories` and `domain::budgets`, on both backends |
 | `tests/classify.rs` | `domain::classify` (rule matching, the pipeline against a fake `Classifier`, the review queue) |
+| `tests/notify.rs` | `domain::notify`: `send_once` and `force_send` against `FakeNotifier`, on both backends |
+| `tests/alerts.rs` | `domain::alerts`: the pure rules, then `evaluate_alerts`, `unsent`, and `send_alerts` on both backends |
+| `tests/reports.rs` | `domain::reports`: `due_report` and `build_report` on both backends |
+| `tests/reconcile.rs` | `domain::reconcile`: Amazon and PayPal claims and `reconcile_database` on both backends |
+| `tests/recurring.rs` | `domain::recurring` (pure) |
+| `tests/parity.rs` | the Rust domain code against the Python domain code's results (see below) |
 | `tests/cli.rs` | the `goldman` binary end to end |
 | `tests/diff.rs` | the differential harness |
 
-`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …) and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`.
+`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …), `FakeNotifier`, and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`.
 
 Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
 
@@ -642,7 +654,17 @@ uv sync
 GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test diff
 ```
 
-To add a case, add an entry to `CASES`. Use `normalize` only for differences the plan makes on purpose, such as `(api v1)` in `--version`. Running against a copy of the real database comes with the phase 2 commands that read it.
+To add a case, add an entry to `CASES`. Use `normalize` only for differences the plan makes on purpose, such as `(api v1)` in `--version`.
+
+**Domain parity.** Until the CLI reads the database (phase 5), parity with the Python build is checked one level down. `scripts/domain-snapshot.py DATABASE DAY` prints, as JSON, what the Python domain code computes: the review queue, current budgets, spend, budget status and trend, every report (due and so far), alerts, and a reconciliation dry run. `tests/parity.rs` builds the same JSON with the Rust code and compares, naming each difference by its path.
+
+- The fixture, `tests/fixtures/fixture-db/goldman.sql`, is built through the Python repositories with rows in every table and the edge cases the domain code treats specially; `expected.json` is its snapshot as of 2026-11-22. This runs in every `cargo test`. After changing the snapshot or the schema, regenerate both with `uv run python scripts/make-fixture-db.py`.
+- A copy of a real database: set `GOLDMAN_PARITY_DB` to it and `GOLDMAN_DIFF_PY` to the Python `goldman` in a virtualenv (its sibling `python` runs the script). The test copies the database twice with `VACUUM INTO` through a read-only connection, one copy for each build, so the original is never written. `GOLDMAN_PARITY_TODAY` sets the day; the default is today in UTC.
+
+```sh
+GOLDMAN_PARITY_DB=~/.local/share/goldman/goldman.db \
+GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity
+```
 
 ### Checks and CI
 
@@ -650,6 +672,7 @@ To add a case, add an entry to `CASES`. Use `normalize` only for differences the
 
 ### Gotchas
 
+- `MemoryDb` holds its lock for the life of a `Tx`, so beginning a second transaction while one is open deadlocks (on SQLite the second waits for the busy timeout, then fails). Finish one before calling anything that begins another.
 - rusqlite's bundled SQLite turns foreign keys on by default, and Python's `sqlite3` doesn't. To load a SQL dump, run `PRAGMA foreign_keys = OFF` first.
 - `.gitattributes` keeps `crates/**` at LF on Windows checkouts, because the SQL is embedded with `include_str!` and the fixtures are compared byte for byte.
 - Rule regexes use the `regex` crate, which has no look-around or backreferences, unlike Python's `re`. `validate_rule` refuses such a pattern; a stored one is skipped with a warning when classifying. Check the user's rules before the cutover.
