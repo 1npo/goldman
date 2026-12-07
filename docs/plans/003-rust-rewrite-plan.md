@@ -329,12 +329,12 @@ Phase 3 is split into two sessions, as [Risks](#risks) allows: **3a** (Plaid cli
 - `sync.rs` (top level, not in `domain`, because it calls services): `LinkedItem` (from `TokenEntry`), `sync_item`, `sync_items`, `ItemOutcome::summary`, `classify_synced` (reconcile, then classify), and `check_alerts` (evaluate, unsent, send; the notifier is built only when something is due). Lineage inheritance, moved here from phase 2, is in `sync_item`. `tests/sync.rs` (104 tests, both backends, including `classify_synced` and `check_alerts`) ports `tests/unit/goldman/core/test_sync.py` and the recorded-sandbox cases of `tests/integration/core/test_sync_sqlite.py`, with `tests/support/fake_plaid.rs`.
 - `Error` gained `Plaid(PlaidError)` and `TokenStore(String)`.
 - Acceptance: `scripts/sync-snapshot.py` runs `tests/fixtures/sync-parity/scenario.json` through the Python sync, and `tests/sync_parity.rs` requires the Rust sync to leave every table the same.
-- Not checked locally: the Windows target, because `aws-lc-sys` needs a mingw C compiler that this machine doesn't have. The Windows CI job covers it.
+- CI is green on Linux and Windows (`eafcc8c`). The first run failed on Windows, where the token store couldn't have written (`sync_all` on a read-only handle). To run Windows clippy locally without mingw, point `CC_x86_64_pc_windows_gnu` and `AR_x86_64_pc_windows_gnu` at stub scripts that only create their output files, with a separate `CARGO_TARGET_DIR`: clippy never links.
 
 Decisions:
 
 - Services are blocking (reqwest's blocking client, like the synchronous `Classifier` and `Notifier`); phase 4's server calls them on blocking threads.
-- TLS is rustls with reqwest's default `aws-lc-rs` provider, because rustls 0.23.48 deprecates its `ring` provider. CI hasn't built it on Windows yet: watch that job.
+- TLS is rustls with reqwest's default `aws-lc-rs` provider, because rustls 0.23.48 deprecates its `ring` provider. CI builds it on Windows.
 - `serde_json` has `float_roundtrip` (Plaid amounts parse exactly; the separate dev-dependency entry is gone) and `preserve_order` (the token document keeps its Items in file order, as Python's dict did).
 - `PlaidSettings` has no `redirect_uri`: OAuth redirects are dropped.
 - `token.json` is written with Python's key order and `indent=2`, but non-ASCII as UTF-8 rather than `\u` escapes; both builds read either.
