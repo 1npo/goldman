@@ -1,7 +1,7 @@
 //! The token store: the document format, the lock, and the pass backend (against a
 //! fake gpg, and against real gpg with a throwaway keyring when gpg is installed).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use goldman::config::{Env, PlaidEnvironment};
@@ -502,7 +502,7 @@ mod writing {
 
         fx.store(&backend).upsert(entry("item-1", 1)).unwrap();
 
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         let lock = fx.lock_path();
         assert_eq!(mode(&lock), 0o600);
         assert_eq!(mode(lock.parent().unwrap()), 0o700);
@@ -643,13 +643,9 @@ mod pass_backend {
 
         assert_eq!(text.as_deref(), Some(r#"{"version": 1}"#));
         let (argv, input) = &gpg.calls()[0];
-        assert_eq!(
-            argv[argv.len() - 2..],
-            [
-                "--decrypt".to_owned(),
-                target(&dir).to_string_lossy().into_owned()
-            ]
-        );
+        assert_eq!(argv[argv.len() - 2], "--decrypt");
+        // As paths: on Windows the separators in the two strings differ.
+        assert_eq!(PathBuf::from(&argv[argv.len() - 1]), target(&dir));
         assert_eq!(
             argv[..4],
             [
