@@ -118,3 +118,36 @@ macro_rules! both_backends {
     };
 }
 pub(crate) use both_backends;
+
+/// Records what it sends, or fails every send with `fail_with`.
+#[derive(Default)]
+pub struct FakeNotifier {
+    pub sent: std::sync::Mutex<Vec<goldman::domain::notify::Notification>>,
+    pub fail_with: Option<String>,
+}
+
+impl FakeNotifier {
+    pub fn failing(message: &str) -> Self {
+        Self {
+            fail_with: Some(message.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    pub fn sent(&self) -> Vec<goldman::domain::notify::Notification> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+impl goldman::domain::notify::Notifier for FakeNotifier {
+    fn send(
+        &self,
+        notification: &goldman::domain::notify::Notification,
+    ) -> Result<(), goldman::domain::notify::NotifierError> {
+        if let Some(message) = &self.fail_with {
+            return Err(goldman::domain::notify::NotifierError(message.clone()));
+        }
+        self.sent.lock().unwrap().push(notification.clone());
+        Ok(())
+    }
+}

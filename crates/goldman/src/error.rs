@@ -35,6 +35,9 @@ pub enum Error {
     /// A classification rule is invalid (blank pattern, regex that doesn't compile).
     #[error("{0}")]
     Rule(String),
+    /// A notification (an alert or report email) could not be delivered.
+    #[error(transparent)]
+    Notifier(#[from] crate::domain::notify::NotifierError),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

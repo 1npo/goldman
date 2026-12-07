@@ -1,6 +1,6 @@
 # Phase 2 checklist: domain behaviours the Python tests pin down
 
-Step 1 of [phase 2](003-rust-rewrite-plan.md#phase-2-domain-core-and-repositories). Each line is a behaviour to port, or a Python detail skipped with the reason. `[x]` has a passing Rust test (file in brackets); `[ ]` is open; `2b` marks session 2b's areas.
+Step 1 of [phase 2](003-rust-rewrite-plan.md#phase-2-domain-core-and-repositories). Each line is a behaviour to port, or a Python detail skipped with the reason. `[x]` has a passing Rust test (file in brackets); `[ ]` is open.
 
 Sources: `tests/unit/goldman/core/`, `tests/unit/goldman/adapters/sqlite/`, `tests/integration/conformance/`.
 
@@ -36,7 +36,7 @@ Sources: `tests/unit/goldman/core/`, `tests/unit/goldman/adapters/sqlite/`, `tes
 - [x] Spend rolls up from transaction categories to their budget category, and moves when one is reassigned (spend and budget status).
 - [x] A superseded settlement is left out of spend and budget status; unlinking restores the double count.
 - [x] Row formats: timestamps `2026-11-21T12:00:00.000000+00:00` from any zone and read back; dates `YYYY-MM-DD`; money as cents plus currency; flags 0/1; thresholds `[0.5, 1.0]`; sent-log key parts as text with `''` for none and `repr(float)` thresholds; an empty `pending_transaction_id` reads as none; ended budget stores USD. (`storage::sqlite` unit tests, [storage.rs] for rows written by the Python build.)
-- [ ] `backup_database` (refuses an existing destination, 0600 copy): moves to phase 4 with `db backup`.
+- `backup_database` (refuses an existing destination, 0600 copy): moved to phase 4 with `db backup`.
 
 ## Budget categories and budgets ([budgets.rs], both backends)
 
@@ -79,14 +79,52 @@ Sources: `tests/unit/goldman/core/`, `tests/unit/goldman/adapters/sqlite/`, `tes
 - Lineage inheritance on sync (posted inherits the pending's category and confidence; a queued pending passes nothing; lineage id rules), from `core/sync.py`.
 - `inherit_refund_categories` and the Amazon import's domain logic (line and refund ids, the Amazon Item and account, idempotent re-import, `default_since`), from `core/orders.py`: they arrive with the export parser.
 
-## 2b: alerts, notifications, reports, insights, reconciliation, recurring
+## Notifications ([notify.rs], both backends)
 
-Session 2b ports these from the Python tests listed; the behaviours to keep, in short:
+- [x] `send_once`: claim, send with no transaction open, mark sent; `already sent`; `in progress` while a claim is younger than 30 minutes; a claim older than that is taken over and sent again; a failed send leaves the key claimed and is retried once the claim is stale.
+- [x] Covered keys are marked sent with the message (an absent one claimed first, a sent one keeps its time) and left unlogged when the send fails.
+- [x] `force_send` sends whatever the log says, then marks the key and its covers sent; a failed one logs nothing.
+- [x] A failed send is `Error::Notifier`, apart from storage errors.
 
-- [ ] Notifications (`test_notifications.py`): `send_once` claim → send outside a transaction → mark sent; `ALREADY_SENT`, `IN_PROGRESS` (claim younger than 30 min), reclaim after the TTL; covered keys marked sent (an absent one claimed first, a sent one keeps its time), left alone on failure; `force_send`.
-- [ ] Alerts (`test_alerts.py`): `crossed_thresholds` with exact decimal comparison, deduped and sorted; `is_large_charge` (strictly over the limit, same currency, counting or unclassified category, not removed); `limit_for` by casefolded category name; `recent_periods` (7 days); `evaluate_alerts` (every kind's recent periods, budget thresholds replace the defaults, one alert per budget and period naming the highest crossed and covering the rest, newest trigger transaction, pending spend counts, unclassified spend doesn't count toward thresholds, links counted once, sequences against the sent log, one large-charge alert per lineage with the newest member, category limits, output order); `unsent`; `send_alerts` stops at the first error and counts the rest.
-- [ ] Reports (`test_reports.py`): kinds and `due_report`; money in/out, net spend, previous period and change; category lines; monthly budget lines (month to date for day/week, summed months otherwise, budgeted categories without spend appended); top 5 merchants and largest transactions; review count; Items needing attention; empty period.
-- [ ] Insights (`test_insights.py`): `Entry`; totals, savings rate, elapsed fraction, pace levels; cash flow and running net; category trends (Python's half-even `round`); spend split buckets; recurring detection (cadences, steady amounts, month-end clamping, stopped series); anomalies; weekday and day-of-month spend; merchant stats; projection; year over year; worth, net worth, net-worth series; trend anchor and history start; `build_insights`. The plan's cut line allows moving these to phase 4.
-- [ ] Reconciliation (`test_reconcile.py`, `test_links.py`): Amazon and PayPal claims, windows, eligibility, candidate pool, choosing and confidence (1.0 unique, 0.9 ranked), ties reported and held, one claim per settlement, lump matching per order, stale links (auto dropped, manual kept and reported), rejections, dry run, second run changes nothing, counting once end to end.
-- [ ] Recurring streams (`test_recurring.py`): monthly amount per frequency (half-even), unknown frequency, `is_current`, `select` order, `monthly_total`.
-- [ ] The fixture database (moved from phase 1): built through the Python repositories with rows in every area, committed as a SQL dump, and the harness run against it and against a copy of the real database.
+## Alerts ([alerts.rs], both backends)
+
+- [x] `crossed_thresholds`: thresholds reached, lowest first, deduped and sorted; compared as exact decimals (0.07 of $100 at $7, 1.1 of $1 at $1.10, where floating point overshoots); refunds reach nothing.
+- [x] `is_large_charge`: strictly over the limit; refunds, other currencies, removed charges, and categories that don't count never are.
+- [x] `limit_for`: the category's own limit by lowercased name, else the default; uncategorized uses the default.
+- [x] `recent_periods`: the periods overlapping the last 7 days and today.
+- [x] `evaluate_alerts` thresholds: one alert per budget and period naming the highest crossed and covering the rest; budget thresholds replace the defaults; the version in effect at the period start; previous month checked early in the month, older periods not; weekly budgets for their week; pending spend counts, unclassified doesn't; transaction categories roll up; the trigger is the newest charge in the category.
+- [x] Links: a linked charge alerts once, not also for its detail; an unlinked detail alerts; a superseded charge doesn't count toward a threshold.
+- [x] Sequences against the sent log: sent stays quiet; pending then posted higher alerts only the new threshold, lower sends nothing; a refund doesn't repeat a covered threshold; recategorizing away clears, into a budget alerts.
+- [x] Charges: keyed by lineage (the posted version shares the pending's key and names the newest member, in the first member's place); unclassified alert; transfers don't; the 7-day window, edge included; category limits lower or raise the limit without changing the key; thresholds come first, then charges oldest first.
+- [x] `unsent`: drops sent keys and fresh claims, keeps stale claims.
+- [x] `send_alerts`: sends each once and logs every key and cover; a second run sends nothing; the first failure stops the run and counts the rest; storage errors are returned.
+
+## Reports ([reports.rs], both backends)
+
+- [x] `REPORT_KINDS` and `due_report` (yesterday, last full week with the week start, last month, quarter, year).
+- [x] `build_report`: money in (deposits and income, gross), money out (purchases, gross), net spend, previous period and change, leaving out transfers; a linked charge counts once; transaction categories roll up into one line; category lines largest first with budget lines; budgeted categories without spend appended; monthly budgets month to date for a day or week, summed months otherwise; top 5 merchants (ties by name ignoring case) and largest 5 transactions; review count; Items needing attention (`Bank: login_required`, the id when unnamed, removed ones left out); an empty period.
+- [x] Not in Python: amounts are added as cents in dollars, as the analytics are, so a transaction in another currency can't stop a report.
+
+## Reconciliation ([reconcile.rs], both backends)
+
+- [x] Claims: Amazon lines by (order, ship day) on the card they name, else unique-only; refunds unique-only with the refund window; free shipments, unshipped lines, pending and zero-amount details make none; PayPal payments on any card.
+- [x] Matching: exact amount, window edges inclusive (the authorized date decides), the claim's card; pending charges, retired accounts, detail accounts, and linked charges are never settlements; nearest date, then a merchant or PayPal marker (also the payment processor) breaks a tie; an unbroken tie is reported and its charges held from other claims; one charge per claim; confidence 1.0 unique, 0.9 ranked.
+- [x] One order's shipments charged as one lump link together; one shipment's lines sum to the charge.
+- [x] Stale links: auto ones dropped when the charge changes or goes, then re-evaluated in the same run; manual ones kept and reported; a link whose details were all removed is left alone.
+- [x] Rejections skip the pair, not other charges; dry run writes nothing; `since`; a second run changes nothing; a charge both sources could explain links once; spend, budget status, and trend count a purchase once, and unlinking restores the double count.
+- [x] Python's pluggable `ClaimSource` protocol is a closed enum (Amazon, PayPal); nothing else implemented it.
+
+## Recurring streams ([recurring.rs])
+
+- [x] Monthly amount per frequency, rounded half to even, currency kept; unknown frequency none; unknown Plaid names parse as unknown; the name is the merchant, else the description; `is_current`; `select` (largest monthly first, unknown last, ties by name; outflows or inflows; ended only when asked); `monthly_total` in one currency.
+
+## The fixture database and parity ([parity.rs])
+
+- [x] The fixture database is built through the Python repositories with rows in every table (`scripts/make-fixture-db.py`), committed as a SQL dump.
+- [x] The Python domain results on it (`scripts/domain-snapshot.py`) are committed as `expected.json`, and the Rust domain code gives the same: review queue, current budgets, spend, budget status, trend, the five reports due and so far, alerts, and a reconciliation dry run.
+- [x] The same comparison on a copy of the real database (opt-in, `GOLDMAN_PARITY_DB`) matched on 2026-12-06.
+- The CLI harness (`tests/diff.rs`) gains database cases in phase 5, when the CLI reads the database.
+
+## Moved to phase 4
+
+- Insights (`test_insights.py`), as the cut line allows: `Entry`; totals, savings rate, elapsed fraction, pace levels; cash flow and running net; category trends (Python's half-even `round`); spend split buckets; recurring detection (cadences, steady amounts, month-end clamping, stopped series); anomalies; weekday and day-of-month spend; merchant stats; projection; year over year; worth, net worth, net-worth series; trend anchor and history start; `build_insights`.
