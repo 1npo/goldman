@@ -319,7 +319,7 @@ Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b*
 
 Phase 3 is split into two sessions, as [Risks](#risks) allows: **3a** (Plaid client, token store, sync, and this phase's acceptance check) and **3b** (Jev, email, the Amazon import, Pub/Sub and webhook parsing, sandbox tests). 3a does steps 1, 2, 7 and the acceptance; 3b does steps 3–6 and 8.
 
-**Machine limits (every session, after a run on 2026-12-06 made the user's 4-core machine unusable for half an hour).** `~/.cargo/config.toml` sets `build.jobs = 2` and `RUST_TEST_THREADS = 2`. Run cargo as `timeout <secs> nice -n 19 cargo …`. Never loop full rebuilds: to check that tests catch a bug, inject at most one or two, one at a time, each under `timeout`, because a mutation can make a loop infinite. Give subagents the same limits.
+**Machine limits (every session).** The development machine has 4 cores and 3.7 GiB of RAM, with `/tmp` held in RAM; parallel Rust builds have twice made it unusable. `~/.cargo/config.toml` sets `build.jobs = 1` and `RUST_TEST_THREADS = 1`: don't raise or override them. Run the check under a memory cap, in the background: `systemd-run --user --scope -p MemoryMax=1500M -p MemorySwapMax=256M -p CPUQuota=100% -- timeout 5400 nice -n 19 scripts/ci-check.sh`, and wrap other cargo commands the same way. Don't put a `CARGO_TARGET_DIR` or other large output in `/tmp`. Never loop full rebuilds: to check that tests catch a bug, inject at most one or two, one at a time, each under `timeout`, because a mutation can make a loop infinite. Give subagents the same limits. Test files stay separate, one per area; don't merge them to save linking.
 
 **Session 3a, done** (2026-12-07, branch `feat/rust-plaid-sync`, merged into `rewrite/rust`): steps 1, 2, and 7, and the acceptance check.
 
@@ -353,6 +353,7 @@ Decisions:
 - SMTP uses lettre with `native-tls` and a vendored OpenSSL on Linux, not rustls: rustls refuses a certificate marked as a CA presented as the server's, which is what Proton Bridge serves, and lettre takes no custom verifier. Building needs `perl` and `make`, but no `libssl-dev`. With `ca_file` set, only that certificate is trusted, as in Python.
 - `google-cloud-auth` signs Pub/Sub calls (about 50 crates, async, run on a one-thread tokio runtime inside the client). It gives no project id, so ADC's project is read from `GOOGLE_CLOUD_PROJECT`, the credential file, or gcloud's configuration; the GCE metadata server is not asked.
 - `MessageSource` has no fake yet: phase 4's listener is its first consumer and writes one.
+- The `dev` profile (which `test` inherits) keeps only line tables, to make linking the test binaries cheaper.
 
 ---
 

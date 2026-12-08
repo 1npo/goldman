@@ -561,7 +561,7 @@ For development, keep a sandbox config outside the repo (or in an ignored path) 
 
 goldman is being rewritten in Rust on the long-lived branch `rewrite/rust`, following [docs/plans/003-rust-rewrite-plan.md](plans/003-rust-rewrite-plan.md). The Python build stays in production on `main` until the plan's phase 6. Until then both builds live in this tree and CI checks both.
 
-Prerequisites: [rustup](https://rustup.rs/), plus a C compiler, `make`, and `perl` on Linux (SQLite and OpenSSL are built from source, so no `-dev` packages are needed). The first build takes several minutes, mostly OpenSSL. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repo root installs it.
+Prerequisites: [rustup](https://rustup.rs/), plus a C compiler, `make`, and `perl` on Linux (SQLite and OpenSSL are built from source, so no `-dev` packages are needed). The first build takes several minutes, mostly OpenSSL. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repo root installs it. Debug builds keep line tables only (`[profile.dev]` in [Cargo.toml](../Cargo.toml)); for a debugger session that needs variables, set `CARGO_PROFILE_DEV_DEBUG=full`.
 
 ```sh
 cargo build                     # target/debug/goldman
