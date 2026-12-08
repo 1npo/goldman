@@ -44,6 +44,9 @@ pub enum Error {
     /// The token store could not be read or written.
     #[error("{0}")]
     TokenStore(String),
+    /// A file being imported isn't what goldman expects.
+    #[error("{0}")]
+    ExportFormat(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
