@@ -347,6 +347,7 @@ Decisions:
 - `services::pubsub`: the `MessageSource` trait and `PubSubClient` over REST. `domain::webhooks`: `parse_webhook` and `action_for`.
 - `tests/sandbox.rs`: Plaid (link token; sync of a new Item), Jev, and Pub/Sub, all `#[ignore]`. **They have not been run**: ask the user first.
 - `Error` gained `ExportFormat` and `MessageSource`.
+- CI is green on Linux and Windows (`9750613`, [run](https://github.com/1npo/goldman/actions/runs/48006021206)).
 
 Decisions:
 
