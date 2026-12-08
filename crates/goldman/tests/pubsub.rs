@@ -1,0 +1,231 @@
+//! The Pub/Sub client against a localhost server, signing with a throwaway key.
+
+#[path = "support/mock_http.rs"]
+mod mock_http;
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use goldman::Error;
+use goldman::config::Env;
+use goldman::secrets::Secret;
+use goldman::services::pubsub::{InboundMessage, MessageSource, PubSubClient};
+use mock_http::{MockServer, Reply};
+use serde_json::{Value, json};
+
+const PATH: &str = "projects/goldman-test/subscriptions/goldman-plaid";
+
+/// A service-account key file with a freshly made RSA key.
+static KEY: LazyLock<String> = LazyLock::new(|| {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
+    json!({
+        "type": "service_account",
+        "project_id": "goldman-test",
+        "private_key_id": "test",
+        "private_key": key.serialize_pem(),
+        "client_email": "goldman-home@goldman-test.iam.gserviceaccount.com",
+    })
+    .to_string()
+});
+
+fn build(key: &str) -> goldman::Result<PubSubClient> {
+    PubSubClient::new(
+        "goldman-plaid",
+        Some(&Secret::new(key.to_owned())),
+        &Env::default(),
+    )
+}
+
+fn client(server: &MockServer) -> PubSubClient {
+    build(&KEY).unwrap().with_base_url(&server.url)
+}
+
+fn url(method: &str) -> String {
+    format!("/v1/{PATH}:{method}")
+}
+
+fn refusal(status: u16, name: &str) -> Reply {
+    Reply::status(
+        status,
+        &json!({"error": {"code": status, "status": name, "message": "no"}}).to_string(),
+    )
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+#[test]
+fn pulls_messages_with_a_token_signed_by_the_key() {
+    let server = MockServer::start();
+    server.reply(
+        &url("pull"),
+        [Reply::json(&json!({"receivedMessages": [
+            {
+                "ackId": "a-1",
+                "message": {
+                    "data": STANDARD.encode(br#"{"x": 1}"#),
+                    "attributes": {"item_id": "item-1"},
+                    "messageId": "m-1",
+                },
+                "deliveryAttempt": 2,
+            },
+            {"ackId": "a-2", "message": {}},
+        ]}))],
+    );
+    let client = client(&server);
+
+    let messages = client.pull(50, WAIT).unwrap();
+
+    assert_eq!(client.describe(), PATH);
+    assert_eq!(
+        messages,
+        [
+            InboundMessage {
+                ack_id: "a-1".to_owned(),
+                data: br#"{"x": 1}"#.to_vec(),
+                attributes: BTreeMap::from([("item_id".to_owned(), "item-1".to_owned())]),
+                message_id: Some("m-1".to_owned()),
+                delivery_attempt: Some(2),
+            },
+            InboundMessage {
+                ack_id: "a-2".to_owned(),
+                data: Vec::new(),
+                attributes: BTreeMap::new(),
+                message_id: None,
+                delivery_attempt: None,
+            },
+        ]
+    );
+    let request = server.only(&url("pull"));
+    assert_eq!(request.json(), json!({"maxMessages": 50}));
+    let jwt = request.headers["authorization"]
+        .strip_prefix("Bearer ")
+        .unwrap();
+    let claims = jwt.split('.').nth(1).unwrap();
+    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap();
+    assert_eq!(claims["scope"], "https://www.googleapis.com/auth/pubsub");
+    assert_eq!(
+        claims["iss"],
+        "goldman-home@goldman-test.iam.gserviceaccount.com"
+    );
+}
+
+#[test]
+fn an_empty_or_timed_out_pull_is_no_messages() {
+    let server = MockServer::start();
+    server.reply(
+        &url("pull"),
+        [Reply::json(&json!({})), refusal(504, "DEADLINE_EXCEEDED")],
+    );
+    let client = client(&server);
+
+    assert!(client.pull(50, WAIT).unwrap().is_empty());
+    assert!(client.pull(50, WAIT).unwrap().is_empty());
+}
+
+#[test]
+fn acknowledges_and_extends_and_does_nothing_without_ids() {
+    let server = MockServer::start();
+    server.reply(&url("acknowledge"), [Reply::json(&json!({}))]);
+    server.reply(&url("modifyAckDeadline"), [Reply::json(&json!({}))]);
+    let client = client(&server);
+
+    client.ack(&[]).unwrap();
+    client.extend(&[], 60).unwrap();
+    assert!(server.received().is_empty());
+    client.ack(&["a", "b"]).unwrap();
+    client.extend(&["c"], 60).unwrap();
+
+    assert_eq!(
+        server.only(&url("acknowledge")).json(),
+        json!({"ackIds": ["a", "b"]})
+    );
+    assert_eq!(
+        server.only(&url("modifyAckDeadline")).json(),
+        json!({"ackIds": ["c"], "ackDeadlineSeconds": 60})
+    );
+}
+
+#[test]
+fn failures_name_the_subscription_and_say_whether_to_retry() {
+    for (status, name, transient) in [
+        (503, "UNAVAILABLE", true),
+        (500, "INTERNAL", true),
+        (429, "RESOURCE_EXHAUSTED", true),
+        (403, "PERMISSION_DENIED", false),
+        (404, "NOT_FOUND", false),
+    ] {
+        let server = MockServer::start();
+        server.reply(&url("pull"), [refusal(status, name)]);
+
+        let error = client(&server).pull(50, WAIT).unwrap_err();
+
+        assert_eq!(error.transient, transient, "{error}");
+        assert!(
+            error
+                .message
+                .starts_with(&format!("Pub/Sub pull on {PATH} failed: {name}: no")),
+            "{error}"
+        );
+        assert_eq!(
+            error.message.contains("roles/pubsub.subscriber"),
+            status == 403,
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn no_connection_is_transient() {
+    // Nothing listens on port 1.
+    let client = build(&KEY).unwrap().with_base_url("http://127.0.0.1:1");
+
+    assert!(client.ack(&["a"]).unwrap_err().transient);
+    assert!(client.pull(1, WAIT).unwrap_err().transient);
+}
+
+#[test]
+fn check_asks_only_whether_the_subscription_may_be_consumed() {
+    let server = MockServer::start();
+    server.reply(
+        &url("testIamPermissions"),
+        [
+            Reply::json(&json!({"permissions": ["pubsub.subscriptions.consume"]})),
+            Reply::json(&json!({})),
+        ],
+    );
+    let client = client(&server);
+
+    client.check().unwrap();
+    let error = client.check().unwrap_err();
+
+    assert!(!error.transient);
+    assert!(
+        error.message.contains("pubsub.subscriptions.consume"),
+        "{error}"
+    );
+    let asked: Vec<String> = server.received().into_iter().map(|r| r.path).collect();
+    assert_eq!(asked, vec![url("testIamPermissions"); 2]);
+}
+
+#[test]
+fn a_bad_key_is_refused_without_echoing_it() {
+    let no_project = r#"{"type": "service_account", "client_email": "someone@example.com"}"#;
+    let incomplete = r#"{"project_id": "p", "client_email": "someone@example.com"}"#;
+    for (key, expected) in [
+        ("not json at all", "is not JSON"),
+        ("[1, 2, 3, 4]", "service-account key object"),
+        (no_project, "has no project_id"),
+        (incomplete, "not a usable service-account key"),
+    ] {
+        let Err(Error::Secret(message)) = build(key) else {
+            panic!("{key} was accepted");
+        };
+
+        assert!(message.contains(expected), "{message}");
+        assert!(!message.contains(key), "{message}");
+        assert!(!message.contains("someone@"), "{message}");
+    }
+}

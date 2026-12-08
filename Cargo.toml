@@ -19,3 +19,8 @@ pedantic = { level = "warn", priority = -1 }
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 module_name_repetitions = "allow"
+
+# Line numbers in backtraces, without the full debug information that made up
+# most of every test binary and the memory needed to link it. `test` inherits this.
+[profile.dev]
+debug = "line-tables-only"

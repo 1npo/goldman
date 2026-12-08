@@ -1,0 +1,65 @@
+{
+  "reports": [
+    {
+      "name": "monthly", "kind": "month", "day": "2026-10-15",
+      "money_in": 500000, "money_out": 123456, "spend": 120000, "previous_spend": 100000,
+      "categories": [
+        {"name": "groceries", "spend": 60000, "count": 12,
+         "budget": {"cap": 80000, "spent": 60000, "remaining": 20000, "fraction": 0.75}},
+        {"name": "Dining & drinks", "spend": 25000, "count": 4, "budget": null}
+      ],
+      "merchants": [{"name": "Trader Joe's", "spend": 40000, "count": 8}],
+      "largest": [{"date": "2026-10-03", "name": "Trader Joe's", "account": "Checking",
+                   "category": "groceries", "spend": 15000}],
+      "budget_month": "2026-10-15", "review_count": 2,
+      "attention": ["Bank Two: login_required"]
+    },
+    {
+      "name": "daily", "kind": "day", "day": "2026-10-05",
+      "money_in": 0, "money_out": 0, "spend": 0, "previous_spend": 2500,
+      "categories": [], "merchants": [], "largest": [],
+      "budget_month": "2026-10-05", "review_count": 0, "attention": []
+    },
+    {
+      "name": "weekly", "kind": "week", "day": "2026-12-30",
+      "money_in": 100, "money_out": 123456789, "spend": 123456789, "previous_spend": 123456789,
+      "categories": [
+        {"name": "<b>\"quotes\" & 'apostrophes'</b> a/b", "spend": 123456789, "count": 1,
+         "budget": {"cap": 0, "spent": 123456789, "remaining": -123456789, "fraction": 0.0}},
+        {"name": "Épicerie ünd a very long category name indeed", "spend": -500, "count": 1,
+         "budget": {"cap": 1000, "spent": 125, "remaining": 875, "fraction": 0.125}}
+      ],
+      "merchants": [{"name": "<script>alert(1)</script>", "spend": -500, "count": 1}],
+      "largest": [{"date": "2026-12-31", "name": "A merchant name longer than twenty-four characters",
+                   "account": "Checking", "category": "unclassified", "spend": 123456789}],
+      "budget_month": "2026-12-30", "review_count": 1,
+      "attention": ["A & B: login_required", "C: pending_disconnect"]
+    },
+    {
+      "name": "annual", "kind": "year", "day": "2025-06-01",
+      "money_in": 10, "money_out": 20, "spend": 20, "previous_spend": 30,
+      "categories": [{"name": "rent", "spend": 20, "count": 1, "budget": null}],
+      "merchants": [], "largest": [],
+      "budget_month": null, "review_count": 0, "attention": []
+    }
+  ],
+  "thresholds": [
+    {"category": "groceries", "cap": 60000, "spent": 49200, "crossed": [0.5, 0.8],
+     "kind": "month", "day": "2026-11-20",
+     "transaction": {"spend": "84.10", "pending": true, "merchant": "Trader Joe's"}},
+    {"category": "R&D <x>", "cap": 60050, "spent": 70000, "crossed": [1.0],
+     "kind": "quarter", "day": "2026-11-20", "transaction": null}
+  ],
+  "charges": [
+    {"spend": "312.40", "pending": false, "merchant": "Best Buy", "account": "Plaid Checking",
+     "category": null, "limit": 25000},
+    {"spend": "1312.00", "pending": true, "merchant": null, "account": "O'Brien & Co <card>",
+     "category": "electronics", "limit": 25050}
+  ],
+  "item_statuses": [
+    {"label": "First Platypus Bank", "item_id": "item-1", "status": "login_required",
+     "error_code": "ITEM_LOGIN_REQUIRED", "day": "2026-11-22"},
+    {"label": "<b>Bank</b>", "item_id": "item-2", "status": "pending_disconnect",
+     "error_code": null, "day": "2026-11-22"}
+  ]
+}

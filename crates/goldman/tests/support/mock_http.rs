@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 /// One request as the server received it. Header names are lowercased.
 #[derive(Clone, Debug)]
 pub struct Received {
+    #[allow(dead_code)]
     pub method: String,
     pub path: String,
     pub headers: BTreeMap<String, String>,
@@ -25,6 +26,7 @@ impl Received {
 pub struct Reply {
     pub status: u16,
     pub body: String,
+    pub headers: Vec<(String, String)>,
 }
 
 impl Reply {
@@ -32,6 +34,7 @@ impl Reply {
         Self {
             status: 200,
             body: value.to_string(),
+            headers: Vec::new(),
         }
     }
 
@@ -39,7 +42,15 @@ impl Reply {
         Self {
             status,
             body: body.to_owned(),
+            headers: Vec::new(),
         }
+    }
+
+    #[must_use]
+    #[allow(dead_code)]
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
     }
 }
 
@@ -136,10 +147,17 @@ fn serve(stream: std::net::TcpStream, state: &Mutex<State>) {
         }
     };
     let mut stream = stream;
+    let mut extra = String::new();
+    for (name, value) in &reply.headers {
+        extra += name;
+        extra += ": ";
+        extra += value;
+        extra += "\r\n";
+    }
     let _ = write!(
         stream,
         "HTTP/1.1 {} Status\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
-         connection: close\r\n\r\n{}",
+         connection: close\r\n{extra}\r\n{}",
         reply.status,
         reply.body.len(),
         reply.body

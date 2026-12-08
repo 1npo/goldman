@@ -5,10 +5,14 @@
 //! the Python build and writes every table to `expected.json`. This runs the same
 //! steps through the Rust sync. Each side parses Plaid's JSON with its own code.
 
+#[path = "support/dump.rs"]
+mod dump;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use dump::dump;
 use goldman::domain::FixedClock;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{DEFAULT_PFC_SEEDS, init_rules};
@@ -20,7 +24,6 @@ use goldman::services::plaid::{
 use goldman::storage::{Database, SqliteDb, Tx};
 use goldman::sync::{LinkedItem, classify_synced, sync_items};
 use jiff::tz::TimeZone;
-use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 
 fn fixtures() -> PathBuf {
@@ -112,50 +115,6 @@ fn linked(item: &Value) -> LinkedItem {
         institution_name: text("institution_name"),
         replaces: serde_json::from_value(item["replaces"].clone()).unwrap(),
     }
-}
-
-/// Every table's rows as SQLite stores them, in column order.
-fn dump(path: &Path) -> BTreeMap<String, Vec<Value>> {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    let mut tables = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        .unwrap();
-    let names: Vec<String> = tables
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    names
-        .into_iter()
-        .map(|table| {
-            let columns = conn
-                .prepare(&format!("SELECT * FROM \"{table}\""))
-                .unwrap()
-                .column_count();
-            let order: Vec<String> = (1..=columns).map(|n| n.to_string()).collect();
-            let sql = format!("SELECT * FROM \"{table}\" ORDER BY {}", order.join(", "));
-            let mut stmt = conn.prepare(&sql).unwrap();
-            let rows = stmt
-                .query_map([], |row| {
-                    (0..columns)
-                        .map(|i| {
-                            Ok(match row.get_ref(i)? {
-                                ValueRef::Null => Value::Null,
-                                ValueRef::Integer(n) => json!(n),
-                                ValueRef::Real(n) => json!(n),
-                                ValueRef::Text(t) => json!(std::str::from_utf8(t).unwrap()),
-                                ValueRef::Blob(_) => panic!("no table holds a blob"),
-                            })
-                        })
-                        .collect::<rusqlite::Result<Vec<_>>>()
-                        .map(Value::from)
-                })
-                .unwrap()
-                .map(Result::unwrap)
-                .collect();
-            (table, rows)
-        })
-        .collect()
 }
 
 #[test]
