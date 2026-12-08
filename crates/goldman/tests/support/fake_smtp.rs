@@ -26,6 +26,7 @@ impl FakeSmtp {
         Self::serve(None, false)
     }
 
+    #[cfg(unix)]
     pub fn with_starttls(upgrade: Upgrade) -> Self {
         Self::serve(Some(upgrade), true)
     }
@@ -76,10 +77,10 @@ fn session(
         return;
     }
     let starttls = converse(stream, upgrade.is_some(), accept_login, seen);
-    if let (true, Some(upgrade)) = (starttls, upgrade) {
-        if let Some(secured) = upgrade(plain) {
-            converse(secured, false, accept_login, seen);
-        }
+    if let (true, Some(upgrade)) = (starttls, upgrade)
+        && let Some(secured) = upgrade(plain)
+    {
+        converse(secured, false, accept_login, seen);
     }
 }
 

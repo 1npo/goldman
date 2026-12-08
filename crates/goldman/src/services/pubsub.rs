@@ -249,6 +249,8 @@ impl MessageSource for PubSubClient {
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
+        // The API's own field names.
+        #[allow(clippy::struct_field_names)]
         struct Message {
             #[serde(default)]
             data: String,

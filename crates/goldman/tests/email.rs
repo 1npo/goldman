@@ -138,7 +138,7 @@ fn unfinished_email_settings_say_what_to_set() {
     );
 }
 
-/// SChannel's server side can't load the generated key, so these run on Unix only.
+/// `SChannel`'s server side can't load the generated key, so these run on Unix only.
 #[cfg(unix)]
 mod starttls {
     use std::path::Path;

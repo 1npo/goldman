@@ -1,7 +1,7 @@
 """Render the email scenario with the Python renderer, for tests/email_parity.rs.
 
-Run with `PYTHONPATH=. uv run python scripts/email-snapshot.py` after changing the scenario or
-the Python templates.
+Run with `PYTHONPATH=. uv run python scripts/email-snapshot.py` after changing the
+scenario or the Python templates.
 """
 
 import json
@@ -52,8 +52,7 @@ def report(r) -> ReportData:
             for c in r['categories']
         ),
         merchants=tuple(
-            MerchantLine(m['name'], Money(m['spend']), m['count'])
-            for m in r['merchants']
+            MerchantLine(m['name'], Money(m['spend']), m['count']) for m in r['merchants']
         ),
         largest=tuple(
             TransactionLine(
@@ -112,9 +111,7 @@ def main() -> None:
         *(render_alert(charge(a)) for a in scenario['charges']),
         *(item_status(s) for s in scenario['item_statuses']),
     ]
-    expected = [
-        {'subject': n.subject, 'text': n.text, 'html': n.html} for n in rendered
-    ]
+    expected = [{'subject': n.subject, 'text': n.text, 'html': n.html} for n in rendered]
     out = FIXTURES / 'expected.json'
     out.write_text(json.dumps(expected, indent=1) + '\n')
 

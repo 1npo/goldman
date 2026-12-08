@@ -147,11 +147,13 @@ fn serve(stream: std::net::TcpStream, state: &Mutex<State>) {
         }
     };
     let mut stream = stream;
-    let extra: String = reply
-        .headers
-        .iter()
-        .map(|(name, value)| format!("{name}: {value}\r\n"))
-        .collect();
+    let mut extra = String::new();
+    for (name, value) in &reply.headers {
+        extra += name;
+        extra += ": ";
+        extra += value;
+        extra += "\r\n";
+    }
     let _ = write!(
         stream,
         "HTTP/1.1 {} Status\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
