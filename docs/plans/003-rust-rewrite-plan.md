@@ -339,7 +339,20 @@ Decisions:
 - `PlaidSettings` has no `redirect_uri`: OAuth redirects are dropped.
 - `token.json` is written with Python's key order and `indent=2`, but non-ASCII as UTF-8 rather than `\u` escapes; both builds read either.
 
-Next is 3b, in a new session: Jev (step 3), email and the five templates (step 4), the Amazon export import with `inherit_refund_categories`, moved from phase 2 (step 5), Pub/Sub and webhook parsing (step 6), and the sandbox tests (step 8; ask the user before running them).
+**Session 3b, done** (2026-12-07, branch `feat/rust-services-3b`, merged into `rewrite/rust`): steps 3–6 and 8.
+
+- `services::jev`: `JevClient`, the `Classifier`. Retries as the Python SDK did (twice, on connection failures, 408, 429, and 5xx, honouring `Retry-After`, within 30 s).
+- `services::email`: `render_report`, `render_alert`, `render_item_status`, and `SmtpNotifier` (`send` and `check`). `scripts/email-snapshot.py` and `tests/email_parity.rs` require every rendered subject, text, and HTML to equal Python's byte for byte.
+- `services::amazon::read_export` and `domain::orders` (`apply_export`, `inherit_refund_categories`, and `import_orders`, the whole pipeline the server will call). `tests/amazon_parity.rs` requires the same database as the Python importer's.
+- `services::pubsub`: the `MessageSource` trait and `PubSubClient` over REST. `domain::webhooks`: `parse_webhook` and `action_for`.
+- `tests/sandbox.rs`: Plaid (link token; sync of a new Item), Jev, and Pub/Sub, all `#[ignore]`. **They have not been run**: ask the user first.
+- `Error` gained `ExportFormat` and `MessageSource`.
+
+Decisions:
+
+- SMTP uses lettre with `native-tls` and a vendored OpenSSL on Linux, not rustls: rustls refuses a certificate marked as a CA presented as the server's, which is what Proton Bridge serves, and lettre takes no custom verifier. Building needs `perl` and `make`, but no `libssl-dev`. With `ca_file` set, only that certificate is trusted, as in Python.
+- `google-cloud-auth` signs Pub/Sub calls (about 50 crates, async, run on a one-thread tokio runtime inside the client). It gives no project id, so ADC's project is read from `GOOGLE_CLOUD_PROJECT`, the credential file, or gcloud's configuration; the GCE metadata server is not asked.
+- `MessageSource` has no fake yet: phase 4's listener is its first consumer and writes one.
 
 ---
 
