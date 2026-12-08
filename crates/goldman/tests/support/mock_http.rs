@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 /// One request as the server received it. Header names are lowercased.
 #[derive(Clone, Debug)]
 pub struct Received {
+    #[allow(dead_code)]
     pub method: String,
     pub path: String,
     pub headers: BTreeMap<String, String>,

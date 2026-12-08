@@ -41,6 +41,9 @@ pub enum Error {
     /// A Plaid call failed.
     #[error(transparent)]
     Plaid(#[from] crate::services::plaid::PlaidError),
+    /// The webhook queue could not be reached or refused a call.
+    #[error(transparent)]
+    MessageSource(#[from] crate::services::pubsub::SourceError),
     /// The token store could not be read or written.
     #[error("{0}")]
     TokenStore(String),
