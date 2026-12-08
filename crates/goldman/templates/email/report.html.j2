@@ -1,0 +1,67 @@
+{% extends 'base.html.j2' %}
+{% macro th(text, right=False) -%}
+<th align="{{ 'right' if right else 'left' }}" style="padding:6px 8px;border-bottom:1px solid #d4d4d8;font-size:13px;color:#52525b;">{{ text }}</th>
+{%- endmacro %}
+{% macro td(text, right=False) -%}
+<td align="{{ 'right' if right else 'left' }}" style="padding:6px 8px;border-bottom:1px solid #f4f4f5;">{{ text }}</td>
+{%- endmacro %}
+{% block body %}
+<h1 style="margin:0 0 4px;font-size:22px;">{{ report.name | capitalize }} report</h1>
+<p style="margin:0 0 20px;color:#52525b;">{{ period_text }}</p>
+
+{% if report.attention %}
+<p style="margin:0 0 16px;padding:10px 12px;background:#fef3c7;border-radius:6px;">
+<strong>Needs attention:</strong> {{ report.attention | join('; ') }}
+</p>
+{% endif %}
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;">
+<tr>
+<td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">Money in</div><div style="font-size:20px;">{{ report.money_in | money }}</div></td>
+<td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">Spent</div><div style="font-size:20px;">{{ report.spend | money }}</div></td>
+<td style="padding:8px 0;"><div style="font-size:13px;color:#52525b;">vs previous</div><div style="font-size:20px;">{{ report.spend_change | signed_money }}</div></td>
+</tr>
+</table>
+
+<h2 style="margin:0 0 6px;font-size:17px;">Spending by category</h2>
+{% if report.categories %}
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+<tr>{{ th('Category') }}{{ th('Spent', True) }}{{ th('Budget', True) }}{{ th('Left', True) }}{{ th('Used', True) }}</tr>
+{% for c in report.categories %}
+<tr>
+{{ td(c.name) }}{{ td(c.spend | money, True) }}
+{% if c.budget %}
+{{ td(c.budget.cap | money, True) }}{{ td(c.budget.remaining | money, True) }}{{ td(c.budget.fraction | percent, True) }}
+{% else %}
+{{ td('', True) }}{{ td('', True) }}{{ td('', True) }}
+{% endif %}
+</tr>
+{% endfor %}
+</table>
+{% if budget_note %}<p style="margin:-14px 0 20px;font-size:12px;color:#71717a;">{{ budget_note }}</p>{% endif %}
+{% else %}
+<p style="margin:0 0 20px;color:#52525b;">No spending in this period.</p>
+{% endif %}
+
+{% if report.merchants %}
+<h2 style="margin:0 0 6px;font-size:17px;">Top merchants</h2>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+{% for m in report.merchants %}
+<tr>{{ td(m.name) }}{{ td(m.count ~ (' purchase' if m.count == 1 else ' purchases')) }}{{ td(m.spend | money, True) }}</tr>
+{% endfor %}
+</table>
+{% endif %}
+
+{% if report.largest %}
+<h2 style="margin:0 0 6px;font-size:17px;">Largest transactions</h2>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;border-collapse:collapse;">
+{% for t in report.largest %}
+<tr>{{ td(t.date) }}{{ td(t.name) }}{{ td(t.category) }}{{ td(t.spend | money, True) }}</tr>
+{% endfor %}
+</table>
+{% endif %}
+
+{% if report.review_count %}
+<p style="margin:0;color:#52525b;">{{ report.review_count }} transaction{{ '' if report.review_count == 1 else 's' }} waiting for a category. Run <code>goldman review</code>.</p>
+{% endif %}
+{% endblock %}
