@@ -116,9 +116,9 @@ impl Events {
             assert!(self.0.read_line(&mut line).unwrap() > 0, "the stream ended");
             let line = line.trim_end();
             if let Some(v) = line.strip_prefix("event:") {
-                name = v.trim().to_owned();
+                v.trim().clone_into(&mut name);
             } else if let Some(v) = line.strip_prefix("data:") {
-                data = v.trim().to_owned();
+                v.trim().clone_into(&mut data);
             } else if line.is_empty() && !name.is_empty() {
                 return (name, serde_json::from_str(&data).unwrap());
             }
@@ -276,7 +276,7 @@ fn accounts_leave_out_retired_ones_unless_asked() {
     let mut tx = api.db.begin().unwrap();
     seed_account(&mut tx);
     let mut gone = account("acct-2", "item-1");
-    gone.name = "Closed".to_owned();
+    "Closed".clone_into(&mut gone.name);
     tx.upsert_account(&gone).unwrap();
     tx.retire_accounts("item-1", t0()).unwrap();
     tx.upsert_account(&account("acct-1", "item-1")).unwrap();
@@ -344,21 +344,21 @@ fn seed_transactions(api: &Api) -> (i64, i64) {
     let mut tx = api.db.begin().unwrap();
     seed_account(&mut tx);
     let mut savings = account("acct-2", "item-1");
-    savings.name = "Savings".to_owned();
+    "Savings".clone_into(&mut savings.name);
     tx.upsert_account(&savings).unwrap();
     let (groceries, groceries_tc) = seed_category(&mut tx, "Groceries");
     let (_, dining_tc) = seed_category(&mut tx, "Dining");
     let mut t1 = txn("t1", "10.00", day(2026, 11, 3));
-    t1.name = "TRADER JOES".to_owned();
+    "TRADER JOES".clone_into(&mut t1.name);
     let mut t2 = txn("t2", "20.00", day(2026, 11, 5));
-    t2.name = "CAFE".to_owned();
+    "CAFE".clone_into(&mut t2.name);
     t2.merchant_name = Some("Cafe".to_owned());
     let mut t3 = txn("t3", "30.00", day(2026, 11, 7));
-    t3.name = "MYSTERY".to_owned();
+    "MYSTERY".clone_into(&mut t3.name);
     t3.merchant_name = None;
     let mut t4 = txn("t4", "40.00", day(2026, 11, 9));
-    t4.account_id = "acct-2".to_owned();
-    t4.name = "TRANSFER".to_owned();
+    "acct-2".clone_into(&mut t4.account_id);
+    "TRANSFER".clone_into(&mut t4.name);
     t4.merchant_name = None;
     for t in [&t1, &t2, &t3, &t4] {
         tx.upsert_transaction(t).unwrap();
@@ -435,10 +435,10 @@ fn a_charge_paid_for_by_details_is_superseded_and_review_skips_it() {
     seed_transactions(&api);
     let mut tx = api.db.begin().unwrap();
     let mut amazon = account("amazon-orders", "item-1");
-    amazon.name = "Amazon".to_owned();
+    "Amazon".clone_into(&mut amazon.name);
     tx.upsert_account(&amazon).unwrap();
     let mut detail = txn("d1", "30.00", day(2026, 11, 6));
-    detail.account_id = "amazon-orders".to_owned();
+    "amazon-orders".clone_into(&mut detail.account_id);
     tx.upsert_transaction(&detail).unwrap();
     tx.add_link(&TransactionLink {
         detail_id: "d1".to_owned(),
@@ -500,10 +500,10 @@ fn seed_detail(api: &Api) {
     seed_transactions(api);
     let mut tx = api.db.begin().unwrap();
     let mut amazon = account("amazon-orders", "item-1");
-    amazon.name = "Amazon".to_owned();
+    "Amazon".clone_into(&mut amazon.name);
     tx.upsert_account(&amazon).unwrap();
     let mut detail = txn("d1", "30.00", day(2026, 11, 6));
-    detail.account_id = "amazon-orders".to_owned();
+    "amazon-orders".clone_into(&mut detail.account_id);
     tx.upsert_transaction(&detail).unwrap();
     tx.commit().unwrap();
 }
@@ -612,7 +612,7 @@ fn a_rule_chosen_with_the_correction_also_sorts_the_review_queue() {
     seed_transactions(&api);
     let mut tx = api.db.begin().unwrap();
     let mut other = txn("t5", "7.00", day(2026, 11, 8));
-    other.name = "MYSTERY 2".to_owned();
+    "MYSTERY 2".clone_into(&mut other.name);
     other.merchant_name = Some("Mystery".to_owned());
     tx.upsert_transaction(&other).unwrap();
     let mut t3 = tx.transaction("t3").unwrap().unwrap();
@@ -711,8 +711,8 @@ fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
     let mut tx = api.db.begin().unwrap();
     seed_account(&mut tx);
     let mut card = account("acct-2", "item-1");
-    card.name = "Card".to_owned();
-    card.kind = "credit".to_owned();
+    "Card".clone_into(&mut card.name);
+    "credit".clone_into(&mut card.kind);
     tx.upsert_account(&card).unwrap();
     tx.add_balance(&BalanceSnapshot {
         account_id: "acct-1".to_owned(),

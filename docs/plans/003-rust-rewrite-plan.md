@@ -399,7 +399,17 @@ Phase 4 is split into three sessions, as [Risks](#risks) allows: **4a** (steps 1
 - **Cut and moved**: mDNS advertisement has not been started; the cut line allows moving it to phase 5.
 - **Tests**: `insights.rs` 40, `backup.rs` 5, `server.rs` 18, six more in `cli.rs`.
 
-Still to do in 4b and 4c: the endpoints for every CLI command and the TUI's `service.py`, the SSE stream, the scheduler, the webhook loop (its `MessageSource` fake, enforcing deadlines), `deploy/goldman-server.service`, and the pre-push hook gap noted in phase 1.
+**Session 4b, done** (2026-12-11, branch `feat/rust-server-4b`): steps 4 and 5, for everything that needs only the database. The API is documented in the developer guide's Server section; `tests/api.rs` has 33 tests that call each endpoint over HTTPS on a temporary database and a fixed clock.
+
+- **Layout**: `server/api/` has a file per group: `budgets`, `reference` (categories, accounts, items, status), `transactions`, `links` (links, rule options, re-categorizing), `manage` (category and rule changes), `analytics` (analytics, balances, reports), `admin` (reconcile, `db`, Amazon import, sent alerts), and `events`. Handlers run the synchronous database code through `blocking`, and take bodies and queries through `Body` and `Params`, whose rejections use the API's error shape.
+- **JSON**: the domain records derive `Serialize`, so a response is the record. Money is `{"amount", "currency"}` (exact text), a period is `{"kind", "start", "end"}`, and `Transaction.raw_json` is skipped. The text enums also deserialize. Derived values such as `CashFlow::net` are not sent; the UI computes them from the fields.
+- **Errors**: `Error::NotFound` is 404, `Duplicate` 409, `Invalid`, `Budget`, `Rule`, `InvalidAmount`, and `ExportFormat` 422, and the rest 500 with the cause only in the log. A missing budget category is a `Budget` error, hence 422, as the CLI's exit code was.
+- **Events**: `GET /events` starts with `hello`, then sends `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, or `link_changed` after the matching write commits. They carry no data. The events for a finished sync or job come with the scheduler in 4c.
+- **Decisions**: `ServerOptions` gained `database`, `clock`, and `week_start`. Dependencies added: axum's `query` feature (pulls in `serde_urlencoded`, already locked), `tokio-stream` (`sync` only) for the SSE stream, and jiff's `serde` feature. `storage::backup_into` writes `<name>-YYYYMMDD-HHMMSS.db` and keeps the newest N; the 4c backup job calls it. `POST /import/amazon` takes the zip as the raw body and classifies with rules only until secrets are available (4c).
+- **Cut and moved to 4c**: the endpoints that call Plaid, Jev, or mail: sync, classify, `link`, `items set-webhook|fire-webhook`, `recurring`, `alerts check|test`, `email test`, sending reports, and `doctor`. They need the secrets resolved at job time, which is step 8. Also moved: `rules test`, which the CLI client can do with `rules` and `transactions`, `db backup --download`, and the read-only `db shell` (phase 5, with the client). `config show` is served by the CLI on the server machine; a client-side view comes with phase 5.
+- **Tests**: `tests/api.rs` 33, `tests/backup.rs` 2 more. Clippy is clean.
+
+Still to do in 4c: the scheduler, the webhook loop (its `MessageSource` fake, enforcing deadlines), secrets at job time and the endpoints above that need them, `deploy/goldman-server.service`, mDNS, and the pre-push hook gap noted in phase 1.
 
 ---
 

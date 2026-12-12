@@ -731,11 +731,70 @@ uv run python scripts/amazon-snapshot.py
 
 TLS is 1.3 only, with no client certificates. `goldman server token add NAME` prints a token (64 hex digits, 256 random bits) once; clients send it as `Authorization: Bearer <token>`. `token list` and `token revoke NAME` manage them. `SIGTERM` or Ctrl-C stops the server after in-flight requests finish (10 s at most).
 
-**API.** JSON under `/api/v1`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`. An error is `{"error": {"code": "...", "message": "..."}}` with the matching HTTP status; codes so far are `unauthorized` (401), `not_found` (404), and `internal` (500). Every path needs a token, so an unknown path without one is a 401.
+**API.** JSON under `/api/v1`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`. Every path needs a token, so an unknown path without one is a 401. The code is in `crates/goldman/src/server/api/`, one file per group of endpoints, and `tests/api.rs` calls each over HTTPS.
+
+*Errors* are `{"error": {"code": "...", "message": "..."}}` with the matching status:
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | A query parameter or JSON body that doesn't parse (`since=yesterday`, a missing field, an unknown period kind). |
+| 401 | `unauthorized` | No token, or one that isn't a device's. |
+| 404 | `not_found` | A transaction, category, or rule that doesn't exist, or an unknown path. |
+| 409 | `duplicate` | A name that is already taken (names are unique ignoring case). |
+| 422 | `invalid` | The request is well formed but the change is refused: a cap that isn't positive, an unknown budget category, an archived one, a bad rule, a file that isn't an Amazon export. The message is the same text the CLI prints. |
+| 500 | `internal` | Anything else; the cause is in the server log, not the response. |
+
+*Conventions.* Money is `{"amount": "-12.34", "currency": "USD"}`: exact decimal text, never a float. Dates are `YYYY-MM-DD`, instants RFC 3339 in UTC, and a period is `{"kind", "start", "end"}` with `end` exclusive. Enums are lowercase text (`"login_required"`, `"manual"`). A request that takes a dollar amount takes it as typed (`"250"`, `"$1,250.50"`). `kind` is `day`, `week`, `month`, `quarter`, or `year`, and `date` picks the period that holds a day; without `date` the period holding today. A transaction's `raw_json` is never sent. A write returns what it stored, and announces itself on the [event stream](#events).
+
+*Reads*
 
 | Endpoint | Answer |
 |---|---|
-| `GET /api/v1/about` | `{"app_version", "api_version", "device"}` |
+| `GET /about` | `{"app_version", "api_version", "device"}` |
+| `GET /status` | `{"last_sync": [{"institution", "last_synced_at"}], "attention": [Item], "review_count"}` |
+| `GET /items` | Every Item, removed ones too. |
+| `GET /accounts?include_retired=` | Accounts by id. |
+| `GET /categories?include_archived=` | Budget categories by name. |
+| `GET /transaction-categories?include_archived=` | Transaction categories by name; each names its `budget_category_id`. |
+| `GET /budgets?kind=&date=` | `[{"category", "budget", "spent", "remaining", "fraction"}]` for the budgets of one kind. |
+| `GET /budgets/history?category=` | Every version of the category's budget, oldest first. |
+| `GET /transactions` | Rows `{"transaction", "account_name", "category", "source", "budget_category", "is_detail", "linked_to", "covers"}`, newest first. Filters: `text` (merchant or description, ignoring case), `category_id` (a budget category), `account_id`, `since` and `until` (inclusive days), `review_only`, `only_ids` (comma-separated), `limit` (default 500). `covers` > 0 means live details pay for the charge: it is superseded, and `review_only` leaves it out. |
+| `GET /transactions/{id}/linked` | The transaction, its charge, and that charge's other details. |
+| `GET /transactions/{id}/link-candidates?limit=` | Charges within 10 days that a detail could be linked to: same amount first, then nearest. |
+| `GET /transactions/{id}/rule-options?category_id=` | `[{"label", "rule"}]`, "No rule" first: the rules worth offering after a correction. |
+| `GET /analytics?kind=&date=` | `{"period", "by_category", "trend", "merchants", "insights"}` for the Analytics view. |
+| `GET /balances` | `{"rows", "net_worth", "series"}`: each live account with its newest balance and what it adds to net worth. |
+| `GET /reports?kind=&date=` | The data of a report. Without `date`, the report that is due (the period that just ended). |
+| `GET /rules?include_disabled=` | Rules in the order they are tried. |
+| `GET /alerts?since=` | The alerts sent so far, from the sent log. |
+| `GET /db/path` | `{"path"}` of the database. |
+
+*Writes* (JSON bodies; each answers with the record it made or changed unless noted)
+
+| Endpoint | Body |
+|---|---|
+| `PUT /budgets` | `{"category", "kind", "cap", "effective"?, "thresholds"?}`. `effective` is `"next"` (the default: the next period), `"now"`, or a day. |
+| `POST /budgets/end` | `{"category", "effective"?}` |
+| `POST /categories` | `{"name", "counts_toward_spend"?, "with_transaction_category"?}` |
+| `POST /categories/init` | `{"with_transaction_categories"?}`; answers with the categories it created, none when run again. |
+| `POST /categories/rename` | `{"old", "new"}` |
+| `POST /categories/archive` | `{"name", "force"?}`; `force` ends its budget first. |
+| `POST /transaction-categories` | `{"name", "budget_category", "hint"?}` |
+| `POST /transaction-categories/rename`, `/assign`, `/describe`, `/archive` | `{"old", "new"}`, `{"name", "budget_category"}`, `{"name", "hint"?}`, `{"name"}` |
+| `POST /rules` | `{"field", "match_kind", "pattern", "category", "priority"?, "min_spend"?, "max_spend"?}` |
+| `POST /rules/{id}/enable`, `/disable` | none |
+| `PUT /transactions/{id}/category` | `{"category_id", "rule"?}`; `rule` is `{"field", "match_kind", "pattern"}`, as an entry of `rule-options` has it. Answers `{"category", "rule", "also_classified"}`: the rule is added and run over the review queue. |
+| `PUT /transactions/{id}/link` | `{"settlement_id"}`: a manual link, whatever the amounts. |
+| `DELETE /transactions/{id}/link` | Undoes the links of a detail, or of every detail of a charge: `{"removed"}`. An automatic link that is undone is remembered. |
+| `POST /reconcile` | `{"since"?, "dry_run"?}`; answers what it linked and what it could not. |
+| `POST /import/amazon?since=&all=&dry_run=` | The export zip as the raw request body (up to 256 MiB). |
+| `POST /db/migrate` | none; `{"version", "migrated_from"}`. |
+| `POST /db/backup` | `{"keep"?}` (default 14); copies the database to `backups/` beside it and answers `{"path", "deleted"}`. |
+
+<a id="events"></a>
+*Events.* `GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. Events for a finished sync or job come with the scheduler.
+
+*Not in the API yet.* Everything that calls Plaid, Jev, or mail (sync, classify, `link`, `items`, `recurring`, `alerts check|test`, `email test`, report sending, `doctor`) needs the secrets and the services, which arrive with the scheduler. `db backup --download` and the read-only `db shell` need a streaming and a SQL endpoint, which the CLI client (phase 5) will ask for.
 
 ### Checks and CI
 
