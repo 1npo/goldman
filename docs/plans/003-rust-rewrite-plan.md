@@ -409,7 +409,16 @@ Phase 4 is split into three sessions, as [Risks](#risks) allows: **4a** (steps 1
 - **Cut and moved to 4c**: the endpoints that call Plaid, Jev, or mail: sync, classify, `link`, `items set-webhook|fire-webhook`, `recurring`, `alerts check|test`, `email test`, sending reports, and `doctor`. They need the secrets resolved at job time, which is step 8. Also moved: `rules test`, which the CLI client can do with `rules` and `transactions`, `db backup --download`, and the read-only `db shell` (phase 5, with the client). `config show` is served by the CLI on the server machine; a client-side view comes with phase 5.
 - **Tests**: `tests/api.rs` 33, `tests/backup.rs` 2 more. Clippy is clean.
 
-Still to do in 4c: the scheduler, the webhook loop (its `MessageSource` fake, enforcing deadlines), secrets at job time and the endpoints above that need them, `deploy/goldman-server.service`, mDNS, and the pre-push hook gap noted in phase 1.
+**Session 4c, part 1, done** (2026-12-12, branch `feat/rust-server-4c`): steps 6, 7, 8, and 9, and some of the endpoints moved here from 4b. Documented in the developer guide's Server section.
+
+- **Webhook loop** (`server::listener`, 26 tests): a port of the Python `Listener`, with a fake `MessageSource` and a fixed clock.
+- **Scheduler** (`server::schedule`, 9 tests, plus API tests): `[schedule]` with today's timers as defaults (keys in the developer guide). Decision: a run missed while the server was down is **not** made up (the timers had `Persistent=true`); a retryable failure retries with backoff until the next regular time. `GET /jobs` and the `job_finished` event.
+- **Services** (`server::services`, 28 tests): `Backend` trait (Plaid, token store, classifier, mailer, pause), `SystemBackend` resolving secrets at job time (locked store means retry), the five jobs, and the webhook handler with Item status mail. `goldman server` runs the scheduler and the webhook loop (`LazyPubSub`). A fake webhook produces a sync, an ack, and an SSE event (`a_fake_webhook_produces_a_sync_and_an_event`).
+- **Endpoints done**: `POST /sync`, `/email/test`, `/reports/send`, `/alerts/check`. A new `Plaid for &P` impl lets one client serve several callers.
+- **`deploy/goldman-server.service`**: one user unit. It needs write access to the token store folder and the runtime directory (the token lock), which the old units did not.
+- `cargo clippy --all-targets --all-features -- -D warnings` is clean. `scripts/ci-check.sh` has **not** been run and nothing is pushed.
+
+Still to do in 4c: the endpoints that call Plaid or Jev and are not done (`classify`, `link` and its token exchange, `items set-webhook|fire-webhook`, `recurring`, `alerts test`, `doctor`), mDNS (may move to phase 5), the pre-push hook gap noted in phase 1 (needs the user's decision), `ci-check.sh`, and the push.
 
 ---
 

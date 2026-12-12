@@ -42,7 +42,7 @@ const SYNC_LEASE_SECONDS: u32 = 300;
 const RETRY_FIRST: SignedDuration = SignedDuration::from_secs(60);
 const RETRY_MAX: SignedDuration = SignedDuration::from_secs(30 * 60);
 const PULL_BACKOFF_FIRST: Duration = Duration::from_secs(5);
-const PULL_BACKOFF_MAX: Duration = Duration::from_secs(60);
+const PULL_BACKOFF_MAX: Duration = Duration::from_mins(1);
 /// With no webhook for this long, every Item is synced anyway.
 pub const IDLE_SYNC_AFTER: SignedDuration = SignedDuration::from_secs(6 * 3600);
 

@@ -128,7 +128,7 @@ impl<'a> FakeSource<'a> {
 }
 
 impl MessageSource for FakeSource<'_> {
-    fn describe(&self) -> &str {
+    fn describe(&self) -> &'static str {
         "projects/fake/subscriptions/goldman-plaid"
     }
 
@@ -410,7 +410,7 @@ fn two_items_sync_independently() {
 
     steps(&mut l, 4);
     assert_eq!(handler.synced(), ["item-1"]);
-    assert_eq!(source.acked(), [one_id.clone()]);
+    assert_eq!(source.acked(), std::slice::from_ref(&one_id));
 
     steps(&mut l, 1);
     assert_eq!(handler.synced(), ["item-1", "item-2"]);
@@ -657,7 +657,7 @@ fn messages_with_nothing_to_sync_are_acked_at_once() {
 
         steps(&mut l, 3);
 
-        assert_eq!(source.acked(), [id.clone()], "{id}");
+        assert_eq!(source.acked(), std::slice::from_ref(&id), "{id}");
         assert!(handler.synced().is_empty());
     }
 }

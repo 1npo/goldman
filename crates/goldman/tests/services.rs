@@ -139,7 +139,7 @@ fn setup(refresh_enabled: bool) -> Setup {
         alerts: AlertSettings {
             thresholds: vec![0.8, 1.0],
             single_charge_over: Money::parse("500").unwrap(),
-            category_limits: Default::default(),
+            category_limits: std::collections::BTreeMap::default(),
             week_start: Weekday::Monday,
         },
         week_start: Weekday::Monday,
@@ -280,7 +280,7 @@ fn the_refresh_job_asks_plaid_waits_and_syncs() {
 
     assert!(matches!(result, JobResult::Done(_)), "{result:?}");
     assert_eq!(s.rig.plaid.called("refresh_transactions").len(), 1);
-    assert_eq!(*s.rig.pauses.lock().unwrap(), [Duration::from_secs(120)]);
+    assert_eq!(*s.rig.pauses.lock().unwrap(), [Duration::from_mins(2)]);
     assert_eq!(s.rig.plaid.called("sync_transactions").len(), 1);
 }
 
@@ -430,7 +430,7 @@ fn a_failed_status_email_leaves_the_webhook_to_be_delivered_again() {
             alerts: AlertSettings {
                 thresholds: vec![],
                 single_charge_over: Money::parse("500").unwrap(),
-                category_limits: Default::default(),
+                category_limits: std::collections::BTreeMap::default(),
                 week_start: Weekday::Monday,
             },
             week_start: Weekday::Monday,
@@ -492,7 +492,7 @@ struct QueueSource {
 }
 
 impl goldman::services::pubsub::MessageSource for QueueSource {
-    fn describe(&self) -> &str {
+    fn describe(&self) -> &'static str {
         "fake"
     }
 
@@ -551,7 +551,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
             alerts: AlertSettings {
                 thresholds: vec![],
                 single_charge_over: Money::parse("500").unwrap(),
-                category_limits: Default::default(),
+                category_limits: std::collections::BTreeMap::default(),
                 week_start: Weekday::Monday,
             },
             week_start: Weekday::Monday,
@@ -599,7 +599,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
     source.queue.lock().unwrap().push(goldman::services::pubsub::InboundMessage {
         ack_id: "ack-1".to_owned(),
         data: br#"{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1","environment":"sandbox"}"#.to_vec(),
-        attributes: Default::default(),
+        attributes: std::collections::BTreeMap::default(),
         message_id: None,
         delivery_attempt: None,
     });

@@ -162,7 +162,7 @@ impl Schedule {
                 minute: i8::try_from(minute).unwrap_or(15),
             },
         );
-        let timed: [(&str, &str, Job, fn(Time) -> Trigger); 7] = [
+        let timed: [Timed; 7] = [
             ("refresh", "06:45", Job::Refresh, Trigger::Daily),
             (
                 "report-daily",
@@ -224,6 +224,9 @@ impl Schedule {
         self.triggers.get(&job)?.next_after(after)
     }
 }
+
+/// A `[schedule]` key, its default time, the job it starts, and how it repeats.
+type Timed = (&'static str, &'static str, Job, fn(Time) -> Trigger);
 
 const KEYS: [&str; 9] = [
     "sync-every-hours",

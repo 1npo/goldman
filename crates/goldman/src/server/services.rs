@@ -34,7 +34,7 @@ use crate::storage::{Database as _, SqliteDb, Tx as _};
 use crate::sync::{AlertCheck, LinkedItem, SyncResult, check_alerts, classify_synced, sync_item};
 
 /// How long a refresh job waits for Plaid before it syncs.
-const REFRESH_WAIT: Duration = Duration::from_secs(120);
+const REFRESH_WAIT: Duration = Duration::from_mins(2);
 /// Copies of the database a backup keeps.
 const BACKUPS_KEPT: usize = 14;
 
@@ -71,7 +71,7 @@ impl Settings {
             refresh_enabled: config.plaid.refresh_enabled,
             alerts: AlertSettings {
                 thresholds: config.alerts.thresholds.clone(),
-                single_charge_over: config.alerts.single_charge_over.clone(),
+                single_charge_over: config.alerts.single_charge_over,
                 category_limits: config.alerts.category_limits.clone(),
                 week_start: config.week_start,
             },
