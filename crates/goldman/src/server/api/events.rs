@@ -24,6 +24,10 @@ pub enum Event {
     LinkChanged,
     /// A transaction was given a category by hand.
     Categorized,
+    /// A budget category or a transaction category was added, changed, or archived.
+    CategoriesChanged,
+    /// A rule was added, enabled, or disabled.
+    RulesChanged,
 }
 
 /// Hands every event to every open stream. Events nobody listens to are dropped.
@@ -56,6 +60,8 @@ fn frame(event: Event) -> sse::Event {
         Event::BudgetChanged => "budget_changed",
         Event::LinkChanged => "link_changed",
         Event::Categorized => "categorized",
+        Event::CategoriesChanged => "categories_changed",
+        Event::RulesChanged => "rules_changed",
     };
     sse::Event::default()
         .event(name)

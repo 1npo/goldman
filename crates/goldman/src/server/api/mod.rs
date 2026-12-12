@@ -5,7 +5,7 @@ use axum::extract::{FromRequest, FromRequestParts, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -22,6 +22,7 @@ mod analytics;
 mod budgets;
 mod events;
 mod links;
+mod manage;
 mod reference;
 mod transactions;
 
@@ -78,16 +79,41 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/about", get(about))
         .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
-        .route("/api/v1/budgets/end", axum::routing::post(budgets::end))
+        .route("/api/v1/budgets/end", post(budgets::end))
         .route("/api/v1/events", get(events::stream))
-        .route("/api/v1/categories", get(reference::categories))
-        .route(
-            "/api/v1/transaction-categories",
-            get(reference::transaction_categories),
-        )
         .route("/api/v1/accounts", get(reference::accounts))
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))
+        .route(
+            "/api/v1/categories",
+            get(reference::categories).post(manage::add_category),
+        )
+        .route("/api/v1/categories/init", post(manage::init_categories))
+        .route("/api/v1/categories/rename", post(manage::rename_category))
+        .route("/api/v1/categories/archive", post(manage::archive_category))
+        .route(
+            "/api/v1/transaction-categories",
+            get(reference::transaction_categories).post(manage::add_transaction_category),
+        )
+        .route(
+            "/api/v1/transaction-categories/assign",
+            post(manage::assign_transaction_category),
+        )
+        .route(
+            "/api/v1/transaction-categories/describe",
+            post(manage::describe_transaction_category),
+        )
+        .route(
+            "/api/v1/transaction-categories/rename",
+            post(manage::rename_transaction_category),
+        )
+        .route(
+            "/api/v1/transaction-categories/archive",
+            post(manage::archive_transaction_category),
+        )
+        .route("/api/v1/rules", get(manage::rules).post(manage::add_rule))
+        .route("/api/v1/rules/{id}/enable", post(manage::enable_rule))
+        .route("/api/v1/rules/{id}/disable", post(manage::disable_rule))
         .route("/api/v1/analytics", get(analytics::analytics))
         .route("/api/v1/balances", get(analytics::balances))
         .route("/api/v1/transactions", get(transactions::list))

@@ -743,3 +743,200 @@ fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
     assert_eq!(body["net_worth"]["liabilities"], money("250.00"));
     assert_eq!(body["series"].as_array().unwrap().len(), 1);
 }
+
+// --- Managing categories and rules ---------------------------------------------------
+
+fn post(api: &Api, path: &str, body: &Value) -> (u16, Value) {
+    let response = api
+        .client
+        .post(api.url(path))
+        .bearer_auth(&api.token)
+        .json(body)
+        .send()
+        .unwrap();
+    (response.status().as_u16(), response.json().unwrap())
+}
+
+#[test]
+fn budget_categories_can_be_added_renamed_and_archived() {
+    let api = Api::start();
+    let mut events = api.events();
+    events.next();
+
+    let (status, body) = post(
+        &api,
+        "/categories",
+        &json!({"name": " Pets ", "counts_toward_spend": true, "with_transaction_category": true}),
+    );
+    assert_eq!((status, body["name"].as_str()), (200, Some("Pets")));
+    assert_eq!(events.next().0, "categories_changed");
+    assert_eq!(
+        post(&api, "/categories", &json!({"name": "pets"})).0,
+        409,
+        "names are unique ignoring case"
+    );
+    let (status, body) = post(
+        &api,
+        "/categories/rename",
+        &json!({"old": "Pets", "new": "Animals"}),
+    );
+    assert_eq!((status, body["name"].as_str()), (200, Some("Animals")));
+    let (status, body) = post(&api, "/categories/archive", &json!({"name": "Animals"}));
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("transaction categories")
+    );
+    post(
+        &api,
+        "/transaction-categories/archive",
+        &json!({"name": "Pets"}),
+    );
+    let (status, body) = post(&api, "/categories/archive", &json!({"name": "Animals"}));
+    assert_eq!(status, 200, "{body}");
+    assert!(body["archived_at"].is_string());
+    assert_eq!(names(&api.get("/categories").1), Vec::<&str>::new());
+}
+
+#[test]
+fn the_default_categories_can_be_created_and_the_command_is_safe_to_repeat() {
+    let api = Api::start();
+
+    let (_, first) = post(
+        &api,
+        "/categories/init",
+        &json!({"with_transaction_categories": true}),
+    );
+    let (_, again) = post(
+        &api,
+        "/categories/init",
+        &json!({"with_transaction_categories": true}),
+    );
+
+    assert!(!first.as_array().unwrap().is_empty());
+    assert!(again.as_array().unwrap().is_empty());
+    assert_eq!(
+        api.get("/categories").1.as_array().unwrap().len(),
+        api.get("/transaction-categories")
+            .1
+            .as_array()
+            .unwrap()
+            .len()
+    );
+}
+
+#[test]
+fn transaction_categories_can_be_added_moved_described_and_archived() {
+    let api = Api::start();
+    api.category("Food");
+    api.category("Home");
+
+    let (status, body) = post(
+        &api,
+        "/transaction-categories",
+        &json!({"name": "pizza", "budget_category": "Food", "hint": "takeaway"}),
+    );
+    assert_eq!(
+        (status, body["description"].as_str()),
+        (200, Some("takeaway"))
+    );
+    let (_, moved) = post(
+        &api,
+        "/transaction-categories/assign",
+        &json!({"name": "pizza", "budget_category": "Home"}),
+    );
+    let home = api
+        .get("/categories")
+        .1
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Home")
+        .unwrap()
+        .clone();
+    assert_eq!(moved["budget_category_id"], home["id"]);
+    let (_, described) = post(
+        &api,
+        "/transaction-categories/describe",
+        &json!({"name": "pizza"}),
+    );
+    assert_eq!(described["description"], Value::Null);
+    let (_, renamed) = post(
+        &api,
+        "/transaction-categories/rename",
+        &json!({"old": "pizza", "new": "takeout"}),
+    );
+    assert_eq!(renamed["name"], "takeout");
+    let (status, _) = post(
+        &api,
+        "/transaction-categories/archive",
+        &json!({"name": "takeout"}),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        post(
+            &api,
+            "/transaction-categories/archive",
+            &json!({"name": "nope"})
+        )
+        .0,
+        404
+    );
+}
+
+#[test]
+fn rules_are_added_listed_in_order_and_switched_off() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let (_, tcs) = api.get("/transaction-categories");
+    let dining = tcs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Dining")
+        .unwrap()["id"]
+        .clone();
+
+    let (status, rule) = post(
+        &api,
+        "/rules",
+        &json!({"field": "merchant", "match_kind": "contains", "pattern": "cafe", "category": "Dining", "priority": 5}),
+    );
+    assert_eq!(status, 200, "{rule}");
+    assert_eq!(rule["transaction_category_id"], dining);
+    assert_eq!(rule["created_from"], "user");
+    post(
+        &api,
+        "/rules",
+        &json!({"field": "name", "match_kind": "exact", "pattern": "X", "category": "Dining", "priority": 1}),
+    );
+    let bad = post(
+        &api,
+        "/rules",
+        &json!({"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"}),
+    );
+    assert_eq!(
+        (bad.0, bad.1["error"]["code"].as_str()),
+        (422, Some("invalid"))
+    );
+
+    let patterns = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["pattern"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
+    let id = rule["id"].as_i64().unwrap();
+    post(&api, &format!("/rules/{id}/disable"), &json!({}));
+    assert_eq!(patterns(&api.get("/rules").1), ["X"]);
+    assert_eq!(
+        patterns(&api.get("/rules?include_disabled=true").1),
+        ["X", "cafe"]
+    );
+    post(&api, &format!("/rules/{id}/enable"), &json!({}));
+    assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
+}
