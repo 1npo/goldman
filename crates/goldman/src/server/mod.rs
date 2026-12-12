@@ -9,6 +9,7 @@ mod api;
 mod devices;
 pub mod listener;
 pub mod schedule;
+pub mod services;
 mod tls;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -22,7 +23,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::sync::oneshot;
 use tokio_rustls::TlsAcceptor;
 
-pub use api::{API_VERSION_HEADER, VERSION_HEADER};
+pub use api::{API_VERSION_HEADER, Bus, Event, VERSION_HEADER};
 pub use devices::{Device, DeviceStore};
 pub use tls::fingerprint_of_pem;
 

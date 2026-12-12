@@ -170,6 +170,58 @@ pub trait Plaid {
     fn sandbox_fire_webhook(&self, access_token: &Secret, webhook_code: &str) -> PlaidResult<()>;
 }
 
+/// A shared reference to a client is a client, so one can serve several callers.
+impl<P: Plaid + ?Sized> Plaid for &P {
+    fn create_link_token(
+        &self,
+        user_id: &str,
+        access_token: Option<&Secret>,
+    ) -> PlaidResult<String> {
+        (**self).create_link_token(user_id, access_token)
+    }
+    fn exchange_public_token(&self, public_token: &str) -> PlaidResult<(String, Secret)> {
+        (**self).exchange_public_token(public_token)
+    }
+    fn get_item(&self, access_token: &Secret) -> PlaidResult<ItemInfo> {
+        (**self).get_item(access_token)
+    }
+    fn get_accounts(&self, access_token: &Secret) -> PlaidResult<Vec<AccountInfo>> {
+        (**self).get_accounts(access_token)
+    }
+    fn institution_name(&self, institution_id: &str) -> PlaidResult<Option<String>> {
+        (**self).institution_name(institution_id)
+    }
+    fn remove_item(&self, access_token: &Secret) -> PlaidResult<()> {
+        (**self).remove_item(access_token)
+    }
+    fn update_webhook(&self, access_token: &Secret, url: &str) -> PlaidResult<()> {
+        (**self).update_webhook(access_token, url)
+    }
+    fn sync_transactions(
+        &self,
+        access_token: &Secret,
+        cursor: Option<&str>,
+    ) -> PlaidResult<SyncPage> {
+        (**self).sync_transactions(access_token, cursor)
+    }
+    fn refresh_transactions(&self, access_token: &Secret) -> PlaidResult<()> {
+        (**self).refresh_transactions(access_token)
+    }
+    fn recurring_transactions(
+        &self,
+        access_token: &Secret,
+        account_ids: &[String],
+    ) -> PlaidResult<Vec<RecurringStream>> {
+        (**self).recurring_transactions(access_token, account_ids)
+    }
+    fn sandbox_reset_login(&self, access_token: &Secret) -> PlaidResult<()> {
+        (**self).sandbox_reset_login(access_token)
+    }
+    fn sandbox_fire_webhook(&self, access_token: &Secret, webhook_code: &str) -> PlaidResult<()> {
+        (**self).sandbox_fire_webhook(access_token, webhook_code)
+    }
+}
+
 /// What a [`PlaidClient`] needs from `[plaid]` in `config.toml`.
 #[derive(Clone, Debug)]
 pub struct PlaidSettings {
