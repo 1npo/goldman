@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 mod budgets;
 mod events;
+mod links;
 mod reference;
 mod transactions;
 
@@ -87,6 +88,23 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))
         .route("/api/v1/transactions", get(transactions::list))
+        .route("/api/v1/transactions/{id}/linked", get(links::linked))
+        .route(
+            "/api/v1/transactions/{id}/link-candidates",
+            get(links::candidates),
+        )
+        .route(
+            "/api/v1/transactions/{id}/link",
+            axum::routing::put(links::link).delete(links::unlink),
+        )
+        .route(
+            "/api/v1/transactions/{id}/rule-options",
+            get(links::rule_options),
+        )
+        .route(
+            "/api/v1/transactions/{id}/category",
+            axum::routing::put(links::recategorize),
+        )
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(middleware::from_fn(add_version_headers))
@@ -97,7 +115,8 @@ impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         match error {
             Error::NotFound(m) => Self::new(StatusCode::NOT_FOUND, "not_found", &m),
-            Error::Invalid(m) | Error::Budget(m) => {
+            Error::Duplicate(m) => Self::new(StatusCode::CONFLICT, "duplicate", &m),
+            Error::Invalid(m) | Error::Budget(m) | Error::Rule(m) | Error::InvalidAmount(m) => {
                 Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", &m)
             }
             other => {

@@ -20,6 +20,10 @@ pub enum Event {
     Hello,
     /// A budget was set or ended.
     BudgetChanged,
+    /// A link between a detail and a charge was made or undone.
+    LinkChanged,
+    /// A transaction was given a category by hand.
+    Categorized,
 }
 
 /// Hands every event to every open stream. Events nobody listens to are dropped.
@@ -50,6 +54,8 @@ fn frame(event: Event) -> sse::Event {
     let name = match event {
         Event::Hello => "hello",
         Event::BudgetChanged => "budget_changed",
+        Event::LinkChanged => "link_changed",
+        Event::Categorized => "categorized",
     };
     sse::Event::default()
         .event(name)

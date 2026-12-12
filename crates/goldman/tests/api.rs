@@ -479,3 +479,182 @@ fn a_bad_filter_is_a_bad_request() {
         (400, Some("bad_request"))
     );
 }
+
+// --- Links and re-categorizing -------------------------------------------------------
+
+fn delete(api: &Api, path: &str) -> (u16, Value) {
+    let response = api
+        .client
+        .delete(api.url(path))
+        .bearer_auth(&api.token)
+        .send()
+        .unwrap();
+    (response.status().as_u16(), response.json().unwrap())
+}
+
+/// `seed_transactions` plus an Amazon detail `d1` ($30, 11-06) that is not linked.
+fn seed_detail(api: &Api) {
+    seed_transactions(api);
+    let mut tx = api.db.begin().unwrap();
+    let mut amazon = account("amazon-orders", "item-1");
+    amazon.name = "Amazon".to_owned();
+    tx.upsert_account(&amazon).unwrap();
+    let mut detail = txn("d1", "30.00", day(2026, 11, 6));
+    detail.account_id = "amazon-orders".to_owned();
+    tx.upsert_transaction(&detail).unwrap();
+    tx.commit().unwrap();
+}
+
+#[test]
+fn link_candidates_are_charges_near_the_detail_with_the_same_amount_first() {
+    let api = Api::start();
+    seed_detail(&api);
+
+    let (status, body) = api.get("/transactions/d1/link-candidates");
+
+    assert_eq!(status, 200);
+    // t3 ($30) matches the amount; then by distance in days (t2: 1, t4: 3, t1: 3).
+    assert_eq!(ids(&body), ["t3", "t2", "t1", "t4"]);
+    assert_eq!(
+        ids(&api.get("/transactions/d1/link-candidates?limit=1").1),
+        ["t3"]
+    );
+}
+
+#[test]
+fn linking_and_unlinking_a_detail_announces_the_change() {
+    let api = Api::start();
+    seed_detail(&api);
+    let mut events = api.events();
+    events.next();
+
+    let (status, _) = api.put("/transactions/d1/link", &json!({"settlement_id": "t3"}));
+    assert_eq!(status, 200);
+    assert_eq!(events.next().0, "link_changed");
+    let (_, linked) = api.get("/transactions/t3/linked");
+    let (_, rows) = api.get("/transactions?only_ids=t3,d1");
+
+    assert_eq!(linked, json!(["t3", "d1"]));
+    assert_eq!(rows[0]["covers"], 1);
+    assert_eq!(rows[1]["linked_to"], "t3");
+
+    let (status, body) = delete(&api, "/transactions/d1/link");
+    assert_eq!((status, &body["removed"]), (200, &json!(1)));
+    assert_eq!(events.next().0, "link_changed");
+    assert_eq!(api.get("/transactions/t3/linked").1, json!(["t3"]));
+}
+
+#[test]
+fn an_automatic_link_that_is_undone_is_remembered() {
+    let api = Api::start();
+    seed_detail(&api);
+    let mut tx = api.db.begin().unwrap();
+    tx.add_link(&TransactionLink {
+        detail_id: "d1".to_owned(),
+        settlement_id: "t3".to_owned(),
+        method: LinkMethod::Auto,
+        created_at: t0(),
+        confidence: Some(0.9),
+    })
+    .unwrap();
+    tx.commit().unwrap();
+
+    delete(&api, "/transactions/t3/link");
+
+    let tx = api.db.begin().unwrap();
+    assert!(tx.rejected_for(&["d1"]).unwrap().contains("t3"));
+}
+
+#[test]
+fn linking_to_a_missing_transaction_is_refused() {
+    let api = Api::start();
+    seed_detail(&api);
+
+    let (status, body) = api.put("/transactions/d1/link", &json!({"settlement_id": "nope"}));
+
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (404, Some("not_found"))
+    );
+}
+
+#[test]
+fn recategorizing_records_a_manual_choice() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let (_, tcs) = api.get("/transaction-categories");
+    let dining = tcs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Dining")
+        .unwrap()["id"]
+        .clone();
+    let mut events = api.events();
+    events.next();
+
+    let (status, body) = api.put("/transactions/t3/category", &json!({"category_id": dining}));
+
+    assert_eq!(status, 200);
+    assert_eq!(body["rule"], Value::Null);
+    assert_eq!(events.next().0, "categorized");
+    let (_, rows) = api.get("/transactions?only_ids=t3");
+    assert_eq!(rows[0]["category"]["name"], "Dining");
+    assert_eq!(rows[0]["source"], "manual");
+}
+
+#[test]
+fn a_rule_chosen_with_the_correction_also_sorts_the_review_queue() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let mut tx = api.db.begin().unwrap();
+    let mut other = txn("t5", "7.00", day(2026, 11, 8));
+    other.name = "MYSTERY 2".to_owned();
+    other.merchant_name = Some("Mystery".to_owned());
+    tx.upsert_transaction(&other).unwrap();
+    let mut t3 = tx.transaction("t3").unwrap().unwrap();
+    t3.merchant_name = Some("Mystery".to_owned());
+    tx.upsert_transaction(&t3).unwrap();
+    tx.commit().unwrap();
+    let (_, tcs) = api.get("/transaction-categories");
+    let dining = tcs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Dining")
+        .unwrap()["id"]
+        .clone();
+    let (_, options) = api.get(&format!(
+        "/transactions/t3/rule-options?category_id={dining}"
+    ));
+    assert_eq!(options[0]["label"], "No rule");
+    assert_eq!(options[0]["rule"], Value::Null);
+    assert_eq!(options[1]["label"], "Exact merchant 'Mystery'");
+    assert_eq!(options[2]["label"], "Merchant contains 'Mystery'");
+    assert_eq!(options[3]["label"], "Exact name 'MYSTERY'");
+
+    let (status, body) = api.put(
+        "/transactions/t3/category",
+        &json!({"category_id": dining, "rule": options[2]["rule"]}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["rule"]["pattern"], "Mystery");
+    assert_eq!(body["also_classified"], 1);
+    let (_, rows) = api.get("/transactions?only_ids=t5");
+    assert_eq!(rows[0]["category"]["name"], "Dining");
+    assert_eq!(rows[0]["source"], "rule");
+}
+
+#[test]
+fn recategorizing_with_an_unknown_category_is_refused() {
+    let api = Api::start();
+    seed_transactions(&api);
+
+    let (status, body) = api.put("/transactions/t3/category", &json!({"category_id": 999}));
+
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (404, Some("not_found"))
+    );
+}
