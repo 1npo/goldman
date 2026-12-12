@@ -211,7 +211,11 @@ fn a_bad_log_level_is_a_usage_error() {
 // --- server ----------------------------------------------------------------------------
 
 fn data_dir(home: &Path) -> std::path::PathBuf {
-    home.join(".local/share/goldman")
+    if cfg!(windows) {
+        home.join("AppData").join("goldman")
+    } else {
+        home.join(".local/share/goldman")
+    }
 }
 
 #[test]
