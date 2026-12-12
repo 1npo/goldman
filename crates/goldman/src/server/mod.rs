@@ -1,0 +1,241 @@
+//! `goldman server`: the HTTPS API (and, in later sessions, the scheduler and the
+//! webhook loop) in one process.
+//!
+//! TLS is 1.3 only, with a self-signed certificate the clients pin. Every request
+//! needs a device token (see [`DeviceStore`]). [`RunningServer`] runs the server on
+//! its own thread so tests, and the CLI, can start and stop it.
+
+mod api;
+mod devices;
+mod tls;
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use hyper_util::rt::TokioIo;
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
+use tokio::sync::oneshot;
+use tokio_rustls::TlsAcceptor;
+
+pub use api::{API_VERSION_HEADER, VERSION_HEADER};
+pub use devices::{Device, DeviceStore};
+pub use tls::fingerprint_of_pem;
+
+use crate::error::{Error, Result};
+
+/// The port `[server] port` defaults to: not a well-known one, and below the range
+/// the operating system hands out to outgoing connections.
+pub const DEFAULT_PORT: u16 = 24443;
+/// The address `[server] bind` defaults to.
+pub const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+/// How long a stopping server lets in-flight requests finish.
+const DRAIN: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug)]
+pub struct ServerOptions {
+    /// Holds the certificate, its key, and the device tokens.
+    pub data_dir: PathBuf,
+    pub bind: IpAddr,
+    /// 0 picks a free port.
+    pub port: u16,
+}
+
+/// A server running on its own thread. Dropping it stops it.
+pub struct RunningServer {
+    addr: SocketAddr,
+    fingerprint: String,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl RunningServer {
+    /// Binds the port and starts serving; returns once it is listening.
+    pub fn start(options: &ServerOptions) -> Result<Self> {
+        create_private_dir(&options.data_dir).map_err(|e| {
+            Error::Server(format!("Cannot create {}: {e}", options.data_dir.display()))
+        })?;
+        let identity = tls::Identity::load_or_create(&options.data_dir)?;
+        let acceptor = TlsAcceptor::from(identity.server_config()?);
+        let listener = std::net::TcpListener::bind((options.bind, options.port))
+            .and_then(|l| l.set_nonblocking(true).map(|()| l))
+            .map_err(|e| {
+                Error::Server(format!(
+                    "Cannot listen on {}:{}: {e}",
+                    options.bind, options.port
+                ))
+            })?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
+        let router = api::router(api::AppState {
+            devices: DeviceStore::new(&options.data_dir),
+        });
+        let (stop, stopped) = oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name("goldman-server".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build()
+                    .expect("a tokio runtime");
+                runtime.block_on(serve(listener, acceptor, router, stopped));
+            })
+            .map_err(|e| Error::Server(format!("Cannot start the server thread: {e}")))?;
+        Ok(Self {
+            addr,
+            fingerprint: identity.fingerprint,
+            stop: Some(stop),
+            thread: Some(thread),
+        })
+    }
+
+    /// The address it listens on (with the real port when 0 was asked for).
+    #[must_use]
+    pub const fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The certificate's SHA-256 fingerprint, as 64 lowercase hex digits.
+    #[must_use]
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    /// Stops accepting connections, lets requests in flight finish, and returns.
+    pub fn stop(mut self) {
+        self.shut_down();
+    }
+
+    fn shut_down(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for RunningServer {
+    fn drop(&mut self) {
+        self.shut_down();
+    }
+}
+
+/// Runs the server until the process is asked to stop (Ctrl-C or SIGTERM).
+pub fn run(options: &ServerOptions) -> Result<()> {
+    let server = RunningServer::start(options)?;
+    println!("goldman server listening on https://{}", server.addr());
+    println!(
+        "Certificate fingerprint (SHA-256): {}",
+        server.fingerprint()
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Error::Server(format!("Cannot wait for a stop signal: {e}")))?;
+    runtime.block_on(stop_signal());
+    tracing::info!("Stopping the server");
+    server.stop();
+    Ok(())
+}
+
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+async fn serve(
+    listener: std::net::TcpListener,
+    acceptor: TlsAcceptor,
+    router: axum::Router,
+    mut stopped: oneshot::Receiver<()>,
+) {
+    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+        tracing::error!("Cannot use the listening socket");
+        return;
+    };
+    let graceful = GracefulShutdown::new();
+    loop {
+        let (stream, peer) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(connection) => connection,
+                Err(e) => {
+                    tracing::warn!("Cannot accept a connection: {e}");
+                    continue;
+                }
+            },
+            _ = &mut stopped => break,
+        };
+        let acceptor = acceptor.clone();
+        let service = TowerToHyperService::new(router.clone());
+        let watcher = graceful.watcher();
+        tokio::spawn(async move {
+            let tls = match acceptor.accept(stream).await {
+                Ok(tls) => tls,
+                Err(e) => {
+                    tracing::debug!("TLS handshake with {peer} failed: {e}");
+                    return;
+                }
+            };
+            let connection = hyper::server::conn::http1::Builder::new()
+                .serve_connection(TokioIo::new(tls), service);
+            if let Err(e) = watcher.watch(connection).await {
+                tracing::debug!("Connection with {peer} ended: {e}");
+            }
+        });
+    }
+    drop(listener);
+    if tokio::time::timeout(DRAIN, graceful.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::warn!("Some requests did not finish in {DRAIN:?}");
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+/// Writes `bytes` to `path` through a temporary file and a rename, so a crash leaves
+/// the old file or the new one. The file is mode 0600.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let tmp = path.with_extension("tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)
+}
