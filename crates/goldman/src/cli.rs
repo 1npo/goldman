@@ -145,6 +145,9 @@ fn dispatch(command: &Command, config_path: Option<&std::path::Path>, env: &Env)
             match &args.command {
                 None => server::run(&ServerOptions {
                     data_dir,
+                    database: config.active_database(),
+                    clock: std::sync::Arc::new(crate::domain::SystemClock::new(config.zone()?)),
+                    week_start: config.week_start,
                     bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
                     port: config.server.port.unwrap_or(server::DEFAULT_PORT),
                 })?,

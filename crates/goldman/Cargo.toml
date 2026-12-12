@@ -13,7 +13,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
 csv = "1"

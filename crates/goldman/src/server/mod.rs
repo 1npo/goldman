@@ -11,6 +11,7 @@ mod tls;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
@@ -23,7 +24,9 @@ pub use api::{API_VERSION_HEADER, VERSION_HEADER};
 pub use devices::{Device, DeviceStore};
 pub use tls::fingerprint_of_pem;
 
+use crate::domain::Clock;
 use crate::error::{Error, Result};
+use crate::storage::SqliteDb;
 
 /// The port `[server] port` defaults to: not a well-known one, and below the range
 /// the operating system hands out to outgoing connections.
@@ -33,13 +36,17 @@ pub const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
 /// How long a stopping server lets in-flight requests finish.
 const DRAIN: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ServerOptions {
     /// Holds the certificate, its key, and the device tokens.
     pub data_dir: PathBuf,
     pub bind: IpAddr,
     /// 0 picks a free port.
     pub port: u16,
+    /// The SQLite database the API reads and writes.
+    pub database: PathBuf,
+    pub clock: Arc<dyn Clock>,
+    pub week_start: jiff::civil::Weekday,
 }
 
 /// A server running on its own thread. Dropping it stops it.
@@ -71,6 +78,9 @@ impl RunningServer {
             .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
         let router = api::router(api::AppState {
             devices: DeviceStore::new(&options.data_dir),
+            db: SqliteDb::open(&options.database)?,
+            clock: Arc::clone(&options.clock),
+            week_start: options.week_start,
         });
         let (stop, stopped) = oneshot::channel();
         let thread = std::thread::Builder::new()
