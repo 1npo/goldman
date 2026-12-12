@@ -1,5 +1,7 @@
 //! The API's endpoints, called over HTTPS against a server on a temporary database.
 
+#[path = "support/amazon.rs"]
+mod amazon;
 mod support;
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -1036,4 +1038,50 @@ fn a_backup_is_a_timestamped_copy_beside_the_database() {
     assert_eq!(copy.file_name().unwrap(), "goldman-20261121-120000.db");
     assert!(copy.exists());
     assert_eq!(body["deleted"], json!([]));
+}
+
+// --- Importing an Amazon export ------------------------------------------------------
+
+fn upload(api: &Api, query: &str, file: &std::path::Path) -> (u16, Value) {
+    let response = api
+        .client
+        .post(api.url(&format!("/import/amazon{query}")))
+        .bearer_auth(&api.token)
+        .body(std::fs::read(file).unwrap())
+        .send()
+        .unwrap();
+    (response.status().as_u16(), response.json().unwrap())
+}
+
+#[test]
+fn an_uploaded_amazon_export_is_imported_and_a_dry_run_writes_nothing() {
+    let api = Api::start();
+    let dir = tempfile::tempdir().unwrap();
+    let export = amazon::export(dir.path(), &[amazon::order(&[])], &[]);
+
+    let (status, dry) = upload(&api, "?all=true&dry_run=true", &export);
+    assert_eq!(status, 200, "{dry}");
+    assert_eq!(api.get("/transactions").1, json!([]));
+
+    let (status, done) = upload(&api, "?all=true", &export);
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["applied"]["lines"]["added"], 1);
+    let (_, rows) = api.get("/transactions");
+    assert_eq!(rows[0]["transaction"]["account_id"], "amazon-orders");
+    assert_eq!(rows[0]["is_detail"], true);
+}
+
+#[test]
+fn something_that_is_not_an_export_is_refused() {
+    let api = Api::start();
+    let dir = tempfile::tempdir().unwrap();
+    let junk = dir.path().join("junk.zip");
+    std::fs::write(&junk, "not a zip").unwrap();
+
+    let (status, body) = upload(&api, "?all=true", &junk);
+
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (422, Some("invalid"))
+    );
 }

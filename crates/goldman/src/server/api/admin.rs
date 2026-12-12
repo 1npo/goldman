@@ -6,8 +6,10 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Body, Event, blocking};
+use super::{ApiError, AppState, Body, Event, Params, blocking};
+use crate::domain::orders::{Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
+use crate::services::amazon::read_export;
 use crate::storage;
 
 #[derive(Deserialize, Default)]
@@ -69,4 +71,81 @@ pub(super) async fn backup(
     })
     .await?;
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ImportParams {
+    /// Skip orders before this day (default: the oldest transaction from anywhere else).
+    since: Option<Date>,
+    /// Import every order, however old.
+    #[serde(default)]
+    all: bool,
+    /// Report what would change and write nothing.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// Imports an Amazon "Your Orders.zip", sent as the request body.
+pub(super) async fn import_amazon(
+    State(state): State<AppState>,
+    Params(p): Params<ImportParams>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let report = blocking(move || {
+        // The reader wants a file; keep the upload private and short-lived.
+        let file = Upload::store(state.db.path(), &body)?;
+        let export = read_export(file.path())?;
+        let since = match (p.all, p.since) {
+            (true, _) => Since::All,
+            (false, Some(day)) => Since::From(day),
+            (false, None) => Since::Default,
+        };
+        import_orders(&state.db, &export, since, None, &*state.clock, p.dry_run)
+    })
+    .await?;
+    if !p.dry_run {
+        events.send(Event::LinkChanged);
+    }
+    Ok(Json(json!(report)))
+}
+
+/// An uploaded file stored beside the database, deleted when dropped.
+struct Upload(std::path::PathBuf);
+
+impl Upload {
+    fn store(database: &std::path::Path, bytes: &[u8]) -> crate::Result<Self> {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let fail =
+            |e: std::io::Error| crate::Error::Storage(format!("Cannot store the upload: {e}"));
+        let name = format!(
+            "import-{}-{}.zip",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = database.with_file_name(name);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path).map_err(fail)?;
+        let upload = Self(path);
+        file.write_all(bytes).map_err(fail)?;
+        Ok(upload)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }

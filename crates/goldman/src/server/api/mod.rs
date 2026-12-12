@@ -118,6 +118,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/budgets/history", get(budgets::history))
         .route("/api/v1/reports", get(analytics::report))
         .route("/api/v1/reconcile", post(admin::reconcile))
+        .route(
+            "/api/v1/import/amazon",
+            post(admin::import_amazon).layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
+        )
         .route("/api/v1/db/path", get(admin::path))
         .route("/api/v1/db/migrate", post(admin::migrate))
         .route("/api/v1/db/backup", post(admin::backup))
@@ -152,9 +156,11 @@ impl From<Error> for ApiError {
         match error {
             Error::NotFound(m) => Self::new(StatusCode::NOT_FOUND, "not_found", &m),
             Error::Duplicate(m) => Self::new(StatusCode::CONFLICT, "duplicate", &m),
-            Error::Invalid(m) | Error::Budget(m) | Error::Rule(m) | Error::InvalidAmount(m) => {
-                Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", &m)
-            }
+            Error::Invalid(m)
+            | Error::Budget(m)
+            | Error::Rule(m)
+            | Error::InvalidAmount(m)
+            | Error::ExportFormat(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", &m),
             other => {
                 tracing::error!("Request failed: {other}");
                 internal()
