@@ -62,6 +62,8 @@ pub struct ServerOptions {
     pub events: Bus,
     /// The webhook loop; without one it does not start.
     pub listen: Option<Listen>,
+    /// The calls that need secrets and the outside world.
+    pub ops: Option<Arc<dyn services::Operations>>,
 }
 
 /// What the webhook loop needs.
@@ -122,6 +124,7 @@ impl RunningServer {
             week_start: options.week_start,
             events: events.clone(),
             history: history.clone(),
+            ops: options.ops.clone(),
         });
         let (stop, stopped) = oneshot::channel();
         let clock = Arc::clone(&options.clock);

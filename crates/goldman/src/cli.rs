@@ -175,6 +175,7 @@ fn run_server(config: &Config, env: &Env, data_dir: PathBuf) -> Result<()> {
         week_start: config.week_start,
         schedule: server::schedule::Schedule::from_table(&config.schedule)?,
         jobs: Some(services.clone()),
+        ops: Some(services.clone()),
         poll: std::time::Duration::from_secs(5),
         events,
         listen: Some(server::Listen {

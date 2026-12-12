@@ -18,7 +18,7 @@ use goldman::error::{Error, Result};
 use goldman::secrets::Secret;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, ReportKind};
-use goldman::server::services::{Backend, Services, Settings};
+use goldman::server::services::{Backend, Operations, Services, Settings};
 use goldman::services::plaid::PlaidError;
 use goldman::storage::{Database, SqliteDb, Tx};
 use goldman::sync::LinkedItem;
@@ -568,6 +568,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         week_start: Weekday::Monday,
         schedule: goldman::server::schedule::Schedule::default(),
         jobs: None,
+        ops: None,
         poll: Duration::from_secs(5),
         events,
         listen: Some(goldman::server::Listen {
@@ -611,4 +612,87 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
     assert_eq!(s.rig.plaid.called("sync_transactions").len(), 1);
     assert_eq!(*source.acked.lock().unwrap(), ["ack-1"]);
     server.stop();
+}
+
+// --- Operations the API asks for -------------------------------------------------------
+
+#[test]
+fn a_requested_sync_reports_how_it_went() {
+    let s = setup(false);
+    one_page(&s);
+
+    let outcome = s.services.sync_now(false).unwrap();
+
+    assert!(outcome.ok);
+    assert_eq!(outcome.message, "First Platypus Bank: +1 ~0 -0");
+}
+
+#[test]
+fn a_requested_sync_with_a_failing_item_is_not_ok() {
+    let s = setup(false);
+    s.rig
+        .plaid
+        .fail("sync_transactions", PlaidError::new("bad request"));
+
+    assert!(!s.services.sync_now(false).unwrap().ok);
+}
+
+#[test]
+fn a_requested_refresh_needs_refresh_to_be_on() {
+    let s = setup(false);
+
+    let error = s.services.sync_now(true).unwrap_err();
+
+    assert!(matches!(error, Error::Config(m) if m.contains("refresh_enabled")));
+}
+
+#[test]
+fn a_locked_store_is_an_error_for_a_requested_sync() {
+    let s = setup(false);
+    *s.rig.plaid_locked.lock().unwrap() = true;
+
+    assert!(matches!(s.services.sync_now(false), Err(Error::Secret(_))));
+}
+
+#[test]
+fn the_test_email_is_sent_and_needs_email_set_up() {
+    let s = setup(false);
+    s.services.email_test().unwrap();
+    assert_eq!(s.rig.sent.sent()[0].subject, "Goldman test email");
+
+    *s.rig.mail_off.lock().unwrap() = true;
+    assert!(matches!(s.services.email_test(), Err(Error::Config(_))));
+}
+
+#[test]
+fn a_report_can_be_forced_and_asked_for_by_date() {
+    let s = setup(false);
+    let day = jiff::civil::date(2026, 10, 15);
+
+    s.services
+        .send_report(ReportKind::Monthly, Some(day), false)
+        .unwrap();
+    let again = s
+        .services
+        .send_report(ReportKind::Monthly, Some(day), false)
+        .unwrap();
+    s.services
+        .send_report(ReportKind::Monthly, Some(day), true)
+        .unwrap();
+
+    assert!(again.starts_with("Already sent"), "{again}");
+    assert_eq!(s.rig.sent.sent().len(), 2);
+    assert!(
+        s.rig.sent.sent()[0].subject.contains("2026-10"),
+        "{}",
+        s.rig.sent.sent()[0].subject
+    );
+}
+
+#[test]
+fn checking_alerts_with_nothing_due_says_so() {
+    let s = setup(false);
+
+    assert_eq!(s.services.check_alerts(false).unwrap(), "No new alerts");
+    assert_eq!(s.services.check_alerts(true).unwrap(), "No new alerts");
 }

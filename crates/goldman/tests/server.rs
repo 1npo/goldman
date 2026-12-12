@@ -20,6 +20,7 @@ fn options(dir: &Path) -> ServerOptions {
         poll: std::time::Duration::from_millis(100),
         events: goldman::server::Bus::new(),
         listen: None,
+        ops: None,
     }
 }
 

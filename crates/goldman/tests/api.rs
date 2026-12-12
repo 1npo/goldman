@@ -52,6 +52,7 @@ impl Api {
             poll: std::time::Duration::from_millis(100),
             events: goldman::server::Bus::new(),
             listen: None,
+            ops: None,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();
@@ -1171,4 +1172,21 @@ fn jobs_need_a_token() {
     let api = Api::start();
     let response = api.client.get(api.url("/jobs")).send().unwrap();
     assert_eq!(response.status().as_u16(), 401);
+}
+
+#[test]
+fn the_endpoints_that_need_secrets_are_unavailable_without_them() {
+    let api = Api::start();
+    for path in ["/sync", "/email/test", "/alerts/check"] {
+        let response = api
+            .client
+            .post(api.url(path))
+            .bearer_auth(&api.token)
+            .json(&json!({}))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 503, "{path}");
+        let body: Value = response.json().unwrap();
+        assert_eq!(body["error"]["code"], "unavailable");
+    }
 }

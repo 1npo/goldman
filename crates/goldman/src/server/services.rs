@@ -10,17 +10,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 
 use super::api::{Bus, Event};
 use super::listener::{ListenHandler, SyncAttempt};
 use super::schedule::{Job, JobResult, JobRunner, ReportKind};
 use crate::config::{Config, Env, Paths, PlaidEnvironment};
-use crate::domain::alerts::AlertSettings;
+use crate::domain::alerts::{AlertSettings, evaluate_alerts, send_alerts, unsent};
 use crate::domain::classify::Classifier;
+use crate::domain::notify::{Notification, force_send};
 use crate::domain::notify::{Notifier, SendOutcome, send_once};
 use crate::domain::reports::{build_report, due_report};
 use crate::domain::webhooks::{Action, Webhook};
-use crate::domain::{Clock, Item, ItemSource, ItemStatus, PeriodKind};
+use crate::domain::{Clock, Item, ItemSource, ItemStatus, Period, PeriodKind};
 use crate::error::{Error, Result};
 use crate::secrets::{GpgPass, SecretName, Secrets};
 use crate::services::email::{SmtpNotifier, render_alert, render_item_status, render_report};
@@ -76,6 +78,25 @@ impl Settings {
             week_start: config.week_start,
         }
     }
+}
+
+/// What the API asks of the server beyond the database. Each call resolves its own
+/// secrets, so a locked password store is an error for that request only.
+pub trait Operations: Send + Sync {
+    /// Syncs every Item; `refresh` asks Plaid to fetch new data first.
+    fn sync_now(&self, refresh: bool) -> Result<SyncOutcome>;
+    fn email_test(&self) -> Result<String>;
+    fn send_report(&self, kind: ReportKind, period_of: Option<Date>, force: bool)
+    -> Result<String>;
+    fn check_alerts(&self, dry_run: bool) -> Result<String>;
+}
+
+/// How a requested sync went: `ok` is false when an Item failed for another reason
+/// than needing a new login.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SyncOutcome {
+    pub ok: bool,
+    pub message: String,
 }
 
 pub struct Services<B> {
@@ -194,6 +215,15 @@ impl<B: Backend> Services<B> {
     // --- Reports and backup -------------------------------------------------------
 
     fn report(&self, kind: ReportKind) -> Result<JobResult> {
+        self.send_report_for(kind, None, false).map(JobResult::Done)
+    }
+
+    fn send_report_for(
+        &self,
+        kind: ReportKind,
+        period_of: Option<Date>,
+        force: bool,
+    ) -> Result<String> {
         let kind = match kind {
             ReportKind::Daily => PeriodKind::Day,
             ReportKind::Weekly => PeriodKind::Week,
@@ -201,15 +231,23 @@ impl<B: Backend> Services<B> {
             ReportKind::Quarterly => PeriodKind::Quarter,
             ReportKind::Annual => PeriodKind::Year,
         };
-        let period = due_report(kind, self.clock.today(), self.settings.week_start);
+        let week_start = self.settings.week_start;
+        let period = match period_of {
+            Some(day) => Period::containing(kind, day, week_start),
+            None => due_report(kind, self.clock.today(), week_start),
+        };
         let notification = render_report(&build_report(&self.db.begin()?, period)?);
         let notifier = self.backend.notifier().map_err(Error::Config)?;
+        if force {
+            force_send(&self.db, &*notifier, &notification, &*self.clock)?;
+            return Ok(format!("Sent: {}", notification.subject));
+        }
         let outcome = send_once(&self.db, &*notifier, &notification, &*self.clock)?;
-        Ok(JobResult::Done(match outcome {
+        Ok(match outcome {
             SendOutcome::Sent => format!("Sent: {}", notification.subject),
             SendOutcome::AlreadySent => format!("Already sent: {}", notification.subject),
             SendOutcome::InProgress => format!("Being sent: {}", notification.subject),
-        }))
+        })
     }
 
     fn backup(&self) -> Result<JobResult> {
@@ -322,6 +360,78 @@ impl<B: Backend> Services<B> {
                 false
             }
         }
+    }
+}
+
+impl<B: Backend> Operations for Services<B> {
+    fn sync_now(&self, refresh: bool) -> Result<SyncOutcome> {
+        if refresh && !self.settings.refresh_enabled {
+            return Err(Error::Config(
+                "Refreshing is off: set refresh_enabled = true under [plaid] \
+                 (Plaid bills it as an add-on)"
+                    .to_owned(),
+            ));
+        }
+        let result = if refresh {
+            self.refresh()?
+        } else {
+            self.sync_all()?
+        };
+        let (ok, message) = match result {
+            JobResult::Done(m) => (true, m),
+            JobResult::Failed(m) | JobResult::Retry(m) => (false, m),
+        };
+        self.events.send(Event::JobFinished);
+        Ok(SyncOutcome { ok, message })
+    }
+
+    fn email_test(&self) -> Result<String> {
+        let notifier = self.backend.notifier().map_err(Error::Config)?;
+        let text = "This is a test email from goldman. Email is working.";
+        notifier.send(&Notification {
+            subject: "Goldman test email".to_owned(),
+            text: text.to_owned(),
+            html: format!("<p>{text}</p>"),
+            key: crate::domain::SentLogKey {
+                period_start: Some(self.clock.today()),
+                ..crate::domain::SentLogKey::new("email-test")
+            },
+            covers: Vec::new(),
+        })?;
+        Ok("Sent a test email".to_owned())
+    }
+
+    fn send_report(
+        &self,
+        kind: ReportKind,
+        period_of: Option<Date>,
+        force: bool,
+    ) -> Result<String> {
+        self.send_report_for(kind, period_of, force)
+    }
+
+    fn check_alerts(&self, dry_run: bool) -> Result<String> {
+        let alerts = evaluate_alerts(&self.db, self.clock.today(), &self.settings.alerts)?;
+        let due = unsent(&self.db, alerts, self.now())?;
+        if due.is_empty() {
+            return Ok("No new alerts".to_owned());
+        }
+        let subjects = |alerts: &[crate::domain::alerts::Alert]| {
+            alerts
+                .iter()
+                .map(|a| format!("  {}", render_alert(a).subject))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if dry_run {
+            return Ok(format!("Would send {}:\n{}", due.len(), subjects(&due)));
+        }
+        let notifier = self.backend.notifier().map_err(Error::Config)?;
+        let run = send_alerts(&self.db, &*notifier, &due, render_alert, &*self.clock)?;
+        if let Some(e) = run.error {
+            return Err(e.into());
+        }
+        Ok(format!("Sent {}:\n{}", run.sent.len(), subjects(&run.sent)))
     }
 }
 
