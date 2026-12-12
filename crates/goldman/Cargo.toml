@@ -13,7 +13,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
 csv = "1"
@@ -22,7 +22,7 @@ getrandom = "0.4"
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["server-graceful", "service", "tokio"] }
 if-addrs = "0.13"
-jiff = "1.1"
+jiff = { version = "1.1", features = ["serde"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "native-tls"] }
 minijinja = { version = "3", features = ["serde"] }
 # aws_lc_rs: the server certificate, and the only backend that can generate the RSA
@@ -39,6 +39,7 @@ serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"]
 sha2 = "0.11"
 thiserror = "2.0"
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"

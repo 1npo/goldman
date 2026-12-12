@@ -256,3 +256,14 @@ impl PartialOrd for Money {
         (self.currency == other.currency).then(|| self.cents.cmp(&other.cents))
     }
 }
+
+/// `{"amount": "-12.34", "currency": "USD"}`: exact decimal text, never a float.
+impl serde::Serialize for Money {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let mut out = s.serialize_struct("Money", 2)?;
+        out.serialize_field("amount", &self.decimal())?;
+        out.serialize_field("currency", self.currency.as_str())?;
+        out.end()
+    }
+}

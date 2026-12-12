@@ -1,0 +1,137 @@
+//! What the Analytics and Balances views show.
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::State;
+use jiff::civil::Date;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ApiError, AppState, Params, blocking};
+use crate::domain::insights::{
+    TREND_MONTHS, build_insights, entries, history_start, net_worth, net_worth_series, worth,
+};
+use crate::domain::reports::{REPORT_KINDS, build_report, due_report};
+use crate::domain::{ItemSource, ItemStatus, Period, PeriodKind};
+use crate::storage::{Database, Tx};
+
+#[derive(Deserialize)]
+pub(super) struct PeriodParams {
+    kind: Option<PeriodKind>,
+    date: Option<Date>,
+}
+
+/// Spend by category, the monthly trend, and the insights for the period holding
+/// `date` (default: the current month, today).
+pub(super) async fn analytics(
+    State(state): State<AppState>,
+    Params(params): Params<PeriodParams>,
+) -> Result<Json<Value>, ApiError> {
+    let today = state.clock.today();
+    let period = Period::containing(
+        params.kind.unwrap_or(PeriodKind::Month),
+        params.date.unwrap_or(today),
+        state.week_start,
+    );
+    let body = blocking(move || {
+        let tx = state.db.begin()?;
+        let statuses = tx.budget_status(&period)?;
+        let history = entries(&tx, history_start(&period, today), period.end())?;
+        let insights = build_insights(&history, &statuses, &period, today);
+        Ok(json!({
+            "period": period,
+            "by_category": tx.spend_by_category(&period)?,
+            "trend": tx.monthly_trend(
+                u32::try_from(TREND_MONTHS).expect("a small count"),
+                period.start(),
+            )?,
+            "merchants": insights.merchants,
+            "insights": insights,
+        }))
+    })
+    .await?;
+    Ok(Json(body))
+}
+
+/// Every live Plaid account with its newest balance, today's net worth, and net
+/// worth over time.
+pub(super) async fn balances(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let body = blocking(move || {
+        let tx = state.db.begin()?;
+        let items: BTreeMap<_, _> = tx
+            .items()?
+            .into_iter()
+            .filter(|i| i.source == ItemSource::Plaid && i.status != ItemStatus::Removed)
+            .map(|i| (i.item_id.clone(), i))
+            .collect();
+        let accounts: Vec<_> = tx
+            .accounts(None, false)?
+            .into_iter()
+            .filter(|a| items.contains_key(&a.item_id))
+            .collect();
+        let latest: BTreeMap<_, _> = tx
+            .latest_balances()?
+            .into_iter()
+            .map(|b| (b.account_id.clone(), b))
+            .collect();
+        let mut rows: Vec<_> = accounts
+            .iter()
+            .map(|a| {
+                let item = &items[&a.item_id];
+                (
+                    item.institution_name
+                        .clone()
+                        .unwrap_or_else(|| a.item_id.clone()),
+                    a,
+                    latest.get(&a.account_id),
+                )
+            })
+            .collect();
+        rows.sort_by_key(|(institution, a, _)| (institution.to_lowercase(), a.name.to_lowercase()));
+        let total = net_worth(
+            rows.iter()
+                .filter_map(|(_, a, s)| s.map(|s| (a.kind.as_str(), s))),
+        );
+        let series = net_worth_series(&accounts, &tx.balance_history(None, None)?);
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(institution, account, snapshot)| {
+                json!({
+                    "institution": institution,
+                    "account": account,
+                    "snapshot": snapshot,
+                    "worth": snapshot.and_then(|s| worth(&account.kind, s)),
+                })
+            })
+            .collect();
+        Ok(json!({"rows": rows, "net_worth": total, "series": series}))
+    })
+    .await?;
+    Ok(Json(body))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ReportParams {
+    kind: PeriodKind,
+    /// Report the period holding this day; default: the one that just ended.
+    date: Option<Date>,
+}
+
+/// The data of a report, as the emailed report shows it.
+pub(super) async fn report(
+    State(state): State<AppState>,
+    Params(params): Params<ReportParams>,
+) -> Result<Json<Value>, ApiError> {
+    if !REPORT_KINDS.iter().any(|(_, k)| *k == params.kind) {
+        return Err(ApiError::bad_request(
+            "kind must be day, week, month, quarter or year",
+        ));
+    }
+    let period = params.date.map_or_else(
+        || due_report(params.kind, state.clock.today(), state.week_start),
+        |day| Period::containing(params.kind, day, state.week_start),
+    );
+    let data = blocking(move || build_report(&state.db.begin()?, period)).await?;
+    Ok(Json(json!(data)))
+}

@@ -60,14 +60,14 @@ pub struct OrderExport {
 }
 
 /// How many transactions an import added, updated, or left alone.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize)]
 pub struct Tally {
     pub added: usize,
     pub updated: usize,
     pub unchanged: usize,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize)]
 pub struct Applied {
     pub lines: Tally,
     pub refunds: Tally,
@@ -87,7 +87,7 @@ pub enum Since {
     From(Date),
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct ImportReport {
     /// The start date used.
     pub since: Option<Date>,

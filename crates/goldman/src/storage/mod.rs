@@ -7,7 +7,7 @@
 //! several processes can migrate at once. A database newer than the newest migration
 //! is refused.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, TransactionBehavior};
@@ -101,6 +101,56 @@ pub fn backup(source: &Path, dest: &Path) -> Result<()> {
         let _ = std::fs::remove_file(dest);
         fail(&e)
     })
+}
+
+/// Backs `source` up into `folder` as `<name>-<stamp>.<ext>` (`stamp` is
+/// `YYYYMMDD-HHMMSS`), then deletes all but the newest `keep` such copies there.
+/// Other files are never touched. Returns the new copy and the deleted ones.
+pub fn backup_into(
+    source: &Path,
+    folder: &Path,
+    stamp: &str,
+    keep: usize,
+) -> Result<(PathBuf, Vec<PathBuf>)> {
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("goldman");
+    let extension = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or_else(String::new, |e| format!(".{e}"));
+    let copy = folder.join(format!("{stem}-{stamp}{extension}"));
+    backup(source, &copy)?;
+    let prefix = format!("{stem}-");
+    let is_copy = |name: &str| {
+        name.strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(&extension))
+            .is_some_and(|s| {
+                s.len() == 15
+                    && s.bytes().enumerate().all(|(i, b)| {
+                        if i == 8 {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_digit()
+                        }
+                    })
+            })
+    };
+    let read = |e: std::io::Error| Error::Storage(format!("Cannot read {}: {e}", folder.display()));
+    let mut copies: Vec<PathBuf> = std::fs::read_dir(folder)
+        .map_err(read)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(is_copy))
+        .collect();
+    copies.sort();
+    let doomed = copies.len().saturating_sub(keep);
+    let deleted: Vec<PathBuf> = copies.drain(..doomed).collect();
+    for old in &deleted {
+        std::fs::remove_file(old)
+            .map_err(|e| Error::Storage(format!("Cannot delete {}: {e}", old.display())))?;
+    }
+    Ok((copy, deleted))
 }
 
 #[cfg(unix)]

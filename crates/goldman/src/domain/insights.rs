@@ -91,7 +91,7 @@ fn lower(text: &str) -> String {
 }
 
 /// A transaction with its current category's name (`None`: not classified yet).
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Entry {
     pub txn: Transaction,
     pub category: Option<String>,
@@ -206,7 +206,8 @@ pub fn months_ending(anchor: &Period, count: usize) -> Vec<Period> {
 // --- budget vs. actual, with pace ---------------------------------------------------
 
 /// How a budget stands against the calendar.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PaceLevel {
     Ok,
     /// Spending faster than the calendar.
@@ -229,7 +230,7 @@ impl PaceLevel {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct PaceLine {
     pub status: BudgetStatus,
     /// How far through the period `today` is, 0 to 1.
@@ -292,7 +293,7 @@ pub fn pace(statuses: &[BudgetStatus], period: &Period, today: Date) -> Vec<Pace
 
 // --- monthly trend and cash flow ----------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct CashFlow {
     pub month: Period,
     pub income: Money,
@@ -346,7 +347,7 @@ pub fn running_net(flows: &[CashFlow]) -> Vec<Money> {
 
 // --- category trends ----------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct CategoryTrend {
     pub name: String,
     pub this: Money,
@@ -426,7 +427,8 @@ pub fn category_trends(entries: &[Entry], anchor: &Period) -> Vec<CategoryTrend>
 
 // --- fixed / variable / discretionary -----------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Bucket {
     Fixed,
     Variable,
@@ -456,7 +458,7 @@ impl Bucket {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct SplitLine {
     pub bucket: Bucket,
     pub spend: Money,
@@ -488,7 +490,8 @@ pub fn spend_split(entries: &[Entry], period: &Period) -> Vec<SplitLine> {
 
 // --- recurring charges --------------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Cadence {
     Weekly,
     Biweekly,
@@ -562,7 +565,7 @@ impl Cadence {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Recurring {
     pub merchant: String,
     pub category: Option<String>,
@@ -685,7 +688,7 @@ pub fn detect_recurring(entries: &[Entry], today: Date) -> Vec<Recurring> {
 
 // --- anomalies ----------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Anomaly {
     pub entry: Entry,
     pub spend: Money,
@@ -799,7 +802,7 @@ pub fn month_day_spend(entries: &[Entry], period: &Period) -> [i64; 31] {
 
 // --- merchants ----------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct MerchantStat {
     pub merchant: String,
     pub spend: Money,
@@ -867,7 +870,7 @@ pub fn merchant_stats(entries: &[Entry], period: &Period, limit: usize) -> Vec<M
 
 // --- projection ---------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Projection {
     pub spent: Money,
     /// Recurring charges still expected before the period ends.
@@ -935,7 +938,7 @@ pub fn project(
 
 // --- year over year -----------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct YearOverYear {
     pub label: String,
     pub current: Money,
@@ -1013,7 +1016,7 @@ pub fn worth(account_type: &str, snapshot: &BalanceSnapshot) -> Option<Money> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct NetWorth {
     pub assets: Money,
     /// What is owed, as a positive amount.
@@ -1048,7 +1051,7 @@ pub fn net_worth<'a>(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct NetWorthPoint {
     pub day: Date,
     pub worth: NetWorth,
@@ -1089,7 +1092,7 @@ pub fn net_worth_series(accounts: &[Account], history: &[BalanceSnapshot]) -> Ve
 
 // --- everything ---------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Insights {
     pub period: Period,
     pub today: Date,
