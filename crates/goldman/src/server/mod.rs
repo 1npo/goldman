@@ -8,6 +8,7 @@
 mod api;
 mod devices;
 pub mod listener;
+pub mod schedule;
 mod tls;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -48,6 +49,11 @@ pub struct ServerOptions {
     pub database: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub week_start: jiff::civil::Weekday,
+    pub schedule: schedule::Schedule,
+    /// Runs the scheduled jobs; without one the scheduler does not start.
+    pub jobs: Option<Arc<dyn schedule::JobRunner>>,
+    /// How often the scheduler looks at the clock.
+    pub poll: Duration,
 }
 
 /// A server running on its own thread. Dropping it stops it.
@@ -77,14 +83,29 @@ impl RunningServer {
         let addr = listener
             .local_addr()
             .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
+        let events = api::Bus::new();
+        let history = schedule::History::default();
+        let scheduler = options.jobs.clone().map(|runner| {
+            (
+                schedule::Scheduler::new(
+                    options.schedule.clone(),
+                    options.clock.now().time_zone().clone(),
+                    options.clock.now().timestamp(),
+                ),
+                runner,
+            )
+        });
         let router = api::router(api::AppState {
             devices: DeviceStore::new(&options.data_dir),
             db: SqliteDb::open(&options.database)?,
             clock: Arc::clone(&options.clock),
             week_start: options.week_start,
-            events: api::Bus::new(),
+            events: events.clone(),
+            history: history.clone(),
         });
         let (stop, stopped) = oneshot::channel();
+        let clock = Arc::clone(&options.clock);
+        let poll = options.poll;
         let thread = std::thread::Builder::new()
             .name("goldman-server".to_owned())
             .spawn(move || {
@@ -93,7 +114,14 @@ impl RunningServer {
                     .enable_all()
                     .build()
                     .expect("a tokio runtime");
-                runtime.block_on(serve(listener, acceptor, router, stopped));
+                runtime.block_on(async {
+                    if let Some((scheduler, runner)) = scheduler {
+                        tokio::spawn(run_scheduler(
+                            scheduler, runner, clock, history, events, poll,
+                        ));
+                    }
+                    serve(listener, acceptor, router, stopped).await;
+                });
             })
             .map_err(|e| Error::Server(format!("Cannot start the server thread: {e}")))?;
         Ok(Self {
@@ -168,6 +196,40 @@ async fn stop_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Polls the clock every `every` and runs what is due, one job at a time, on a
+/// blocking thread. Stops with the runtime.
+async fn run_scheduler(
+    mut scheduler: schedule::Scheduler,
+    runner: Arc<dyn schedule::JobRunner>,
+    clock: Arc<dyn Clock>,
+    history: schedule::History,
+    events: api::Bus,
+    every: Duration,
+) {
+    let mut poll = tokio::time::interval(every);
+    loop {
+        poll.tick().await;
+        let (c, r, h) = (Arc::clone(&clock), Arc::clone(&runner), history.clone());
+        let joined = tokio::task::spawn_blocking(move || {
+            let runs = scheduler.tick(&|| c.now().timestamp(), r.as_ref(), &h);
+            (scheduler, runs)
+        })
+        .await;
+        match joined {
+            Ok((back, runs)) => {
+                scheduler = back;
+                for _ in runs {
+                    events.send(api::Event::JobFinished);
+                }
+            }
+            Err(e) => {
+                tracing::error!("The scheduler stopped: {e}");
+                return;
+            }
+        }
+    }
 }
 
 async fn serve(

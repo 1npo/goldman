@@ -42,6 +42,7 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     pub week_start: Weekday,
     pub events: Bus,
+    pub history: super::schedule::History,
 }
 
 /// The device that made the request.
@@ -82,6 +83,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
         .route("/api/v1/budgets/end", post(budgets::end))
         .route("/api/v1/events", get(events::stream))
+        .route("/api/v1/jobs", get(admin::jobs))
         .route("/api/v1/accounts", get(reference::accounts))
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))

@@ -181,3 +181,8 @@ pub(super) async fn alerts(
     .await?;
     Ok(Json(json!(entries)))
 }
+
+/// The newest scheduled runs, newest first (kept in memory, so a restart clears them).
+pub(super) async fn jobs(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"runs": state.history.list()}))
+}

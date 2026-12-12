@@ -27,21 +27,29 @@ struct Api {
     client: Client,
     token: String,
     db: SqliteDb,
+    clock: Arc<FixedClock>,
     _dir: tempfile::TempDir,
 }
 
 impl Api {
     fn start() -> Self {
+        Self::start_with(None)
+    }
+
+    fn start_with(jobs: Option<Arc<dyn goldman::server::schedule::JobRunner>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = SqliteDb::open(&dir.path().join("goldman.db")).unwrap();
-        let clock = FixedClock::new(t0(), TimeZone::UTC);
+        let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
         let server = RunningServer::start(&ServerOptions {
             data_dir: dir.path().to_path_buf(),
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
             database: db.path().to_path_buf(),
-            clock: Arc::new(clock),
+            clock: clock.clone(),
             week_start: Weekday::Monday,
+            schedule: goldman::server::schedule::Schedule::default(),
+            jobs,
+            poll: std::time::Duration::from_millis(100),
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();
@@ -55,6 +63,7 @@ impl Api {
             client,
             token,
             db,
+            clock,
             _dir: dir,
         }
     }
@@ -1121,4 +1130,43 @@ fn alerts_lists_what_was_sent_since_a_day_and_nothing_else() {
         ["single_charge"]
     );
     assert_eq!(api.get("/alerts?since=never").0, 400);
+}
+
+// --- Jobs ----------------------------------------------------------------------------
+
+struct Recorder(std::sync::Mutex<Vec<String>>);
+
+impl goldman::server::schedule::JobRunner for Recorder {
+    fn run(&self, job: goldman::server::schedule::Job) -> goldman::server::schedule::JobResult {
+        self.0.lock().unwrap().push(job.name());
+        goldman::server::schedule::JobResult::Done(format!("ran {}", job.name()))
+    }
+}
+
+#[test]
+fn a_scheduled_job_runs_is_listed_and_announced() {
+    let runner = Arc::new(Recorder(std::sync::Mutex::default()));
+    let api = Api::start_with(Some(runner.clone()));
+    let mut events = api.events();
+    assert_eq!(events.next().0, "hello");
+    assert_eq!(api.get("/jobs").1["runs"].as_array().unwrap().len(), 0);
+
+    // t0 is 2026-11-22 (UTC) at some time of day; move past the next backup time.
+    api.clock.advance(jiff::SignedDuration::from_hours(25));
+
+    assert_eq!(events.next().0, "job_finished");
+    let (status, body) = api.get("/jobs");
+    assert_eq!(status, 200);
+    let runs = body["runs"].as_array().unwrap();
+    assert!(!runs.is_empty());
+    assert_eq!(runs[0]["status"], "ok");
+    assert!(runs.iter().any(|r| r["job"] == "backup"));
+    assert!(runner.0.lock().unwrap().contains(&"backup".to_owned()));
+}
+
+#[test]
+fn jobs_need_a_token() {
+    let api = Api::start();
+    let response = api.client.get(api.url("/jobs")).send().unwrap();
+    assert_eq!(response.status().as_u16(), 401);
 }

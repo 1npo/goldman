@@ -28,6 +28,8 @@ pub enum Event {
     CategoriesChanged,
     /// A rule was added, enabled, or disabled.
     RulesChanged,
+    /// A scheduled job finished (see `GET /jobs`); a sync's new data comes with it.
+    JobFinished,
 }
 
 /// Hands every event to every open stream. Events nobody listens to are dropped.
@@ -62,6 +64,7 @@ fn frame(event: Event) -> sse::Event {
         Event::Categorized => "categorized",
         Event::CategoriesChanged => "categories_changed",
         Event::RulesChanged => "rules_changed",
+        Event::JobFinished => "job_finished",
     };
     sse::Event::default()
         .event(name)
