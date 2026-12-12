@@ -7,10 +7,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, AppState, Body, Event, Params, blocking};
+use crate::domain::alerts::ALERT_KINDS;
 use crate::domain::orders::{Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
 use crate::services::amazon::read_export;
-use crate::storage;
+use crate::storage::{self, Database as _, Tx as _};
 
 #[derive(Deserialize, Default)]
 pub(super) struct ReconcileBody {
@@ -148,4 +149,35 @@ impl Drop for Upload {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct AlertParams {
+    /// Only alerts claimed on or after this day (in the server's time zone).
+    since: Option<Date>,
+}
+
+/// The alerts goldman has sent (or is sending), oldest first.
+pub(super) async fn alerts(
+    State(state): State<AppState>,
+    Params(p): Params<AlertParams>,
+) -> Result<Json<Value>, ApiError> {
+    let entries = blocking(move || {
+        let since = match p.since {
+            Some(day) => Some(
+                state
+                    .clock
+                    .now()
+                    .time_zone()
+                    .to_timestamp(day.at(0, 0, 0, 0))
+                    .map_err(|e| crate::Error::Invalid(format!("Not a usable date: {e}")))?,
+            ),
+            None => None,
+        };
+        let mut log = state.db.begin()?.sent_log(since)?;
+        log.retain(|e| ALERT_KINDS.contains(&e.key.kind.as_str()));
+        Ok(log)
+    })
+    .await?;
+    Ok(Json(json!(entries)))
 }

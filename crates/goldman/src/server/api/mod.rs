@@ -122,6 +122,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/import/amazon",
             post(admin::import_amazon).layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         )
+        .route("/api/v1/alerts", get(admin::alerts))
         .route("/api/v1/db/path", get(admin::path))
         .route("/api/v1/db/migrate", post(admin::migrate))
         .route("/api/v1/db/backup", post(admin::backup))

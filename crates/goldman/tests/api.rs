@@ -1085,3 +1085,40 @@ fn something_that_is_not_an_export_is_refused() {
         (422, Some("invalid"))
     );
 }
+
+// --- Alerts sent ---------------------------------------------------------------------
+
+#[test]
+fn alerts_lists_what_was_sent_since_a_day_and_nothing_else() {
+    use goldman::domain::SentLogKey;
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    for (kind, at) in [
+        ("budget_threshold", t(-48)),
+        ("single_charge", t(1)),
+        ("report", t(1)),
+    ] {
+        let key = SentLogKey::new(kind);
+        assert!(tx.claim(&key, at).unwrap());
+        tx.mark_sent(&key, at).unwrap();
+    }
+    tx.commit().unwrap();
+
+    let kinds = |body: &Value| -> Vec<String> {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["key"]["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    assert_eq!(
+        kinds(&api.get("/alerts").1),
+        ["budget_threshold", "single_charge"]
+    );
+    assert_eq!(
+        kinds(&api.get("/alerts?since=2026-11-21").1),
+        ["single_charge"]
+    );
+    assert_eq!(api.get("/alerts?since=never").0, 400);
+}
