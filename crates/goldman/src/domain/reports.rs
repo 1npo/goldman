@@ -29,7 +29,7 @@ pub const INCOME_CATEGORY: &str = "income";
 pub const TOP_MERCHANTS: usize = 5;
 pub const LARGEST_TRANSACTIONS: usize = 5;
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct BudgetLine {
     pub cap: Money,
     pub spent: Money,
@@ -37,7 +37,7 @@ pub struct BudgetLine {
     pub fraction: f64,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct CategoryLine {
     pub name: String,
     pub spend: Money,
@@ -45,14 +45,14 @@ pub struct CategoryLine {
     pub budget: Option<BudgetLine>,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct MerchantLine {
     pub name: String,
     pub spend: Money,
     pub count: u64,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct TransactionLine {
     pub date: Date,
     pub name: String,
@@ -61,7 +61,7 @@ pub struct TransactionLine {
     pub spend: Money,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct ReportData {
     /// The report's kind, as in [`REPORT_KINDS`].
     pub name: &'static str,

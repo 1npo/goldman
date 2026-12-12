@@ -18,6 +18,7 @@ use crate::storage::SqliteDb;
 use jiff::civil::Weekday;
 use std::sync::Arc;
 
+mod admin;
 mod analytics;
 mod budgets;
 mod events;
@@ -114,6 +115,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/rules", get(manage::rules).post(manage::add_rule))
         .route("/api/v1/rules/{id}/enable", post(manage::enable_rule))
         .route("/api/v1/rules/{id}/disable", post(manage::disable_rule))
+        .route("/api/v1/budgets/history", get(budgets::history))
+        .route("/api/v1/reports", get(analytics::report))
+        .route("/api/v1/reconcile", post(admin::reconcile))
+        .route("/api/v1/db/path", get(admin::path))
+        .route("/api/v1/db/migrate", post(admin::migrate))
+        .route("/api/v1/db/backup", post(admin::backup))
         .route("/api/v1/analytics", get(analytics::analytics))
         .route("/api/v1/balances", get(analytics::balances))
         .route("/api/v1/transactions", get(transactions::list))

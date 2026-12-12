@@ -940,3 +940,100 @@ fn rules_are_added_listed_in_order_and_switched_off() {
     post(&api, &format!("/rules/{id}/enable"), &json!({}));
     assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
 }
+
+// --- Reports, reconciling, and the database ------------------------------------------
+
+#[test]
+fn a_report_covers_the_period_holding_the_date() {
+    let api = Api::start();
+    seed_transactions(&api);
+
+    let (status, body) = api.get("/reports?kind=month&date=2026-11-15");
+
+    assert_eq!(status, 200);
+    assert_eq!(body["name"], "monthly");
+    assert_eq!(body["period"]["start"], "2026-11-01");
+    assert_eq!(body["money_out"], money("100.00"));
+    assert_eq!(body["review_count"], 2);
+}
+
+#[test]
+fn the_report_due_is_the_period_that_just_ended() {
+    let api = Api::start();
+
+    let (_, body) = api.get("/reports?kind=month");
+
+    // The server's clock reads 2026-11-21, so the last full month is October.
+    assert_eq!(body["period"]["start"], "2026-10-01");
+}
+
+#[test]
+fn a_budget_has_a_history_of_versions() {
+    let api = Api::start();
+    api.category("Dining");
+    api.put(
+        "/budgets",
+        &json!({"category": "Dining", "kind": "month", "cap": "100", "effective": "2026-10-01"}),
+    );
+    api.put(
+        "/budgets",
+        &json!({"category": "Dining", "kind": "month", "cap": "150"}),
+    );
+
+    let (status, body) = api.get("/budgets/history?category=dining");
+
+    assert_eq!(status, 200);
+    let caps: Vec<_> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["cap"]["amount"].as_str().unwrap())
+        .collect();
+    assert_eq!(caps, ["100.00", "150.00"]);
+    assert_eq!(api.get("/budgets/history?category=Nope").0, 422);
+}
+
+#[test]
+fn reconciling_reports_what_it_did_and_a_dry_run_writes_nothing() {
+    let api = Api::start();
+    seed_detail(&api);
+
+    let (status, body) = post(&api, "/reconcile", &json!({"dry_run": true}));
+
+    assert_eq!(status, 200);
+    assert_eq!(body["linked"], json!([]));
+    assert_eq!(body["dropped_stale"], 0);
+    assert!(body["unmatched_charges"].is_array());
+    let (status, _) = post(&api, "/reconcile", &json!({"since": "2026-01-01"}));
+    assert_eq!(status, 200);
+    assert_eq!(post(&api, "/reconcile", &json!({"since": "soon"})).0, 400);
+}
+
+#[test]
+fn the_database_path_and_migration_state_are_reported() {
+    let api = Api::start();
+
+    let (_, path) = api.get("/db/path");
+    let (status, migrated) = post(&api, "/db/migrate", &json!({}));
+
+    assert_eq!(path["path"], api.db.path().to_str().unwrap());
+    assert_eq!(status, 200);
+    assert!(migrated["version"].as_u64().unwrap() >= 9);
+}
+
+#[test]
+fn a_backup_is_a_timestamped_copy_beside_the_database() {
+    let api = Api::start();
+
+    let (status, body) = post(&api, "/db/backup", &json!({"keep": 3}));
+
+    assert_eq!(status, 200);
+    let copy = std::path::PathBuf::from(body["path"].as_str().unwrap());
+    assert_eq!(
+        copy.parent().unwrap(),
+        api.db.path().parent().unwrap().join("backups")
+    );
+    assert_eq!(copy.file_name().unwrap(), "goldman-20261121-120000.db");
+    assert!(copy.exists());
+    assert_eq!(body["deleted"], json!([]));
+}

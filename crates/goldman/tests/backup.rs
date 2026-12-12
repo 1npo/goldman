@@ -90,3 +90,59 @@ fn the_source_is_not_changed() {
 
     assert_eq!(std::fs::read(&source).unwrap(), before);
 }
+
+// --- Rotation ------------------------------------------------------------------------
+
+#[test]
+fn a_rotating_backup_is_named_for_the_database_and_the_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = database(dir.path());
+    let folder = dir.path().join("backups");
+
+    let (copy, deleted) = storage::backup_into(&source, &folder, "20261211-033000", 14).unwrap();
+
+    assert_eq!(copy, folder.join("goldman-20261211-033000.db"));
+    assert!(copy.exists());
+    assert!(deleted.is_empty());
+}
+
+#[test]
+fn only_the_newest_copies_are_kept_and_other_files_are_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = database(dir.path());
+    let folder = dir.path().join("backups");
+    std::fs::create_dir_all(&folder).unwrap();
+    for stamp in ["20261201-000000", "20261203-000000", "20261202-000000"] {
+        std::fs::write(folder.join(format!("goldman-{stamp}.db")), "x").unwrap();
+    }
+    for other in ["notes.txt", "goldman-latest.db", "other-20261201-000000.db"] {
+        std::fs::write(folder.join(other), "x").unwrap();
+    }
+
+    let (_, deleted) = storage::backup_into(&source, &folder, "20261204-000000", 2).unwrap();
+
+    let mut left: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            "goldman-20261203-000000.db",
+            "goldman-20261204-000000.db",
+            "goldman-latest.db",
+            "notes.txt",
+            "other-20261201-000000.db",
+        ]
+    );
+    let mut names: Vec<_> = deleted
+        .iter()
+        .map(|p| p.file_name().unwrap().to_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["goldman-20261201-000000.db", "goldman-20261202-000000.db"]
+    );
+}

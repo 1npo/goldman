@@ -12,6 +12,7 @@ use super::{ApiError, AppState, Params, blocking};
 use crate::domain::insights::{
     TREND_MONTHS, build_insights, entries, history_start, net_worth, net_worth_series, worth,
 };
+use crate::domain::reports::{REPORT_KINDS, build_report, due_report};
 use crate::domain::{ItemSource, ItemStatus, Period, PeriodKind};
 use crate::storage::{Database, Tx};
 
@@ -108,4 +109,29 @@ pub(super) async fn balances(State(state): State<AppState>) -> Result<Json<Value
     })
     .await?;
     Ok(Json(body))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ReportParams {
+    kind: PeriodKind,
+    /// Report the period holding this day; default: the one that just ended.
+    date: Option<Date>,
+}
+
+/// The data of a report, as the emailed report shows it.
+pub(super) async fn report(
+    State(state): State<AppState>,
+    Params(params): Params<ReportParams>,
+) -> Result<Json<Value>, ApiError> {
+    if !REPORT_KINDS.iter().any(|(_, k)| *k == params.kind) {
+        return Err(ApiError::bad_request(
+            "kind must be day, week, month, quarter or year",
+        ));
+    }
+    let period = params.date.map_or_else(
+        || due_report(params.kind, state.clock.today(), state.week_start),
+        |day| Period::containing(params.kind, day, state.week_start),
+    );
+    let data = blocking(move || build_report(&state.db.begin()?, period)).await?;
+    Ok(Json(json!(data)))
 }

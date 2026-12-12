@@ -38,7 +38,7 @@ pub const PAYPAL_SUBTYPE: &str = "paypal";
 
 /// The days a settlement's date may fall before (`earliest`, negative) and after
 /// (`latest`) the claim's date, inclusive.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct Window {
     pub earliest: i32,
     pub latest: i32,
@@ -67,7 +67,7 @@ static PAYPAL_MARKER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)paypal").expect("valid regex"));
 
 /// Details that one settlement should cover.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Claim {
     pub source: ClaimSource,
     pub key: String,
@@ -86,7 +86,8 @@ pub struct Claim {
 }
 
 /// Where details come from.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClaimSource {
     /// Order lines and refunds from an Amazon export, on the Amazon account.
     Amazon,
@@ -241,21 +242,21 @@ pub fn is_detail_account(account: &Account) -> bool {
 
 // --- Results -------------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct LinkedClaim {
     pub claim: Claim,
     pub settlement_id: String,
     pub confidence: f64,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct AmbiguousClaim {
     pub claim: Claim,
     pub candidate_ids: Vec<String>,
 }
 
 /// A charge that looks like a source's merchant but no details explain.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct UnmatchedCharge {
     pub transaction_id: String,
     pub amount: Money,
@@ -264,7 +265,7 @@ pub struct UnmatchedCharge {
 }
 
 /// What a run did.
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default, serde::Serialize)]
 pub struct ReconcileResult {
     pub linked: Vec<LinkedClaim>,
     pub ambiguous: Vec<AmbiguousClaim>,

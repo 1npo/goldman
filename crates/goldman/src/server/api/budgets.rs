@@ -7,7 +7,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, AppState, Body, Event, Params, blocking};
-use crate::domain::budgets::{Effective, NewBudget, budget_status, end_budget, set_budget};
+use crate::domain::budgets::{
+    Effective, NewBudget, budget_history, budget_status, end_budget, set_budget,
+};
 use crate::domain::{Money, PeriodKind};
 use crate::storage::{Database, Tx};
 
@@ -111,4 +113,18 @@ pub(super) async fn end(
     .await?;
     events.send(Event::BudgetChanged);
     Ok(Json(json!(budget)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct HistoryParams {
+    category: String,
+}
+
+/// Every version of a category's budget, oldest first.
+pub(super) async fn history(
+    State(state): State<AppState>,
+    Params(p): Params<HistoryParams>,
+) -> Result<Json<Value>, ApiError> {
+    let versions = blocking(move || budget_history(&state.db.begin()?, &p.category)).await?;
+    Ok(Json(json!(versions)))
 }
