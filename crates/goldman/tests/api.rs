@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use goldman::domain::FixedClock;
 use goldman::domain::categories::add_category;
-use goldman::domain::{Item, ItemStatus, SyncCursor};
+use goldman::domain::{
+    Classification, ClassificationSource, Item, ItemStatus, LinkMethod, SyncCursor, TransactionLink,
+};
 use goldman::server::{DeviceStore, RunningServer, ServerOptions};
 use goldman::storage::{Database, SqliteDb, Tx};
 use jiff::civil::Weekday;
@@ -328,4 +330,152 @@ fn status_gives_the_last_sync_per_bank_what_needs_attention_and_the_review_count
     assert_eq!(body["attention"][0]["item_id"], "item-2");
     assert_eq!(body["attention"][0]["status"], "login_required");
     assert_eq!(body["review_count"], 1);
+}
+
+// --- Transactions --------------------------------------------------------------------
+
+/// Two accounts, two categories, and four transactions:
+/// `t1` groceries (rule), `t2` dining (manual), `t3` unclassified, `t4` on the other
+/// account.
+fn seed_transactions(api: &Api) -> (i64, i64) {
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    let mut savings = account("acct-2", "item-1");
+    savings.name = "Savings".to_owned();
+    tx.upsert_account(&savings).unwrap();
+    let (groceries, groceries_tc) = seed_category(&mut tx, "Groceries");
+    let (_, dining_tc) = seed_category(&mut tx, "Dining");
+    let mut t1 = txn("t1", "10.00", day(2026, 11, 3));
+    t1.name = "TRADER JOES".to_owned();
+    let mut t2 = txn("t2", "20.00", day(2026, 11, 5));
+    t2.name = "CAFE".to_owned();
+    t2.merchant_name = Some("Cafe".to_owned());
+    let mut t3 = txn("t3", "30.00", day(2026, 11, 7));
+    t3.name = "MYSTERY".to_owned();
+    t3.merchant_name = None;
+    let mut t4 = txn("t4", "40.00", day(2026, 11, 9));
+    t4.account_id = "acct-2".to_owned();
+    t4.name = "TRANSFER".to_owned();
+    t4.merchant_name = None;
+    for t in [&t1, &t2, &t3, &t4] {
+        tx.upsert_transaction(t).unwrap();
+    }
+    for (id, tc, source) in [
+        ("t1", groceries_tc.id, ClassificationSource::Rule),
+        ("t2", dining_tc.id, ClassificationSource::Manual),
+    ] {
+        tx.insert_classification(&Classification::new(id, Some(tc), source, t0()))
+            .unwrap();
+    }
+    tx.commit().unwrap();
+    (groceries.id, groceries_tc.id)
+}
+
+fn ids(body: &Value) -> Vec<&str> {
+    body.as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["transaction"]["transaction_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn transactions_come_newest_first_with_account_category_and_how_it_was_chosen() {
+    let api = Api::start();
+    let (groceries_id, _) = seed_transactions(&api);
+
+    let (status, body) = api.get("/transactions");
+
+    assert_eq!(status, 200);
+    assert_eq!(ids(&body), ["t4", "t3", "t2", "t1"]);
+    let by_id = |id: &str| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["transaction"]["transaction_id"] == id)
+            .unwrap()
+    };
+    let t1 = by_id("t1");
+    assert_eq!(t1["account_name"], "Plaid Checking");
+    assert_eq!(t1["category"]["name"], "Groceries");
+    assert_eq!(t1["source"], "rule");
+    assert_eq!(t1["budget_category"]["id"], groceries_id);
+    assert_eq!(t1["transaction"]["amount"], money("-10.00"));
+    assert_eq!(t1["transaction"]["date"], "2026-11-03");
+    assert!(t1["transaction"].get("raw_json").is_none());
+    assert_eq!(by_id("t2")["source"], "manual");
+    assert_eq!(by_id("t3")["category"], Value::Null);
+    assert_eq!(by_id("t3")["source"], Value::Null);
+    assert_eq!(by_id("t4")["account_name"], "Savings");
+}
+
+#[test]
+fn transactions_can_be_filtered_and_limited() {
+    let api = Api::start();
+    let (groceries_id, _) = seed_transactions(&api);
+    let ids_of = |query: &str| ids(&api.get(&format!("/transactions?{query}")).1).join(",");
+
+    assert_eq!(ids_of("text=cafe"), "t2");
+    assert_eq!(ids_of("text=trader%20joes"), "t1");
+    assert_eq!(ids_of("text=mystery"), "t3");
+    assert_eq!(ids_of(&format!("category_id={groceries_id}")), "t1");
+    assert_eq!(ids_of("account_id=acct-2"), "t4");
+    assert_eq!(ids_of("since=2026-11-05&until=2026-11-07"), "t3,t2");
+    assert_eq!(ids_of("review_only=true"), "t4,t3");
+    assert_eq!(ids_of("limit=2"), "t4,t3");
+    assert_eq!(ids_of("only_ids=t1,t3"), "t3,t1");
+}
+
+#[test]
+fn a_charge_paid_for_by_details_is_superseded_and_review_skips_it() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let mut tx = api.db.begin().unwrap();
+    let mut amazon = account("amazon-orders", "item-1");
+    amazon.name = "Amazon".to_owned();
+    tx.upsert_account(&amazon).unwrap();
+    let mut detail = txn("d1", "30.00", day(2026, 11, 6));
+    detail.account_id = "amazon-orders".to_owned();
+    tx.upsert_transaction(&detail).unwrap();
+    tx.add_link(&TransactionLink {
+        detail_id: "d1".to_owned(),
+        settlement_id: "t3".to_owned(),
+        method: LinkMethod::Manual,
+        created_at: t0(),
+        confidence: None,
+    })
+    .unwrap();
+    tx.commit().unwrap();
+
+    let (_, body) = api.get("/transactions");
+    let row = |id: &str| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["transaction"]["transaction_id"] == id)
+            .unwrap()
+            .clone()
+    };
+
+    assert_eq!(row("t3")["covers"], 1);
+    assert_eq!(row("d1")["is_detail"], true);
+    assert_eq!(row("d1")["linked_to"], "t3");
+    assert_eq!(row("t1")["covers"], 0);
+    assert_eq!(row("t1")["linked_to"], Value::Null);
+    assert_eq!(
+        ids(&api.get("/transactions?review_only=true").1),
+        ["t4", "d1"]
+    );
+}
+
+#[test]
+fn a_bad_filter_is_a_bad_request() {
+    let api = Api::start();
+
+    let (status, body) = api.get("/transactions?since=yesterday");
+
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (400, Some("bad_request"))
+    );
 }

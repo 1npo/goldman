@@ -21,6 +21,7 @@ use std::sync::Arc;
 mod budgets;
 mod events;
 mod reference;
+mod transactions;
 
 pub use events::{Bus, Event};
 
@@ -85,6 +86,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/accounts", get(reference::accounts))
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))
+        .route("/api/v1/transactions", get(transactions::list))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(middleware::from_fn(add_version_headers))
