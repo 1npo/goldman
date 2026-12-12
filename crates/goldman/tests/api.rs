@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use goldman::domain::FixedClock;
 use goldman::domain::categories::add_category;
+use goldman::domain::{Item, ItemStatus, SyncCursor};
 use goldman::server::{DeviceStore, RunningServer, ServerOptions};
 use goldman::storage::{Database, SqliteDb, Tx};
 use jiff::civil::Weekday;
@@ -218,4 +219,113 @@ fn the_event_stream_says_hello_then_reports_changes() {
             json!({"type": "budget_changed"})
         )
     );
+}
+
+// --- Reference data ------------------------------------------------------------------
+
+fn names(body: &Value) -> Vec<&str> {
+    body.as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["name"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn categories_come_by_name_and_archived_ones_only_on_request() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_category(&mut tx, "Rent");
+    seed_category(&mut tx, "Groceries");
+    let (old, old_tc) = seed_category(&mut tx, "Old");
+    let mut archived = old.clone();
+    archived.archived_at = Some(t0());
+    tx.update_category(&archived).unwrap();
+    let mut archived_tc = old_tc;
+    archived_tc.archived_at = Some(t0());
+    tx.update_transaction_category(&archived_tc).unwrap();
+    tx.commit().unwrap();
+
+    let (_, plain) = api.get("/categories");
+    let (_, all) = api.get("/categories?include_archived=true");
+    let (_, transaction_categories) = api.get("/transaction-categories");
+    let (_, all_transaction_categories) = api.get("/transaction-categories?include_archived=true");
+
+    assert_eq!(names(&plain), ["Groceries", "Rent"]);
+    assert_eq!(names(&all), ["Groceries", "Old", "Rent"]);
+    assert_eq!(names(&transaction_categories), ["Groceries", "Rent"]);
+    assert_eq!(
+        names(&all_transaction_categories),
+        ["Groceries", "Old", "Rent"]
+    );
+    assert_eq!(plain[0]["counts_toward_spend"], true);
+    assert_eq!(
+        transaction_categories[0]["budget_category_id"],
+        plain[0]["id"]
+    );
+}
+
+#[test]
+fn accounts_leave_out_retired_ones_unless_asked() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    let mut gone = account("acct-2", "item-1");
+    gone.name = "Closed".to_owned();
+    tx.upsert_account(&gone).unwrap();
+    tx.retire_accounts("item-1", t0()).unwrap();
+    tx.upsert_account(&account("acct-1", "item-1")).unwrap();
+    tx.commit().unwrap();
+
+    let (_, live) = api.get("/accounts");
+    let (_, every) = api.get("/accounts?include_retired=true");
+
+    assert_eq!(live.as_array().unwrap().len(), 1);
+    assert_eq!(live[0]["account_id"], "acct-1");
+    assert_eq!(live[0]["mask"], "0000");
+    assert_eq!(every.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn status_gives_the_last_sync_per_bank_what_needs_attention_and_the_review_count() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    tx.upsert_item(&Item {
+        item_id: "item-2".to_owned(),
+        institution_name: Some("Second Bank".to_owned()),
+        status: ItemStatus::LoginRequired,
+        error_code: Some("ITEM_LOGIN_REQUIRED".to_owned()),
+        ..item("item-2")
+    })
+    .unwrap();
+    tx.upsert_item(&Item {
+        status: ItemStatus::Removed,
+        ..item("item-3")
+    })
+    .unwrap();
+    tx.set_sync_cursor(&SyncCursor {
+        item_id: "item-1".to_owned(),
+        cursor: "c".to_owned(),
+        last_synced_at: t(2),
+    })
+    .unwrap();
+    tx.upsert_transaction(&txn("t1", "5.00", day(2026, 11, 20)))
+        .unwrap();
+    tx.commit().unwrap();
+
+    let (status, body) = api.get("/status");
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["last_sync"],
+        json!([
+            {"institution": "First Platypus Bank", "last_synced_at": "2026-11-21T14:00:00Z"},
+            {"institution": "Second Bank", "last_synced_at": null},
+        ])
+    );
+    assert_eq!(body["attention"].as_array().unwrap().len(), 1);
+    assert_eq!(body["attention"][0]["item_id"], "item-2");
+    assert_eq!(body["attention"][0]["status"], "login_required");
+    assert_eq!(body["review_count"], 1);
 }

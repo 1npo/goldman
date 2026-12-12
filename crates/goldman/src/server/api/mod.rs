@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 mod budgets;
 mod events;
+mod reference;
 
 pub use events::{Bus, Event};
 
@@ -76,6 +77,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
         .route("/api/v1/budgets/end", axum::routing::post(budgets::end))
         .route("/api/v1/events", get(events::stream))
+        .route("/api/v1/categories", get(reference::categories))
+        .route(
+            "/api/v1/transaction-categories",
+            get(reference::transaction_categories),
+        )
+        .route("/api/v1/accounts", get(reference::accounts))
+        .route("/api/v1/items", get(reference::items))
+        .route("/api/v1/status", get(reference::status))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(middleware::from_fn(add_version_headers))
