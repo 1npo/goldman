@@ -1,0 +1,27 @@
+[Unit]
+Description=goldman: server (API, scheduled jobs, and Plaid webhooks)
+Documentation=https://github.com/1npo/goldman
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Secrets come from the [secrets] table in config.toml (pass entries goldman decrypts
+# itself), so no wrapper script is needed. While the store is locked, jobs retry.
+Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"
+ExecStart=%h/.local/bin/goldman server
+Restart=on-failure
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=15min
+# Finishes the sync in progress and hands held webhook messages back (up to a minute).
+TimeoutStopSec=2min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The server also writes the token store when an Item is linked (the pass entry's
+# folder) and takes its lock file in the runtime directory (%t).
+ReadWritePaths=%h/.local/share/goldman %h/.password-store/goldman %t
+
+[Install]
+WantedBy=default.target
