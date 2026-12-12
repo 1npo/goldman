@@ -26,6 +26,7 @@ use crate::secrets::{GpgPass, SecretName, Secrets};
 use crate::services::email::{SmtpNotifier, render_alert, render_item_status, render_report};
 use crate::services::jev::JevClient;
 use crate::services::plaid::{Plaid, PlaidClient, PlaidSettings};
+use crate::services::pubsub::{InboundMessage, MessageSource, PubSubClient, SourceError};
 use crate::services::tokens::TokenStore;
 use crate::storage::{Database as _, SqliteDb, Tx as _};
 use crate::sync::{AlertCheck, LinkedItem, SyncResult, check_alerts, classify_synced, sync_item};
@@ -514,5 +515,81 @@ impl Backend for SystemBackend {
 
     fn pause(&self, how_long: Duration) {
         std::thread::sleep(how_long);
+    }
+}
+
+/// Pub/Sub, connected on first use: the credentials may sit in a locked password store
+/// when the server starts, and a failure to connect is one the loop retries.
+pub struct LazyPubSub {
+    config: Config,
+    env: Env,
+    paths: Paths,
+    client: std::sync::Mutex<Option<Arc<PubSubClient>>>,
+}
+
+impl LazyPubSub {
+    #[must_use]
+    pub fn new(config: Config, env: Env) -> Self {
+        let paths = Paths::from_env(&env);
+        Self {
+            config,
+            env,
+            paths,
+            client: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn client(&self) -> std::result::Result<Arc<PubSubClient>, SourceError> {
+        let mut slot = self
+            .client
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(client) = &*slot {
+            return Ok(Arc::clone(client));
+        }
+        let transient = |e: Error| SourceError {
+            message: e.to_string(),
+            transient: true,
+        };
+        let store = GpgPass::new(self.paths.password_store.clone(), &self.env);
+        let secrets = Secrets::new(&self.env, &self.config.secrets, &store);
+        // Without GCP_HOME_KEY the client uses Application Default Credentials.
+        let key = match secrets.resolve(SecretName::GcpHomeKey) {
+            Ok(key) => Some(key),
+            Err(Error::Secret(m)) if m.contains("is not set") => None,
+            Err(e) => return Err(transient(e)),
+        };
+        let client = Arc::new(
+            PubSubClient::new(&self.config.pubsub.subscription, key.as_ref(), &self.env)
+                .map_err(transient)?,
+        );
+        *slot = Some(Arc::clone(&client));
+        Ok(client)
+    }
+}
+
+impl MessageSource for LazyPubSub {
+    fn describe(&self) -> &str {
+        &self.config.pubsub.subscription
+    }
+
+    fn check(&self) -> std::result::Result<(), SourceError> {
+        self.client()?.check()
+    }
+
+    fn pull(
+        &self,
+        max: u32,
+        timeout: Duration,
+    ) -> std::result::Result<Vec<InboundMessage>, SourceError> {
+        self.client()?.pull(max, timeout)
+    }
+
+    fn ack(&self, ack_ids: &[&str]) -> std::result::Result<(), SourceError> {
+        self.client()?.ack(ack_ids)
+    }
+
+    fn extend(&self, ack_ids: &[&str], seconds: u32) -> std::result::Result<(), SourceError> {
+        self.client()?.extend(ack_ids, seconds)
     }
 }

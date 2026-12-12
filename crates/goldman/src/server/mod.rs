@@ -24,11 +24,13 @@ use tokio::sync::oneshot;
 use tokio_rustls::TlsAcceptor;
 
 pub use api::{API_VERSION_HEADER, Bus, Event, VERSION_HEADER};
+
 pub use devices::{Device, DeviceStore};
 pub use tls::fingerprint_of_pem;
 
 use crate::domain::Clock;
 use crate::error::{Error, Result};
+use crate::services::pubsub::MessageSource;
 use crate::storage::SqliteDb;
 
 /// The port `[server] port` defaults to: not a well-known one, and below the range
@@ -55,6 +57,21 @@ pub struct ServerOptions {
     pub jobs: Option<Arc<dyn schedule::JobRunner>>,
     /// How often the scheduler looks at the clock.
     pub poll: Duration,
+    /// Where the API announces changes. Share it with whatever else announces (the
+    /// services behind the jobs).
+    pub events: Bus,
+    /// The webhook loop; without one it does not start.
+    pub listen: Option<Listen>,
+}
+
+/// What the webhook loop needs.
+#[derive(Clone)]
+pub struct Listen {
+    pub source: Arc<dyn MessageSource + Send + Sync>,
+    pub handler: Arc<dyn listener::ListenHandler + Send + Sync>,
+    /// Webhooks for any other Plaid environment are ignored.
+    pub environment: String,
+    pub timing: listener::Timing,
 }
 
 /// A server running on its own thread. Dropping it stops it.
@@ -63,6 +80,8 @@ pub struct RunningServer {
     fingerprint: String,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
+    listener_stop: listener::StopFlag,
+    listener: Option<std::thread::JoinHandle<()>>,
 }
 
 impl RunningServer {
@@ -84,7 +103,7 @@ impl RunningServer {
         let addr = listener
             .local_addr()
             .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
-        let events = api::Bus::new();
+        let events = options.events.clone();
         let history = schedule::History::default();
         let scheduler = options.jobs.clone().map(|runner| {
             (
@@ -125,11 +144,23 @@ impl RunningServer {
                 });
             })
             .map_err(|e| Error::Server(format!("Cannot start the server thread: {e}")))?;
+        let listener_stop = listener::StopFlag::default();
+        let listener = options.listen.clone().map(|listen| {
+            let (stop, clock) = (listener_stop.clone(), Arc::clone(&options.clock));
+            std::thread::Builder::new()
+                .name("goldman-webhooks".to_owned())
+                .spawn(move || run_listener(&listen, clock.as_ref(), stop))
+        });
+        let listener = listener
+            .transpose()
+            .map_err(|e| Error::Server(format!("Cannot start the webhook loop: {e}")))?;
         Ok(Self {
             addr,
             fingerprint: identity.fingerprint,
             stop: Some(stop),
             thread: Some(thread),
+            listener_stop,
+            listener,
         })
     }
 
@@ -151,6 +182,11 @@ impl RunningServer {
     }
 
     fn shut_down(&mut self) {
+        // The loop finishes its sync and hands held messages back before the API stops.
+        self.listener_stop.stop();
+        if let Some(listener) = self.listener.take() {
+            let _ = listener.join();
+        }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -163,6 +199,27 @@ impl RunningServer {
 impl Drop for RunningServer {
     fn drop(&mut self) {
         self.shut_down();
+    }
+}
+
+fn run_listener(listen: &Listen, clock: &dyn Clock, stop: listener::StopFlag) {
+    tracing::info!(
+        "listening on {} for {} webhooks",
+        listen.source.describe(),
+        listen.environment
+    );
+    let sleep = |d: Duration| std::thread::sleep(d);
+    let mut loop_ = listener::Listener::new(
+        listen.source.as_ref(),
+        listen.handler.as_ref(),
+        clock,
+        &listen.environment,
+        listen.timing,
+        &sleep,
+        stop,
+    );
+    if let Err(e) = loop_.run() {
+        tracing::error!("The webhook loop stopped: {e}");
     }
 }
 

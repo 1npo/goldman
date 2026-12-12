@@ -143,17 +143,7 @@ fn dispatch(command: &Command, config_path: Option<&std::path::Path>, env: &Env)
             let config = load_config(config_path, env)?;
             let data_dir = Paths::from_env(env).data_dir;
             match &args.command {
-                None => server::run(&ServerOptions {
-                    data_dir,
-                    database: config.active_database(),
-                    clock: std::sync::Arc::new(crate::domain::SystemClock::new(config.zone()?)),
-                    week_start: config.week_start,
-                    schedule: server::schedule::Schedule::from_table(&config.schedule)?,
-                    jobs: None,
-                    poll: std::time::Duration::from_secs(5),
-                    bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
-                    port: config.server.port.unwrap_or(server::DEFAULT_PORT),
-                })?,
+                None => run_server(&config, env, data_dir)?,
                 Some(ServerCommand::Token(token)) => {
                     token_command(token, &DeviceStore::new(&data_dir))?;
                 }
@@ -161,6 +151,44 @@ fn dispatch(command: &Command, config_path: Option<&std::path::Path>, env: &Env)
         }
     }
     Ok(())
+}
+
+fn run_server(config: &Config, env: &Env, data_dir: PathBuf) -> Result<()> {
+    use crate::server::listener::Timing;
+    use crate::server::services::{LazyPubSub, Services, SystemBackend};
+    let clock: std::sync::Arc<dyn crate::domain::Clock> =
+        std::sync::Arc::new(crate::domain::SystemClock::new(config.zone()?));
+    let events = server::Bus::new();
+    let database = config.active_database();
+    let services = std::sync::Arc::new(Services::new(
+        SystemBackend::new(config.clone(), env.clone()),
+        crate::storage::SqliteDb::open(&database)?,
+        clock.clone(),
+        server::services::Settings::from_config(config),
+        events.clone(),
+    ));
+    let source = std::sync::Arc::new(LazyPubSub::new(config.clone(), env.clone()));
+    server::run(&ServerOptions {
+        data_dir,
+        database,
+        clock,
+        week_start: config.week_start,
+        schedule: server::schedule::Schedule::from_table(&config.schedule)?,
+        jobs: Some(services.clone()),
+        poll: std::time::Duration::from_secs(5),
+        events,
+        listen: Some(server::Listen {
+            source,
+            handler: services,
+            environment: config.plaid.environment.to_string(),
+            timing: Timing::new(
+                config.pubsub.debounce_seconds,
+                config.pubsub.max_wait_seconds,
+            ),
+        }),
+        bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
+        port: config.server.port.unwrap_or(server::DEFAULT_PORT),
+    })
 }
 
 fn token_command(command: &TokenCommand, devices: &DeviceStore) -> Result<()> {

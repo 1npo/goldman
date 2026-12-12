@@ -18,6 +18,8 @@ fn options(dir: &Path) -> ServerOptions {
         schedule: goldman::server::schedule::Schedule::default(),
         jobs: None,
         poll: std::time::Duration::from_millis(100),
+        events: goldman::server::Bus::new(),
+        listen: None,
     }
 }
 

@@ -50,6 +50,8 @@ impl Api {
             schedule: goldman::server::schedule::Schedule::default(),
             jobs,
             poll: std::time::Duration::from_millis(100),
+            events: goldman::server::Bus::new(),
+            listen: None,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();

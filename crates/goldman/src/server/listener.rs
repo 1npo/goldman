@@ -125,7 +125,7 @@ fn plural(n: usize, word: &str) -> String {
     }
 }
 
-pub struct Listener<'a, S, H> {
+pub struct Listener<'a, S: ?Sized, H: ?Sized> {
     source: &'a S,
     handler: &'a H,
     clock: &'a dyn Clock,
@@ -138,7 +138,7 @@ pub struct Listener<'a, S, H> {
     pull_backoff: Duration,
 }
 
-impl<'a, S: MessageSource, H: ListenHandler> Listener<'a, S, H> {
+impl<'a, S: MessageSource + ?Sized, H: ListenHandler + ?Sized> Listener<'a, S, H> {
     pub fn new(
         source: &'a S,
         handler: &'a H,
