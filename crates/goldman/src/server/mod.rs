@@ -7,6 +7,7 @@
 
 mod api;
 mod devices;
+pub mod link;
 pub mod listener;
 pub mod schedule;
 pub mod services;

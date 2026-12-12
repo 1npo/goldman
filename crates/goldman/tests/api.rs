@@ -37,6 +37,13 @@ impl Api {
     }
 
     fn start_with(jobs: Option<Arc<dyn goldman::server::schedule::JobRunner>>) -> Self {
+        Self::start_full(jobs, None)
+    }
+
+    fn start_full(
+        jobs: Option<Arc<dyn goldman::server::schedule::JobRunner>>,
+        ops: Option<Arc<dyn goldman::server::services::Operations>>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = SqliteDb::open(&dir.path().join("goldman.db")).unwrap();
         let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
@@ -52,7 +59,7 @@ impl Api {
             poll: std::time::Duration::from_millis(100),
             events: goldman::server::Bus::new(),
             listen: None,
-            ops: None,
+            ops,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();
@@ -1177,7 +1184,16 @@ fn jobs_need_a_token() {
 #[test]
 fn the_endpoints_that_need_secrets_are_unavailable_without_them() {
     let api = Api::start();
-    for path in ["/sync", "/email/test", "/alerts/check"] {
+    for path in [
+        "/sync",
+        "/email/test",
+        "/alerts/check",
+        "/alerts/test",
+        "/classify",
+        "/link/token",
+        "/items/webhook",
+        "/items/item-1/fire-webhook",
+    ] {
         let response = api
             .client
             .post(api.url(path))
@@ -1188,5 +1204,310 @@ fn the_endpoints_that_need_secrets_are_unavailable_without_them() {
         assert_eq!(response.status().as_u16(), 503, "{path}");
         let body: Value = response.json().unwrap();
         assert_eq!(body["error"]["code"], "unavailable");
+    }
+    for path in ["/recurring", "/doctor"] {
+        assert_eq!(api.get(path).0, 503, "{path}");
+    }
+}
+
+/// An `Operations` that records its calls and answers from fixed values.
+#[derive(Default)]
+struct FakeOps {
+    calls: std::sync::Mutex<Vec<String>>,
+    fail_with: std::sync::Mutex<Option<goldman::Error>>,
+}
+
+impl FakeOps {
+    fn note(&self, call: String) -> goldman::Result<()> {
+        self.calls.lock().unwrap().push(call);
+        match self.fail_with.lock().unwrap().take() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+}
+
+impl goldman::server::services::Operations for FakeOps {
+    fn sync_now(&self, refresh: bool) -> goldman::Result<goldman::server::services::SyncOutcome> {
+        self.note(format!("sync {refresh}"))?;
+        Ok(goldman::server::services::SyncOutcome {
+            ok: true,
+            message: "synced".to_owned(),
+        })
+    }
+    fn email_test(&self) -> goldman::Result<String> {
+        self.note("email".to_owned())?;
+        Ok("sent".to_owned())
+    }
+    fn send_report(
+        &self,
+        kind: goldman::server::schedule::ReportKind,
+        period_of: Option<jiff::civil::Date>,
+        force: bool,
+    ) -> goldman::Result<String> {
+        self.note(format!("report {kind:?} {period_of:?} {force}"))?;
+        Ok("sent".to_owned())
+    }
+    fn check_alerts(&self, dry_run: bool) -> goldman::Result<String> {
+        self.note(format!("alerts {dry_run}"))?;
+        Ok("none".to_owned())
+    }
+    fn alerts_test(&self) -> goldman::Result<String> {
+        self.note("alerts_test".to_owned())?;
+        Ok("sample sent".to_owned())
+    }
+    fn reclassify(
+        &self,
+        since: Option<jiff::civil::Date>,
+        source: Option<goldman::server::services::RedoSource>,
+    ) -> goldman::Result<String> {
+        self.note(format!("reclassify {since:?} {source:?}"))?;
+        Ok("Classified 0".to_owned())
+    }
+    fn link_token(&self, item_id: Option<&str>) -> goldman::Result<String> {
+        self.note(format!("link_token {item_id:?}"))?;
+        Ok("link-token-1".to_owned())
+    }
+    fn link_exchange(
+        &self,
+        public_token: &str,
+        metadata: &Value,
+        replaces: &[String],
+    ) -> goldman::Result<goldman::server::services::LinkResult> {
+        self.note(format!("exchange {public_token} {metadata} {replaces:?}"))?;
+        Ok(goldman::server::services::LinkResult {
+            item_id: "item-9".to_owned(),
+            institution_name: Some("Bank".to_owned()),
+            accounts: vec!["Checking".to_owned()],
+            warnings: Vec::new(),
+        })
+    }
+    fn set_webhooks(
+        &self,
+        item_ids: Option<&[String]>,
+    ) -> goldman::Result<goldman::server::services::WebhookOutcome> {
+        self.note(format!("webhooks {item_ids:?}"))?;
+        Ok(goldman::server::services::WebhookOutcome {
+            url: "https://relay.example/w".to_owned(),
+            updated: 1,
+            failed: Vec::new(),
+        })
+    }
+    fn fire_webhook(&self, item_id: &str, code: &str) -> goldman::Result<String> {
+        self.note(format!("fire {item_id} {code}"))?;
+        Ok("fired".to_owned())
+    }
+    fn recurring(
+        &self,
+        inflows: bool,
+        include_ended: bool,
+    ) -> goldman::Result<goldman::server::services::RecurringReport> {
+        self.note(format!("recurring {inflows} {include_ended}"))?;
+        Ok(goldman::server::services::RecurringReport {
+            streams: Vec::new(),
+            monthly_total: "$0.00".to_owned(),
+            errors: Vec::new(),
+        })
+    }
+    fn doctor(&self) -> Vec<goldman::doctor::Check> {
+        self.calls.lock().unwrap().push("doctor".to_owned());
+        vec![
+            goldman::doctor::Check::new("config", goldman::doctor::Status::Ok, "/c.toml"),
+            goldman::doctor::Check::new("smtp", goldman::doctor::Status::Fail, "down"),
+        ]
+    }
+}
+
+fn with_ops() -> (Api, Arc<FakeOps>) {
+    let ops = Arc::new(FakeOps::default());
+    (Api::start_full(None, Some(ops.clone())), ops)
+}
+
+impl Api {
+    fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+        let response = self
+            .client
+            .post(self.url(path))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .unwrap();
+        (response.status().as_u16(), response.json().unwrap())
+    }
+}
+
+#[test]
+fn classify_passes_the_date_and_source_on() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post(
+        "/classify",
+        &json!({"since": "2026-11-01", "source": "jev"}),
+    );
+
+    assert_eq!((status, &body["message"]), (200, &json!("Classified 0")));
+    assert_eq!(
+        ops.calls.lock().unwrap()[0],
+        "reclassify Some(2026-11-01) Some(Jev)"
+    );
+}
+
+#[test]
+fn classify_without_a_body_redoes_everything() {
+    let (api, ops) = with_ops();
+
+    assert_eq!(api.post("/classify", &json!({})).0, 200);
+
+    assert_eq!(ops.calls.lock().unwrap()[0], "reclassify None None");
+}
+
+#[test]
+fn classify_refuses_an_unknown_source() {
+    let (api, _) = with_ops();
+
+    let (status, body) = api.post("/classify", &json!({"source": "manual"}));
+
+    assert_eq!(status, 400);
+    assert_eq!(body["error"]["code"], "bad_request");
+}
+
+#[test]
+fn a_link_token_is_returned_for_a_new_or_an_existing_item() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/link/token", &json!({}));
+    api.post("/link/token", &json!({"item_id": "item-1"}));
+
+    assert_eq!((status, &body["link_token"]), (200, &json!("link-token-1")));
+    let calls = ops.calls.lock().unwrap();
+    assert_eq!(calls[0], "link_token None");
+    assert_eq!(calls[1], "link_token Some(\"item-1\")");
+}
+
+#[test]
+fn an_exchange_passes_the_token_metadata_and_replaced_items_on() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post(
+        "/link/exchange",
+        &json!({"public_token": "p-1", "metadata": {"a": 1}, "replaces": ["item-1"]}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["item_id"], "item-9");
+    assert_eq!(body["accounts"], json!(["Checking"]));
+    assert_eq!(
+        ops.calls.lock().unwrap()[0],
+        "exchange p-1 {\"a\":1} [\"item-1\"]"
+    );
+}
+
+#[test]
+fn an_exchange_needs_a_public_token() {
+    let (api, _) = with_ops();
+
+    assert_eq!(api.post("/link/exchange", &json!({})).0, 400);
+}
+
+#[test]
+fn webhooks_go_to_every_item_unless_some_are_named() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/items/webhook", &json!({}));
+    api.post("/items/webhook", &json!({"item_ids": ["item-1"]}));
+
+    assert_eq!((status, body["updated"].clone()), (200, json!(1)));
+    let calls = ops.calls.lock().unwrap();
+    assert_eq!(calls[0], "webhooks None");
+    assert_eq!(calls[1], "webhooks Some([\"item-1\"])");
+}
+
+#[test]
+fn a_fired_webhook_defaults_to_the_sync_code() {
+    let (api, ops) = with_ops();
+
+    api.post("/items/item-1/fire-webhook", &json!({}));
+    api.post(
+        "/items/item-1/fire-webhook",
+        &json!({"code": "DEFAULT_UPDATE"}),
+    );
+
+    let calls = ops.calls.lock().unwrap();
+    assert_eq!(calls[0], "fire item-1 SYNC_UPDATES_AVAILABLE");
+    assert_eq!(calls[1], "fire item-1 DEFAULT_UPDATE");
+}
+
+#[test]
+fn recurring_takes_its_options_from_the_query() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.get("/recurring?inflows=true&all=true");
+
+    assert_eq!((status, &body["monthly_total"]), (200, &json!("$0.00")));
+    assert_eq!(ops.calls.lock().unwrap()[0], "recurring true true");
+    assert_eq!(api.get("/recurring").0, 200);
+    assert_eq!(ops.calls.lock().unwrap()[1], "recurring false false");
+}
+
+#[test]
+fn the_sample_alert_endpoint_calls_through() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/alerts/test", &json!({}));
+
+    assert_eq!((status, &body["message"]), (200, &json!("sample sent")));
+    assert_eq!(ops.calls.lock().unwrap()[0], "alerts_test");
+}
+
+#[test]
+fn the_doctor_lists_every_check_and_says_whether_all_passed() {
+    let (api, _) = with_ops();
+
+    let (status, body) = api.get("/doctor");
+
+    assert_eq!(status, 200);
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["checks"][1]["name"], "smtp");
+    assert_eq!(body["checks"][1]["status"], "fail");
+}
+
+#[test]
+fn operation_errors_map_to_statuses() {
+    let (api, ops) = with_ops();
+    let cases = [
+        (
+            goldman::Error::NotFound("No sandbox Item x".to_owned()),
+            404,
+            "not_found",
+        ),
+        (
+            goldman::Error::Invalid("bad code".to_owned()),
+            422,
+            "invalid",
+        ),
+        (
+            goldman::Error::Config("no url".to_owned()),
+            422,
+            "not_configured",
+        ),
+        (
+            goldman::Error::Plaid(goldman::services::plaid::PlaidError::new("down")),
+            502,
+            "plaid",
+        ),
+        (
+            goldman::Error::Secret("locked".to_owned()),
+            503,
+            "unavailable",
+        ),
+    ];
+
+    for (error, status, code) in cases {
+        *ops.fail_with.lock().unwrap() = Some(error);
+        let (got, body) = api.post("/link/token", &json!({}));
+        assert_eq!(
+            (got, body["error"]["code"].as_str().unwrap()),
+            (status, code)
+        );
     }
 }

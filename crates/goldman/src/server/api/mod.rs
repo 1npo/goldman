@@ -91,6 +91,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/email/test", post(operations::email_test))
         .route("/api/v1/reports/send", post(operations::send_report))
         .route("/api/v1/alerts/check", post(operations::check_alerts))
+        .route("/api/v1/alerts/test", post(operations::alerts_test))
+        .route("/api/v1/classify", post(operations::classify))
+        .route("/api/v1/link/token", post(operations::link_token))
+        .route("/api/v1/link/exchange", post(operations::link_exchange))
+        .route("/api/v1/items/webhook", post(operations::set_webhooks))
+        .route(
+            "/api/v1/items/{id}/fire-webhook",
+            post(operations::fire_webhook),
+        )
+        .route("/api/v1/recurring", get(operations::recurring))
+        .route("/api/v1/doctor", get(operations::doctor))
         .route("/api/v1/accounts", get(reference::accounts))
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))

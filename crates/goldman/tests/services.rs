@@ -15,13 +15,13 @@ use goldman::domain::notify::{Notification, Notifier, NotifierError};
 use goldman::domain::webhooks::{Action, Webhook};
 use goldman::domain::{FixedClock, ItemStatus, Money};
 use goldman::error::{Error, Result};
-use goldman::secrets::Secret;
+use goldman::secrets::{Secret, SecretName};
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, ReportKind};
 use goldman::server::services::{Backend, Operations, Services, Settings};
 use goldman::services::plaid::PlaidError;
-use goldman::storage::{Database, SqliteDb, Tx};
-use goldman::sync::LinkedItem;
+use goldman::services::tokens::TokenEntry;
+use goldman::storage::{Database, MemoryDb, Tx};
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use support::*;
@@ -29,10 +29,40 @@ use support::*;
 struct Rig {
     plaid: FakePlaid,
     sent: Arc<support::FakeNotifier>,
-    linked: Mutex<std::result::Result<Vec<LinkedItem>, String>>,
+    /// The token store: its entries, or why it can't be read.
+    linked: Mutex<std::result::Result<Vec<TokenEntry>, String>>,
     plaid_locked: Mutex<bool>,
     mail_off: Mutex<bool>,
     pauses: Mutex<Vec<Duration>>,
+    /// Writing to the token store fails.
+    store_read_only: Mutex<bool>,
+    /// Secrets that can't be found.
+    secrets_missing: Mutex<Vec<SecretName>>,
+    smtp: Mutex<Option<std::result::Result<String, String>>>,
+    pubsub: Mutex<Option<std::result::Result<String, String>>>,
+    /// `(stamp, keep)` of each database backup asked for.
+    backups: Mutex<Vec<(String, usize)>>,
+}
+
+impl Rig {
+    fn new(
+        sent: Arc<support::FakeNotifier>,
+        linked: std::result::Result<Vec<TokenEntry>, String>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            plaid: FakePlaid::default(),
+            sent,
+            linked: Mutex::new(linked),
+            plaid_locked: Mutex::new(false),
+            mail_off: Mutex::new(false),
+            pauses: Mutex::default(),
+            store_read_only: Mutex::new(false),
+            secrets_missing: Mutex::default(),
+            smtp: Mutex::new(None),
+            pubsub: Mutex::new(None),
+            backups: Mutex::default(),
+        })
+    }
 }
 
 struct Backed(Arc<Rig>);
@@ -57,13 +87,56 @@ impl Backend for Backed {
         Ok(Shared(self.0.clone()))
     }
 
-    fn linked(&self) -> Result<Vec<LinkedItem>> {
+    fn entries(&self) -> Result<Vec<TokenEntry>> {
         self.0
             .linked
             .lock()
             .unwrap()
             .clone()
             .map_err(Error::TokenStore)
+    }
+
+    fn save_entry(&self, entry: TokenEntry) -> Result<()> {
+        if *self.0.store_read_only.lock().unwrap() {
+            return Err(Error::TokenStore("the store is read-only".to_owned()));
+        }
+        let mut linked = self.0.linked.lock().unwrap();
+        let entries = linked.as_mut().map_err(|e| Error::TokenStore(e.clone()))?;
+        entries.retain(|e| e.item_id != entry.item_id);
+        entries.push(entry);
+        Ok(())
+    }
+
+    fn remove_entry(&self, item_id: &str) -> Result<()> {
+        let mut linked = self.0.linked.lock().unwrap();
+        let entries = linked.as_mut().map_err(|e| Error::TokenStore(e.clone()))?;
+        entries.retain(|e| e.item_id != item_id);
+        Ok(())
+    }
+
+    fn secret_set(&self, name: SecretName) -> bool {
+        !self.0.secrets_missing.lock().unwrap().contains(&name)
+    }
+
+    fn token_location(&self) -> String {
+        "the fake store".to_owned()
+    }
+
+    fn check_smtp(&self) -> Option<std::result::Result<String, String>> {
+        self.0.smtp.lock().unwrap().clone()
+    }
+
+    fn check_pubsub(&self) -> Option<std::result::Result<String, String>> {
+        self.0.pubsub.lock().unwrap().clone()
+    }
+
+    fn backup_database(&self, stamp: &str, keep: usize) -> Result<String> {
+        self.0
+            .backups
+            .lock()
+            .unwrap()
+            .push((stamp.to_owned(), keep));
+        Ok(format!("Backed up as {stamp}"))
     }
 
     fn classifier(&self) -> Option<Box<dyn Classifier>> {
@@ -110,30 +183,24 @@ impl goldman::services::plaid::Plaid for Shared {
 
 struct Setup {
     rig: Arc<Rig>,
-    services: Services<Backed>,
-    db: SqliteDb,
-    _dir: tempfile::TempDir,
+    services: Services<Backed, Arc<MemoryDb>>,
+    db: Arc<MemoryDb>,
 }
 
-fn setup(refresh_enabled: bool) -> Setup {
-    let dir = tempfile::tempdir().unwrap();
-    let db = SqliteDb::open(&dir.path().join("goldman.db")).unwrap();
-    let linked = LinkedItem {
-        item_id: "item-1".to_owned(),
-        access_token: Secret::new(FAKE_ACCESS_TOKEN.to_owned()),
+fn entry(item_id: &str, token: &str) -> TokenEntry {
+    TokenEntry {
         institution_id: Some("ins_1".to_owned()),
         institution_name: Some("First Platypus Bank".to_owned()),
-        replaces: Vec::new(),
-    };
-    let rig = Arc::new(Rig {
-        plaid: FakePlaid::default(),
-        sent: Arc::default(),
-        linked: Mutex::new(Ok(vec![linked])),
-        plaid_locked: Mutex::new(false),
-        mail_off: Mutex::new(false),
-        pauses: Mutex::default(),
-    });
-    let settings = Settings {
+        ..TokenEntry::new(
+            item_id,
+            Secret::new(token.to_owned()),
+            PlaidEnvironment::Sandbox,
+        )
+    }
+}
+
+fn settings(refresh_enabled: bool) -> Settings {
+    Settings {
         environment: PlaidEnvironment::Sandbox,
         refresh_enabled,
         alerts: AlertSettings {
@@ -143,21 +210,25 @@ fn setup(refresh_enabled: bool) -> Setup {
             week_start: Weekday::Monday,
         },
         week_start: Weekday::Monday,
-    };
+        webhook_url: "https://relay.example/webhook".to_owned(),
+        config_file: "/fake/config.toml".to_owned(),
+        config_found: true,
+        database: "/fake/goldman.db".to_owned(),
+    }
+}
+
+fn setup(refresh_enabled: bool) -> Setup {
+    let db = Arc::new(MemoryDb::new());
+    let rig = Rig::new(Arc::default(), Ok(vec![entry("item-1", FAKE_ACCESS_TOKEN)]));
     let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
     let services = Services::new(
         Backed(rig.clone()),
         db.clone(),
         clock,
-        settings,
+        settings(refresh_enabled),
         goldman::server::Bus::new(),
     );
-    Setup {
-        rig,
-        services,
-        db,
-        _dir: dir,
-    }
+    Setup { rig, services, db }
 }
 
 fn one_page(s: &Setup) {
@@ -324,16 +395,19 @@ fn a_report_without_email_fails() {
 }
 
 #[test]
-fn the_backup_job_copies_the_database_into_backups() {
+fn the_backup_job_asks_for_a_stamped_copy_and_keeps_fourteen() {
     let s = setup(false);
 
     let result = s.services.run_job(Job::Backup);
 
-    assert!(matches!(result, JobResult::Done(_)), "{result:?}");
-    let copies = std::fs::read_dir(s.db.path().parent().unwrap().join("backups"))
-        .unwrap()
-        .count();
-    assert_eq!(copies, 1);
+    assert_eq!(
+        result,
+        JobResult::Done("Backed up as 20261121-120000".to_owned())
+    );
+    assert_eq!(
+        *s.rig.backups.lock().unwrap(),
+        [("20261121-120000".to_owned(), 14)]
+    );
 }
 
 // --- The webhook handler ----------------------------------------------------------
@@ -412,29 +486,12 @@ fn a_failed_status_email_leaves_the_webhook_to_be_delivered_again() {
     let s = setup(false);
     let failing = Arc::new(support::FakeNotifier::failing("smtp down"));
     // Swap the rig's mailer for one that fails.
-    let rig = Arc::new(Rig {
-        plaid: FakePlaid::default(),
-        sent: failing,
-        linked: Mutex::new(s.rig.linked.lock().unwrap().clone()),
-        plaid_locked: Mutex::new(false),
-        mail_off: Mutex::new(false),
-        pauses: Mutex::default(),
-    });
+    let rig = Rig::new(failing, s.rig.linked.lock().unwrap().clone());
     let services = Services::new(
         Backed(rig),
         s.db.clone(),
         Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
-        Settings {
-            environment: PlaidEnvironment::Sandbox,
-            refresh_enabled: false,
-            alerts: AlertSettings {
-                thresholds: vec![],
-                single_charge_over: Money::parse("500").unwrap(),
-                category_limits: std::collections::BTreeMap::default(),
-                week_start: Weekday::Monday,
-            },
-            week_start: Weekday::Monday,
-        },
+        settings(false),
         goldman::server::Bus::new(),
     );
 
@@ -545,17 +602,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         Backed(s.rig.clone()),
         s.db.clone(),
         clock.clone(),
-        Settings {
-            environment: PlaidEnvironment::Sandbox,
-            refresh_enabled: false,
-            alerts: AlertSettings {
-                thresholds: vec![],
-                single_charge_over: Money::parse("500").unwrap(),
-                category_limits: std::collections::BTreeMap::default(),
-                week_start: Weekday::Monday,
-            },
-            week_start: Weekday::Monday,
-        },
+        settings(false),
         events.clone(),
     ));
     let dir = tempfile::tempdir().unwrap();
@@ -563,7 +610,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         data_dir: dir.path().to_path_buf(),
         bind: std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
         port: 0,
-        database: s.db.path().to_path_buf(),
+        database: dir.path().join("goldman.db"),
         clock,
         week_start: Weekday::Monday,
         schedule: goldman::server::schedule::Schedule::default(),
@@ -695,4 +742,550 @@ fn checking_alerts_with_nothing_due_says_so() {
 
     assert_eq!(s.services.check_alerts(false).unwrap(), "No new alerts");
     assert_eq!(s.services.check_alerts(true).unwrap(), "No new alerts");
+}
+
+// --- The remaining operations ----------------------------------------------------------
+
+fn error_of<T: std::fmt::Debug>(result: Result<T>) -> Error {
+    result.unwrap_err()
+}
+
+#[test]
+fn a_sample_alert_is_sent_with_a_test_tag() {
+    let s = setup(false);
+
+    let message = s.services.alerts_test().unwrap();
+
+    assert_eq!(message, "Sent a sample alert");
+    let sent = s.rig.sent.sent();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].subject.ends_with("[test]"), "{}", sent[0].subject);
+    assert!(sent[0].covers.is_empty());
+}
+
+#[test]
+fn a_sample_alert_without_email_set_up_is_a_config_error() {
+    let s = setup(false);
+    *s.rig.mail_off.lock().unwrap() = true;
+
+    assert!(matches!(
+        error_of(s.services.alerts_test()),
+        Error::Config(_)
+    ));
+}
+
+#[test]
+fn reclassifying_with_nothing_to_classify_says_so() {
+    let s = setup(false);
+
+    let message = s.services.reclassify(None, None).unwrap();
+
+    assert_eq!(message, "Classified 0: 0 rule, 0 jev, 0 queued for review");
+}
+
+#[test]
+fn a_link_token_for_a_new_item_asks_plaid_without_a_token() {
+    let s = setup(false);
+
+    let token = s.services.link_token(None).unwrap();
+
+    assert_eq!(token, "link-sandbox-1");
+    assert_eq!(
+        s.rig.plaid.called("create_link_token"),
+        [(String::new(), None)]
+    );
+}
+
+#[test]
+fn a_link_token_for_update_mode_passes_the_items_access_token() {
+    let s = setup(false);
+
+    s.services.link_token(Some("item-1")).unwrap();
+
+    assert_eq!(
+        s.rig.plaid.called("create_link_token"),
+        [(FAKE_ACCESS_TOKEN.to_owned(), None)]
+    );
+}
+
+#[test]
+fn a_link_token_for_an_unknown_item_is_not_found() {
+    let s = setup(false);
+
+    assert!(matches!(
+        error_of(s.services.link_token(Some("nope"))),
+        Error::NotFound(_)
+    ));
+    assert!(s.rig.plaid.called("create_link_token").is_empty());
+}
+
+#[test]
+fn a_link_token_while_the_store_is_locked_is_a_secret_error() {
+    let s = setup(false);
+    *s.rig.plaid_locked.lock().unwrap() = true;
+
+    assert!(matches!(
+        error_of(s.services.link_token(None)),
+        Error::Secret(_)
+    ));
+}
+
+fn link_metadata() -> serde_json::Value {
+    serde_json::json!({
+        "institution": {"institution_id": "ins_2", "name": "Second Bank"},
+        "accounts": [{"id": "a-1", "name": "Checking", "mask": "1111", "type": "depository", "subtype": "checking"}],
+    })
+}
+
+fn script_new_item(s: &Setup) {
+    s.rig.plaid.script_exchange("item-2", "access-sandbox-new");
+    s.rig.plaid.script_item(
+        "access-sandbox-new",
+        goldman::services::plaid::ItemInfo {
+            item_id: "item-2".to_owned(),
+            institution_id: Some("ins_2".to_owned()),
+            error_code: None,
+        },
+    );
+    s.rig.plaid.script_institution("Second Bank (looked up)");
+    s.rig
+        .plaid
+        .set_accounts("access-sandbox-new", vec![account_info("a-1")]);
+}
+
+fn stored(s: &Setup, item_id: &str) -> Option<TokenEntry> {
+    s.rig
+        .linked
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.item_id == item_id)
+}
+
+#[test]
+fn exchanging_a_public_token_stores_the_item_with_what_plaid_knows() {
+    let s = setup(false);
+    script_new_item(&s);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert_eq!(result.item_id, "item-2");
+    assert_eq!(
+        result.institution_name.as_deref(),
+        Some("Second Bank (looked up)")
+    );
+    assert_eq!(result.accounts, ["Plaid Checking"]);
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    let entry = stored(&s, "item-2").unwrap();
+    assert_eq!(entry.access_token.expose(), "access-sandbox-new");
+    assert_eq!(entry.linked_at, Some(t0()));
+}
+
+#[test]
+fn a_link_whose_details_cannot_be_looked_up_is_kept_with_a_warning() {
+    let s = setup(false);
+    s.rig.plaid.script_exchange("item-2", "access-sandbox-new");
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert_eq!(result.institution_name.as_deref(), Some("Second Bank"));
+    assert_eq!(result.accounts, ["Checking"]);
+    assert_eq!(result.warnings.len(), 1);
+    assert!(stored(&s, "item-2").is_some());
+}
+
+#[test]
+fn a_replaced_item_is_removed_at_plaid_and_from_the_store() {
+    let s = setup(false);
+    script_new_item(&s);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &["item-1".to_owned()])
+        .unwrap();
+
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(
+        s.rig.plaid.called("remove_item"),
+        [(FAKE_ACCESS_TOKEN.to_owned(), None)]
+    );
+    assert!(stored(&s, "item-1").is_none());
+    assert_eq!(stored(&s, "item-2").unwrap().replaces, ["item-1"]);
+}
+
+#[test]
+fn a_replaced_item_plaid_already_removed_is_still_dropped_from_the_store() {
+    let s = setup(false);
+    script_new_item(&s);
+    s.rig.plaid.fail(
+        "remove_item",
+        PlaidError::new("gone").with_code("ITEM_NOT_FOUND"),
+    );
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &["item-1".to_owned()])
+        .unwrap();
+
+    assert!(result.warnings.is_empty());
+    assert!(stored(&s, "item-1").is_none());
+}
+
+#[test]
+fn a_replaced_item_plaid_cannot_remove_stays_listed_with_a_warning() {
+    let s = setup(false);
+    script_new_item(&s);
+    s.rig
+        .plaid
+        .fail("remove_item", PlaidError::new("down").with_code("INTERNAL"));
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &["item-1".to_owned()])
+        .unwrap();
+
+    assert_eq!(result.warnings.len(), 1);
+    assert!(stored(&s, "item-1").is_some());
+}
+
+#[test]
+fn replacing_an_unknown_item_is_refused_before_plaid_is_asked() {
+    let s = setup(false);
+    script_new_item(&s);
+
+    let error = error_of(
+        s.services
+            .link_exchange("p", &link_metadata(), &["nope".to_owned()]),
+    );
+
+    assert!(matches!(error, Error::NotFound(_)));
+    assert!(s.rig.plaid.called("exchange_public_token").is_empty());
+}
+
+#[test]
+fn an_exchange_plaid_refuses_is_a_plaid_error() {
+    let s = setup(false);
+
+    assert!(matches!(
+        error_of(s.services.link_exchange("bad", &link_metadata(), &[])),
+        Error::Plaid(_)
+    ));
+}
+
+#[test]
+fn a_link_the_store_cannot_save_names_the_item_and_never_the_token() {
+    let s = setup(false);
+    script_new_item(&s);
+    *s.rig.store_read_only.lock().unwrap() = true;
+
+    let error = error_of(s.services.link_exchange("p", &link_metadata(), &[]));
+
+    let Error::TokenStore(message) = error else {
+        panic!("{error:?}");
+    };
+    assert!(message.contains("item-2"), "{message}");
+    assert!(!message.contains("access-sandbox-new"), "{message}");
+}
+
+fn two_items(s: &Setup) {
+    s.rig
+        .linked
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .push(entry("item-2", &fake_token(2)));
+}
+
+#[test]
+fn webhooks_for_every_item_go_to_the_configured_url() {
+    let s = setup(false);
+    two_items(&s);
+
+    let outcome = s.services.set_webhooks(None).unwrap();
+
+    assert_eq!(outcome.updated, 2);
+    assert!(outcome.failed.is_empty());
+    assert_eq!(
+        s.rig.plaid.called("update_webhook"),
+        [
+            (
+                FAKE_ACCESS_TOKEN.to_owned(),
+                Some("https://relay.example/webhook".to_owned())
+            ),
+            (
+                fake_token(2),
+                Some("https://relay.example/webhook".to_owned())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn webhooks_for_named_items_touch_each_once() {
+    let s = setup(false);
+    two_items(&s);
+
+    let outcome = s
+        .services
+        .set_webhooks(Some(&["item-2".to_owned(), "item-2".to_owned()]))
+        .unwrap();
+
+    assert_eq!(outcome.updated, 1);
+    assert_eq!(s.rig.plaid.called("update_webhook").len(), 1);
+}
+
+#[test]
+fn webhooks_for_an_unknown_item_change_nothing() {
+    let s = setup(false);
+
+    let error = error_of(s.services.set_webhooks(Some(&["nope".to_owned()])));
+
+    assert!(matches!(error, Error::NotFound(_)));
+    assert!(s.rig.plaid.called("update_webhook").is_empty());
+}
+
+#[test]
+fn webhooks_without_a_configured_url_are_a_config_error() {
+    let s = setup(false);
+    let services = Services::new(
+        Backed(s.rig.clone()),
+        s.db.clone(),
+        Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
+        Settings {
+            webhook_url: String::new(),
+            ..settings(false)
+        },
+        goldman::server::Bus::new(),
+    );
+
+    assert!(matches!(
+        error_of(services.set_webhooks(None)),
+        Error::Config(_)
+    ));
+}
+
+#[test]
+fn a_webhook_update_that_fails_for_one_item_is_listed_and_the_rest_go_on() {
+    let s = setup(false);
+    two_items(&s);
+    s.rig
+        .plaid
+        .fail("update_webhook", PlaidError::new("nope").with_code("X"));
+
+    let outcome = s.services.set_webhooks(None).unwrap();
+
+    assert_eq!(outcome.updated, 0);
+    assert_eq!(outcome.failed.len(), 2);
+    assert!(outcome.failed[0].starts_with("First Platypus Bank (item-1): "));
+}
+
+#[test]
+fn a_fired_webhook_names_the_item_and_code() {
+    let s = setup(false);
+
+    let message = s.services.fire_webhook("item-1", "DEFAULT_UPDATE").unwrap();
+
+    assert_eq!(
+        message,
+        "Plaid fired TRANSACTIONS/DEFAULT_UPDATE for First Platypus Bank (item-1)"
+    );
+    assert_eq!(
+        s.rig.plaid.called("sandbox_fire_webhook"),
+        [(
+            FAKE_ACCESS_TOKEN.to_owned(),
+            Some("DEFAULT_UPDATE".to_owned())
+        )]
+    );
+}
+
+#[test]
+fn a_webhook_code_plaid_does_not_know_is_refused() {
+    let s = setup(false);
+
+    assert!(matches!(
+        error_of(s.services.fire_webhook("item-1", "BOGUS")),
+        Error::Invalid(_)
+    ));
+    assert!(s.rig.plaid.called("sandbox_fire_webhook").is_empty());
+}
+
+#[test]
+fn firing_a_webhook_outside_the_sandbox_is_refused() {
+    let s = setup(false);
+    let services = Services::new(
+        Backed(s.rig.clone()),
+        s.db.clone(),
+        Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
+        Settings {
+            environment: PlaidEnvironment::Production,
+            ..settings(false)
+        },
+        goldman::server::Bus::new(),
+    );
+
+    assert!(matches!(
+        error_of(services.fire_webhook("item-1", "DEFAULT_UPDATE")),
+        Error::Invalid(_)
+    ));
+}
+
+#[test]
+fn firing_a_webhook_for_an_unknown_item_is_not_found() {
+    let s = setup(false);
+
+    assert!(matches!(
+        error_of(s.services.fire_webhook("nope", "DEFAULT_UPDATE")),
+        Error::NotFound(_)
+    ));
+}
+
+fn netflix(inflow: bool) -> goldman::domain::recurring::RecurringStream {
+    use goldman::domain::recurring::{Frequency, RecurringStream, StreamStatus};
+    RecurringStream {
+        stream_id: "s-1".to_owned(),
+        account_id: "acct-1".to_owned(),
+        description: "NETFLIX".to_owned(),
+        merchant_name: Some("Netflix".to_owned()),
+        frequency: Frequency::Monthly,
+        average_amount: Money::parse("-15.49").unwrap(),
+        last_amount: Money::parse("-15.49").unwrap(),
+        first_date: day(2026, 1, 5),
+        last_date: day(2026, 11, 5),
+        predicted_next_date: Some(day(2026, 12, 5)),
+        is_active: true,
+        status: StreamStatus::Mature,
+        inflow,
+    }
+}
+
+fn seed(s: &Setup) {
+    let mut tx = s.db.begin().unwrap();
+    seed_account(&mut tx);
+    tx.commit().unwrap();
+}
+
+#[test]
+fn recurring_charges_are_listed_with_the_account_name_and_a_monthly_total() {
+    let s = setup(false);
+    seed(&s);
+    s.rig
+        .plaid
+        .script_recurring(FAKE_ACCESS_TOKEN, vec![netflix(false), netflix(true)]);
+
+    let report = s.services.recurring(false, false).unwrap();
+
+    assert_eq!(report.streams.len(), 1);
+    assert_eq!(report.streams[0].name, "Netflix");
+    assert_eq!(report.streams[0].account, "Plaid Checking");
+    assert_eq!(report.streams[0].monthly_amount.as_deref(), Some("-15.49"));
+    assert_eq!(report.monthly_total, "-$15.49");
+    assert!(report.errors.is_empty());
+}
+
+#[test]
+fn recurring_deposits_are_the_inflows() {
+    let s = setup(false);
+    seed(&s);
+    s.rig
+        .plaid
+        .script_recurring(FAKE_ACCESS_TOKEN, vec![netflix(false), netflix(true)]);
+
+    let report = s.services.recurring(true, false).unwrap();
+
+    assert_eq!(report.streams.len(), 1);
+}
+
+#[test]
+fn an_item_plaid_cannot_answer_for_is_reported_and_the_others_still_run() {
+    let s = setup(false);
+    seed(&s);
+    s.rig.plaid.fail(
+        "recurring_transactions",
+        PlaidError::new("not ready").with_code("PRODUCT_NOT_READY"),
+    );
+
+    let report = s.services.recurring(false, false).unwrap();
+
+    assert!(report.streams.is_empty());
+    assert_eq!(report.errors.len(), 1);
+    assert!(report.errors[0].starts_with("First Platypus Bank (item-1): "));
+}
+
+#[test]
+fn an_item_with_no_stored_accounts_is_not_asked_about() {
+    let s = setup(false);
+
+    let report = s.services.recurring(false, false).unwrap();
+
+    assert!(report.streams.is_empty());
+    assert!(s.rig.plaid.called("recurring_transactions").is_empty());
+}
+
+#[test]
+fn the_doctor_passes_a_healthy_setup() {
+    let s = setup(false);
+    seed(&s);
+    *s.rig.smtp.lock().unwrap() = Some(Ok("logged in".to_owned()));
+
+    let checks = s.services.doctor();
+
+    assert!(goldman::doctor::all_passed(&checks), "{checks:#?}");
+    let names: Vec<&str> = checks.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "config",
+            "plaid-client-id",
+            "plaid-secret",
+            "smtp-password",
+            "typesafe-api-key",
+            "gcp-home-key",
+            "token store",
+            "database",
+            "items",
+            "smtp",
+            "pubsub"
+        ]
+    );
+}
+
+#[test]
+fn the_doctor_fails_a_missing_plaid_secret_and_a_locked_token_store() {
+    let s = setup(false);
+    s.rig
+        .secrets_missing
+        .lock()
+        .unwrap()
+        .push(SecretName::PlaidSecret);
+    *s.rig.linked.lock().unwrap() = Err("locked".to_owned());
+
+    let checks = s.services.doctor();
+
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|c| c.status == goldman::doctor::Status::Fail)
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(failed, ["plaid-secret", "token store"]);
+}
+
+#[test]
+fn the_doctor_reports_a_mail_login_that_fails() {
+    let s = setup(false);
+    *s.rig.smtp.lock().unwrap() = Some(Err("bad password".to_owned()));
+
+    let checks = s.services.doctor();
+
+    let smtp = checks.iter().find(|c| c.name == "smtp").unwrap();
+    assert_eq!(smtp.status, goldman::doctor::Status::Fail);
+    assert_eq!(smtp.detail, "bad password");
 }
