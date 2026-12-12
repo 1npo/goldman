@@ -69,6 +69,60 @@ pub fn open(path: &Path) -> Result<(Connection, (u32, u32))> {
     Ok((conn, versions))
 }
 
+/// Copies the database at `source` to the new file `dest` with SQLite's online
+/// backup, which is safe while other processes write. The copy is mode 0600, and its
+/// directory is created with mode 0700. An existing `dest` is refused; a failed copy
+/// leaves no file behind.
+pub fn backup(source: &Path, dest: &Path) -> Result<()> {
+    let fail = |e: &dyn std::fmt::Display| {
+        Error::Storage(format!("Cannot back up {}: {e}", source.display()))
+    };
+    if let Some(dir) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+        create_private_dir(dir).map_err(|e| fail(&e))?;
+    }
+    if dest.exists() {
+        return Err(Error::Storage(format!(
+            "Backup {} already exists",
+            dest.display()
+        )));
+    }
+    let copy = || -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let from = Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        create_private_file(dest)?;
+        let mut to = Connection::open(dest)?;
+        rusqlite::backup::Backup::new(&from, &mut to)?.run_to_completion(
+            256,
+            Duration::from_millis(10),
+            None,
+        )?;
+        Ok(())
+    };
+    copy().map_err(|e| {
+        let _ = std::fs::remove_file(dest);
+        fail(&e)
+    })
+}
+
+#[cfg(unix)]
+fn create_private_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map(drop)
+}
+
+#[cfg(not(unix))]
+fn create_private_file(path: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(drop)
+}
+
 /// A connection with WAL, a 5 s busy timeout, foreign keys on, and
 /// `synchronous = NORMAL`.
 pub fn connect(path: &Path) -> Result<Connection> {

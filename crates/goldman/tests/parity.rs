@@ -22,6 +22,7 @@ use std::process::Command;
 use goldman::domain::alerts::{Alert, AlertSettings, evaluate_alerts};
 use goldman::domain::budgets::current_budgets;
 use goldman::domain::classify::review_queue;
+use goldman::domain::insights::{self, Insights, NetWorth};
 use goldman::domain::reconcile::reconcile_database;
 use goldman::domain::reports::{REPORT_KINDS, ReportData, build_report, due_report};
 use goldman::domain::{FixedClock, Money, Period, PeriodKind, SentLogKey};
@@ -162,6 +163,106 @@ fn analytics(tx: &impl Tx, today: Date) -> (Value, Value, Value) {
     (spend.into(), status.into(), trend.into())
 }
 
+fn opt_money(m: Option<Money>) -> Value {
+    m.map_or(Value::Null, money)
+}
+
+fn insights_json(v: &Insights) -> Value {
+    json!({
+        "spent": money(v.spent),
+        "income": money(v.income),
+        "savings_rate": v.savings_rate,
+        "budget_remaining": opt_money(v.budget_remaining),
+        "pace": v.pace.iter().map(|p| json!([
+            p.status.category.name, p.level.as_str(), p.elapsed, p.gap()
+        ])).collect::<Vec<_>>(),
+        "projection": v.projection.as_ref().map(|p| json!([
+            money(p.spent), money(p.upcoming), money(p.daily_rate), p.days_left,
+            opt_money(p.budget), money(p.total())
+        ])),
+        "months": v.months.iter().map(|f| json!([
+            f.month.label(), money(f.income), money(f.spend), f.savings_rate
+        ])).collect::<Vec<_>>(),
+        "cumulative": v.cumulative.iter().map(|m| money(*m)).collect::<Vec<_>>(),
+        "trends": v.trends.iter().map(|t| json!([
+            t.name, money(t.this), money(t.last), money(t.average), t.history, t.delta()
+        ])).collect::<Vec<_>>(),
+        "split": v.split.iter().map(|s| json!([
+            s.bucket.as_str(), money(s.spend), s.fraction
+        ])).collect::<Vec<_>>(),
+        "year_over_year": v.year_over_year.as_ref().map(|y| json!([
+            y.label, money(y.current), money(y.previous),
+            money(y.ytd_current), money(y.ytd_previous)
+        ])),
+        "recurring": v.recurring.iter().map(|r| json!([
+            r.merchant, r.category, r.cadence.as_str(), money(r.amount), money(r.previous),
+            r.last.to_string(), r.next.to_string(), money(r.annual()), opt_money(r.increase())
+        ])).collect::<Vec<_>>(),
+        "anomalies": v.anomalies.iter().map(|a| json!([
+            a.entry.txn.transaction_id, money(a.spend), opt_money(a.typical), a.ratio,
+            a.first_time, a.flag()
+        ])).collect::<Vec<_>>(),
+        "weekday": v.weekday,
+        "month_day": v.month_day,
+        "merchants": v.merchants.iter().map(|m| json!([
+            m.merchant, money(m.spend), m.count, money(m.previous),
+            money(m.average()), m.change()
+        ])).collect::<Vec<_>>(),
+        "trend_anchor": v.trend_anchor.label(),
+    })
+}
+
+fn worth_json(w: &NetWorth) -> Value {
+    json!([money(w.assets), money(w.liabilities), money(w.net())])
+}
+
+/// The insights of the current and previous month, the week, and the year; and net
+/// worth now and over time.
+fn insights_and_net_worth(tx: &impl Tx, today: Date) -> (Value, Value, Value) {
+    let month = Period::containing(PeriodKind::Month, today, MONDAY);
+    let periods = [
+        month,
+        month.previous(),
+        Period::containing(PeriodKind::Week, today, MONDAY),
+        Period::containing(PeriodKind::Year, today, MONDAY),
+    ];
+    let start = periods
+        .iter()
+        .map(|p| insights::history_start(p, today))
+        .min()
+        .unwrap();
+    let all = insights::entries(tx, start, "2100-01-01".parse().unwrap()).unwrap();
+    let mut out = serde_json::Map::new();
+    for p in &periods {
+        let from = insights::history_start(p, today);
+        let entries: Vec<_> = all
+            .iter()
+            .filter(|e| from <= e.day() && e.day() < p.end())
+            .cloned()
+            .collect();
+        let statuses = tx.budget_status(p).unwrap();
+        let view = insights::build_insights(&entries, &statuses, p, today);
+        out.insert(p.label(), insights_json(&view));
+    }
+    let accounts = tx.accounts(None, true).unwrap();
+    let types: BTreeMap<_, _> = accounts
+        .iter()
+        .map(|a| (a.account_id.as_str(), a.kind.as_str()))
+        .collect();
+    let latest = tx.latest_balances().unwrap();
+    let now = insights::net_worth(
+        latest
+            .iter()
+            .filter_map(|b| types.get(b.account_id.as_str()).map(|t| (*t, b))),
+    );
+    let history = tx.balance_history(None, None).unwrap();
+    let series: Vec<_> = insights::net_worth_series(&accounts, &history)
+        .iter()
+        .map(|p| json!([p.day.to_string(), worth_json(&p.worth)]))
+        .collect();
+    (out.into(), worth_json(&now), series.into())
+}
+
 fn snapshot(db: &SqliteDb, today: Date) -> Value {
     let tx = db.begin().unwrap();
     let review: Vec<_> = review_queue(&tx)
@@ -182,6 +283,7 @@ fn snapshot(db: &SqliteDb, today: Date) -> Value {
         .collect();
 
     let (spend, status, trend) = analytics(&tx, today);
+    let (insights, net_worth, net_worth_series) = insights_and_net_worth(&tx, today);
     let mut reports = serde_json::Map::new();
     for (name, kind) in REPORT_KINDS {
         // The report due today, and one of the period so far.
@@ -235,6 +337,9 @@ fn snapshot(db: &SqliteDb, today: Date) -> Value {
         "spend_by_category": spend,
         "budget_status": status,
         "monthly_trend": trend,
+        "insights": insights,
+        "net_worth": net_worth,
+        "net_worth_series": net_worth_series,
         "reports": reports,
         "alerts": alerts,
         "reconcile": reconcile,

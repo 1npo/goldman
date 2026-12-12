@@ -47,6 +47,9 @@ pub enum Error {
     /// The token store could not be read or written.
     #[error("{0}")]
     TokenStore(String),
+    /// The server could not start, or its certificate or device tokens are unusable.
+    #[error("{0}")]
+    Server(String),
     /// A file being imported isn't what goldman expects.
     #[error("{0}")]
     ExportFormat(String),

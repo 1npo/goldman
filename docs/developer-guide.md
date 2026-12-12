@@ -587,7 +587,9 @@ crates/goldman/
                          them: categories.rs, budgets.rs, classify.rs, notify.rs (send once
                          per sent-log key), alerts.rs, reports.rs (report data),
                          reconcile.rs, recurring.rs, orders.rs (the Amazon import),
-                         webhooks.rs (parse one, decide what it asks for). No I/O but
+                         webhooks.rs (parse one, decide what it asks for), insights.rs
+                         (the Analytics view: pace, trends, recurring, anomalies, net worth).
+                         No I/O but
                          through Tx and the Classifier and Notifier traits
   src/services/          the outside world: plaid.rs (Plaid, PlaidClient), gpg.rs (Gpg,
                          SystemGpg), tokens.rs (TokenStore over PassBackend), jev.rs
@@ -598,6 +600,9 @@ crates/goldman/
                          sits outside domain/ because it calls services
   src/storage/           the Database and Tx traits (tx.rs), SqliteDb (sqlite.rs),
                          MemoryDb (memory.rs), connect, migrate
+  src/server/            `goldman server`: mod.rs (RunningServer, run), api.rs (the router,
+                         device-token middleware, version headers, JSON errors), devices.rs
+                         (DeviceStore), tls.rs (the self-signed certificate)
   src/logging.rs         tracing to stderr through the redactor
   src/error.rs           the one Error enum
   tests/                 integration tests, one file per seam (see Testing below)
@@ -609,7 +614,7 @@ scripts/email-snapshot.py     rebuilds tests/fixtures/email/expected.json with t
 scripts/amazon-snapshot.py    rebuilds tests/fixtures/amazon/expected.json with the Python importer
 ```
 
-Later phases add `server/`, `client/`, and `ui/` beside these. Each module has a small public interface; the rest stays private.
+Later phases add `client/` and `ui/` beside these. Each module has a small public interface; the rest stays private.
 
 ### Design rules
 
@@ -624,7 +629,7 @@ Later phases add `server/`, `client/`, and `ui/` beside these. Each module has a
 - SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
 - Money is `i64` cents plus a `Currency`. Adding or subtracting across currencies is a bug and panics, and `Money` is `PartialOrd` but not `Ord`.
 - `[secrets]` in `config.toml` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
-- `[server]`, `[client]`, and `[schedule]` are parsed and validated, but nothing uses them yet. `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are dropped.
+- `[server]` is used by `goldman server`; `[client]` and `[schedule]` are parsed and validated, but nothing uses them yet. `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are dropped.
 
 ### Testing
 
@@ -645,6 +650,9 @@ Tests sit at the seams agreed for each phase and port the Python tests' cases, n
 | `tests/reports.rs` | `domain::reports`: `due_report` and `build_report` on both backends |
 | `tests/reconcile.rs` | `domain::reconcile`: Amazon and PayPal claims and `reconcile_database` on both backends |
 | `tests/recurring.rs` | `domain::recurring` (pure) |
+| `tests/insights.rs` | `domain::insights` (pure, fixed dates) |
+| `tests/backup.rs` | `storage::backup` |
+| `tests/server.rs` | `DeviceStore`, and a `RunningServer` on an ephemeral port: TLS 1.3 only, token auth, version headers, the certificate |
 | `tests/parity.rs` | the Rust domain code against the Python domain code's results (see below) |
 | `tests/plaid.rs` | `PlaidClient` against a localhost HTTP server, with recorded Plaid responses |
 | `tests/tokens.rs` | `TokenStore` over a fake `Gpg`, plus one test against real gpg with a throwaway keyring (skipped without gpg) |
@@ -689,7 +697,7 @@ GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test diff
 
 To add a case, add an entry to `CASES`. Use `normalize` only for differences the plan makes on purpose, such as `(api v1)` in `--version`.
 
-**Domain parity.** Until the CLI reads the database (phase 5), parity with the Python build is checked one level down. `scripts/domain-snapshot.py DATABASE DAY` prints, as JSON, what the Python domain code computes: the review queue, current budgets, spend, budget status and trend, every report (due and so far), alerts, and a reconciliation dry run. `tests/parity.rs` builds the same JSON with the Rust code and compares, naming each difference by its path.
+**Domain parity.** Until the CLI reads the database (phase 5), parity with the Python build is checked one level down. `scripts/domain-snapshot.py DATABASE DAY` prints, as JSON, what the Python domain code computes: the review queue, current budgets, spend, budget status and trend, every report (due and so far), the insights of four periods, net worth now and over time, alerts, and a reconciliation dry run. `tests/parity.rs` builds the same JSON with the Rust code and compares, naming each difference by its path.
 
 - The fixture, `tests/fixtures/fixture-db/goldman.sql`, is built through the Python repositories with rows in every table and the edge cases the domain code treats specially; `expected.json` is its snapshot as of 2026-11-22. This runs in every `cargo test`. After changing the snapshot or the schema, regenerate both with `uv run python scripts/make-fixture-db.py`.
 - A copy of a real database: set `GOLDMAN_PARITY_DB` to it and `GOLDMAN_DIFF_PY` to the Python `goldman` in a virtualenv (its sibling `python` runs the script). The test copies the database twice with `VACUUM INTO` through a read-only connection, one copy for each build, so the original is never written. `GOLDMAN_PARITY_TODAY` sets the day; the default is today in UTC.
@@ -711,6 +719,23 @@ uv run python scripts/sync-snapshot.py
 PYTHONPATH=. uv run python scripts/email-snapshot.py
 uv run python scripts/amazon-snapshot.py
 ```
+
+### Server
+
+`goldman server` (hidden alias `listen`) serves HTTPS on `[server] bind` and `port`, by default `0.0.0.0:24443`. The files live in the data directory (`~/.local/share/goldman`):
+
+| File | What |
+|---|---|
+| `server-cert.pem`, `server-key.pem` | A self-signed certificate (ECDSA P-256, naming `localhost`, the hostname, and the machine's addresses when it was made) and its key, mode 0600. Made on first start and never regenerated by the server, because clients pin its SHA-256 fingerprint. To change it, delete both files and re-connect every client. |
+| `devices.json`, `devices.lock` | The device tokens: name, SHA-256 hash of the token, creation time. Mode 0600. Read on every request, so `server token revoke` works on a running server. The database isn't used, so the Python build, which refuses a newer schema, still works on it. |
+
+TLS is 1.3 only, with no client certificates. `goldman server token add NAME` prints a token (64 hex digits, 256 random bits) once; clients send it as `Authorization: Bearer <token>`. `token list` and `token revoke NAME` manage them. `SIGTERM` or Ctrl-C stops the server after in-flight requests finish (10 s at most).
+
+**API.** JSON under `/api/v1`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`. An error is `{"error": {"code": "...", "message": "..."}}` with the matching HTTP status; codes so far are `unauthorized` (401), `not_found` (404), and `internal` (500). Every path needs a token, so an unknown path without one is a 401.
+
+| Endpoint | Answer |
+|---|---|
+| `GET /api/v1/about` | `{"app_version", "api_version", "device"}` |
 
 ### Checks and CI
 

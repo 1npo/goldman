@@ -7,8 +7,9 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
-use crate::config::{Config, Env};
+use crate::config::{Config, Env, Paths};
 use crate::error::Result;
+use crate::server::{self, DeviceStore, ServerOptions};
 
 const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (api v", "1", ")");
 const _: () = assert!(crate::API_VERSION == 1, "update VERSION's api number");
@@ -68,6 +69,38 @@ enum Command {
     /// Inspect the configuration.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Run the server, or manage the devices that may call it.
+    #[command(alias = "listen")]
+    Server(ServerArgs),
+}
+
+#[derive(clap::Args)]
+struct ServerArgs {
+    #[command(subcommand)]
+    command: Option<ServerCommand>,
+}
+
+#[derive(Subcommand)]
+enum ServerCommand {
+    /// Manage the device tokens that let a client call the server.
+    #[command(subcommand)]
+    Token(TokenCommand),
+}
+
+#[derive(Subcommand)]
+enum TokenCommand {
+    /// Make a token for a device and print it. It is shown only this once.
+    Add {
+        /// A name for the device, such as `laptop`.
+        device: String,
+    },
+    /// List the devices that have a token.
+    List,
+    /// End a device's token.
+    Revoke {
+        /// The device's name.
+        device: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -105,6 +138,49 @@ fn dispatch(command: &Command, config_path: Option<&std::path::Path>, env: &Env)
         Command::Config(ConfigCommand::Show) => {
             let config = load_config(config_path, env)?;
             print(&config.render(env));
+        }
+        Command::Server(args) => {
+            let config = load_config(config_path, env)?;
+            let data_dir = Paths::from_env(env).data_dir;
+            match &args.command {
+                None => server::run(&ServerOptions {
+                    data_dir,
+                    bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
+                    port: config.server.port.unwrap_or(server::DEFAULT_PORT),
+                })?,
+                Some(ServerCommand::Token(token)) => {
+                    token_command(token, &DeviceStore::new(&data_dir))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn token_command(command: &TokenCommand, devices: &DeviceStore) -> Result<()> {
+    match command {
+        TokenCommand::Add { device } => {
+            let token = devices.add(device)?;
+            eprintln!("Token for '{}' (shown only once):", device.trim());
+            print(&format!("{token}\n"));
+        }
+        TokenCommand::List => {
+            let list = devices.list()?;
+            if list.is_empty() {
+                print("No devices have a token\n");
+            }
+            let width = list.iter().map(|d| d.name.len()).max().unwrap_or(0);
+            for device in list {
+                print(&format!(
+                    "{:<width$} {}\n",
+                    device.name,
+                    device.created_at.strftime("%Y-%m-%d %H:%M UTC")
+                ));
+            }
+        }
+        TokenCommand::Revoke { device } => {
+            devices.revoke(device)?;
+            print(&format!("Revoked '{device}'\n"));
         }
     }
     Ok(())

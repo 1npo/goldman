@@ -8,6 +8,7 @@ pub mod domain;
 pub mod error;
 mod logging;
 pub mod secrets;
+pub mod server;
 pub mod services;
 pub mod storage;
 pub mod sync;
