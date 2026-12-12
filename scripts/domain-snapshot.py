@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from goldman.adapters.sqlite import open_database
+from goldman.core import insights as ins
 from goldman.core.alerts import ChargeAlert, evaluate_alerts
 from goldman.core.budgets import current_budgets
 from goldman.core.classification import review_queue
@@ -23,6 +24,10 @@ from goldman.core.money import Money
 from goldman.core.periods import PeriodKind, period_containing, previous_period
 from goldman.core.reconcile import reconcile_database
 from goldman.core.reports import REPORT_KINDS, build_report, due_report
+from goldman.core.repositories import TransactionFilter
+from goldman.core.transaction_categories import (
+    budget_categories_by_transaction_category,
+)
 
 THRESHOLDS = (0.5, 0.8, 1.0)
 SINGLE_CHARGE_OVER = Money(25000)
@@ -66,6 +71,15 @@ def _months(today: date) -> list:
     return out
 
 
+def _insight_periods(today: date) -> list:
+    return [
+        period_containing(PeriodKind.MONTH, today),
+        previous_period(period_containing(PeriodKind.MONTH, today)),
+        period_containing(PeriodKind.WEEK, today),
+        period_containing(PeriodKind.YEAR, today),
+    ]
+
+
 def _report(r) -> dict:
     return {
         'title': r.title,
@@ -100,6 +114,113 @@ def _report(r) -> dict:
     }
 
 
+def _entries(uow, since: date, until: date) -> list[ins.Entry]:
+    budget_of = budget_categories_by_transaction_category(uow)
+    entries = []
+    for txn in uow.transactions.list(TransactionFilter(since=since, until=until)):
+        current = uow.classifications.current(txn.transaction_id)
+        category = (
+            budget_of.get(current.transaction_category_id)
+            if current is not None and current.transaction_category_id is not None
+            else None
+        )
+        entries.append(
+            ins.Entry(
+                txn,
+                category.name if category else None,
+                category.counts_toward_spend if category else True,
+            )
+        )
+    return entries
+
+
+def _insights(v: ins.Insights) -> dict:
+    return {
+        'spent': _money(v.spent),
+        'income': _money(v.income),
+        'savings_rate': v.savings_rate,
+        'budget_remaining': _money(v.budget_remaining),
+        'pace': [[p.status.category.name, p.level, p.elapsed, p.gap] for p in v.pace],
+        'projection': v.projection
+        and [
+            _money(v.projection.spent),
+            _money(v.projection.upcoming),
+            _money(v.projection.daily_rate),
+            v.projection.days_left,
+            _money(v.projection.budget),
+            _money(v.projection.total),
+        ],
+        'months': [
+            [f.month.label, _money(f.income), _money(f.spend), f.savings_rate]
+            for f in v.months
+        ],
+        'cumulative': [_money(m) for m in v.cumulative],
+        'trends': [
+            [
+                t.name,
+                _money(t.this),
+                _money(t.last),
+                _money(t.average),
+                t.history,
+                t.delta,
+            ]
+            for t in v.trends
+        ],
+        'split': [[s.bucket, _money(s.spend), s.fraction] for s in v.split],
+        'year_over_year': v.year_over_year
+        and [
+            v.year_over_year.label,
+            _money(v.year_over_year.current),
+            _money(v.year_over_year.previous),
+            _money(v.year_over_year.ytd_current),
+            _money(v.year_over_year.ytd_previous),
+        ],
+        'recurring': [
+            [
+                r.merchant,
+                r.category,
+                r.cadence,
+                _money(r.amount),
+                _money(r.previous),
+                r.last.isoformat(),
+                r.next.isoformat(),
+                _money(r.annual),
+                _money(r.increase),
+            ]
+            for r in v.recurring
+        ],
+        'anomalies': [
+            [
+                a.entry.txn.transaction_id,
+                _money(a.spend),
+                _money(a.typical),
+                a.ratio,
+                a.first_time,
+                a.flag,
+            ]
+            for a in v.anomalies
+        ],
+        'weekday': v.weekday,
+        'month_day': v.month_day,
+        'merchants': [
+            [
+                m.merchant,
+                _money(m.spend),
+                m.count,
+                _money(m.previous),
+                _money(m.average),
+                m.change,
+            ]
+            for m in v.merchants
+        ],
+        'trend_anchor': v.trend_anchor.label,
+    }
+
+
+def _worth(w: ins.NetWorth) -> list:
+    return [_money(w.assets), _money(w.liabilities), _money(w.net)]
+
+
 def snapshot(path: Path, today: date) -> dict:
     db = open_database(path)
     analytics = db.analytics()
@@ -117,6 +238,32 @@ def snapshot(path: Path, today: date) -> dict:
         out['current_budgets'] = [
             [c.name, b.budget_id, _money(b.cap)] for c, b in current_budgets(uow, today)
         ]
+
+    with db.unit_of_work() as uow:
+        types = {a.account_id: a.type for a in uow.accounts.list()}
+        accounts = uow.accounts.list()
+        latest = uow.balances.latest_all()
+        history = uow.balances.history()
+        start = min(ins.history_start(p, today) for p in _insight_periods(today))
+        entries = _entries(uow, start, date(2100, 1, 1))
+    out['net_worth'] = _worth(
+        ins.net_worth((types[b.account_id], b) for b in latest if b.account_id in types)
+    )
+    out['net_worth_series'] = [
+        [p.day.isoformat(), _worth(p.worth)]
+        for p in ins.net_worth_series(accounts, history)
+    ]
+    out['insights'] = {
+        p.label: _insights(
+            ins.build_insights(
+                [e for e in entries if ins.history_start(p, today) <= e.day < p.end],
+                analytics.budget_status(p),
+                p,
+                today,
+            )
+        )
+        for p in _insight_periods(today)
+    }
 
     periods = [
         *_months(today),

@@ -13,10 +13,13 @@ use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 
+use super::categories::budget_categories_by_transaction_category;
 use super::model::{
     Account, BalanceSnapshot, BudgetStatus, Transaction, UNCLASSIFIED, is_liability,
 };
 use super::{Money, Period, PeriodKind};
+use crate::error::Result;
+use crate::storage::{TransactionFilter, Tx};
 
 pub const INCOME_CATEGORY: &str = "income";
 
@@ -140,6 +143,30 @@ impl Entry {
     pub fn category_name(&self) -> &str {
         self.category.as_deref().unwrap_or(UNCLASSIFIED)
     }
+}
+
+/// The transactions dated in `[since, until)`, each with its current category's name.
+pub fn entries(tx: &impl Tx, since: Date, until: Date) -> Result<Vec<Entry>> {
+    let budget_of = budget_categories_by_transaction_category(tx)?;
+    let filter = TransactionFilter {
+        since: Some(since),
+        until: Some(until),
+        ..TransactionFilter::default()
+    };
+    tx.transactions(&filter)?
+        .into_iter()
+        .map(|txn| {
+            let category = tx
+                .current_classification(&txn.transaction_id)?
+                .and_then(|c| c.transaction_category_id)
+                .and_then(|id| budget_of.get(&id));
+            Ok(Entry {
+                counts: category.is_none_or(|c| c.counts_toward_spend),
+                category: category.map(|c| c.name.clone()),
+                txn,
+            })
+        })
+        .collect()
 }
 
 fn within<'a>(entries: &'a [Entry], period: &'a Period) -> impl Iterator<Item = &'a Entry> {
