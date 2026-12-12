@@ -81,6 +81,7 @@ impl RunningServer {
             db: SqliteDb::open(&options.database)?,
             clock: Arc::clone(&options.clock),
             week_start: options.week_start,
+            events: api::Bus::new(),
         });
         let (stop, stopped) = oneshot::channel();
         let thread = std::thread::Builder::new()

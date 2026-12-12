@@ -48,6 +48,19 @@ impl fmt::Display for PeriodKind {
 #[error("Unknown period kind: {0}")]
 pub struct UnknownPeriodKind(String);
 
+impl serde::Serialize for PeriodKind {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PeriodKind {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let text = <std::borrow::Cow<str>>::deserialize(d)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
 impl FromStr for PeriodKind {
     type Err = UnknownPeriodKind;
 
@@ -174,5 +187,17 @@ impl Period {
             PeriodKind::Quarter => format!("{:04}-Q{}", s.year(), (s.month() - 1) / 3 + 1),
             PeriodKind::Year => format!("{:04}", s.year()),
         }
+    }
+}
+
+/// `{"kind": "month", "start": "2026-11-01", "end": "2026-12-01"}` (`end` is exclusive).
+impl serde::Serialize for Period {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let mut out = s.serialize_struct("Period", 3)?;
+        out.serialize_field("kind", self.kind.as_str())?;
+        out.serialize_field("start", &self.start)?;
+        out.serialize_field("end", &self.end)?;
+        out.end()
     }
 }

@@ -36,6 +36,12 @@ macro_rules! text_enum {
             }
         }
 
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+                s.serialize_str(self.as_str())
+            }
+        }
+
         impl FromStr for $name {
             type Err = Error;
 
@@ -118,7 +124,7 @@ pub fn is_liability(account_type: &str) -> bool {
 
 /// The non-secret state of one Item. A Plaid Item's access token stays in the token
 /// store; an Item from another source has none.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Item {
     pub item_id: String,
     pub institution_id: Option<String>,
@@ -129,7 +135,7 @@ pub struct Item {
     pub source: ItemSource,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Account {
     pub account_id: String,
     pub item_id: String,
@@ -145,7 +151,7 @@ pub struct Account {
 ///
 /// `lineage_id` is the id of the first (usually pending) transaction in the chain
 /// pending → posted, or the transaction's own id. `removed_at` marks a soft delete.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Transaction {
     pub transaction_id: String,
     pub account_id: String,
@@ -159,6 +165,7 @@ pub struct Transaction {
     pub pfc_primary: Option<String>,
     pub pfc_detailed: Option<String>,
     pub pending: bool,
+    #[serde(skip)]
     pub raw_json: String,
     pub first_seen_at: Timestamp,
     pub updated_at: Timestamp,
@@ -192,7 +199,7 @@ impl Transaction {
 /// or bank charge that paid for it). A detail has at most one settlement; a
 /// settlement may have many details. A settlement with a live detail is superseded:
 /// it is left out of listings and totals unless asked for.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct TransactionLink {
     pub detail_id: String,
     pub settlement_id: String,
@@ -215,7 +222,7 @@ impl TransactionLink {
 /// An account's balances as Plaid reported them at `taken_at`, unchanged: on a credit
 /// or loan account `current` is the amount owed, as a positive number. Any balance
 /// may be missing when the institution does not report it.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct BalanceSnapshot {
     pub account_id: String,
     pub taken_at: Timestamp,
@@ -236,7 +243,7 @@ impl BalanceSnapshot {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct SyncCursor {
     pub item_id: String,
     pub cursor: String,
@@ -248,7 +255,7 @@ pub struct SyncCursor {
 /// A budget category: what budgets and spend reports group by. `counts_toward_spend`
 /// is false for transfers and income. Transactions reach it through their
 /// [`TransactionCategory`].
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Category {
     pub id: i64,
     pub name: String,
@@ -279,7 +286,7 @@ impl Category {
 /// What a transaction is, as finely as the user wants (`utility-electric`,
 /// `utility-gas`). The classifier and the rules choose these; each belongs to one
 /// budget category, which is where its spend is counted.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct TransactionCategory {
     pub id: i64,
     pub name: String,
@@ -314,7 +321,7 @@ impl TransactionCategory {
 /// One version of a category's budget, in effect from `effective_from`.
 ///
 /// `cap: None` ends the budget. `thresholds: None` uses the configured default.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Budget {
     pub id: i64,
     pub category_id: i64,
@@ -344,7 +351,7 @@ impl Budget {
 
 /// A transaction category decision for a transaction. `transaction_category_id:
 /// None` means review it: the classifier failed.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Classification {
     pub id: i64,
     pub transaction_id: String,
@@ -383,7 +390,7 @@ impl Classification {
 /// Maps matching transactions to a transaction category. Lower `priority` is tried
 /// first. `min_spend` / `max_spend` bound the transaction's spend (inclusive) when
 /// set.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct Rule {
     pub id: i64,
     pub priority: i64,
@@ -399,7 +406,7 @@ pub struct Rule {
 
 /// What makes a report or alert unique. `None` parts mean "not applicable"; an empty
 /// `subject_id` is the same key as `None`.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct SentLogKey {
     pub kind: String,
     pub period_start: Option<Date>,
@@ -487,7 +494,7 @@ pub fn python_float(value: f64) -> String {
     format!("{value:?}")
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct SentLogEntry {
     pub key: SentLogKey,
     pub status: SentStatus,
@@ -501,7 +508,7 @@ pub struct SentLogEntry {
 pub const UNCLASSIFIED: &str = "unclassified";
 
 /// Spend in one category over a period. `category_id: None`: not yet classified.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct CategorySpend {
     pub category_id: Option<i64>,
     pub name: String,
@@ -509,7 +516,7 @@ pub struct CategorySpend {
     pub count: u64,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct BudgetStatus {
     pub category: Category,
     pub budget: Budget,
@@ -518,7 +525,7 @@ pub struct BudgetStatus {
     pub fraction: f64,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct MonthSpend {
     pub month: crate::domain::Period,
     pub spend: Money,

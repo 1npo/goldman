@@ -789,6 +789,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-rustls",
+ "tokio-stream",
  "toml",
  "tracing",
  "tracing-subscriber",

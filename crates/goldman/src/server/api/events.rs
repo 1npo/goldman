@@ -1,0 +1,67 @@
+//! `GET /api/v1/events`: a Server-Sent Events stream of small typed events. A client
+//! that sees one refetches what it shows; the events carry no data.
+
+use std::convert::Infallible;
+
+use axum::extract::State;
+use axum::response::sse::{self, KeepAlive, Sse};
+use serde::Serialize;
+use tokio::sync::broadcast;
+use tokio_stream::StreamExt as _;
+use tokio_stream::wrappers::BroadcastStream;
+
+use super::AppState;
+
+/// Something changed on the server. The stream names it by its tag, in `snake_case`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    /// The first event of every stream: the stream is open.
+    Hello,
+    /// A budget was set or ended.
+    BudgetChanged,
+}
+
+/// Hands every event to every open stream. Events nobody listens to are dropped.
+#[derive(Clone)]
+pub struct Bus(broadcast::Sender<Event>);
+
+/// How many events a slow stream may fall behind before it loses some.
+const BACKLOG: usize = 64;
+
+impl Bus {
+    #[must_use]
+    pub fn new() -> Self {
+        Self(broadcast::channel(BACKLOG).0)
+    }
+
+    pub fn send(&self, event: Event) {
+        let _ = self.0.send(event);
+    }
+}
+
+impl Default for Bus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn frame(event: Event) -> sse::Event {
+    let name = match event {
+        Event::Hello => "hello",
+        Event::BudgetChanged => "budget_changed",
+    };
+    sse::Event::default()
+        .event(name)
+        .json_data(event)
+        .expect("an event is JSON")
+}
+
+pub(super) async fn stream(
+    State(state): State<AppState>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<sse::Event, Infallible>>> {
+    // A stream that fell too far behind skips ahead: clients refetch anyway.
+    let changes = BroadcastStream::new(state.events.0.subscribe()).filter_map(Result::ok);
+    let all = tokio_stream::once(Event::Hello).chain(changes);
+    Sse::new(all.map(|e| Ok(frame(e)))).keep_alive(KeepAlive::default())
+}

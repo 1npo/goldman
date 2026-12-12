@@ -1,23 +1,27 @@
 //! The HTTP API under `/api/v1`: JSON in and out, a device token on every request,
 //! and the same error shape everywhere.
 
-use axum::extract::{Query, Request, State};
+use axum::extract::{FromRequest, FromRequestParts, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde_json::json;
 
 use super::DeviceStore;
 use crate::API_VERSION;
-use crate::domain::budgets::budget_status;
-use crate::domain::{Clock, PeriodKind};
+use crate::domain::Clock;
 use crate::error::Error;
-use crate::storage::{Database, SqliteDb};
-use jiff::civil::{Date, Weekday};
+use crate::storage::SqliteDb;
+use jiff::civil::Weekday;
 use std::sync::Arc;
+
+mod budgets;
+mod events;
+
+pub use events::{Bus, Event};
 
 /// The app version, sent as `X-Goldman-Version` on every response.
 pub const VERSION_HEADER: &str = "x-goldman-version";
@@ -31,6 +35,7 @@ pub struct AppState {
     pub db: SqliteDb,
     pub clock: Arc<dyn Clock>,
     pub week_start: Weekday,
+    pub events: Bus,
 }
 
 /// The device that made the request.
@@ -45,6 +50,10 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    pub(super) fn bad_request(message: &str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "bad_request", message)
+    }
+
     fn new(status: StatusCode, code: &'static str, message: &str) -> Self {
         Self {
             status,
@@ -64,7 +73,9 @@ impl IntoResponse for ApiError {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/about", get(about))
-        .route("/api/v1/budgets", get(budgets))
+        .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
+        .route("/api/v1/budgets/end", axum::routing::post(budgets::end))
+        .route("/api/v1/events", get(events::stream))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(middleware::from_fn(add_version_headers))
@@ -87,59 +98,13 @@ impl From<Error> for ApiError {
 }
 
 /// Runs `work` on a blocking thread: the database calls are synchronous.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> crate::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|_| internal())?
         .map_err(ApiError::from)
-}
-
-#[derive(Deserialize)]
-struct BudgetsQuery {
-    kind: Option<String>,
-    date: Option<String>,
-}
-
-/// Each budget of one kind with its spend in the period holding `date`
-/// (default: the current month, today).
-async fn budgets(
-    State(state): State<AppState>,
-    Query(query): Query<BudgetsQuery>,
-) -> Result<Json<Value>, ApiError> {
-    let bad = |m: String| ApiError::new(StatusCode::BAD_REQUEST, "bad_request", &m);
-    let kind = query
-        .kind
-        .as_deref()
-        .map_or(Ok(PeriodKind::Month), str::parse)
-        .map_err(|_| bad("kind must be day, week, month, quarter or year".to_owned()))?;
-    let day = match &query.date {
-        Some(text) => text
-            .parse::<Date>()
-            .map_err(|_| bad("date must be YYYY-MM-DD".to_owned()))?,
-        None => state.clock.today(),
-    };
-    let statuses = blocking(move || {
-        let tx = state.db.begin()?;
-        budget_status(&tx, kind, day, state.week_start)
-    })
-    .await?;
-    Ok(Json(Value::Array(
-        statuses
-            .into_iter()
-            .map(|s| {
-                json!({
-                    "category": s.category.name,
-                    "kind": s.budget.period_kind.as_str(),
-                    "cap": s.budget.cap.map(|c| c.decimal()),
-                    "spent": s.spent.decimal(),
-                    "remaining": s.remaining.decimal(),
-                    "fraction": s.fraction,
-                })
-            })
-            .collect(),
-    )))
 }
 
 async fn add_version_headers(request: Request, next: Next) -> Response {
@@ -185,7 +150,7 @@ async fn authenticate(
     Ok(next.run(request).await)
 }
 
-fn internal() -> ApiError {
+pub(super) fn internal() -> ApiError {
     ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
@@ -204,4 +169,35 @@ async fn about(Extension(Caller(device)): Extension<Caller>) -> Json<serde_json:
         "api_version": API_VERSION,
         "device": device,
     }))
+}
+
+/// A JSON request body; a bad one is a `bad_request` in the API's error shape.
+pub(super) struct Body<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ApiError> {
+        Json::<T>::from_request(request, state)
+            .await
+            .map(|Json(v)| Self(v))
+            .map_err(|e| ApiError::bad_request(&e.body_text()))
+    }
+}
+
+/// Query parameters; a bad one is a `bad_request` in the API's error shape.
+pub(super) struct Params<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Params<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &S,
+    ) -> Result<Self, ApiError> {
+        axum::extract::Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Query(v)| Self(v))
+            .map_err(|e| ApiError::bad_request(&e.body_text()))
+    }
 }
