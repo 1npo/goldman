@@ -8,7 +8,8 @@ use std::sync::Arc;
 use goldman::domain::FixedClock;
 use goldman::domain::categories::add_category;
 use goldman::domain::{
-    Classification, ClassificationSource, Item, ItemStatus, LinkMethod, SyncCursor, TransactionLink,
+    BalanceSnapshot, Classification, ClassificationSource, Item, ItemStatus, LinkMethod,
+    SyncCursor, TransactionLink,
 };
 use goldman::server::{DeviceStore, RunningServer, ServerOptions};
 use goldman::storage::{Database, SqliteDb, Tx};
@@ -657,4 +658,88 @@ fn recategorizing_with_an_unknown_category_is_refused() {
         (status, body["error"]["code"].as_str()),
         (404, Some("not_found"))
     );
+}
+
+// --- Analytics and balances ----------------------------------------------------------
+
+#[test]
+fn analytics_gives_spend_by_category_the_trend_and_the_insights_for_a_period() {
+    let api = Api::start();
+    seed_transactions(&api);
+    api.put(
+        "/budgets",
+        &json!({"category": "Groceries", "kind": "month", "cap": "100", "effective": "now"}),
+    );
+
+    let (status, body) = api.get("/analytics?kind=month&date=2026-11-15");
+
+    assert_eq!(status, 200);
+    assert_eq!(body["period"]["start"], "2026-11-01");
+    assert_eq!(body["period"]["end"], "2026-12-01");
+    let spend: Vec<_> = body["by_category"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap(),
+                c["spend"]["amount"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    // t4 and t3 have no category yet.
+    assert_eq!(
+        spend,
+        [
+            ("unclassified", "70.00"),
+            ("Dining", "20.00"),
+            ("Groceries", "10.00")
+        ]
+    );
+    let trend = body["trend"].as_array().unwrap();
+    assert_eq!(trend.len(), 12);
+    assert_eq!(trend[11]["spend"]["amount"], "100.00");
+    assert_eq!(body["insights"]["spent"], money("100.00"));
+    assert_eq!(body["merchants"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    let mut card = account("acct-2", "item-1");
+    card.name = "Card".to_owned();
+    card.kind = "credit".to_owned();
+    tx.upsert_account(&card).unwrap();
+    tx.add_balance(&BalanceSnapshot {
+        account_id: "acct-1".to_owned(),
+        taken_at: t(1),
+        current: Some(goldman::domain::Money::parse("1000").unwrap()),
+        available: None,
+        limit: None,
+    })
+    .unwrap();
+    tx.add_balance(&BalanceSnapshot {
+        account_id: "acct-2".to_owned(),
+        taken_at: t(1),
+        current: Some(goldman::domain::Money::parse("250").unwrap()),
+        available: None,
+        limit: None,
+    })
+    .unwrap();
+    tx.commit().unwrap();
+
+    let (status, body) = api.get("/balances");
+
+    assert_eq!(status, 200);
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["institution"], "First Platypus Bank");
+    assert_eq!(rows[0]["account"]["name"], "Card");
+    assert_eq!(rows[0]["worth"], money("-250.00"));
+    assert_eq!(rows[1]["worth"], money("1000.00"));
+    assert_eq!(body["net_worth"]["assets"], money("1000.00"));
+    assert_eq!(body["net_worth"]["liabilities"], money("250.00"));
+    assert_eq!(body["series"].as_array().unwrap().len(), 1);
 }
