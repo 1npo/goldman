@@ -7,6 +7,7 @@
 
 mod api;
 mod devices;
+pub mod listener;
 mod tls;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
