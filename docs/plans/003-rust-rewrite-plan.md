@@ -430,6 +430,18 @@ Still to do before merging 4c: the pre-push hook gap noted in phase 1 (needs the
 
 ---
 
+## Before phase 5: separate unit tests from integration tests
+
+Decided by the user on 2026-12-13. Done before phase 5 starts, on its own branch.
+
+- **Rule**: a unit test reads and writes no disk and no network (loopback sockets and subprocesses included), and fakes every system boundary: filesystem, HTTP, SMTP, clock, randomness, the database (`MemoryDb`), and locks.
+- **Unit tests** move behind traits and fakes; the router is driven in-process (`tower::ServiceExt::oneshot`) instead of over TLS. Conventions from the user's `py-unit-tests` skill apply where they fit Rust: one group per unit, `<scenario>_<result>` names, arrange/act/assert.
+- **Integration tests** (real SQLite files, TLS and SSE, real SMTP, file locking, the CLI binary, the Python differential harness) live in their own test target, run by `ci-check.sh`, and are never counted as unit tests.
+- **Guard**: a check that fails the build when a unit-test file imports `std::fs`, `std::net`, `std::process`, or `tempfile`.
+- **Starting point**: the files that break the rule are listed in the 4c Results ("Known gap"). `tests/services.rs` and the new 4c tests in `tests/api.rs` are the models: `Services` is generic over `Database` and every effect is a `Backend` method.
+
+---
+
 ## Phase 5: The CLI as a client, and parity
 
 **Read first**: [Shared context](#shared-context), especially [Commands: where they run](#commands-where-they-run) and [Testing and parity](#testing-and-parity); phase 1–4 **Results**; `src/goldman/app/*_cli.py`, `src/goldman/app/output.py`, `src/goldman/app/link/`; `tests/integration/app/`; `docs/user-guide.md`.
