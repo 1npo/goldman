@@ -37,6 +37,18 @@ pub trait Database: Send + Sync {
     fn begin(&self) -> Result<Self::Tx<'_>>;
 }
 
+/// A shared database is a database, so several owners can hold one.
+impl<D: Database> Database for std::sync::Arc<D> {
+    type Tx<'a>
+        = D::Tx<'a>
+    where
+        Self: 'a;
+
+    fn begin(&self) -> Result<Self::Tx<'_>> {
+        (**self).begin()
+    }
+}
+
 /// Which transactions [`Tx::transactions`] lists. `since` (inclusive) and `until`
 /// (exclusive) apply to `period_date`.
 #[derive(Clone, Default, Debug)]

@@ -24,6 +24,7 @@ mod budgets;
 mod events;
 mod links;
 mod manage;
+mod operations;
 mod reference;
 mod transactions;
 
@@ -42,6 +43,9 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     pub week_start: Weekday,
     pub events: Bus,
+    pub history: super::schedule::History,
+    /// What needs secrets and the outside world; `None` when the server has none.
+    pub ops: Option<Arc<dyn super::services::Operations>>,
 }
 
 /// The device that made the request.
@@ -82,6 +86,22 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
         .route("/api/v1/budgets/end", post(budgets::end))
         .route("/api/v1/events", get(events::stream))
+        .route("/api/v1/jobs", get(admin::jobs))
+        .route("/api/v1/sync", post(operations::sync))
+        .route("/api/v1/email/test", post(operations::email_test))
+        .route("/api/v1/reports/send", post(operations::send_report))
+        .route("/api/v1/alerts/check", post(operations::check_alerts))
+        .route("/api/v1/alerts/test", post(operations::alerts_test))
+        .route("/api/v1/classify", post(operations::classify))
+        .route("/api/v1/link/token", post(operations::link_token))
+        .route("/api/v1/link/exchange", post(operations::link_exchange))
+        .route("/api/v1/items/webhook", post(operations::set_webhooks))
+        .route(
+            "/api/v1/items/{id}/fire-webhook",
+            post(operations::fire_webhook),
+        )
+        .route("/api/v1/recurring", get(operations::recurring))
+        .route("/api/v1/doctor", get(operations::doctor))
         .route("/api/v1/accounts", get(reference::accounts))
         .route("/api/v1/items", get(reference::items))
         .route("/api/v1/status", get(reference::status))
@@ -162,6 +182,12 @@ impl From<Error> for ApiError {
             | Error::Rule(m)
             | Error::InvalidAmount(m)
             | Error::ExportFormat(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", &m),
+            Error::Config(m) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, "not_configured", &m),
+            Error::Secret(m) | Error::TokenStore(m) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", &m)
+            }
+            Error::Plaid(e) => Self::new(StatusCode::BAD_GATEWAY, "plaid", &e.to_string()),
+            Error::Notifier(e) => Self::new(StatusCode::BAD_GATEWAY, "email", &e.to_string()),
             other => {
                 tracing::error!("Request failed: {other}");
                 internal()

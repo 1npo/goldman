@@ -37,6 +37,11 @@ pub struct FakePlaid {
     pub failures: Mutex<BTreeMap<&'static str, PlaidError>>,
     /// `(method, access token, cursor)` for each call.
     calls: Mutex<Vec<(&'static str, String, Option<String>)>>,
+    /// What `exchange_public_token` returns (item id, access token); an error if unset.
+    exchange: Mutex<Option<(String, String)>>,
+    items: Mutex<BTreeMap<String, ItemInfo>>,
+    institution: Mutex<Option<String>>,
+    streams: Mutex<BTreeMap<String, Vec<RecurringStream>>>,
 }
 
 impl FakePlaid {
@@ -75,6 +80,29 @@ impl FakePlaid {
             .lock()
             .unwrap()
             .insert(token.to_owned(), accounts);
+    }
+
+    /// `exchange_public_token` answers this Item.
+    pub fn script_exchange(&self, item_id: &str, access_token: &str) {
+        *self.exchange.lock().unwrap() = Some((item_id.to_owned(), access_token.to_owned()));
+    }
+
+    /// `get_item(token)` answers `info`.
+    pub fn script_item(&self, token: &str, info: ItemInfo) {
+        self.items.lock().unwrap().insert(token.to_owned(), info);
+    }
+
+    /// `institution_name` answers `name`.
+    pub fn script_institution(&self, name: &str) {
+        *self.institution.lock().unwrap() = Some(name.to_owned());
+    }
+
+    /// `recurring_transactions(token, ..)` answers `streams`.
+    pub fn script_recurring(&self, token: &str, streams: Vec<RecurringStream>) {
+        self.streams
+            .lock()
+            .unwrap()
+            .insert(token.to_owned(), streams);
     }
 
     pub fn fail(&self, method: &'static str, error: PlaidError) {
@@ -116,20 +144,35 @@ impl Plaid for FakePlaid {
     fn create_link_token(
         &self,
         _user_id: &str,
-        _access_token: Option<&Secret>,
+        access_token: Option<&Secret>,
     ) -> PlaidResult<String> {
-        self.record("create_link_token", "", None)?;
+        self.record(
+            "create_link_token",
+            access_token.map_or("", Secret::expose),
+            None,
+        )?;
         Ok("link-sandbox-1".to_owned())
     }
 
     fn exchange_public_token(&self, public_token: &str) -> PlaidResult<(String, Secret)> {
         self.record("exchange_public_token", public_token, None)?;
-        Err(PlaidError::new("Plaid exchange failed").with_code("INVALID_PUBLIC_TOKEN"))
+        match self.exchange.lock().unwrap().clone() {
+            Some((item_id, token)) => Ok((item_id, Secret::new(token))),
+            None => Err(PlaidError::new("Plaid exchange failed").with_code("INVALID_PUBLIC_TOKEN")),
+        }
     }
 
     fn get_item(&self, access_token: &Secret) -> PlaidResult<ItemInfo> {
         self.record("get_item", access_token.expose(), None)?;
-        Err(PlaidError::new("Plaid item/get failed (ITEM_NOT_FOUND)").with_code("ITEM_NOT_FOUND"))
+        self.items
+            .lock()
+            .unwrap()
+            .get(access_token.expose())
+            .cloned()
+            .ok_or_else(|| {
+                PlaidError::new("Plaid item/get failed (ITEM_NOT_FOUND)")
+                    .with_code("ITEM_NOT_FOUND")
+            })
     }
 
     fn get_accounts(&self, access_token: &Secret) -> PlaidResult<Vec<AccountInfo>> {
@@ -147,15 +190,15 @@ impl Plaid for FakePlaid {
 
     fn institution_name(&self, institution_id: &str) -> PlaidResult<Option<String>> {
         self.record("institution_name", institution_id, None)?;
-        Ok(None)
+        Ok(self.institution.lock().unwrap().clone())
     }
 
     fn remove_item(&self, access_token: &Secret) -> PlaidResult<()> {
         self.record("remove_item", access_token.expose(), None)
     }
 
-    fn update_webhook(&self, access_token: &Secret, _url: &str) -> PlaidResult<()> {
-        self.record("update_webhook", access_token.expose(), None)
+    fn update_webhook(&self, access_token: &Secret, url: &str) -> PlaidResult<()> {
+        self.record("update_webhook", access_token.expose(), Some(url))
     }
 
     fn sync_transactions(
@@ -189,15 +232,25 @@ impl Plaid for FakePlaid {
         _account_ids: &[String],
     ) -> PlaidResult<Vec<RecurringStream>> {
         self.record("recurring_transactions", access_token.expose(), None)?;
-        Ok(Vec::new())
+        Ok(self
+            .streams
+            .lock()
+            .unwrap()
+            .get(access_token.expose())
+            .cloned()
+            .unwrap_or_default())
     }
 
     fn sandbox_reset_login(&self, access_token: &Secret) -> PlaidResult<()> {
         self.record("sandbox_reset_login", access_token.expose(), None)
     }
 
-    fn sandbox_fire_webhook(&self, access_token: &Secret, _webhook_code: &str) -> PlaidResult<()> {
-        self.record("sandbox_fire_webhook", access_token.expose(), None)
+    fn sandbox_fire_webhook(&self, access_token: &Secret, webhook_code: &str) -> PlaidResult<()> {
+        self.record(
+            "sandbox_fire_webhook",
+            access_token.expose(),
+            Some(webhook_code),
+        )
     }
 }
 

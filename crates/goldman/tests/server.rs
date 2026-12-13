@@ -15,6 +15,12 @@ fn options(dir: &Path) -> ServerOptions {
         database: dir.join("goldman.db"),
         clock: std::sync::Arc::new(goldman::domain::SystemClock::new(jiff::tz::TimeZone::UTC)),
         week_start: jiff::civil::Weekday::Monday,
+        schedule: goldman::server::schedule::Schedule::default(),
+        jobs: None,
+        poll: std::time::Duration::from_millis(100),
+        events: goldman::server::Bus::new(),
+        listen: None,
+        ops: None,
     }
 }
 

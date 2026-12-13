@@ -409,7 +409,36 @@ Phase 4 is split into three sessions, as [Risks](#risks) allows: **4a** (steps 1
 - **Cut and moved to 4c**: the endpoints that call Plaid, Jev, or mail: sync, classify, `link`, `items set-webhook|fire-webhook`, `recurring`, `alerts check|test`, `email test`, sending reports, and `doctor`. They need the secrets resolved at job time, which is step 8. Also moved: `rules test`, which the CLI client can do with `rules` and `transactions`, `db backup --download`, and the read-only `db shell` (phase 5, with the client). `config show` is served by the CLI on the server machine; a client-side view comes with phase 5.
 - **Tests**: `tests/api.rs` 33, `tests/backup.rs` 2 more. Clippy is clean.
 
-Still to do in 4c: the scheduler, the webhook loop (its `MessageSource` fake, enforcing deadlines), secrets at job time and the endpoints above that need them, `deploy/goldman-server.service`, mDNS, and the pre-push hook gap noted in phase 1.
+**Session 4c, part 1, done** (2026-12-12, branch `feat/rust-server-4c`): steps 6, 7, 8, and 9, and some of the endpoints moved here from 4b. Documented in the developer guide's Server section.
+
+- **Webhook loop** (`server::listener`, 26 tests): a port of the Python `Listener`, with a fake `MessageSource` and a fixed clock.
+- **Scheduler** (`server::schedule`, 9 tests, plus API tests): `[schedule]` with today's timers as defaults (keys in the developer guide). Decision: a run missed while the server was down is **not** made up (the timers had `Persistent=true`); a retryable failure retries with backoff until the next regular time. `GET /jobs` and the `job_finished` event.
+- **Services** (`server::services`, 28 tests): `Backend` trait (Plaid, token store, classifier, mailer, pause), `SystemBackend` resolving secrets at job time (locked store means retry), the five jobs, and the webhook handler with Item status mail. `goldman server` runs the scheduler and the webhook loop (`LazyPubSub`). A fake webhook produces a sync, an ack, and an SSE event (`a_fake_webhook_produces_a_sync_and_an_event`).
+- **Endpoints done**: `POST /sync`, `/email/test`, `/reports/send`, `/alerts/check`. A new `Plaid for &P` impl lets one client serve several callers.
+- **`deploy/goldman-server.service`**: one user unit. It needs write access to the token store folder and the runtime directory (the token lock), which the old units did not.
+- `cargo clippy --all-targets --all-features -- -D warnings` is clean. `scripts/ci-check.sh` has **not** been run and nothing is pushed.
+
+**Session 4c, part 2, done** (2026-12-12, same branch): the rest of the endpoints cut from 4b.
+
+- **Endpoints**: `POST /classify`, `/link/token`, `/link/exchange`, `/items/webhook`, `/items/{id}/fire-webhook`, `/alerts/test`; `GET /recurring`, `/doctor`. Documented in the developer guide. New: `doctor.rs` (pure checks, 10 tests), `server/link.rs` (Link metadata, 5 tests), 31 more `services` tests and 12 more API tests (a fake `Operations`).
+- **Decisions**: `Services` is generic over `Database` (a blanket `impl Database for Arc<D>`), and the database backup moved behind `Backend::backup_database`, so the services tests use `MemoryDb` and touch no disk. A failed token-store write after a link is a 503 that names the Item; the Python code printed the access token to the terminal, and the server must not put it in the journal. Not ported: link `remove`, `update-done`, `status`, `reset-login`, and `duplicates` (they come with the client in phase 5, as needed).
+- **mDNS moves to phase 5**, as the plan allows. Nothing in 4c needed it, and the client is its only user.
+- **Tests**: new tests run in the capped runs; clippy `-D warnings` is clean.
+- **Known gap**: older test files (`api`, `server`, `cli`, `storage`, `tokens`, `config`, `backup`, and others) still use real disk, sockets, or subprocesses. The user will separate unit tests from integration tests in a refactor before phase 5.
+
+Still to do before merging 4c: the pre-push hook gap noted in phase 1 (needs the user's decision), `ci-check.sh`, and the push.
+
+---
+
+## Before phase 5: separate unit tests from integration tests
+
+Decided by the user on 2026-12-13. Done before phase 5 starts, on its own branch.
+
+- **Rule**: a unit test reads and writes no disk and no network (loopback sockets and subprocesses included), and fakes every system boundary: filesystem, HTTP, SMTP, clock, randomness, the database (`MemoryDb`), and locks.
+- **Unit tests** move behind traits and fakes; the router is driven in-process (`tower::ServiceExt::oneshot`) instead of over TLS. Conventions from the user's `py-unit-tests` skill apply where they fit Rust: one group per unit, `<scenario>_<result>` names, arrange/act/assert.
+- **Integration tests** (real SQLite files, TLS and SSE, real SMTP, file locking, the CLI binary, the Python differential harness) live in their own test target, run by `ci-check.sh`, and are never counted as unit tests.
+- **Guard**: a check that fails the build when a unit-test file imports `std::fs`, `std::net`, `std::process`, or `tempfile`.
+- **Starting point**: the files that break the rule are listed in the 4c Results ("Known gap"). `tests/services.rs` and the new 4c tests in `tests/api.rs` are the models: `Services` is generic over `Database` and every effect is a `Backend` method.
 
 ---
 
