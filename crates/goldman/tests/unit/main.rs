@@ -6,6 +6,9 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+#[path = "../fakes/mod.rs"]
+mod fakes;
+
 mod config;
 mod doctor;
 mod domain;

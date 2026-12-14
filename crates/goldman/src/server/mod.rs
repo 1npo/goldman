@@ -14,7 +14,7 @@ pub mod services;
 mod tls;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,6 +33,7 @@ use crate::domain::Clock;
 use crate::error::{Error, Result};
 use crate::services::pubsub::MessageSource;
 use crate::storage::SqliteDb;
+use crate::system::{create_private_dir, write_private};
 
 /// The port `[server] port` defaults to: not a well-known one, and below the range
 /// the operating system hands out to outgoing connections.
@@ -341,37 +342,4 @@ async fn serve(
     {
         tracing::warn!("Some requests did not finish in {DRAIN:?}");
     }
-}
-
-#[cfg(unix)]
-pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
-/// Writes `bytes` to `path` through a temporary file and a rename, so a crash leaves
-/// the old file or the new one. The file is mode 0600.
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let tmp = path.with_extension("tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, path)
 }
