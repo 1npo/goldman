@@ -6,6 +6,7 @@ mod config;
 mod email;
 mod http;
 mod tokens;
+mod webhook;
 
 #[path = "../support/mod.rs"]
 mod support;
