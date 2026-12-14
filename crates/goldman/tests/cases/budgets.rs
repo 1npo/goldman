@@ -1,7 +1,7 @@
 //! Budget categories, transaction categories, and budgets.
 
-mod support;
-
+use crate::backends::backend_cases;
+use crate::support::*;
 use goldman::Error;
 use goldman::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
@@ -18,7 +18,6 @@ use goldman::domain::{
 };
 use goldman::storage::{Database, Tx};
 use jiff::civil::{Date, Weekday};
-use support::*;
 
 const MONDAY: Weekday = Weekday::Monday;
 
@@ -60,7 +59,7 @@ fn caps(budgets: &[Budget]) -> Vec<(Date, Option<i64>)> {
         .collect()
 }
 
-both_backends! {
+backend_cases! {
     // --- Default categories ------------------------------------------------------
 
     fn init_creates_the_default_set_once(db) {

@@ -3,10 +3,10 @@
 // Thresholds are configured values used as keys, so they compare exactly.
 #![allow(clippy::float_cmp)]
 
-mod support;
-
 use std::collections::BTreeMap;
 
+use crate::backends::{backend_cases, unit_only};
+use crate::support::*;
 use goldman::domain::alerts::{
     Alert, AlertSettings, CHARGE_KIND, ChargeAlert, RECENT_DAYS, THRESHOLD_KIND, ThresholdAlert,
     crossed_thresholds, evaluate_alerts, is_large_charge, limit_for, recent_periods, send_alerts,
@@ -21,7 +21,6 @@ use goldman::storage::{Database, Tx};
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, ToSpan};
-use support::*;
 
 const THRESHOLDS: [f64; 3] = [0.5, 0.8, 1.0];
 
@@ -43,6 +42,7 @@ fn limit() -> Money {
 
 // --- Pure rules ------------------------------------------------------------------
 
+unit_only! {
 #[test]
 fn crossed_thresholds_are_those_reached_lowest_first() {
     let cases: [(&str, &[f64]); 8] = [
@@ -184,6 +184,7 @@ fn a_threshold_alert_reports_remaining_and_fraction() {
         ..alert
     };
     assert!((half.fraction() - 0.5).abs() < f64::EPSILON);
+}
 }
 
 // --- Evaluation ------------------------------------------------------------------
@@ -404,7 +405,7 @@ fn clock() -> FixedClock {
     FixedClock::new(t0(), TimeZone::UTC)
 }
 
-both_backends! {
+backend_cases! {
     // --- Thresholds --------------------------------------------------------------
 
     fn the_key_names_the_highest_threshold_and_covers_the_rest(db) {

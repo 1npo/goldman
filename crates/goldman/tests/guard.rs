@@ -1,5 +1,6 @@
-//! Fails when a unit-test file reaches a system boundary. Unit tests (`tests/unit/`)
-//! and the fakes they share (`tests/fakes/`) read and write no disk and open no
+//! Fails when a unit-test file reaches a system boundary. Unit tests (`tests/unit/`),
+//! the cases they share with the integration target (`tests/cases/`), and the fakes
+//! (`tests/fakes/`) read and write no disk and open no
 //! sockets or subprocesses; anything that needs one is an integration test
 //! (`tests/integration/`). The fakes stand in for the boundary instead.
 
@@ -41,6 +42,7 @@ fn unit_tests_and_fakes_touch_no_system_boundary() {
     let mut files = Vec::new();
     rust_files(&root.join("unit"), &mut files);
     rust_files(&root.join("fakes"), &mut files);
+    rust_files(&root.join("cases"), &mut files);
     assert!(
         !files.is_empty(),
         "found no unit-test files under {}",
@@ -66,7 +68,7 @@ fn unit_tests_and_fakes_touch_no_system_boundary() {
 
     assert!(
         violations.is_empty(),
-        "unit tests must use fakes, not the system; move these to tests/integration/:\n{}",
+        "unit tests must use fakes, not the system; move these to tests/integration/ (or write the case against `Database`):\n{}",
         violations.join("\n")
     );
 }

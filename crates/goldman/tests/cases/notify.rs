@@ -1,7 +1,7 @@
 //! Sending a notification at most once per sent-log key.
 
-mod support;
-
+use crate::backends::backend_cases;
+use crate::support::*;
 use goldman::Error;
 use goldman::domain::notify::{
     CLAIM_TTL, Notification, NotifierError, SendOutcome, force_send, send_once,
@@ -10,7 +10,6 @@ use goldman::domain::{FixedClock, SentLogKey, SentStatus};
 use goldman::storage::{Database, Tx};
 use jiff::SignedDuration;
 use jiff::tz::TimeZone;
-use support::*;
 
 fn key() -> SentLogKey {
     SentLogKey {
@@ -63,7 +62,7 @@ fn notifier_error(result: goldman::Result<SendOutcome>) -> String {
     }
 }
 
-both_backends! {
+backend_cases! {
     fn first_send_delivers_and_marks_sent(db) {
         let notifier = FakeNotifier::default();
         let outcome = send_once(&db, &notifier, &notification(vec![]), &clock()).unwrap();

@@ -1,7 +1,7 @@
 //! The storage contracts in `storage::Tx`, checked on every backend.
 
-mod support;
-
+use crate::backends::backend_cases;
+use crate::support::*;
 use goldman::Error;
 use goldman::domain::{
     Account, BalanceSnapshot, Budget, Category, Classification, ClassificationSource, Currency,
@@ -10,7 +10,6 @@ use goldman::domain::{
 };
 use goldman::storage::{Database, TransactionFilter, Tx};
 use jiff::civil::Weekday;
-use support::*;
 
 fn month(y: i16, m: i8) -> Period {
     Period::containing(PeriodKind::Month, day(y, m, 1), Weekday::Monday)
@@ -74,7 +73,7 @@ fn key(kind: &str) -> SentLogKey {
     SentLogKey::new(kind)
 }
 
-both_backends! {
+backend_cases! {
     // --- Items and accounts ------------------------------------------------------
 
     fn upserting_an_item_twice_replaces_its_fields(db) {

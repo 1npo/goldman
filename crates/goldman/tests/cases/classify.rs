@@ -1,11 +1,11 @@
 //! Rules, the classification pipeline, corrections, and the review queue.
 
-mod support;
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::backends::{backend_cases, unit_only};
+use crate::support::*;
 use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
@@ -20,7 +20,6 @@ use goldman::domain::{
 };
 use goldman::storage::{Database, Tx};
 use jiff::tz::TimeZone;
-use support::*;
 
 /// Answers by merchant (or name), else with `default`; records what it was asked
 /// and which categories it was offered.
@@ -119,6 +118,7 @@ fn rule_err(result: goldman::Result<impl std::fmt::Debug>) -> String {
 
 // --- Matching (pure) -----------------------------------------------------------------
 
+unit_only! {
 #[test]
 fn a_disabled_rule_never_matches() {
     let r = Rule {
@@ -345,6 +345,7 @@ fn a_correction_suggests_a_rule_for_the_merchant_or_else_the_name() {
         (RuleField::Name, "TRADER JOES #123")
     );
 }
+}
 
 // --- Deciding one transaction ----------------------------------------------------------
 
@@ -353,6 +354,7 @@ fn decide(rules: &[Rule], classifier: Option<&dyn Classifier>) -> Option<Classif
     classify(&purchase(), &account, rules, classifier, &[], t0()).unwrap()
 }
 
+unit_only! {
 #[test]
 fn the_first_rule_in_order_wins_without_asking_the_classifier() {
     let first = Rule {
@@ -421,6 +423,7 @@ fn a_classifier_error_queues_for_review() {
         (None, ClassificationSource::Jev, None, None)
     );
 }
+}
 
 // --- The pipeline ------------------------------------------------------------------
 
@@ -455,7 +458,7 @@ fn current(db: &impl Database, id: &str) -> Option<Classification> {
     db.begin().unwrap().current_classification(id).unwrap()
 }
 
-both_backends! {
+backend_cases! {
     fn rules_then_the_classifier_then_the_queue(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
         let fake = FakeClassifier::answering(dining, 0.8).with(
@@ -733,6 +736,7 @@ both_backends! {
     }
 }
 
+unit_only! {
 #[test]
 fn a_stored_rule_whose_regex_does_not_compile_is_skipped() {
     let db = goldman::storage::MemoryDb::new();
@@ -754,6 +758,7 @@ fn a_stored_rule_whose_regex_does_not_compile_is_skipped() {
         c.rule_id,
         Some(db.begin().unwrap().rules(false).unwrap()[0].id)
     );
+}
 }
 
 /// Corrects a transaction by hand while it is being asked about.
@@ -782,7 +787,7 @@ impl<D: Database> Classifier for CorrectsMeanwhile<'_, D> {
 mod meanwhile {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn a_manual_classification_made_meanwhile_is_not_overwritten(db) {
             let (groceries, _) = seed(&db, &["Blue Bottle"]);
             let classifier = CorrectsMeanwhile { db: &db, category: groceries };

@@ -5,14 +5,12 @@
 // Builders set fields plainly; speed doesn't matter here.
 #![allow(clippy::assigning_clones)]
 
-#[path = "support/fake_plaid.rs"]
-mod fake_plaid;
-mod support;
-
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use fake_plaid::*;
+use crate::backends::backend_cases;
+use crate::fakes::plaid::*;
+use crate::support::*;
 use goldman::Error;
 use goldman::domain::alerts::{Alert, AlertSettings};
 use goldman::domain::classify::{Classifier, ClassifierAnswer, ClassifierError, ClassifySummary};
@@ -31,7 +29,6 @@ use goldman::sync::{
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use support::*;
 
 fn now() -> Timestamp {
     "2026-11-22T12:00:00Z".parse().unwrap()
@@ -182,7 +179,7 @@ fn checking_with_balances() -> goldman::services::plaid::AccountInfo {
 mod balances {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn each_sync_stores_a_snapshot_from_accounts_get(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.set_accounts(FAKE_ACCESS_TOKEN, vec![checking_with_balances()]);
@@ -288,7 +285,7 @@ mod balances {
 mod sync_item {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn the_first_sync_stores_the_item_accounts_transactions_and_cursor(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.script_pages(FAKE_ACCESS_TOKEN, [with(page(), |p| p.added = vec![plaid_txn("txn-1", "12.34")])], None);
@@ -553,7 +550,7 @@ impl<D: Database> Plaid for Racing<'_, D> {
 mod pending_to_posted {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn the_posted_joins_the_pending_lineage_and_the_pending_is_removed(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             seed(&db, &plaid, &clock, vec![goldman::services::plaid::PlaidTransaction { pending: true, ..plaid_txn("txn-p", "20.00") }]);
@@ -644,7 +641,7 @@ mod pending_to_posted {
 mod modified_and_removed {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn modified_updates_fields_and_keeps_first_seen_and_the_category(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             seed(&db, &plaid, &clock, vec![goldman::services::plaid::PlaidTransaction { pending: true, ..plaid_txn("txn-1", "4.50") }]);
@@ -780,7 +777,7 @@ fn seed_old_item(db: &impl Database, plaid: &FakePlaid, clock: &FixedClock) {
 mod replacement {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn the_old_item_is_removed_its_accounts_retired_and_the_overlap_hidden(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             seed_old_item(&db, &plaid, &clock);
@@ -844,7 +841,7 @@ mod replacement {
 mod sync_items {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn every_item_is_synced_in_order(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.script_pages(FAKE_ACCESS_TOKEN, [with(page(), |p| p.added = vec![plaid_txn("a", "1.00")])], None);
@@ -920,21 +917,35 @@ mod sync_items {
 mod recorded_sandbox {
     use super::*;
 
+    /// The recorded sandbox answers, embedded at build time so the test reads no file.
+    const RECORDED: [&str; 14] = [
+        include_str!("../fixtures/plaid/sandbox_sync_initial_1.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_2.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_3.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_4.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_5.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_6.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_7.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_8.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_9.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_10.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_11.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_12.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_13.json"),
+        include_str!("../fixtures/plaid/sandbox_sync_initial_14.json"),
+    ];
+
     fn recorded_pages() -> Vec<SyncPage> {
-        (1..=14)
-            .map(|n| {
-                let path = format!(
-                    "{}/tests/fixtures/plaid/sandbox_sync_initial_{n}.json",
-                    env!("CARGO_MANIFEST_DIR")
-                );
-                let answer: serde_json::Value =
-                    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        RECORDED
+            .iter()
+            .map(|text| {
+                let answer: serde_json::Value = serde_json::from_str(text).unwrap();
                 goldman::services::plaid::sync_page(&answer).unwrap()
             })
             .collect()
     }
 
-    both_backends! {
+    backend_cases! {
         fn the_first_sync_stores_every_transaction_once_and_a_second_is_idempotent(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             let pages = recorded_pages();
@@ -1080,7 +1091,7 @@ fn an_order_and_its_charge(db: &impl Database) {
 mod classify_synced {
     use super::*;
 
-    both_backends! {
+    backend_cases! {
         fn what_every_sync_added_or_changed_is_classified(db) {
             let (_, tc) = purchases(&db, &[("a", "1.00"), ("b", "2.00"), ("c", "3.00"), ("old", "4.00")]);
             let classifier = FakeClassifier::answering(tc);
@@ -1161,7 +1172,7 @@ mod check_alerts {
         notifier.sent().into_iter().map(|n| n.subject).collect()
     }
 
-    both_backends! {
+    backend_cases! {
         fn nothing_due_is_quiet_and_needs_no_notifier(db) {
             purchases(&db, &[("small", "10.00")]);
 

@@ -3,10 +3,10 @@
 // Builders set fields plainly; speed doesn't matter here.
 #![allow(clippy::assigning_clones)]
 
-mod support;
-
 use std::collections::BTreeMap;
 
+use crate::backends::{backend_cases, unit_only};
+use crate::support::*;
 use goldman::domain::reconcile::{
     AMAZON_WINDOW, ClaimSource, PAYPAL_WINDOW, ReconcileResult, in_window, is_detail_account,
     reconcile_database,
@@ -20,7 +20,6 @@ use goldman::storage::{Database, TransactionFilter, Tx};
 use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
-use support::*;
 
 const ORDER: &str = "111-0000001-0000001";
 const LINE: &str = "amazon:111-0000001-0000001:B000TEST01:1";
@@ -292,6 +291,7 @@ fn funding(db: &impl Database, id: &str, on: Date) {
 
 // --- Pure rules ------------------------------------------------------------------
 
+unit_only! {
 #[test]
 fn in_window_includes_both_edges() {
     let claim = ClaimSource::PayPal
@@ -371,8 +371,9 @@ fn detail_accounts_are_amazons_and_paypals() {
         Some("credit card")
     )));
 }
+}
 
-both_backends! {
+backend_cases! {
     // --- Digital orders (no card, one charge of the amount) ------------------------
 
     fn a_digital_item_links_to_the_one_charge_of_its_amount(db) {

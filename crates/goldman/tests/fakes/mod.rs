@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod plaid;
+
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 //! The data behind the periodic reports.
 
-mod support;
-
+use crate::backends::{backend_cases, unit_only};
+use crate::support::*;
 use goldman::domain::reports::{REPORT_KINDS, ReportData, build_report, due_report};
 use goldman::domain::{
     Budget, Category, Classification, ClassificationSource, ItemStatus, LinkMethod, Money, Period,
@@ -9,7 +9,6 @@ use goldman::domain::{
 };
 use goldman::storage::{Database, Tx};
 use jiff::civil::Weekday;
-use support::*;
 
 const MONDAY: Weekday = Weekday::Monday;
 
@@ -125,6 +124,7 @@ fn report(db: &impl Database, period: Period) -> ReportData {
 
 // --- Which period is due ----------------------------------------------------------
 
+unit_only! {
 #[test]
 fn the_due_report_is_the_period_just_ended() {
     let due = |kind, today| due_report(kind, today, MONDAY);
@@ -154,10 +154,11 @@ fn report_kinds_are_named_as_typed() {
     let names: Vec<_> = REPORT_KINDS.iter().map(|(n, _)| *n).collect();
     assert_eq!(names, ["daily", "weekly", "monthly", "quarterly", "annual"]);
 }
+}
 
 // --- Building one ----------------------------------------------------------------
 
-both_backends! {
+backend_cases! {
     fn totals_leave_out_transfers(db) {
         seed(&db);
         let r = report(&db, nov());

@@ -1,6 +1,6 @@
 //! The server's jobs and webhook handler, against a fake Plaid and a fake mailer.
 
-#[path = "support/fake_plaid.rs"]
+#[path = "fakes/plaid.rs"]
 mod fake_plaid;
 mod support;
 

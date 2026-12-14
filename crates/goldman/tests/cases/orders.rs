@@ -1,7 +1,7 @@
 //! Storing an Amazon export as transactions, and the import as a whole.
 
-mod support;
-
+use crate::backends::{backend_cases, unit_only};
+use crate::support::*;
 use goldman::domain::classify::{Classifier, ClassifierAnswer, ClassifierError};
 use goldman::domain::orders::{
     Applied, OrderExport, OrderLine, Refund, Since, Tally, apply_export, default_since,
@@ -13,7 +13,6 @@ use goldman::domain::{
 };
 use goldman::storage::{Database, TransactionFilter, Tx};
 use jiff::tz::TimeZone;
-use support::*;
 
 const ORDER: &str = "111-0000001-0000001";
 const LINE: &str = "amazon:111-0000001-0000001:B000TEST01:1";
@@ -111,6 +110,7 @@ impl Classifier for Always {
     }
 }
 
+unit_only! {
 #[test]
 fn repeats_in_one_order_or_day_are_numbered() {
     let other = Refund {
@@ -135,8 +135,9 @@ fn repeats_in_one_order_or_day_are_numbered() {
         ]
     );
 }
+}
 
-both_backends! {
+backend_cases! {
     fn creates_the_amazon_item_and_a_posted_outflow_on_the_ship_date(db) {
         let applied = apply(&db, &[line("B000TEST01")], &[], 0);
 
