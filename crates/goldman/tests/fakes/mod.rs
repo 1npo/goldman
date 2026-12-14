@@ -90,6 +90,18 @@ impl MemFs {
 }
 
 impl Fs for MemFs {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let state = self.state.lock().unwrap();
+        if let Some(kind) = state.read_error {
+            return Err(io::Error::from(kind));
+        }
+        state
+            .files
+            .get(path)
+            .map(|file| file.bytes.clone())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
         let state = self.state.lock().unwrap();
         if let Some(kind) = state.read_error {

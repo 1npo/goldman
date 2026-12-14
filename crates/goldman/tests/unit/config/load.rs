@@ -4,39 +4,53 @@
 // The validation cases are one long table, which reads better than many functions.
 #![allow(clippy::too_many_lines)]
 
-use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use goldman::Error;
 use goldman::config::{Config, Env, PlaidEnvironment, Theme};
 use goldman::domain::Money;
 use jiff::civil::Weekday;
-use tempfile::TempDir;
 
-/// A temporary home directory and an environment that points at it.
+use crate::fakes::MemFs;
+
+/// A home directory in memory and an environment that points at it.
 struct Home {
-    dir: TempDir,
+    fs: Arc<MemFs>,
     env: Env,
 }
 
+// `home` and `tmp` take `self` so the tests read the same as when they held a real directory.
+#[allow(clippy::unused_self)]
 impl Home {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        fs::create_dir(&home).unwrap();
+        let home = Self::root().join("home");
         let mut env = Env::from_pairs([("TZ", "America/New_York")]);
         env.set("HOME", home.to_str().unwrap());
         env.set("USERPROFILE", home.to_str().unwrap());
         env.set("APPDATA", home.join("AppData").to_str().unwrap());
-        Self { dir, env }
+        Self {
+            fs: Arc::new(MemFs::new()),
+            env,
+        }
+    }
+
+    /// A directory that exists nowhere.
+    fn root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) {
+            r"C:\goldman-test"
+        } else {
+            "/goldman-test"
+        })
     }
 
     fn home(&self) -> PathBuf {
-        self.dir.path().join("home")
+        Self::root().join("home")
     }
 
-    fn tmp(&self) -> &Path {
-        self.dir.path()
+    fn tmp(&self) -> PathBuf {
+        Self::root()
     }
 
     /// Where goldman looks for `config.toml` when told nothing.
@@ -58,13 +72,16 @@ impl Home {
 
     fn write(&self, text: &str) -> PathBuf {
         let path = self.default_config();
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, text).unwrap();
+        self.fs.put(&path, text);
         path
     }
 
     fn load(&self) -> Result<Config, Error> {
-        Config::load_in(None, &self.env, "Etc/Zulu")
+        self.load_in(None, "Etc/Zulu")
+    }
+
+    fn load_in(&self, path: Option<&Path>, zone: &str) -> Result<Config, Error> {
+        Config::load_with(path, &self.env, zone, &*self.fs)
     }
 }
 
@@ -123,7 +140,7 @@ fn a_missing_explicit_file_gives_defaults() {
     let h = Home::new();
     let path = h.tmp().join("nonexistent.toml");
 
-    let config = Config::load_in(Some(&path), &h.env, "UTC").unwrap();
+    let config = h.load_in(Some(&path), "UTC").unwrap();
 
     assert_eq!(config.file, path);
     assert!(!config.file_found);
@@ -133,7 +150,7 @@ fn a_missing_explicit_file_gives_defaults() {
 #[test]
 fn xdg_dirs_move_the_default_paths() {
     let mut h = Home::new();
-    let tmp = h.tmp().to_owned();
+    let tmp = h.tmp();
     h.env
         .set("XDG_CONFIG_HOME", tmp.join("cfg").to_str().unwrap());
     h.env
@@ -149,7 +166,7 @@ fn xdg_dirs_move_the_default_paths() {
 fn goldman_config_names_the_file() {
     let mut h = Home::new();
     let path = h.tmp().join("elsewhere.toml");
-    fs::write(&path, "[link]\nport = 9000\n").unwrap();
+    h.fs.put(&path, "[link]\nport = 9000\n");
     h.env.set("GOLDMAN_CONFIG", path.to_str().unwrap());
 
     let config = h.load().unwrap();
@@ -161,12 +178,12 @@ fn goldman_config_names_the_file() {
 #[test]
 fn an_explicit_path_beats_goldman_config() {
     let mut h = Home::new();
-    fs::write(h.tmp().join("a.toml"), "[link]\nport = 9001\n").unwrap();
-    fs::write(h.tmp().join("b.toml"), "[link]\nport = 9002\n").unwrap();
+    h.fs.put(h.tmp().join("a.toml"), "[link]\nport = 9001\n");
+    h.fs.put(h.tmp().join("b.toml"), "[link]\nport = 9002\n");
     let b = h.tmp().join("b.toml");
     h.env.set("GOLDMAN_CONFIG", b.to_str().unwrap());
 
-    let config = Config::load_in(Some(&h.tmp().join("a.toml")), &h.env, "UTC").unwrap();
+    let config = h.load_in(Some(&h.tmp().join("a.toml")), "UTC").unwrap();
 
     assert_eq!(config.link.port, 9001);
 }
@@ -371,24 +388,20 @@ fn invalid_toml_is_refused_naming_the_file() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn an_unreadable_file_is_refused() {
-    use std::os::unix::fs::PermissionsExt;
     let h = Home::new();
     let path = h.write("");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-    if fs::read(&path).is_ok() {
-        return; // running as a user who can read mode-000 files
-    }
+    h.fs.fail_reads_with(ErrorKind::PermissionDenied);
 
     let message = config_message(h.load());
 
     assert_eq!(
         message,
         format!(
-            "Cannot read config file {}: Permission denied",
-            path.display()
+            "Cannot read config file {}: {}",
+            path.display(),
+            io::Error::from(ErrorKind::PermissionDenied)
         )
     );
 }
@@ -694,55 +707,6 @@ fn the_zone_is_usable() {
     assert_eq!(config.zone().unwrap().iana_name(), Some("America/Chicago"));
 }
 
-#[cfg(unix)]
-mod system_zone {
-    use super::*;
-    use goldman::config::system_timezone;
-
-    fn link_to(dir: &Path, zone: &str) -> PathBuf {
-        let target = dir.join("usr/share/zoneinfo").join(zone);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::write(&target, b"").unwrap();
-        let link = dir.join("localtime");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        link
-    }
-
-    #[test]
-    fn tz_wins() {
-        let dir = tempfile::tempdir().unwrap();
-        let env = Env::from_pairs([("TZ", "Asia/Tokyo")]);
-        assert_eq!(
-            system_timezone(&env, &dir.path().join("none")),
-            "Asia/Tokyo"
-        );
-        let env = Env::from_pairs([("TZ", ":Asia/Tokyo")]);
-        assert_eq!(
-            system_timezone(&env, &dir.path().join("none")),
-            "Asia/Tokyo"
-        );
-    }
-
-    #[test]
-    fn the_localtime_link_names_the_zone() {
-        let dir = tempfile::tempdir().unwrap();
-        let link = link_to(dir.path(), "America/Chicago");
-
-        assert_eq!(system_timezone(&Env::default(), &link), "America/Chicago");
-        let env = Env::from_pairs([("TZ", ":/etc/localtime")]);
-        assert_eq!(system_timezone(&env, &link), "America/Chicago");
-    }
-
-    #[test]
-    fn no_tz_and_no_link_gives_utc() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            system_timezone(&Env::default(), &dir.path().join("missing")),
-            "UTC"
-        );
-    }
-}
-
 // --- config show ---------------------------------------------------------------
 
 #[cfg(unix)]
@@ -850,9 +814,9 @@ fn rendered_config_loads_back_to_the_same_settings() {
     );
     let config = h.load().unwrap();
     let out = h.tmp().join("out.toml");
-    fs::write(&out, config.render(&h.env)).unwrap();
+    h.fs.put(&out, &config.render(&h.env));
 
-    let mut reloaded = Config::load_in(Some(&out), &h.env, "UTC").unwrap();
+    let mut reloaded = h.load_in(Some(&out), "UTC").unwrap();
 
     reloaded.file.clone_from(&config.file);
     reloaded.file_found = config.file_found;

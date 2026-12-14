@@ -2,6 +2,7 @@
 //! and the CLI binary. Unit tests live in `tests/unit/` and touch none of these.
 
 mod backends;
+mod config;
 mod email;
 mod http;
 mod tokens;

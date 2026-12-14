@@ -16,6 +16,7 @@ use super::{
 use crate::domain::Money;
 use crate::error::{Error, Result, quote};
 use crate::secrets::SecretName;
+use crate::system::Fs;
 
 pub(super) const WEEKDAYS: [&str; 7] = [
     "monday",
@@ -30,7 +31,12 @@ const SECTIONS: [&str; 9] = [
     "plaid", "link", "alerts", "email", "pubsub", "secrets", "server", "client", "schedule",
 ];
 
-pub(super) fn load(path: Option<&Path>, env: &Env, system_zone: &str) -> Result<Config> {
+pub(super) fn load(
+    path: Option<&Path>,
+    env: &Env,
+    system_zone: &str,
+    fs: &dyn Fs,
+) -> Result<Config> {
     let paths = Paths::from_env(env);
     let file = match path
         .map(Path::to_path_buf)
@@ -39,7 +45,7 @@ pub(super) fn load(path: Option<&Path>, env: &Env, system_zone: &str) -> Result<
         Some(p) => paths.expand(&p.to_string_lossy()),
         None => paths.config_dir.join("config.toml"),
     };
-    let data = read_file(&file)?;
+    let data = read_file(fs, &file)?;
     let file_found = data.is_some();
     let data = data.unwrap_or_default();
     let base = file.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -274,8 +280,8 @@ fn client(p: &mut Parser<'_>, data: &Table) -> ClientConfig {
 }
 
 /// The file's table, `None` when it doesn't exist.
-fn read_file(path: &Path) -> Result<Option<Table>> {
-    let bytes = match std::fs::read(path) {
+fn read_file(fs: &dyn Fs, path: &Path) -> Result<Option<Table>> {
+    let bytes = match fs.read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {

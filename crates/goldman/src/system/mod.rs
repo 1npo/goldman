@@ -22,6 +22,9 @@ pub type LockGuard = Box<dyn Send>;
 
 /// Files, as the code that keeps private data needs them.
 pub trait Fs: Send + Sync {
+    /// The whole file. A missing file is an error of kind `NotFound`.
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
     /// The whole file as text. A missing file is an error of kind `NotFound`.
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
 
@@ -54,6 +57,10 @@ pub trait Sleeper: Send + Sync {
 pub struct OsFs;
 
 impl Fs for OsFs {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        fs::read(path)
+    }
+
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
         fs::read_to_string(path)
     }
