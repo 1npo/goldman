@@ -118,3 +118,17 @@ impl goldman::domain::notify::Notifier for FakeNotifier {
         Ok(())
     }
 }
+
+/// A service-account key file with a freshly made RSA key (made once: generating one
+/// takes a moment). Its project is `goldman-test`.
+pub static SERVICE_ACCOUNT_KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
+    serde_json::json!({
+        "type": "service_account",
+        "project_id": "goldman-test",
+        "private_key_id": "test",
+        "private_key": key.serialize_pem(),
+        "client_email": "goldman-home@goldman-test.iam.gserviceaccount.com",
+    })
+    .to_string()
+});

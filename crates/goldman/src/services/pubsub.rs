@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use crate::config::Env;
 use crate::error::{Error, Result};
 use crate::secrets::{Secret, redact};
+use crate::system::{HttpRequest, HttpTransport, NetworkError, ReqwestTransport, reason};
 
 const BASE_URL: &str = "https://pubsub.googleapis.com";
 const SCOPE: &str = "https://www.googleapis.com/auth/pubsub";
@@ -71,7 +73,7 @@ pub trait MessageSource {
 /// [`MessageSource`] over Pub/Sub. Blocking: async callers run it on a blocking
 /// thread.
 pub struct PubSubClient {
-    http: reqwest::blocking::Client,
+    http: Arc<dyn HttpTransport>,
     base_url: String,
     path: String,
     credentials: AccessTokenCredentials,
@@ -92,6 +94,23 @@ impl PubSubClient {
     /// A client for `subscription` in the project of the credentials: `key` (the
     /// value of `GCP_HOME_KEY`) when given, else Application Default Credentials.
     pub fn new(subscription: &str, key: Option<&Secret>, env: &Env) -> Result<Self> {
+        Self::with_transport(
+            subscription,
+            key,
+            env,
+            Arc::new(ReqwestTransport::new(None)),
+        )
+    }
+
+    /// Like [`PubSubClient::new`], but sends its requests through `http` (a fake, in
+    /// unit tests). The credentials are still the real ones; signing a token from a
+    /// key needs no network.
+    pub fn with_transport(
+        subscription: &str,
+        key: Option<&Secret>,
+        env: &Env,
+        http: Arc<dyn HttpTransport>,
+    ) -> Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -103,10 +122,6 @@ impl PubSubClient {
             None => default_credentials(env)?,
         };
         drop(guard);
-        let http = reqwest::blocking::Client::builder()
-            .user_agent(concat!("goldman/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("the HTTP client's settings are valid");
         Ok(Self {
             http,
             base_url: BASE_URL.to_owned(),
@@ -134,10 +149,10 @@ impl PubSubClient {
                 transient: e.is_transient(),
                 timed_out: false,
             })?;
-        let network = |e: reqwest::Error| {
-            let kind = if e.is_connect() {
+        let network = |e: NetworkError| {
+            let kind = if e.connect {
                 "could not connect"
-            } else if e.is_timeout() {
+            } else if e.timed_out {
                 "timed out"
             } else {
                 "the connection failed"
@@ -147,30 +162,26 @@ impl PubSubClient {
                 detail: kind.to_owned(),
                 code: None,
                 transient: true,
-                timed_out: e.is_timeout() && !e.is_connect(),
+                timed_out: e.timed_out && !e.connect,
             }
         };
-        let response = self
-            .http
-            .post(format!("{}/v1/{}:{method}", self.base_url, self.path))
-            .bearer_auth(token.token)
-            .timeout(timeout)
-            .json(body)
-            .send()
-            .map_err(network)?;
-        let code = response.status();
-        let text = response.text().map_err(network)?;
-        let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if !code.is_success() {
+        let request =
+            HttpRequest::post_json(format!("{}/v1/{}:{method}", self.base_url, self.path), body)
+                .bearer(&token.token)
+                .timeout(timeout);
+        let response = self.http.post(&request).map_err(network)?;
+        let code = response.status;
+        let parsed: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+        if !response.is_success() {
             let field = |name: &str| parsed["error"][name].as_str().map(str::to_owned);
             return Err(Failure {
-                status: field("status").unwrap_or_else(|| format!("HTTP {}", code.as_u16())),
+                status: field("status").unwrap_or_else(|| format!("HTTP {code}")),
                 detail: field("message")
-                    .or_else(|| code.canonical_reason().map(str::to_owned))
+                    .or_else(|| reason(code).map(str::to_owned))
                     .unwrap_or_default(),
-                code: Some(code.as_u16()),
-                transient: matches!(code.as_u16(), 409 | 429 | 499 | 500..),
-                timed_out: code.as_u16() == 504,
+                code: Some(code),
+                transient: matches!(code, 409 | 429 | 499 | 500..),
+                timed_out: code == 504,
             });
         }
         Ok(parsed)

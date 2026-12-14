@@ -5,17 +5,19 @@
 use std::net::TcpListener;
 use std::time::Duration;
 
+use goldman::config::Env;
 use goldman::config::PlaidEnvironment;
 use goldman::domain::TransactionCategory;
 use goldman::domain::classify::Classifier;
 use goldman::secrets::Secret;
 use goldman::services::jev::JevClient;
 use goldman::services::plaid::{Plaid, PlaidClient, PlaidSettings};
+use goldman::services::pubsub::{MessageSource, PubSubClient};
 use goldman::system::{HttpRequest, HttpTransport, NetworkError, ReqwestTransport};
 use serde_json::json;
 
 use crate::harness::mock_http::{MockServer, Reply};
-use crate::support::{account, day, txn};
+use crate::support::{SERVICE_ACCOUNT_KEY, account, day, txn};
 
 mod transport {
     use super::*;
@@ -147,5 +149,25 @@ mod clients {
 
         assert_eq!(answer.transaction_category_id, 2);
         assert_eq!(server.received().len(), 2);
+    }
+
+    #[test]
+    fn the_pubsub_client_acknowledges_through_a_server_with_a_signed_token() {
+        let server = MockServer::start();
+        let path = "/v1/projects/goldman-test/subscriptions/goldman-plaid:acknowledge";
+        server.reply(path, [Reply::json(&json!({}))]);
+        let client = PubSubClient::new(
+            "goldman-plaid",
+            Some(&Secret::new(SERVICE_ACCOUNT_KEY.clone())),
+            &Env::default(),
+        )
+        .unwrap()
+        .with_base_url(&server.url);
+
+        client.ack(&["a-1"]).unwrap();
+
+        let request = server.only(path);
+        assert!(request.headers["authorization"].starts_with("Bearer "));
+        assert_eq!(request.json(), json!({"ackIds": ["a-1"]}));
     }
 }

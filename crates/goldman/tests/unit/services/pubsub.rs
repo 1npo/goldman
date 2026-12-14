@@ -1,10 +1,7 @@
-//! The Pub/Sub client against a localhost server, signing with a throwaway key.
-
-#[path = "harness/mock_http.rs"]
-mod mock_http;
+//! The Pub/Sub client over an in-memory transport, signing with a throwaway key.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,34 +10,25 @@ use goldman::Error;
 use goldman::config::Env;
 use goldman::secrets::Secret;
 use goldman::services::pubsub::{InboundMessage, MessageSource, PubSubClient};
-use mock_http::{MockServer, Reply};
+use goldman::system::NetworkError;
 use serde_json::{Value, json};
+
+use crate::fakes::http::{FakeHttp, Reply};
+use crate::support::SERVICE_ACCOUNT_KEY as KEY;
 
 const PATH: &str = "projects/goldman-test/subscriptions/goldman-plaid";
 
-/// A service-account key file with a freshly made RSA key.
-static KEY: LazyLock<String> = LazyLock::new(|| {
-    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
-    json!({
-        "type": "service_account",
-        "project_id": "goldman-test",
-        "private_key_id": "test",
-        "private_key": key.serialize_pem(),
-        "client_email": "goldman-home@goldman-test.iam.gserviceaccount.com",
-    })
-    .to_string()
-});
-
-fn build(key: &str) -> goldman::Result<PubSubClient> {
-    PubSubClient::new(
+fn build(key: &str, server: &Arc<FakeHttp>) -> goldman::Result<PubSubClient> {
+    PubSubClient::with_transport(
         "goldman-plaid",
         Some(&Secret::new(key.to_owned())),
         &Env::default(),
+        server.clone(),
     )
 }
 
-fn client(server: &MockServer) -> PubSubClient {
-    build(&KEY).unwrap().with_base_url(&server.url)
+fn client(server: &Arc<FakeHttp>) -> PubSubClient {
+    build(&KEY, server).unwrap().with_base_url(&server.url)
 }
 
 fn url(method: &str) -> String {
@@ -58,7 +46,7 @@ const WAIT: Duration = Duration::from_secs(10);
 
 #[test]
 fn pulls_messages_with_a_token_signed_by_the_key() {
-    let server = MockServer::start();
+    let server = FakeHttp::start();
     server.reply(
         &url("pull"),
         [Reply::json(&json!({"receivedMessages": [
@@ -100,6 +88,7 @@ fn pulls_messages_with_a_token_signed_by_the_key() {
     );
     let request = server.only(&url("pull"));
     assert_eq!(request.json(), json!({"maxMessages": 50}));
+    assert_eq!(request.timeout, Some(WAIT));
     let jwt = request.headers["authorization"]
         .strip_prefix("Bearer ")
         .unwrap();
@@ -114,7 +103,7 @@ fn pulls_messages_with_a_token_signed_by_the_key() {
 
 #[test]
 fn an_empty_or_timed_out_pull_is_no_messages() {
-    let server = MockServer::start();
+    let server = FakeHttp::start();
     server.reply(
         &url("pull"),
         [Reply::json(&json!({})), refusal(504, "DEADLINE_EXCEEDED")],
@@ -127,7 +116,7 @@ fn an_empty_or_timed_out_pull_is_no_messages() {
 
 #[test]
 fn acknowledges_and_extends_and_does_nothing_without_ids() {
-    let server = MockServer::start();
+    let server = FakeHttp::start();
     server.reply(&url("acknowledge"), [Reply::json(&json!({}))]);
     server.reply(&url("modifyAckDeadline"), [Reply::json(&json!({}))]);
     let client = client(&server);
@@ -157,7 +146,7 @@ fn failures_name_the_subscription_and_say_whether_to_retry() {
         (403, "PERMISSION_DENIED", false),
         (404, "NOT_FOUND", false),
     ] {
-        let server = MockServer::start();
+        let server = FakeHttp::start();
         server.reply(&url("pull"), [refusal(status, name)]);
 
         let error = client(&server).pull(50, WAIT).unwrap_err();
@@ -179,8 +168,12 @@ fn failures_name_the_subscription_and_say_whether_to_retry() {
 
 #[test]
 fn no_connection_is_transient() {
-    // Nothing listens on port 1.
-    let client = build(&KEY).unwrap().with_base_url("http://127.0.0.1:1");
+    let server = FakeHttp::start();
+    server.fail_with(NetworkError {
+        connect: true,
+        ..NetworkError::default()
+    });
+    let client = client(&server);
 
     assert!(client.ack(&["a"]).unwrap_err().transient);
     assert!(client.pull(1, WAIT).unwrap_err().transient);
@@ -188,7 +181,7 @@ fn no_connection_is_transient() {
 
 #[test]
 fn check_asks_only_whether_the_subscription_may_be_consumed() {
-    let server = MockServer::start();
+    let server = FakeHttp::start();
     server.reply(
         &url("testIamPermissions"),
         [
@@ -220,7 +213,7 @@ fn a_bad_key_is_refused_without_echoing_it() {
         (no_project, "has no project_id"),
         (incomplete, "not a usable service-account key"),
     ] {
-        let Err(Error::Secret(message)) = build(key) else {
+        let Err(Error::Secret(message)) = build(key, &FakeHttp::start()) else {
             panic!("{key} was accepted");
         };
 
@@ -228,4 +221,32 @@ fn a_bad_key_is_refused_without_echoing_it() {
         assert!(!message.contains(key), "{message}");
         assert!(!message.contains("someone@"), "{message}");
     }
+}
+
+#[test]
+fn a_pull_that_times_out_on_the_network_is_no_messages() {
+    let server = FakeHttp::start();
+    server.fail_with(NetworkError {
+        timed_out: true,
+        ..NetworkError::default()
+    });
+
+    assert!(client(&server).pull(50, WAIT).unwrap().is_empty());
+}
+
+#[test]
+fn a_timeout_on_an_acknowledge_is_a_transient_error() {
+    let server = FakeHttp::start();
+    server.fail_with(NetworkError {
+        timed_out: true,
+        ..NetworkError::default()
+    });
+
+    let error = client(&server).ack(&["a"]).unwrap_err();
+
+    assert!(error.transient);
+    assert!(
+        error.message.contains("network error: timed out"),
+        "{error}"
+    );
 }
