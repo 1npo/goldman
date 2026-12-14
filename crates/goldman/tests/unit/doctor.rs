@@ -1,11 +1,9 @@
 //! The doctor's checks, over facts handed to them.
 
-mod support;
-
+use crate::support::item;
 use goldman::doctor::*;
 use goldman::domain::{ItemSource, ItemStatus};
 use goldman::secrets::SecretName;
-use support::item;
 
 #[test]
 fn a_missing_config_file_is_a_warning() {

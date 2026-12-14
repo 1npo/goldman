@@ -6,15 +6,13 @@
     clippy::assigning_clones
 )]
 
-mod support;
-
+use crate::support::*;
 use goldman::domain::insights::{self as ins, Cadence, Entry, PaceLevel};
 use goldman::domain::{
     Account, BalanceSnapshot, Budget, BudgetStatus, Category, Currency, Money, Period, PeriodKind,
 };
 use jiff::Timestamp;
 use jiff::civil::{Date, Weekday};
-use support::*;
 
 fn nov() -> Period {
     Period::containing(PeriodKind::Month, day(2026, 11, 1), Weekday::Monday)

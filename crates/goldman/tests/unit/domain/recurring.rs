@@ -1,12 +1,10 @@
 //! Repeating charges and deposits from the streams Plaid detects.
 
-mod support;
-
+use crate::support::*;
 use goldman::domain::recurring::{
     Frequency, RecurringStream, StreamStatus, is_current, monthly_amount, monthly_total, select,
 };
 use goldman::domain::{Currency, Money};
-use support::*;
 
 fn eur() -> Currency {
     Currency::new("EUR").unwrap()
