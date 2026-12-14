@@ -1,6 +1,6 @@
 //! The Pub/Sub client against a localhost server, signing with a throwaway key.
 
-#[path = "support/mock_http.rs"]
+#[path = "harness/mock_http.rs"]
 mod mock_http;
 
 use std::collections::BTreeMap;

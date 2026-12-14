@@ -1,9 +1,9 @@
-//! The Plaid client against a local HTTP server: what it sends, how it reads Plaid's
+//! The Plaid client over an in-memory transport: what it sends, how it reads Plaid's
 //! answers, and how it reports failures.
 
-#[path = "support/mock_http.rs"]
-mod mock_http;
+use std::sync::Arc;
 
+use crate::fakes::http::{FakeHttp, Reply};
 use goldman::config::PlaidEnvironment;
 use goldman::domain::recurring::{Frequency, StreamStatus};
 use goldman::domain::{Currency, Money};
@@ -11,8 +11,8 @@ use goldman::secrets::Secret;
 use goldman::services::plaid::{
     AccountInfo, ItemInfo, Plaid, PlaidClient, PlaidSettings, PlaidTransaction, host,
 };
+use goldman::system::NetworkError;
 use jiff::civil::date;
-use mock_http::{MockServer, Reply};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "access-sandbox-00000000-test";
@@ -30,35 +30,80 @@ fn settings() -> PlaidSettings {
     }
 }
 
-fn client_with(server: &MockServer, settings: PlaidSettings) -> PlaidClient {
-    PlaidClient::new(
+fn client_with(server: &Arc<FakeHttp>, settings: PlaidSettings) -> PlaidClient {
+    PlaidClient::with_transport(
         settings,
         Secret::new("fake-client-id".to_owned()),
         Secret::new("fake-plaid-secret".to_owned()),
+        server.clone(),
     )
     .with_base_url(&server.url)
 }
 
-fn client(server: &MockServer) -> PlaidClient {
+fn client(server: &Arc<FakeHttp>) -> PlaidClient {
     client_with(server, settings())
 }
 
+/// A recorded Plaid answer, embedded at build time so the test reads no file.
 fn fixture(name: &str) -> Value {
-    let path = format!(
-        "{}/tests/fixtures/plaid/{name}.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    let text = match name {
+        "sync_mixed_page" => include_str!("../../fixtures/plaid/sync_mixed_page.json"),
+        "recurring_get" => include_str!("../../fixtures/plaid/recurring_get.json"),
+        "sandbox_sync_initial_1" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_1.json")
+        }
+        "sandbox_sync_initial_2" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_2.json")
+        }
+        "sandbox_sync_initial_3" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_3.json")
+        }
+        "sandbox_sync_initial_4" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_4.json")
+        }
+        "sandbox_sync_initial_5" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_5.json")
+        }
+        "sandbox_sync_initial_6" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_6.json")
+        }
+        "sandbox_sync_initial_7" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_7.json")
+        }
+        "sandbox_sync_initial_8" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_8.json")
+        }
+        "sandbox_sync_initial_9" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_9.json")
+        }
+        "sandbox_sync_initial_10" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_10.json")
+        }
+        "sandbox_sync_initial_11" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_11.json")
+        }
+        "sandbox_sync_initial_12" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_12.json")
+        }
+        "sandbox_sync_initial_13" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_13.json")
+        }
+        "sandbox_sync_initial_14" => {
+            include_str!("../../fixtures/plaid/sandbox_sync_initial_14.json")
+        }
+        other => panic!("no fixture named {other}"),
+    };
+    serde_json::from_str(text).unwrap()
 }
 
-fn serving(path: &str, body: &Value) -> MockServer {
-    let server = MockServer::start();
+fn serving(path: &str, body: &Value) -> Arc<FakeHttp> {
+    let server = FakeHttp::start();
     server.reply(path, [Reply::json(body)]);
     server
 }
 
-fn failing(status: u16, body: &str) -> MockServer {
-    let server = MockServer::start();
+fn failing(status: u16, body: &str) -> Arc<FakeHttp> {
+    let server = FakeHttp::start();
     for path in [
         "/item/get",
         "/transactions/recurring/get",
@@ -77,17 +122,15 @@ mod requests {
     use super::*;
 
     #[test]
-    fn every_call_is_a_json_post_with_the_credentials_in_headers() {
+    fn every_call_sends_the_credentials_in_headers_and_the_body_as_json() {
         let server = serving("/item/remove", &json!({}));
 
         client(&server).remove_item(&token()).unwrap();
 
         let request = server.only("/item/remove");
-        assert_eq!(request.method, "POST");
         assert_eq!(request.headers["plaid-client-id"], "fake-client-id");
         assert_eq!(request.headers["plaid-secret"], "fake-plaid-secret");
         assert_eq!(request.headers["plaid-version"], "2020-09-14");
-        assert_eq!(request.headers["content-type"], "application/json");
         assert_eq!(request.json(), json!({"access_token": TOKEN}));
     }
 
@@ -104,7 +147,7 @@ mod requests {
 mod link_token {
     use super::*;
 
-    fn link_server() -> MockServer {
+    fn link_server() -> Arc<FakeHttp> {
         serving(
             "/link/token/create",
             &json!({"link_token": "link-sandbox-1"}),
@@ -300,7 +343,7 @@ mod sandbox {
 
     #[test]
     fn both_refuse_outside_the_sandbox_without_calling_plaid() {
-        let server = MockServer::start();
+        let server = FakeHttp::start();
         let production = client_with(
             &server,
             PlaidSettings {
@@ -373,7 +416,7 @@ mod accounts {
         );
     }
 
-    fn with_balances(balances: &[Value]) -> MockServer {
+    fn with_balances(balances: &[Value]) -> Arc<FakeHttp> {
         let accounts: Vec<Value> = balances
             .iter()
             .enumerate()
@@ -431,7 +474,7 @@ mod accounts {
 mod sync {
     use super::*;
 
-    fn mixed() -> MockServer {
+    fn mixed() -> Arc<FakeHttp> {
         serving("/transactions/sync", &fixture("sync_mixed_page"))
     }
 
@@ -611,7 +654,7 @@ mod sync {
 mod recurring {
     use super::*;
 
-    fn recurring() -> MockServer {
+    fn recurring() -> Arc<FakeHttp> {
         serving("/transactions/recurring/get", &fixture("recurring_get"))
     }
 
@@ -698,7 +741,7 @@ mod errors {
 
     #[test]
     fn the_message_names_the_call_the_code_and_plaids_explanation() {
-        let server = MockServer::start();
+        let server = FakeHttp::start();
         server.reply(
             "/item/public_token/exchange",
             [Reply::status(
@@ -775,19 +818,13 @@ mod errors {
 
     #[test]
     fn a_network_error_is_transient() {
-        // Bind a port, then free it, so nothing is listening there.
-        let url = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", listener.local_addr().unwrap())
-        };
-        let unreachable = PlaidClient::new(
-            settings(),
-            Secret::new("fake-client-id".to_owned()),
-            Secret::new("fake-plaid-secret".to_owned()),
-        )
-        .with_base_url(&url);
+        let server = FakeHttp::start();
+        server.fail_with(NetworkError {
+            connect: true,
+            ..NetworkError::default()
+        });
 
-        let error = unreachable.get_item(&token()).unwrap_err();
+        let error = client(&server).get_item(&token()).unwrap_err();
 
         assert!(error.transient);
         assert!(

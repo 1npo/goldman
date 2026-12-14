@@ -2,12 +2,17 @@
 //! and the CLI binary. Unit tests live in `tests/unit/` and touch none of these.
 
 mod backends;
+mod http;
 
 #[path = "../support/mod.rs"]
 mod support;
 
 #[path = "../fakes/mod.rs"]
 mod fakes;
+
+// Real sockets, for the integration tests only (`tests/guard.rs` does not scan this).
+#[path = "../harness/mod.rs"]
+mod harness;
 
 // The plain unit tests in these files are left out here, so their helpers go unused.
 #[allow(dead_code, unused_imports)]

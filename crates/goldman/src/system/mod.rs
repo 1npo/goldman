@@ -1,13 +1,19 @@
-//! The operating system as injected dependencies: files, locks, and randomness.
+//! The operating system as injected dependencies: files, locks, randomness, sleeping,
+//! and HTTP.
 //!
 //! Code that needs one takes a trait object, so unit tests give it a fake that keeps
 //! everything in memory (`tests/fakes/`) and integration tests give it the real thing.
 //! Time is the same idea, in [`crate::domain::clock`]. The traits grow as code moves
 //! behind them; each method is here because something calls it.
 
+mod http;
+
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
+use std::time::Duration;
+
+pub use http::{HttpRequest, HttpResponse, HttpTransport, NetworkError, ReqwestTransport, reason};
 
 /// What a held lock is: dropping it releases the lock.
 pub type LockGuard = Box<dyn Send>;
@@ -34,6 +40,11 @@ pub trait Locks: Send + Sync {
 /// Random bytes.
 pub trait Random: Send + Sync {
     fn fill(&self, bytes: &mut [u8]) -> io::Result<()>;
+}
+
+/// Waiting. With a fake clock it advances the clock instead of waiting.
+pub trait Sleeper: Send + Sync {
+    fn sleep(&self, duration: Duration);
 }
 
 /// The real filesystem.
@@ -77,6 +88,16 @@ pub struct OsRandom;
 impl Random for OsRandom {
     fn fill(&self, bytes: &mut [u8]) -> io::Result<()> {
         getrandom::fill(bytes).map_err(|e| io::Error::other(e.to_string()))
+    }
+}
+
+/// Sleeps the calling thread.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OsSleeper;
+
+impl Sleeper for OsSleeper {
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
     }
 }
 

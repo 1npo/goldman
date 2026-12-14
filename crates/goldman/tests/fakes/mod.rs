@@ -4,14 +4,17 @@
 
 #![allow(dead_code)]
 
+pub mod http;
 pub mod plaid;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use goldman::system::{Fs, LockGuard, Locks, Random};
+use goldman::domain::FixedClock;
+use goldman::system::{Fs, LockGuard, Locks, Random, Sleeper};
 
 /// A filesystem in a map. It records the mode each file was asked to have, so a test
 /// can check that private data is written privately.
@@ -195,5 +198,35 @@ impl Random for SeqRandom {
             *next = next.wrapping_add(1);
         }
         Ok(())
+    }
+}
+
+/// A sleeper that does not wait: it moves a [`FixedClock`] forward by the time asked
+/// for, and remembers each wait, so a test sees the backoff without waiting for it.
+pub struct FakeSleeper {
+    clock: Arc<FixedClock>,
+    slept: Mutex<Vec<Duration>>,
+}
+
+impl FakeSleeper {
+    #[must_use]
+    pub fn new(clock: Arc<FixedClock>) -> Self {
+        Self {
+            clock,
+            slept: Mutex::default(),
+        }
+    }
+
+    /// Every wait, in order.
+    pub fn slept(&self) -> Vec<Duration> {
+        self.slept.lock().unwrap().clone()
+    }
+}
+
+impl Sleeper for FakeSleeper {
+    fn sleep(&self, duration: Duration) {
+        self.slept.lock().unwrap().push(duration);
+        self.clock
+            .advance(jiff::SignedDuration::try_from(duration).expect("a wait in range"));
     }
 }

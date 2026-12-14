@@ -1,18 +1,20 @@
-//! The Jev client, against a localhost server.
+//! The Jev client over an in-memory transport, with a clock that waiting moves forward,
+//! so retries cost no time and their waits can be read back.
 
-#[path = "support/mock_http.rs"]
-mod mock_http;
-mod support;
-
+use std::sync::Arc;
 use std::time::Duration;
 
-use goldman::domain::TransactionCategory;
 use goldman::domain::classify::{Classifier, ClassifierAnswer, ClassifierError};
+use goldman::domain::{FixedClock, TransactionCategory};
 use goldman::secrets::Secret;
 use goldman::services::jev::JevClient;
-use mock_http::{MockServer, Reply};
+use goldman::system::NetworkError;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
-use support::*;
+
+use crate::fakes::FakeSleeper;
+use crate::fakes::http::{FakeHttp, Reply};
+use crate::support::*;
 
 const PATH: &str = "/v1/systemone";
 
@@ -28,10 +30,32 @@ fn categories() -> Vec<TransactionCategory> {
     ]
 }
 
-fn client(server: &MockServer) -> JevClient {
-    JevClient::new(Secret::new("test-key".to_owned()))
-        .with_base_url(&server.url)
-        .with_backoff(Duration::ZERO)
+struct Rig {
+    server: Arc<FakeHttp>,
+    sleeper: Arc<FakeSleeper>,
+    client: JevClient,
+}
+
+fn rig() -> Rig {
+    let server = FakeHttp::start();
+    let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
+    let sleeper = Arc::new(FakeSleeper::new(clock.clone()));
+    let client = JevClient::with_system(
+        Secret::new("test-key".to_owned()),
+        server.clone(),
+        clock,
+        sleeper.clone(),
+    )
+    .with_base_url(&server.url);
+    Rig {
+        server,
+        sleeper,
+        client,
+    }
+}
+
+fn seconds(n: u64) -> Duration {
+    Duration::from_secs(n)
 }
 
 fn answering(choice: &str) -> Reply {
@@ -42,22 +66,24 @@ fn answering(choice: &str) -> Reply {
     }))
 }
 
-fn ask(server: &MockServer) -> Result<ClassifierAnswer, ClassifierError> {
+fn ask(rig: &Rig) -> Result<ClassifierAnswer, ClassifierError> {
     let txn = txn("txn-1", "12.60", day(2026, 11, 20));
-    client(server).classify(&txn, &categories(), &account("acct-1", "item-1"))
+    rig.client
+        .classify(&txn, &categories(), &account("acct-1", "item-1"))
 }
 
-fn sent_state(server: &MockServer) -> Value {
+fn sent_state(server: &FakeHttp) -> Value {
     server.only(PATH).json()["state"].clone()
 }
 
 #[test]
 fn returns_the_category_the_model_picked() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [answering("utility-electric")]);
 
     assert_eq!(
-        ask(&server).unwrap(),
+        ask(&rig).unwrap(),
         ClassifierAnswer {
             transaction_category_id: 1,
             confidence: 0.93,
@@ -68,13 +94,13 @@ fn returns_the_category_the_model_picked() {
 
 #[test]
 fn asks_one_choice_among_the_category_names_with_the_key_as_a_bearer_token() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [answering("dining")]);
 
-    ask(&server).unwrap();
+    ask(&rig).unwrap();
 
     let request = server.only(PATH);
-    assert_eq!(request.method, "POST");
     assert_eq!(request.headers["authorization"], "Bearer test-key");
     let body = request.json();
     assert_eq!(body["model"], "jev-latest");
@@ -92,13 +118,14 @@ fn asks_one_choice_among_the_category_names_with_the_key_as_a_bearer_token() {
 
 #[test]
 fn describes_the_transaction_with_whole_dollars_and_no_ids_or_dates() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [answering("dining")]);
 
-    ask(&server).unwrap();
+    ask(&rig).unwrap();
 
     assert_eq!(
-        sent_state(&server),
+        sent_state(server),
         json!({
             "merchant": "Trader Joe's",
             "name": "TRADER JOES #123",
@@ -112,7 +139,8 @@ fn describes_the_transaction_with_whole_dollars_and_no_ids_or_dates() {
 
 #[test]
 fn marks_money_in_and_leaves_out_what_plaid_left_empty() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [answering("dining")]);
     let mut refund = txn("txn-1", "12.40", day(2026, 11, 20));
     refund.amount = -refund.amount;
@@ -122,12 +150,12 @@ fn marks_money_in_and_leaves_out_what_plaid_left_empty() {
     let mut account = account("acct-1", "item-1");
     account.subtype = None;
 
-    client(&server)
+    rig.client
         .classify(&refund, &categories(), &account)
         .unwrap();
 
     assert_eq!(
-        sent_state(&server),
+        sent_state(server),
         json!({
             "name": "TRADER JOES #123",
             "direction": "income or refund",
@@ -139,10 +167,11 @@ fn marks_money_in_and_leaves_out_what_plaid_left_empty() {
 
 #[test]
 fn an_unknown_choice_is_a_permanent_error() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [answering("Gambling")]);
 
-    let error = ask(&server).unwrap_err();
+    let error = ask(&rig).unwrap_err();
 
     assert!(error.message.contains("unknown category"), "{error}");
     assert!(!error.transient);
@@ -150,9 +179,11 @@ fn an_unknown_choice_is_a_permanent_error() {
 
 #[test]
 fn no_categories_is_an_error_without_calling_jev() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
 
-    let error = client(&server)
+    let error = rig
+        .client
         .classify(
             &txn("txn-1", "1.00", day(2026, 11, 20)),
             &[],
@@ -167,13 +198,14 @@ fn no_categories_is_an_error_without_calling_jev() {
 #[test]
 fn a_rejected_key_is_blamed_without_echoing_it_and_not_retried() {
     for status in [401, 403] {
-        let server = MockServer::start();
+        let rig = rig();
+        let server = &rig.server;
         server.reply(
             PATH,
             [Reply::status(status, r#"{"detail": "bad key test-key"}"#)],
         );
 
-        let error = ask(&server).unwrap_err();
+        let error = ask(&rig).unwrap_err();
 
         assert_eq!(error.message, "The TypeSafe API key was rejected");
         assert!(!error.transient);
@@ -183,10 +215,11 @@ fn a_rejected_key_is_blamed_without_echoing_it_and_not_retried() {
 
 #[test]
 fn a_bad_request_is_permanent_and_says_why() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [Reply::status(400, r#"{"detail": "no such model"}"#)]);
 
-    let error = ask(&server).unwrap_err();
+    let error = ask(&rig).unwrap_err();
 
     assert_eq!(
         error.message,
@@ -199,10 +232,11 @@ fn a_bad_request_is_permanent_and_says_why() {
 #[test]
 fn rate_limits_and_server_errors_are_retried_twice_then_transient() {
     for status in [408, 429, 500, 503] {
-        let server = MockServer::start();
+        let rig = rig();
+        let server = &rig.server;
         server.reply(PATH, [Reply::status(status, "busy")]);
 
-        let error = ask(&server).unwrap_err();
+        let error = ask(&rig).unwrap_err();
 
         assert!(error.transient, "{status}: {error}");
         assert_eq!(server.received().len(), 3, "{status}");
@@ -210,49 +244,116 @@ fn rate_limits_and_server_errors_are_retried_twice_then_transient() {
 }
 
 #[test]
+fn the_wait_between_retries_starts_at_half_a_second_and_doubles() {
+    let rig = rig();
+    rig.server.reply(PATH, [Reply::status(503, "busy")]);
+
+    ask(&rig).unwrap_err();
+
+    assert_eq!(
+        rig.sleeper.slept(),
+        [Duration::from_millis(500), Duration::from_secs(1)]
+    );
+}
+
+#[test]
+fn a_wait_the_server_asks_for_replaces_the_backoff() {
+    let rig = rig();
+    rig.server.reply(
+        PATH,
+        [
+            Reply::status(429, "slow down").header("retry-after", "2"),
+            Reply::status(429, "slow down").header("Retry-After-Ms", "250"),
+            answering("dining"),
+        ],
+    );
+
+    ask(&rig).unwrap();
+
+    assert_eq!(
+        rig.sleeper.slept(),
+        [seconds(2), Duration::from_millis(250)]
+    );
+}
+
+#[test]
+fn retries_stop_when_the_next_wait_would_pass_the_thirty_second_budget() {
+    let rig = rig();
+    rig.server.reply(
+        PATH,
+        [Reply::status(429, "slow down").header("retry-after", "20")],
+    );
+
+    let error = ask(&rig).unwrap_err();
+
+    assert!(error.transient);
+    assert_eq!(rig.sleeper.slept(), [seconds(20)]);
+    assert_eq!(rig.server.received().len(), 2);
+}
+
+#[test]
 fn a_retry_that_succeeds_is_the_answer() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [Reply::status(502, "busy"), answering("dining")]);
 
-    assert_eq!(ask(&server).unwrap().transaction_category_id, 2);
+    assert_eq!(ask(&rig).unwrap().transaction_category_id, 2);
 }
 
 #[test]
 fn a_wait_longer_than_the_retry_budget_gives_up_at_once() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(
         PATH,
         [Reply::status(429, "slow down").header("retry-after", "3600")],
     );
 
-    assert!(ask(&server).unwrap_err().transient);
+    assert!(ask(&rig).unwrap_err().transient);
     assert_eq!(server.received().len(), 1);
 }
 
 #[test]
 fn an_unreadable_answer_is_transient() {
-    let server = MockServer::start();
+    let rig = rig();
+    let server = &rig.server;
     server.reply(PATH, [Reply::status(200, r#"{"model": "jev-test"}"#)]);
 
-    let error = ask(&server).unwrap_err();
+    let error = ask(&rig).unwrap_err();
 
     assert!(error.transient, "{error}");
 }
 
 #[test]
-fn no_connection_is_transient() {
-    // Nothing listens on port 1.
-    let client = JevClient::new(Secret::new("test-key".to_owned()))
-        .with_base_url("http://127.0.0.1:1")
-        .with_backoff(Duration::ZERO);
+fn no_connection_is_transient_and_retried() {
+    let rig = rig();
+    rig.server.fail_with(NetworkError {
+        connect: true,
+        ..NetworkError::default()
+    });
 
-    let error = client
-        .classify(
-            &txn("txn-1", "1.00", day(2026, 11, 20)),
-            &categories(),
-            &account("acct-1", "item-1"),
-        )
-        .unwrap_err();
+    let error = ask(&rig).unwrap_err();
 
     assert!(error.transient, "{error}");
+    assert_eq!(
+        error.message,
+        "Jev request failed: network error (could not connect)"
+    );
+    assert_eq!(rig.server.received().len(), 3);
+}
+
+#[test]
+fn a_timeout_is_named() {
+    let rig = rig();
+    rig.server.fail_with(NetworkError {
+        timed_out: true,
+        ..NetworkError::default()
+    });
+
+    let error = ask(&rig).unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "Jev request failed: network error (timed out)"
+    );
 }

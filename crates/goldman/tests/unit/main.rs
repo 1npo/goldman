@@ -18,3 +18,4 @@ mod doctor;
 mod domain;
 mod secrets;
 mod server;
+mod services;
