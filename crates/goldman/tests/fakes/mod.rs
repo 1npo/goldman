@@ -32,6 +32,8 @@ struct FsState {
     read_error: Option<io::ErrorKind>,
     /// Writes fail with this kind of error, leaving the old file in place.
     write_error: Option<io::ErrorKind>,
+    /// Making a directory fails with this kind of error.
+    dir_error: Option<io::ErrorKind>,
 }
 
 struct File {
@@ -81,6 +83,10 @@ impl MemFs {
     pub fn fail_writes_with(&self, kind: io::ErrorKind) {
         self.state.lock().unwrap().write_error = Some(kind);
     }
+
+    pub fn fail_dirs_with(&self, kind: io::ErrorKind) {
+        self.state.lock().unwrap().dir_error = Some(kind);
+    }
 }
 
 impl Fs for MemFs {
@@ -98,7 +104,11 @@ impl Fs for MemFs {
     }
 
     fn create_private_dir(&self, dir: &Path) -> io::Result<()> {
-        self.state.lock().unwrap().dirs.insert(dir.to_path_buf());
+        let mut state = self.state.lock().unwrap();
+        if let Some(kind) = state.dir_error {
+            return Err(io::Error::new(kind, "cannot make the directory"));
+        }
+        state.dirs.insert(dir.to_path_buf());
         Ok(())
     }
 

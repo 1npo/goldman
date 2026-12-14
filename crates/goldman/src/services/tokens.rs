@@ -12,6 +12,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -21,6 +22,7 @@ use crate::config::{Env, Paths, PlaidEnvironment};
 use crate::error::{Error, Result};
 use crate::secrets::{Secret, UNLOCK_HINT, redact};
 use crate::services::gpg::{self, Gpg, GpgFailure, SystemGpg};
+use crate::system::{Fs, LockGuard, Locks, OsFs, OsLocks};
 
 /// The document version this build reads and writes.
 pub const VERSION: u64 = 1;
@@ -87,6 +89,8 @@ pub struct TokenStore<B> {
     entry: String,
     backend: B,
     lock_path: PathBuf,
+    fs: Arc<dyn Fs>,
+    locks: Arc<dyn Locks>,
 }
 
 impl TokenStore<PassBackend<SystemGpg>> {
@@ -105,10 +109,25 @@ impl TokenStore<PassBackend<SystemGpg>> {
 impl<B: TokenBackend> TokenStore<B> {
     #[must_use]
     pub fn new(entry: &str, backend: B, lock_path: PathBuf) -> Self {
+        Self::with_system(entry, backend, lock_path, Arc::new(OsFs), Arc::new(OsLocks))
+    }
+
+    /// Like [`TokenStore::new`], making the lock folder through `fs` and locking
+    /// through `locks` (fakes, in unit tests).
+    #[must_use]
+    pub fn with_system(
+        entry: &str,
+        backend: B,
+        lock_path: PathBuf,
+        fs: Arc<dyn Fs>,
+        locks: Arc<dyn Locks>,
+    ) -> Self {
         Self {
             entry: entry.to_owned(),
             backend,
             lock_path,
+            fs,
+            locks,
         }
     }
 
@@ -168,7 +187,7 @@ impl<B: TokenBackend> TokenStore<B> {
     }
 
     /// The lock file, locked exclusively until it is dropped.
-    fn lock(&self) -> Result<File> {
+    fn lock(&self) -> Result<LockGuard> {
         let fail = |e: &io::Error| {
             Error::TokenStore(format!(
                 "Cannot open the lock file {}: {}",
@@ -177,11 +196,9 @@ impl<B: TokenBackend> TokenStore<B> {
             ))
         };
         if let Some(parent) = self.lock_path.parent() {
-            private_dir(parent).map_err(|e| fail(&e))?;
+            self.fs.create_private_dir(parent).map_err(|e| fail(&e))?;
         }
-        let file = private_file(&self.lock_path).map_err(|e| fail(&e))?;
-        file.lock().map_err(|e| fail(&e))?;
-        Ok(file)
+        self.locks.lock(&self.lock_path).map_err(|e| fail(&e))
     }
 }
 
@@ -545,15 +562,6 @@ fn private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)
-}
-
-/// Opens `path`, creating it readable only by the user.
-fn private_file(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
 }
 
 /// Makes `file` readable only by the user, as `pass` does with its umask 077.

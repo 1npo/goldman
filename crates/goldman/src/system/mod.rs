@@ -67,17 +67,21 @@ impl Fs for OsFs {
     }
 }
 
-/// Advisory file locks (`flock`): the lock file is created if it doesn't exist.
+/// Advisory file locks (`flock`): the lock file is created if it doesn't exist, readable
+/// by the owner only.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsLocks;
 
 impl Locks for OsLocks {
     fn lock(&self, path: &Path) -> io::Result<LockGuard> {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)?;
+        let mut options = OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(path)?;
         file.lock()?;
         Ok(Box::new(file))
     }

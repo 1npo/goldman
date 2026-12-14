@@ -4,6 +4,7 @@
 mod backends;
 mod email;
 mod http;
+mod tokens;
 
 #[path = "../support/mod.rs"]
 mod support;
