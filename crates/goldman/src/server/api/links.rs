@@ -9,22 +9,22 @@ use jiff::ToSpan as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Body, Event, Params, blocking};
+use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::classify::{
     add_rule, classify_transactions, correct, review_queue, rule_for_correction,
 };
 use crate::domain::reconcile::is_detail_account;
 use crate::domain::{ClassificationSource, LinkMethod, MatchKind, RuleField, TransactionLink};
 use crate::error::{Error, Result, quote};
-use crate::storage::{Database, TransactionFilter, Tx};
+use crate::storage::{TransactionFilter, Tx};
 
 /// How far from a detail's day to look for the charge that paid for it.
 const LINK_SEARCH_DAYS: i64 = 10;
 
 /// The transaction, the charge it is linked to (or the details linked to it), and
 /// that charge's other details.
-pub(super) async fn linked(
-    State(state): State<AppState>,
+pub(super) async fn linked<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let ids = blocking(move || {
@@ -53,8 +53,8 @@ pub(super) struct CandidateParams {
 
 /// Charges the detail could be linked to: not details themselves, in its currency,
 /// those with the same amount first, then nearest in date.
-pub(super) async fn candidates(
-    State(state): State<AppState>,
+pub(super) async fn candidates<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
     Params(params): Params<CandidateParams>,
 ) -> Result<Json<Value>, ApiError> {
@@ -106,8 +106,8 @@ pub(super) struct LinkBody {
 }
 
 /// Links by hand, whatever the amounts; this also clears a remembered rejection.
-pub(super) async fn link(
-    State(state): State<AppState>,
+pub(super) async fn link<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
     Body(body): Body<LinkBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -130,8 +130,8 @@ pub(super) async fn link(
 
 /// Undoes the links of a detail, or of every detail of a charge. An automatic link
 /// that is undone is remembered, so reconciling does not make it again.
-pub(super) async fn unlink(
-    State(state): State<AppState>,
+pub(super) async fn unlink<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
@@ -163,8 +163,8 @@ pub(super) struct CategoryParams {
 }
 
 /// The rules offered after a correction, "No rule" first.
-pub(super) async fn rule_options(
-    State(state): State<AppState>,
+pub(super) async fn rule_options<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
     Params(params): Params<CategoryParams>,
 ) -> Result<Json<Value>, ApiError> {
@@ -223,8 +223,8 @@ pub(super) struct RecategorizeBody {
 
 /// Records the manual choice, adds the chosen rule, and runs the rules over what is
 /// still waiting for a category.
-pub(super) async fn recategorize(
-    State(state): State<AppState>,
+pub(super) async fn recategorize<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<String>,
     Body(body): Body<RecategorizeBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -234,7 +234,11 @@ pub(super) async fn recategorize(
     Ok(Json(result))
 }
 
-fn recategorize_now(state: &AppState, id: &str, body: &RecategorizeBody) -> Result<Value> {
+fn recategorize_now<D: Store>(
+    state: &AppState<D>,
+    id: &str,
+    body: &RecategorizeBody,
+) -> Result<Value> {
     let (category, added, waiting) = {
         let mut tx = state.db.begin()?;
         let category = tx

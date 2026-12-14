@@ -6,12 +6,12 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Body, Event, Params, blocking};
+use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, end_budget, set_budget,
 };
 use crate::domain::{Money, PeriodKind};
-use crate::storage::{Database, Tx};
+use crate::storage::Tx;
 
 #[derive(Deserialize)]
 pub(super) struct ListParams {
@@ -21,8 +21,8 @@ pub(super) struct ListParams {
 
 /// Each budget of one kind with its spend in the period holding `date` (default: the
 /// current month, today).
-pub(super) async fn list(
-    State(state): State<AppState>,
+pub(super) async fn list<D: Store>(
+    State(state): State<AppState<D>>,
     Params(params): Params<ListParams>,
 ) -> Result<Json<Value>, ApiError> {
     let kind = params.kind.unwrap_or(PeriodKind::Month);
@@ -57,8 +57,8 @@ fn effective(text: Option<&str>) -> Result<Effective, ApiError> {
     }
 }
 
-pub(super) async fn set(
-    State(state): State<AppState>,
+pub(super) async fn set<D: Store>(
+    State(state): State<AppState<D>>,
     Body(body): Body<SetBody>,
 ) -> Result<Json<Value>, ApiError> {
     let when = effective(body.effective.as_deref())?;
@@ -93,8 +93,8 @@ pub(super) struct EndBody {
     effective: Option<Date>,
 }
 
-pub(super) async fn end(
-    State(state): State<AppState>,
+pub(super) async fn end<D: Store>(
+    State(state): State<AppState<D>>,
     Body(body): Body<EndBody>,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
@@ -121,8 +121,8 @@ pub(super) struct HistoryParams {
 }
 
 /// Every version of a category's budget, oldest first.
-pub(super) async fn history(
-    State(state): State<AppState>,
+pub(super) async fn history<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<HistoryParams>,
 ) -> Result<Json<Value>, ApiError> {
     let versions = blocking(move || budget_history(&state.db.begin()?, &p.category)).await?;

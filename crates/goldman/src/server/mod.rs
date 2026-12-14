@@ -24,7 +24,10 @@ use hyper_util::service::TowerToHyperService;
 use tokio::sync::oneshot;
 use tokio_rustls::TlsAcceptor;
 
-pub use api::{API_VERSION_HEADER, Bus, Event, VERSION_HEADER};
+pub use api::{
+    API_VERSION_HEADER, AppState, Bus, Event, Maintenance, SqliteMaintenance, Store,
+    VERSION_HEADER, router,
+};
 
 pub use devices::{Device, DeviceStore};
 pub use tls::fingerprint_of_pem;
@@ -122,6 +125,7 @@ impl RunningServer {
         let router = api::router(api::AppState {
             devices: DeviceStore::new(&options.data_dir),
             db: SqliteDb::open(&options.database)?,
+            maintenance: Arc::new(api::SqliteMaintenance(options.database.clone())),
             clock: Arc::clone(&options.clock),
             week_start: options.week_start,
             events: events.clone(),

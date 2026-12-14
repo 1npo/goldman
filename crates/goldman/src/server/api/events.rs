@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::BroadcastStream;
 
-use super::AppState;
+use super::{AppState, Store};
 
 /// Something changed on the server. The stream names it by its tag, in `snake_case`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
@@ -72,8 +72,8 @@ fn frame(event: Event) -> sse::Event {
         .expect("an event is JSON")
 }
 
-pub(super) async fn stream(
-    State(state): State<AppState>,
+pub(super) async fn stream<D: Store>(
+    State(state): State<AppState<D>>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<sse::Event, Infallible>>> {
     // A stream that fell too far behind skips ahead: clients refetch anyway.
     let changes = BroadcastStream::new(state.events.0.subscribe()).filter_map(Result::ok);

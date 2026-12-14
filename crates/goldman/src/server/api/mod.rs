@@ -14,7 +14,7 @@ use super::DeviceStore;
 use crate::API_VERSION;
 use crate::domain::Clock;
 use crate::error::Error;
-use crate::storage::SqliteDb;
+use crate::storage::Database;
 use jiff::civil::Weekday;
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ mod operations;
 mod reference;
 mod transactions;
 
+pub use admin::{Maintenance, SqliteMaintenance};
 pub use events::{Bus, Event};
 
 /// The app version, sent as `X-Goldman-Version` on every response.
@@ -35,11 +36,18 @@ pub const VERSION_HEADER: &str = "x-goldman-version";
 /// The API version, sent as `X-Goldman-Api-Version` on every response.
 pub const API_VERSION_HEADER: &str = "x-goldman-api-version";
 
+/// A database the API can serve: any [`Database`] that can be shared across threads.
+pub trait Store: Database + Clone + Send + Sync + 'static {}
+
+impl<D: Database + Clone + Send + Sync + 'static> Store for D {}
+
 /// What every handler can reach.
 #[derive(Clone)]
-pub struct AppState {
+pub struct AppState<D> {
     pub devices: DeviceStore,
-    pub db: SqliteDb,
+    pub db: D,
+    /// What the API does to the database's file: its path, migrating, backing up.
+    pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
     pub week_start: Weekday,
     pub events: Bus,
@@ -80,94 +88,120 @@ impl IntoResponse for ApiError {
     }
 }
 
-pub fn router(state: AppState) -> Router {
+// One route per line: the length is the table's, not complexity.
+#[allow(clippy::too_many_lines)]
+pub fn router<D: Store>(state: AppState<D>) -> Router {
     Router::new()
         .route("/api/v1/about", get(about))
-        .route("/api/v1/budgets", get(budgets::list).put(budgets::set))
-        .route("/api/v1/budgets/end", post(budgets::end))
-        .route("/api/v1/events", get(events::stream))
-        .route("/api/v1/jobs", get(admin::jobs))
-        .route("/api/v1/sync", post(operations::sync))
-        .route("/api/v1/email/test", post(operations::email_test))
-        .route("/api/v1/reports/send", post(operations::send_report))
-        .route("/api/v1/alerts/check", post(operations::check_alerts))
-        .route("/api/v1/alerts/test", post(operations::alerts_test))
-        .route("/api/v1/classify", post(operations::classify))
-        .route("/api/v1/link/token", post(operations::link_token))
-        .route("/api/v1/link/exchange", post(operations::link_exchange))
-        .route("/api/v1/items/webhook", post(operations::set_webhooks))
+        .route(
+            "/api/v1/budgets",
+            get(budgets::list::<D>).put(budgets::set::<D>),
+        )
+        .route("/api/v1/budgets/end", post(budgets::end::<D>))
+        .route("/api/v1/events", get(events::stream::<D>))
+        .route("/api/v1/jobs", get(admin::jobs::<D>))
+        .route("/api/v1/sync", post(operations::sync::<D>))
+        .route("/api/v1/email/test", post(operations::email_test::<D>))
+        .route("/api/v1/reports/send", post(operations::send_report::<D>))
+        .route("/api/v1/alerts/check", post(operations::check_alerts::<D>))
+        .route("/api/v1/alerts/test", post(operations::alerts_test::<D>))
+        .route("/api/v1/classify", post(operations::classify::<D>))
+        .route("/api/v1/link/token", post(operations::link_token::<D>))
+        .route(
+            "/api/v1/link/exchange",
+            post(operations::link_exchange::<D>),
+        )
+        .route("/api/v1/items/webhook", post(operations::set_webhooks::<D>))
         .route(
             "/api/v1/items/{id}/fire-webhook",
-            post(operations::fire_webhook),
+            post(operations::fire_webhook::<D>),
         )
-        .route("/api/v1/recurring", get(operations::recurring))
-        .route("/api/v1/doctor", get(operations::doctor))
-        .route("/api/v1/accounts", get(reference::accounts))
-        .route("/api/v1/items", get(reference::items))
-        .route("/api/v1/status", get(reference::status))
+        .route("/api/v1/recurring", get(operations::recurring::<D>))
+        .route("/api/v1/doctor", get(operations::doctor::<D>))
+        .route("/api/v1/accounts", get(reference::accounts::<D>))
+        .route("/api/v1/items", get(reference::items::<D>))
+        .route("/api/v1/status", get(reference::status::<D>))
         .route(
             "/api/v1/categories",
-            get(reference::categories).post(manage::add_category),
+            get(reference::categories::<D>).post(manage::add_category::<D>),
         )
-        .route("/api/v1/categories/init", post(manage::init_categories))
-        .route("/api/v1/categories/rename", post(manage::rename_category))
-        .route("/api/v1/categories/archive", post(manage::archive_category))
+        .route(
+            "/api/v1/categories/init",
+            post(manage::init_categories::<D>),
+        )
+        .route(
+            "/api/v1/categories/rename",
+            post(manage::rename_category::<D>),
+        )
+        .route(
+            "/api/v1/categories/archive",
+            post(manage::archive_category::<D>),
+        )
         .route(
             "/api/v1/transaction-categories",
-            get(reference::transaction_categories).post(manage::add_transaction_category),
+            get(reference::transaction_categories::<D>).post(manage::add_transaction_category::<D>),
         )
         .route(
             "/api/v1/transaction-categories/assign",
-            post(manage::assign_transaction_category),
+            post(manage::assign_transaction_category::<D>),
         )
         .route(
             "/api/v1/transaction-categories/describe",
-            post(manage::describe_transaction_category),
+            post(manage::describe_transaction_category::<D>),
         )
         .route(
             "/api/v1/transaction-categories/rename",
-            post(manage::rename_transaction_category),
+            post(manage::rename_transaction_category::<D>),
         )
         .route(
             "/api/v1/transaction-categories/archive",
-            post(manage::archive_transaction_category),
+            post(manage::archive_transaction_category::<D>),
         )
-        .route("/api/v1/rules", get(manage::rules).post(manage::add_rule))
-        .route("/api/v1/rules/{id}/enable", post(manage::enable_rule))
-        .route("/api/v1/rules/{id}/disable", post(manage::disable_rule))
-        .route("/api/v1/budgets/history", get(budgets::history))
-        .route("/api/v1/reports", get(analytics::report))
-        .route("/api/v1/reconcile", post(admin::reconcile))
+        .route(
+            "/api/v1/rules",
+            get(manage::rules::<D>).post(manage::add_rule::<D>),
+        )
+        .route("/api/v1/rules/{id}/enable", post(manage::enable_rule::<D>))
+        .route(
+            "/api/v1/rules/{id}/disable",
+            post(manage::disable_rule::<D>),
+        )
+        .route("/api/v1/budgets/history", get(budgets::history::<D>))
+        .route("/api/v1/reports", get(analytics::report::<D>))
+        .route("/api/v1/reconcile", post(admin::reconcile::<D>))
         .route(
             "/api/v1/import/amazon",
-            post(admin::import_amazon).layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
+            post(admin::import_amazon::<D>).layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
         )
-        .route("/api/v1/alerts", get(admin::alerts))
-        .route("/api/v1/db/path", get(admin::path))
-        .route("/api/v1/db/migrate", post(admin::migrate))
-        .route("/api/v1/db/backup", post(admin::backup))
-        .route("/api/v1/analytics", get(analytics::analytics))
-        .route("/api/v1/balances", get(analytics::balances))
-        .route("/api/v1/transactions", get(transactions::list))
-        .route("/api/v1/transactions/{id}/linked", get(links::linked))
+        .route("/api/v1/alerts", get(admin::alerts::<D>))
+        .route("/api/v1/db/path", get(admin::path::<D>))
+        .route("/api/v1/db/migrate", post(admin::migrate::<D>))
+        .route("/api/v1/db/backup", post(admin::backup::<D>))
+        .route("/api/v1/analytics", get(analytics::analytics::<D>))
+        .route("/api/v1/balances", get(analytics::balances::<D>))
+        .route("/api/v1/transactions", get(transactions::list::<D>))
+        .route("/api/v1/transactions/{id}/linked", get(links::linked::<D>))
         .route(
             "/api/v1/transactions/{id}/link-candidates",
-            get(links::candidates),
+            get(links::candidates::<D>),
         )
         .route(
             "/api/v1/transactions/{id}/link",
-            axum::routing::put(links::link).delete(links::unlink),
+            axum::routing::put(links::link::<D>).delete(links::unlink::<D>),
         )
         .route(
             "/api/v1/transactions/{id}/rule-options",
-            get(links::rule_options),
+            get(links::rule_options::<D>),
         )
         .route(
             "/api/v1/transactions/{id}/category",
-            axum::routing::put(links::recategorize),
+            axum::routing::put(links::recategorize::<D>),
         )
         .fallback(not_found)
-        .layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            authenticate::<D>,
+        ))
         .layer(middleware::from_fn(add_version_headers))
         .with_state(state)
 }
@@ -217,8 +251,8 @@ async fn add_version_headers(request: Request, next: Next) -> Response {
     response
 }
 
-async fn authenticate(
-    State(state): State<AppState>,
+async fn authenticate<D: Store>(
+    State(state): State<AppState<D>>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {

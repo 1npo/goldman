@@ -8,13 +8,13 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Params, blocking};
+use super::{ApiError, AppState, Params, Store, blocking};
 use crate::domain::insights::{
     TREND_MONTHS, build_insights, entries, history_start, net_worth, net_worth_series, worth,
 };
 use crate::domain::reports::{REPORT_KINDS, build_report, due_report};
 use crate::domain::{ItemSource, ItemStatus, Period, PeriodKind};
-use crate::storage::{Database, Tx};
+use crate::storage::Tx;
 
 #[derive(Deserialize)]
 pub(super) struct PeriodParams {
@@ -24,8 +24,8 @@ pub(super) struct PeriodParams {
 
 /// Spend by category, the monthly trend, and the insights for the period holding
 /// `date` (default: the current month, today).
-pub(super) async fn analytics(
-    State(state): State<AppState>,
+pub(super) async fn analytics<D: Store>(
+    State(state): State<AppState<D>>,
     Params(params): Params<PeriodParams>,
 ) -> Result<Json<Value>, ApiError> {
     let today = state.clock.today();
@@ -56,7 +56,9 @@ pub(super) async fn analytics(
 
 /// Every live Plaid account with its newest balance, today's net worth, and net
 /// worth over time.
-pub(super) async fn balances(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn balances<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let body = blocking(move || {
         let tx = state.db.begin()?;
         let items: BTreeMap<_, _> = tx
@@ -119,8 +121,8 @@ pub(super) struct ReportParams {
 }
 
 /// The data of a report, as the emailed report shows it.
-pub(super) async fn report(
-    State(state): State<AppState>,
+pub(super) async fn report<D: Store>(
+    State(state): State<AppState<D>>,
     Params(params): Params<ReportParams>,
 ) -> Result<Json<Value>, ApiError> {
     if !REPORT_KINDS.iter().any(|(_, k)| *k == params.kind) {
