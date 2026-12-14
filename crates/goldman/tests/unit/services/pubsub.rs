@@ -250,3 +250,76 @@ fn a_timeout_on_an_acknowledge_is_a_transient_error() {
         "{error}"
     );
 }
+
+mod default_project {
+    use goldman::config::Env;
+    use goldman::services::pubsub::default_project;
+
+    use crate::fakes::MemFs;
+
+    fn env() -> Env {
+        let mut env = Env::default();
+        env.set("CLOUDSDK_CONFIG", "/gcloud");
+        env
+    }
+
+    #[test]
+    fn no_files_and_no_variables_name_no_project() {
+        assert_eq!(default_project(&env(), &MemFs::new()), None);
+    }
+
+    #[test]
+    fn the_active_gcloud_configuration_names_the_project() {
+        let fs = MemFs::new();
+        fs.put(
+            "/gcloud/configurations/config_default",
+            "[core]\nproject = from-gcloud\n",
+        );
+
+        assert_eq!(default_project(&env(), &fs).as_deref(), Some("from-gcloud"));
+    }
+
+    #[test]
+    fn a_named_active_configuration_is_used_instead_of_default() {
+        let fs = MemFs::new();
+        fs.put("/gcloud/active_config", "work\n");
+        fs.put(
+            "/gcloud/configurations/config_work",
+            "project = work-project\n",
+        );
+        fs.put("/gcloud/configurations/config_default", "project = other\n");
+
+        assert_eq!(
+            default_project(&env(), &fs).as_deref(),
+            Some("work-project")
+        );
+    }
+
+    #[test]
+    fn the_credentials_file_beats_gcloud_configuration() {
+        let fs = MemFs::new();
+        fs.put(
+            "/gcloud/configurations/config_default",
+            "project = from-gcloud\n",
+        );
+        fs.put(
+            "/gcloud/application_default_credentials.json",
+            r#"{"type": "authorized_user", "quota_project_id": "from-file"}"#,
+        );
+
+        assert_eq!(default_project(&env(), &fs).as_deref(), Some("from-file"));
+    }
+
+    #[test]
+    fn the_environment_beats_every_file() {
+        let fs = MemFs::new();
+        fs.put(
+            "/gcloud/application_default_credentials.json",
+            r#"{"project_id": "from-file"}"#,
+        );
+        let mut env = env();
+        env.set("GOOGLE_CLOUD_PROJECT", "from-env");
+
+        assert_eq!(default_project(&env, &fs).as_deref(), Some("from-env"));
+    }
+}

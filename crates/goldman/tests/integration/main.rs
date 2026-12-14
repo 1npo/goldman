@@ -1,12 +1,16 @@
-//! Integration tests: real SQLite files, and later TLS and SSE, SMTP, file locks, gpg,
-//! and the CLI binary. Unit tests live in `tests/unit/` and touch none of these.
+//! Integration tests: real SQLite files, TLS and SSE, SMTP, file locks, gpg, and the CLI
+//! binary. Unit tests live in `tests/unit/` and touch none of these.
 
 mod amazon;
 mod api;
 mod backends;
+mod backup;
+mod cli;
 mod config;
 mod email;
 mod http;
+mod server;
+mod storage;
 mod tokens;
 mod webhook;
 

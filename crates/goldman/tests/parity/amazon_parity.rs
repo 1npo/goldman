@@ -1,11 +1,7 @@
 //! Importing the fixture export leaves the database as the Python importer leaves it:
 //! `scripts/amazon-snapshot.py` writes `fixtures/amazon/expected.json`.
 
-#[path = "fakes/amazon.rs"]
-mod amazon;
-#[path = "support/dump.rs"]
-mod dump;
-
+use crate::amazon;
 use goldman::domain::FixedClock;
 use goldman::domain::orders::apply_export;
 use goldman::services::amazon::read_export;
@@ -17,15 +13,24 @@ use serde_json::{Value, json};
 #[test]
 fn an_import_leaves_the_database_as_the_python_import_does() {
     let expected: Value =
-        serde_json::from_str(include_str!("fixtures/amazon/expected.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/amazon/expected.json")).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("Your Orders.zip");
     std::fs::write(
         &archive,
         amazon::zip_bytes(&[
-            (amazon::ORDERS, include_str!("fixtures/amazon/orders.csv")),
-            (amazon::REFUNDS, include_str!("fixtures/amazon/refunds.csv")),
-            (amazon::DIGITAL, include_str!("fixtures/amazon/digital.csv")),
+            (
+                amazon::ORDERS,
+                include_str!("../fixtures/amazon/orders.csv"),
+            ),
+            (
+                amazon::REFUNDS,
+                include_str!("../fixtures/amazon/refunds.csv"),
+            ),
+            (
+                amazon::DIGITAL,
+                include_str!("../fixtures/amazon/digital.csv"),
+            ),
         ]),
     )
     .unwrap();
@@ -43,7 +48,7 @@ fn an_import_leaves_the_database_as_the_python_import_does() {
 
     assert_eq!(json!(applied.before_start), expected["before_start"]);
     assert_eq!(json!(applied.changed_ids), expected["changed_ids"]);
-    let tables = dump::dump(&path);
+    let tables = crate::dump::dump(&path);
     let expected_tables = expected["tables"].as_object().unwrap();
     assert_eq!(tables.len(), expected_tables.len());
     for (name, rows) in tables {

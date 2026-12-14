@@ -5,14 +5,11 @@
 //! the Python build and writes every table to `expected.json`. This runs the same
 //! steps through the Rust sync. Each side parses Plaid's JSON with its own code.
 
-#[path = "support/dump.rs"]
-mod dump;
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use dump::dump;
+use crate::dump::dump;
 use goldman::domain::FixedClock;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{DEFAULT_PFC_SEEDS, init_rules};

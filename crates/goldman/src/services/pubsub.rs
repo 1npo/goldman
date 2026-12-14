@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::config::Env;
 use crate::error::{Error, Result};
 use crate::secrets::{Secret, redact};
-use crate::system::{HttpRequest, HttpTransport, NetworkError, ReqwestTransport, reason};
+use crate::system::{Fs, HttpRequest, HttpTransport, NetworkError, OsFs, ReqwestTransport, reason};
 
 const BASE_URL: &str = "https://pubsub.googleapis.com";
 const SCOPE: &str = "https://www.googleapis.com/auth/pubsub";
@@ -357,7 +357,9 @@ fn gcloud_dir(env: &Env) -> Option<PathBuf> {
 
 /// The project Application Default Credentials go with: `GOOGLE_CLOUD_PROJECT`, the
 /// credential file's, or gcloud's configured one.
-fn default_project(env: &Env) -> Option<String> {
+/// The Google Cloud project the environment, the credentials file, or gcloud's active
+/// configuration names, reading files through `fs`.
+pub fn default_project(env: &Env, fs: &dyn Fs) -> Option<String> {
     if let Some(project) = env
         .get("GOOGLE_CLOUD_PROJECT")
         .or_else(|| env.get("GCLOUD_PROJECT"))
@@ -373,7 +375,7 @@ fn default_project(env: &Env) -> Option<String> {
                 .map(|d| d.join("application_default_credentials.json"))
         });
     let from_file = file
-        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|path| fs.read_to_string(&path).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|info| {
             info["project_id"]
@@ -383,10 +385,12 @@ fn default_project(env: &Env) -> Option<String> {
         });
     from_file.or_else(|| {
         let dir = dir?;
-        let active = std::fs::read_to_string(dir.join("active_config"))
+        let active = fs
+            .read_to_string(&dir.join("active_config"))
             .map_or_else(|_| "default".to_owned(), |name| name.trim().to_owned());
-        let config =
-            std::fs::read_to_string(dir.join(format!("configurations/config_{active}"))).ok()?;
+        let config = fs
+            .read_to_string(&dir.join(format!("configurations/config_{active}")))
+            .ok()?;
         config.lines().find_map(|line| {
             let (name, value) = line.split_once('=')?;
             (name.trim() == "project").then(|| value.trim().to_owned())
@@ -405,7 +409,7 @@ fn default_credentials(env: &Env) -> Result<(AccessTokenCredentials, String)> {
                     .to_owned(),
             )
         })?;
-    let project = default_project(env).ok_or_else(|| {
+    let project = default_project(env, &OsFs).ok_or_else(|| {
         Error::Config(
             "Application Default Credentials name no project. Set GCP_HOME_KEY to the \
              goldman-home key (it names its project), or set GOOGLE_CLOUD_PROJECT."
@@ -413,36 +417,4 @@ fn default_credentials(env: &Env) -> Result<(AccessTokenCredentials, String)> {
         )
     })?;
     Ok((credentials, project))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_project_comes_from_the_environment_the_file_or_gcloud() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut env = Env::default();
-        env.set("CLOUDSDK_CONFIG", dir.path().to_str().unwrap());
-        assert_eq!(default_project(&env), None);
-
-        let configurations = dir.path().join("configurations");
-        std::fs::create_dir(&configurations).unwrap();
-        std::fs::write(
-            configurations.join("config_default"),
-            "[core]\nproject = from-gcloud\n",
-        )
-        .unwrap();
-        assert_eq!(default_project(&env).as_deref(), Some("from-gcloud"));
-
-        std::fs::write(
-            dir.path().join("application_default_credentials.json"),
-            r#"{"type": "authorized_user", "quota_project_id": "from-file"}"#,
-        )
-        .unwrap();
-        assert_eq!(default_project(&env).as_deref(), Some("from-file"));
-
-        env.set("GOOGLE_CLOUD_PROJECT", "from-env");
-        assert_eq!(default_project(&env).as_deref(), Some("from-env"));
-    }
 }

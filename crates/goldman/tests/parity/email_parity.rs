@@ -2,8 +2,7 @@
 //! `scripts/email-snapshot.py` renders `fixtures/email/scenario.json` with the Python
 //! renderer into `expected.json`.
 
-mod support;
-
+use crate::support::*;
 use goldman::domain::alerts::{Alert, ChargeAlert, ThresholdAlert};
 use goldman::domain::notify::Notification;
 use goldman::domain::reports::{
@@ -13,7 +12,6 @@ use goldman::domain::{Budget, Category, ItemStatus, Money, Period, PeriodKind, T
 use goldman::services::email::{render_alert, render_item_status, render_report};
 use jiff::civil::{Date, Weekday};
 use serde_json::Value;
-use support::*;
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap().to_owned()
@@ -167,9 +165,9 @@ fn item_status(s: &Value) -> Notification {
 #[test]
 fn every_email_matches_the_python_renderer() {
     let scenario: Value =
-        serde_json::from_str(include_str!("fixtures/email/scenario.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/email/scenario.json")).unwrap();
     let expected: Value =
-        serde_json::from_str(include_str!("fixtures/email/expected.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/email/expected.json")).unwrap();
 
     let rendered: Vec<Notification> = list(&scenario["reports"])
         .iter()
