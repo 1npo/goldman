@@ -1,7 +1,7 @@
 //! Importing the fixture export leaves the database as the Python importer leaves it:
 //! `scripts/amazon-snapshot.py` writes `fixtures/amazon/expected.json`.
 
-#[path = "support/amazon.rs"]
+#[path = "fakes/amazon.rs"]
 mod amazon;
 #[path = "support/dump.rs"]
 mod dump;
@@ -19,14 +19,16 @@ fn an_import_leaves_the_database_as_the_python_import_does() {
     let expected: Value =
         serde_json::from_str(include_str!("fixtures/amazon/expected.json")).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let archive = amazon::zip(
-        dir.path(),
-        &[
+    let archive = dir.path().join("Your Orders.zip");
+    std::fs::write(
+        &archive,
+        amazon::zip_bytes(&[
             (amazon::ORDERS, include_str!("fixtures/amazon/orders.csv")),
             (amazon::REFUNDS, include_str!("fixtures/amazon/refunds.csv")),
             (amazon::DIGITAL, include_str!("fixtures/amazon/digital.csv")),
-        ],
-    );
+        ]),
+    )
+    .unwrap();
     let export = read_export(&archive).unwrap();
     assert_eq!(json!(export.rows_read), expected["rows_read"]);
     assert_eq!(json!(export.skipped), expected["skipped"]);

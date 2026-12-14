@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod amazon;
+pub mod api;
 pub mod http;
 pub mod plaid;
 pub mod services;

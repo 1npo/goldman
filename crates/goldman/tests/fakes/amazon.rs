@@ -2,8 +2,7 @@
 
 #![allow(dead_code)]
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{Cursor, Write};
 
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -12,18 +11,16 @@ pub const ORDERS: &str = "Your Amazon Orders/Order History.csv";
 pub const REFUNDS: &str = "Your Returns & Refunds/Refund Details.csv";
 pub const DIGITAL: &str = "Your Amazon Orders/Digital Content Orders.csv";
 
-/// A zip in `dir` holding `members`.
-pub fn zip(dir: &Path, members: &[(&str, &str)]) -> PathBuf {
-    let path = dir.join("Your Orders.zip");
-    let mut archive = ZipWriter::new(std::fs::File::create(&path).unwrap());
+/// A zip holding `members`, in memory.
+pub fn zip_bytes(members: &[(&str, &str)]) -> Vec<u8> {
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, content) in members {
         archive
             .start_file(*name, SimpleFileOptions::default())
             .unwrap();
         archive.write_all(content.as_bytes()).unwrap();
     }
-    archive.finish().unwrap();
-    path
+    archive.finish().unwrap().into_inner()
 }
 
 /// One row's cells by column.
@@ -117,14 +114,11 @@ pub fn csv(header_from: &Row, rows: &[Row]) -> String {
     text
 }
 
-/// A zip with these orders and refunds.
-pub fn export(dir: &Path, orders: &[Row], refunds: &[Row]) -> PathBuf {
-    zip(
-        dir,
-        &[
-            (ORDERS, &csv(&order(&[]), orders)),
-            (REFUNDS, &csv(&refund(&[]), refunds)),
-            ("Delivery Photos/photo.jpg", "not really a photo"),
-        ],
-    )
+/// A zip with these orders and refunds, in memory.
+pub fn export_bytes(orders: &[Row], refunds: &[Row]) -> Vec<u8> {
+    zip_bytes(&[
+        (ORDERS, &csv(&order(&[]), orders)),
+        (REFUNDS, &csv(&refund(&[]), refunds)),
+        ("Delivery Photos/photo.jpg", "not really a photo"),
+    ])
 }

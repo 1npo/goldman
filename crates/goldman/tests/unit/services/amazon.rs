@@ -1,38 +1,36 @@
-//! Reading the "Your Orders" zip.
+//! Reading the "Your Orders" zip, from bytes in memory. Reading a path on disk is tested in
+//! `tests/integration/amazon.rs`.
 
-#[path = "support/amazon.rs"]
-mod amazon;
+use std::io::Cursor;
 
-use std::path::Path;
-
-use amazon::{DIGITAL, ORDERS, REFUNDS, Row, csv, digital, order, refund};
 use goldman::Error;
 use goldman::domain::orders::OrderExport;
 use goldman::domain::{Currency, Money};
-use goldman::services::amazon::read_export;
+use goldman::services::amazon::read_export_from;
 use jiff::civil::date;
 
+use crate::fakes::amazon::{
+    DIGITAL, ORDERS, REFUNDS, Row, csv, digital, export_bytes, order, refund, zip_bytes,
+};
+
+const NAME: &str = "Your Orders.zip";
+
 fn read(orders: &[Row], refunds: &[Row]) -> OrderExport {
-    let dir = tempfile::tempdir().unwrap();
-    read_export(&amazon::export(dir.path(), orders, refunds)).unwrap()
+    read_export_from(Cursor::new(export_bytes(orders, refunds)), NAME).unwrap()
 }
 
 fn read_digital(rows: &[Row]) -> OrderExport {
-    let dir = tempfile::tempdir().unwrap();
     let header = digital("", "", &[])[0].clone();
-    let path = amazon::zip(
-        dir.path(),
-        &[
-            (ORDERS, &csv(&order(&[]), &[])),
-            (REFUNDS, &csv(&refund(&[]), &[])),
-            (DIGITAL, &csv(&header, rows)),
-        ],
-    );
-    read_export(&path).unwrap()
+    let archive = zip_bytes(&[
+        (ORDERS, &csv(&order(&[]), &[])),
+        (REFUNDS, &csv(&refund(&[]), &[])),
+        (DIGITAL, &csv(&header, rows)),
+    ]);
+    read_export_from(Cursor::new(archive), NAME).unwrap()
 }
 
-fn refused(path: &Path) -> String {
-    match read_export(path) {
+fn refused(archive: Vec<u8>) -> String {
+    match read_export_from(Cursor::new(archive), NAME) {
         Err(Error::ExportFormat(message)) => message,
         other => panic!("expected a format error, got {other:?}"),
     }
@@ -183,50 +181,51 @@ fn digital_items_that_are_free_or_did_not_complete_are_counted() {
 
 #[test]
 fn reads_files_under_an_extra_top_level_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = amazon::zip(
-        dir.path(),
-        &[
-            (
-                &format!("Export/{ORDERS}"),
-                &csv(&order(&[]), &[order(&[])]),
-            ),
-            (&format!("Export/{REFUNDS}"), &csv(&refund(&[]), &[])),
-        ],
-    );
+    let archive = zip_bytes(&[
+        (
+            &format!("Export/{ORDERS}"),
+            &csv(&order(&[]), &[order(&[])]),
+        ),
+        (&format!("Export/{REFUNDS}"), &csv(&refund(&[]), &[])),
+    ]);
 
-    assert_eq!(read_export(&path).unwrap().lines.len(), 1);
+    assert_eq!(
+        read_export_from(Cursor::new(archive), NAME)
+            .unwrap()
+            .lines
+            .len(),
+        1
+    );
 }
 
 #[test]
 fn says_which_file_or_column_is_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    let no_orders = amazon::zip(dir.path(), &[("readme.txt", "nothing here")]);
+    let no_orders = zip_bytes(&[("readme.txt", "nothing here")]);
     assert_eq!(
-        refused(&no_orders),
+        refused(no_orders),
         "The export has no \"Your Amazon Orders/Order History.csv\"; \
          is it a \"Your Orders\" zip?"
     );
 
-    let no_refunds = amazon::zip(dir.path(), &[(ORDERS, &csv(&order(&[]), &[]))]);
-    assert!(refused(&no_refunds).contains("Refund Details.csv"));
+    let no_refunds = zip_bytes(&[(ORDERS, &csv(&order(&[]), &[]))]);
+    assert!(refused(no_refunds).contains("Refund Details.csv"));
 
     let mut header = order(&[]);
     header.retain(|(c, _)| !["Total Amount", "ASIN"].contains(c));
-    let changed = amazon::zip(dir.path(), &[(ORDERS, &csv(&header, &[]))]);
+    let changed = zip_bytes(&[(ORDERS, &csv(&header, &[]))]);
     assert_eq!(
-        refused(&changed),
+        refused(changed),
         "\"Your Amazon Orders/Order History.csv\" has no column 'ASIN', 'Total Amount'; \
          Amazon may have changed the export format"
     );
 }
 
 #[test]
-fn refuses_a_file_that_is_missing_or_not_a_zip() {
-    let dir = tempfile::tempdir().unwrap();
-    let text = dir.path().join("not.zip");
-    std::fs::write(&text, "plain text").unwrap();
+fn refuses_bytes_that_are_not_a_zip_naming_what_they_were_called() {
+    let message = refused(b"plain text".to_vec());
 
-    assert!(refused(&text).contains("is not a readable zip file"));
-    assert!(refused(&dir.path().join("nope.zip")).starts_with("No such file: "));
+    assert!(
+        message.starts_with("Your Orders.zip is not a readable zip file"),
+        "{message}"
+    );
 }

@@ -1,147 +1,27 @@
-//! The API's endpoints, called over HTTPS against a server on a temporary database.
+//! The API's endpoints, called in-process: the real router over `MemoryDb`, with no socket
+//! and no TLS (`tests/fakes/api.rs`). TLS, the scheduler, and the database file are tested
+//! in `tests/integration/api.rs`.
 
-#[path = "support/amazon.rs"]
-mod amazon;
-mod support;
-
-use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
-use goldman::domain::FixedClock;
 use goldman::domain::categories::add_category;
 use goldman::domain::{
     BalanceSnapshot, Classification, ClassificationSource, Item, ItemStatus, LinkMethod,
     SyncCursor, TransactionLink,
 };
-use goldman::server::{DeviceStore, RunningServer, ServerOptions};
-use goldman::storage::{Database, SqliteDb, Tx};
-use jiff::civil::Weekday;
-use jiff::tz::TimeZone;
-use reqwest::blocking::Client;
+use goldman::storage::{Database, Tx};
 use serde_json::{Value, json};
-use support::*;
 
-/// A server on a fresh database, a client that trusts it, and a device token.
-struct Api {
-    server: RunningServer,
-    client: Client,
-    token: String,
-    db: SqliteDb,
-    clock: Arc<FixedClock>,
-    _dir: tempfile::TempDir,
-}
+use crate::fakes::amazon::{export_bytes, order};
+use crate::fakes::api::Api;
+use crate::support::*;
 
 impl Api {
-    fn start() -> Self {
-        Self::start_with(None)
-    }
-
-    fn start_with(jobs: Option<Arc<dyn goldman::server::schedule::JobRunner>>) -> Self {
-        Self::start_full(jobs, None)
-    }
-
-    fn start_full(
-        jobs: Option<Arc<dyn goldman::server::schedule::JobRunner>>,
-        ops: Option<Arc<dyn goldman::server::services::Operations>>,
-    ) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = SqliteDb::open(&dir.path().join("goldman.db")).unwrap();
-        let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
-        let server = RunningServer::start(&ServerOptions {
-            data_dir: dir.path().to_path_buf(),
-            bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            port: 0,
-            database: db.path().to_path_buf(),
-            clock: clock.clone(),
-            week_start: Weekday::Monday,
-            schedule: goldman::server::schedule::Schedule::default(),
-            jobs,
-            poll: std::time::Duration::from_millis(100),
-            events: goldman::server::Bus::new(),
-            listen: None,
-            ops,
-        })
-        .unwrap();
-        let token = DeviceStore::new(dir.path()).add("test").unwrap();
-        let pem = std::fs::read(dir.path().join("server-cert.pem")).unwrap();
-        let client = Client::builder()
-            .tls_certs_only([reqwest::Certificate::from_pem(&pem).unwrap()])
-            .build()
-            .unwrap();
-        Self {
-            server,
-            client,
-            token,
-            db,
-            clock,
-            _dir: dir,
-        }
-    }
-
-    fn url(&self, path: &str) -> String {
-        format!("https://{}/api/v1{path}", self.server.addr())
-    }
-
-    fn get(&self, path: &str) -> (u16, Value) {
-        let response = self
-            .client
-            .get(self.url(path))
-            .bearer_auth(&self.token)
-            .send()
-            .unwrap();
-        (response.status().as_u16(), response.json().unwrap())
-    }
-
-    fn put(&self, path: &str, body: &Value) -> (u16, Value) {
-        let response = self
-            .client
-            .put(self.url(path))
-            .bearer_auth(&self.token)
-            .json(body)
-            .send()
-            .unwrap();
-        (response.status().as_u16(), response.json().unwrap())
-    }
-
-    /// The server-sent events, one `(event, data)` pair at a time.
-    fn events(&self) -> Events {
-        let response = self
-            .client
-            .get(self.url("/events"))
-            .bearer_auth(&self.token)
-            .timeout(std::time::Duration::from_secs(10))
-            .send()
-            .unwrap();
-        assert_eq!(response.headers()["content-type"], "text/event-stream");
-        Events(std::io::BufReader::new(response))
-    }
-
     /// Adds a category.
     fn category(&self, name: &str) {
         let mut tx = self.db.begin().unwrap();
         add_category(&mut tx, name, true, false).unwrap();
         tx.commit().unwrap();
-    }
-}
-
-struct Events(std::io::BufReader<reqwest::blocking::Response>);
-
-impl Events {
-    fn next(&mut self) -> (String, Value) {
-        use std::io::BufRead;
-        let (mut name, mut data) = (String::new(), String::new());
-        loop {
-            let mut line = String::new();
-            assert!(self.0.read_line(&mut line).unwrap() > 0, "the stream ended");
-            let line = line.trim_end();
-            if let Some(v) = line.strip_prefix("event:") {
-                v.trim().clone_into(&mut name);
-            } else if let Some(v) = line.strip_prefix("data:") {
-                v.trim().clone_into(&mut data);
-            } else if line.is_empty() && !name.is_empty() {
-                return (name, serde_json::from_str(&data).unwrap());
-            }
-        }
     }
 }
 
@@ -504,16 +384,6 @@ fn a_bad_filter_is_a_bad_request() {
 
 // --- Links and re-categorizing -------------------------------------------------------
 
-fn delete(api: &Api, path: &str) -> (u16, Value) {
-    let response = api
-        .client
-        .delete(api.url(path))
-        .bearer_auth(&api.token)
-        .send()
-        .unwrap();
-    (response.status().as_u16(), response.json().unwrap())
-}
-
 /// `seed_transactions` plus an Amazon detail `d1` ($30, 11-06) that is not linked.
 fn seed_detail(api: &Api) {
     seed_transactions(api);
@@ -560,7 +430,7 @@ fn linking_and_unlinking_a_detail_announces_the_change() {
     assert_eq!(rows[0]["covers"], 1);
     assert_eq!(rows[1]["linked_to"], "t3");
 
-    let (status, body) = delete(&api, "/transactions/d1/link");
+    let (status, body) = api.delete("/transactions/d1/link");
     assert_eq!((status, &body["removed"]), (200, &json!(1)));
     assert_eq!(events.next().0, "link_changed");
     assert_eq!(api.get("/transactions/t3/linked").1, json!(["t3"]));
@@ -581,7 +451,7 @@ fn an_automatic_link_that_is_undone_is_remembered() {
     .unwrap();
     tx.commit().unwrap();
 
-    delete(&api, "/transactions/t3/link");
+    api.delete("/transactions/t3/link");
 
     let tx = api.db.begin().unwrap();
     assert!(tx.rejected_for(&["d1"]).unwrap().contains("t3"));
@@ -767,42 +637,29 @@ fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
 
 // --- Managing categories and rules ---------------------------------------------------
 
-fn post(api: &Api, path: &str, body: &Value) -> (u16, Value) {
-    let response = api
-        .client
-        .post(api.url(path))
-        .bearer_auth(&api.token)
-        .json(body)
-        .send()
-        .unwrap();
-    (response.status().as_u16(), response.json().unwrap())
-}
-
 #[test]
 fn budget_categories_can_be_added_renamed_and_archived() {
     let api = Api::start();
     let mut events = api.events();
     events.next();
 
-    let (status, body) = post(
-        &api,
+    let (status, body) = api.post(
         "/categories",
         &json!({"name": " Pets ", "counts_toward_spend": true, "with_transaction_category": true}),
     );
     assert_eq!((status, body["name"].as_str()), (200, Some("Pets")));
     assert_eq!(events.next().0, "categories_changed");
     assert_eq!(
-        post(&api, "/categories", &json!({"name": "pets"})).0,
+        api.post("/categories", &json!({"name": "pets"})).0,
         409,
         "names are unique ignoring case"
     );
-    let (status, body) = post(
-        &api,
+    let (status, body) = api.post(
         "/categories/rename",
         &json!({"old": "Pets", "new": "Animals"}),
     );
     assert_eq!((status, body["name"].as_str()), (200, Some("Animals")));
-    let (status, body) = post(&api, "/categories/archive", &json!({"name": "Animals"}));
+    let (status, body) = api.post("/categories/archive", &json!({"name": "Animals"}));
     assert_eq!(status, 422, "{body}");
     assert!(
         body["error"]["message"]
@@ -810,12 +667,8 @@ fn budget_categories_can_be_added_renamed_and_archived() {
             .unwrap()
             .contains("transaction categories")
     );
-    post(
-        &api,
-        "/transaction-categories/archive",
-        &json!({"name": "Pets"}),
-    );
-    let (status, body) = post(&api, "/categories/archive", &json!({"name": "Animals"}));
+    api.post("/transaction-categories/archive", &json!({"name": "Pets"}));
+    let (status, body) = api.post("/categories/archive", &json!({"name": "Animals"}));
     assert_eq!(status, 200, "{body}");
     assert!(body["archived_at"].is_string());
     assert_eq!(names(&api.get("/categories").1), Vec::<&str>::new());
@@ -825,13 +678,11 @@ fn budget_categories_can_be_added_renamed_and_archived() {
 fn the_default_categories_can_be_created_and_the_command_is_safe_to_repeat() {
     let api = Api::start();
 
-    let (_, first) = post(
-        &api,
+    let (_, first) = api.post(
         "/categories/init",
         &json!({"with_transaction_categories": true}),
     );
-    let (_, again) = post(
-        &api,
+    let (_, again) = api.post(
         "/categories/init",
         &json!({"with_transaction_categories": true}),
     );
@@ -854,8 +705,7 @@ fn transaction_categories_can_be_added_moved_described_and_archived() {
     api.category("Food");
     api.category("Home");
 
-    let (status, body) = post(
-        &api,
+    let (status, body) = api.post(
         "/transaction-categories",
         &json!({"name": "pizza", "budget_category": "Food", "hint": "takeaway"}),
     );
@@ -863,8 +713,7 @@ fn transaction_categories_can_be_added_moved_described_and_archived() {
         (status, body["description"].as_str()),
         (200, Some("takeaway"))
     );
-    let (_, moved) = post(
-        &api,
+    let (_, moved) = api.post(
         "/transaction-categories/assign",
         &json!({"name": "pizza", "budget_category": "Home"}),
     );
@@ -878,31 +727,24 @@ fn transaction_categories_can_be_added_moved_described_and_archived() {
         .unwrap()
         .clone();
     assert_eq!(moved["budget_category_id"], home["id"]);
-    let (_, described) = post(
-        &api,
+    let (_, described) = api.post(
         "/transaction-categories/describe",
         &json!({"name": "pizza"}),
     );
     assert_eq!(described["description"], Value::Null);
-    let (_, renamed) = post(
-        &api,
+    let (_, renamed) = api.post(
         "/transaction-categories/rename",
         &json!({"old": "pizza", "new": "takeout"}),
     );
     assert_eq!(renamed["name"], "takeout");
-    let (status, _) = post(
-        &api,
+    let (status, _) = api.post(
         "/transaction-categories/archive",
         &json!({"name": "takeout"}),
     );
     assert_eq!(status, 200);
     assert_eq!(
-        post(
-            &api,
-            "/transaction-categories/archive",
-            &json!({"name": "nope"})
-        )
-        .0,
+        api.post("/transaction-categories/archive", &json!({"name": "nope"}))
+            .0,
         404
     );
 }
@@ -920,21 +762,18 @@ fn rules_are_added_listed_in_order_and_switched_off() {
         .unwrap()["id"]
         .clone();
 
-    let (status, rule) = post(
-        &api,
+    let (status, rule) = api.post(
         "/rules",
         &json!({"field": "merchant", "match_kind": "contains", "pattern": "cafe", "category": "Dining", "priority": 5}),
     );
     assert_eq!(status, 200, "{rule}");
     assert_eq!(rule["transaction_category_id"], dining);
     assert_eq!(rule["created_from"], "user");
-    post(
-        &api,
+    api.post(
         "/rules",
         &json!({"field": "name", "match_kind": "exact", "pattern": "X", "category": "Dining", "priority": 1}),
     );
-    let bad = post(
-        &api,
+    let bad = api.post(
         "/rules",
         &json!({"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"}),
     );
@@ -952,13 +791,13 @@ fn rules_are_added_listed_in_order_and_switched_off() {
     };
     assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
     let id = rule["id"].as_i64().unwrap();
-    post(&api, &format!("/rules/{id}/disable"), &json!({}));
+    api.post(&format!("/rules/{id}/disable"), &json!({}));
     assert_eq!(patterns(&api.get("/rules").1), ["X"]);
     assert_eq!(
         patterns(&api.get("/rules?include_disabled=true").1),
         ["X", "cafe"]
     );
-    post(&api, &format!("/rules/{id}/enable"), &json!({}));
+    api.post(&format!("/rules/{id}/enable"), &json!({}));
     assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
 }
 
@@ -1019,15 +858,15 @@ fn reconciling_reports_what_it_did_and_a_dry_run_writes_nothing() {
     let api = Api::start();
     seed_detail(&api);
 
-    let (status, body) = post(&api, "/reconcile", &json!({"dry_run": true}));
+    let (status, body) = api.post("/reconcile", &json!({"dry_run": true}));
 
     assert_eq!(status, 200);
     assert_eq!(body["linked"], json!([]));
     assert_eq!(body["dropped_stale"], 0);
     assert!(body["unmatched_charges"].is_array());
-    let (status, _) = post(&api, "/reconcile", &json!({"since": "2026-01-01"}));
+    let (status, _) = api.post("/reconcile", &json!({"since": "2026-01-01"}));
     assert_eq!(status, 200);
-    assert_eq!(post(&api, "/reconcile", &json!({"since": "soon"})).0, 400);
+    assert_eq!(api.post("/reconcile", &json!({"since": "soon"})).0, 400);
 }
 
 #[test]
@@ -1035,54 +874,58 @@ fn the_database_path_and_migration_state_are_reported() {
     let api = Api::start();
 
     let (_, path) = api.get("/db/path");
-    let (status, migrated) = post(&api, "/db/migrate", &json!({}));
+    let (status, migrated) = api.post("/db/migrate", &json!({}));
 
-    assert_eq!(path["path"], api.db.path().to_str().unwrap());
+    assert_eq!(path["path"], "/data/goldman.db");
     assert_eq!(status, 200);
-    assert!(migrated["version"].as_u64().unwrap() >= 9);
+    assert_eq!(migrated, json!({"version": 9, "migrated_from": 9}));
 }
 
 #[test]
-fn a_backup_is_a_timestamped_copy_beside_the_database() {
+fn a_backup_asks_for_a_stamped_copy_and_keeps_the_number_asked() {
     let api = Api::start();
 
-    let (status, body) = post(&api, "/db/backup", &json!({"keep": 3}));
+    let (status, body) = api.post("/db/backup", &json!({"keep": 3}));
 
     assert_eq!(status, 200);
-    let copy = std::path::PathBuf::from(body["path"].as_str().unwrap());
-    assert_eq!(
-        copy.parent().unwrap(),
-        api.db.path().parent().unwrap().join("backups")
-    );
-    assert_eq!(copy.file_name().unwrap(), "goldman-20261121-120000.db");
-    assert!(copy.exists());
+    assert_eq!(body["path"], "/data/backups/goldman-20261121-120000.db");
     assert_eq!(body["deleted"], json!([]));
+    assert_eq!(
+        *api.maintenance.backups.lock().unwrap(),
+        [("20261121-120000".to_owned(), 3)]
+    );
+}
+
+#[test]
+fn a_backup_keeps_fourteen_copies_unless_told_otherwise_and_at_least_one() {
+    let api = Api::start();
+
+    api.post("/db/backup", &json!({}));
+    api.post("/db/backup", &json!({"keep": 0}));
+
+    let kept: Vec<usize> = api
+        .maintenance
+        .backups
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, keep)| *keep)
+        .collect();
+    assert_eq!(kept, [14, 1]);
 }
 
 // --- Importing an Amazon export ------------------------------------------------------
 
-fn upload(api: &Api, query: &str, file: &std::path::Path) -> (u16, Value) {
-    let response = api
-        .client
-        .post(api.url(&format!("/import/amazon{query}")))
-        .bearer_auth(&api.token)
-        .body(std::fs::read(file).unwrap())
-        .send()
-        .unwrap();
-    (response.status().as_u16(), response.json().unwrap())
-}
-
 #[test]
 fn an_uploaded_amazon_export_is_imported_and_a_dry_run_writes_nothing() {
     let api = Api::start();
-    let dir = tempfile::tempdir().unwrap();
-    let export = amazon::export(dir.path(), &[amazon::order(&[])], &[]);
+    let export = export_bytes(&[order(&[])], &[]);
 
-    let (status, dry) = upload(&api, "?all=true&dry_run=true", &export);
+    let (status, dry) = api.upload("/import/amazon?all=true&dry_run=true", export.clone());
     assert_eq!(status, 200, "{dry}");
     assert_eq!(api.get("/transactions").1, json!([]));
 
-    let (status, done) = upload(&api, "?all=true", &export);
+    let (status, done) = api.upload("/import/amazon?all=true", export);
     assert_eq!(status, 200, "{done}");
     assert_eq!(done["applied"]["lines"]["added"], 1);
     let (_, rows) = api.get("/transactions");
@@ -1093,15 +936,19 @@ fn an_uploaded_amazon_export_is_imported_and_a_dry_run_writes_nothing() {
 #[test]
 fn something_that_is_not_an_export_is_refused() {
     let api = Api::start();
-    let dir = tempfile::tempdir().unwrap();
-    let junk = dir.path().join("junk.zip");
-    std::fs::write(&junk, "not a zip").unwrap();
 
-    let (status, body) = upload(&api, "?all=true", &junk);
+    let (status, body) = api.upload("/import/amazon?all=true", b"not a zip".to_vec());
 
     assert_eq!(
         (status, body["error"]["code"].as_str()),
         (422, Some("invalid"))
+    );
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The upload is not a readable zip file"),
+        "{body}"
     );
 }
 
@@ -1144,41 +991,14 @@ fn alerts_lists_what_was_sent_since_a_day_and_nothing_else() {
 
 // --- Jobs ----------------------------------------------------------------------------
 
-struct Recorder(std::sync::Mutex<Vec<String>>);
-
-impl goldman::server::schedule::JobRunner for Recorder {
-    fn run(&self, job: goldman::server::schedule::Job) -> goldman::server::schedule::JobResult {
-        self.0.lock().unwrap().push(job.name());
-        goldman::server::schedule::JobResult::Done(format!("ran {}", job.name()))
-    }
-}
-
-#[test]
-fn a_scheduled_job_runs_is_listed_and_announced() {
-    let runner = Arc::new(Recorder(std::sync::Mutex::default()));
-    let api = Api::start_with(Some(runner.clone()));
-    let mut events = api.events();
-    assert_eq!(events.next().0, "hello");
-    assert_eq!(api.get("/jobs").1["runs"].as_array().unwrap().len(), 0);
-
-    // t0 is 2026-11-22 (UTC) at some time of day; move past the next backup time.
-    api.clock.advance(jiff::SignedDuration::from_hours(25));
-
-    assert_eq!(events.next().0, "job_finished");
-    let (status, body) = api.get("/jobs");
-    assert_eq!(status, 200);
-    let runs = body["runs"].as_array().unwrap();
-    assert!(!runs.is_empty());
-    assert_eq!(runs[0]["status"], "ok");
-    assert!(runs.iter().any(|r| r["job"] == "backup"));
-    assert!(runner.0.lock().unwrap().contains(&"backup".to_owned()));
-}
-
 #[test]
 fn jobs_need_a_token() {
     let api = Api::start();
-    let response = api.client.get(api.url("/jobs")).send().unwrap();
-    assert_eq!(response.status().as_u16(), 401);
+
+    let reply = api.get_without_token("/jobs");
+
+    assert_eq!(reply.status, 401);
+    assert_eq!(reply.json()["error"]["code"], "unauthorized");
 }
 
 #[test]
@@ -1194,15 +1014,8 @@ fn the_endpoints_that_need_secrets_are_unavailable_without_them() {
         "/items/webhook",
         "/items/item-1/fire-webhook",
     ] {
-        let response = api
-            .client
-            .post(api.url(path))
-            .bearer_auth(&api.token)
-            .json(&json!({}))
-            .send()
-            .unwrap();
-        assert_eq!(response.status().as_u16(), 503, "{path}");
-        let body: Value = response.json().unwrap();
+        let (status, body) = api.post(path, &json!({}));
+        assert_eq!(status, 503, "{path}");
         assert_eq!(body["error"]["code"], "unavailable");
     }
     for path in ["/recurring", "/doctor"] {
@@ -1320,20 +1133,7 @@ impl goldman::server::services::Operations for FakeOps {
 
 fn with_ops() -> (Api, Arc<FakeOps>) {
     let ops = Arc::new(FakeOps::default());
-    (Api::start_full(None, Some(ops.clone())), ops)
-}
-
-impl Api {
-    fn post(&self, path: &str, body: &Value) -> (u16, Value) {
-        let response = self
-            .client
-            .post(self.url(path))
-            .bearer_auth(&self.token)
-            .json(body)
-            .send()
-            .unwrap();
-        (response.status().as_u16(), response.json().unwrap())
-    }
+    (Api::start_with(Some(ops.clone())), ops)
 }
 
 #[test]

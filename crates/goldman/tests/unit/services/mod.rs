@@ -1,3 +1,4 @@
+mod amazon;
 mod email;
 mod jev;
 mod plaid;
