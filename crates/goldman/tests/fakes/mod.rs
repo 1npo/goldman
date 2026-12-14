@@ -6,6 +6,7 @@
 
 pub mod http;
 pub mod plaid;
+pub mod smtp;
 
 use std::collections::{HashMap, HashSet};
 use std::io;

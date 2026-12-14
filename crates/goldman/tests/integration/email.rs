@@ -1,20 +1,14 @@
-//! The notifications' keys, and sending them through a stand-in SMTP server.
+//! Sending through a stand-in SMTP server on a loopback socket: the login, the commands,
+//! and STARTTLS with a certificate named by `ca_file`. What the notifier builds and how
+//! it words errors is tested in `tests/unit/services/email.rs` with a fake client.
 
-#[path = "support/fake_smtp.rs"]
-mod fake_smtp;
-mod support;
-
-use std::path::PathBuf;
-
-use fake_smtp::FakeSmtp;
 use goldman::config::EmailConfig;
-use goldman::domain::alerts::{Alert, ThresholdAlert};
+use goldman::domain::SentLogKey;
 use goldman::domain::notify::{Notification, Notifier};
-use goldman::domain::{Budget, Category, ItemStatus, Money, Period, PeriodKind, SentLogKey};
 use goldman::secrets::Secret;
-use goldman::services::email::{SmtpNotifier, item_status_key, render_alert, render_item_status};
-use jiff::civil::Weekday;
-use support::*;
+use goldman::services::email::SmtpNotifier;
+
+use crate::harness::fake_smtp::FakeSmtp;
 
 fn config(port: u16) -> EmailConfig {
     EmailConfig {
@@ -110,34 +104,6 @@ fn no_server_is_an_error() {
     assert!(error.to_string().contains("127.0.0.1"), "{error}");
 }
 
-#[test]
-fn a_missing_ca_file_is_an_error_that_names_it() {
-    let server = FakeSmtp::start();
-    let mut config = config(server.port);
-    config.starttls = true;
-    config.ca_file = Some(PathBuf::from("/no/such/bridge.pem"));
-
-    let error = notifier(&config).send(&hello()).unwrap_err().to_string();
-
-    assert!(error.contains("bridge.pem"), "{error}");
-}
-
-#[test]
-fn unfinished_email_settings_say_what_to_set() {
-    let mut config = config(25);
-    config.host = None;
-    config.to = Vec::new();
-
-    let error = SmtpNotifier::new(&config, Secret::new("pw".to_owned()))
-        .err()
-        .unwrap();
-
-    assert_eq!(
-        error.to_string(),
-        "Email is not configured: set host, to under [email] in config.toml"
-    );
-}
-
 /// `SChannel`'s server side can't load the generated key, so these run on Unix only.
 #[cfg(unix)]
 mod starttls {
@@ -215,63 +181,4 @@ mod starttls {
             assert!(!server.commands().contains(&"AUTH".to_owned()));
         }
     }
-}
-
-// --- Keys ------------------------------------------------------------------------------
-
-#[test]
-fn an_alert_notification_carries_the_alerts_keys() {
-    let alert = Alert::Threshold(ThresholdAlert {
-        category: Category {
-            id: 3,
-            ..Category::new("groceries")
-        },
-        budget: Budget {
-            id: 1,
-            category_id: 3,
-            period_kind: PeriodKind::Month,
-            cap: Some(Money::usd(60000)),
-            effective_from: day(2026, 1, 1),
-            thresholds: None,
-        },
-        period: Period::containing(PeriodKind::Month, day(2026, 11, 20), Weekday::Monday),
-        spent: Money::usd(49200),
-        crossed: vec![0.5, 0.8],
-        transaction: None,
-    });
-
-    let notification = render_alert(&alert);
-
-    assert_eq!(notification.key, alert.key());
-    assert_eq!(notification.covers, alert.covers());
-    assert_eq!(notification.subject, "groceries at 82% of $600 (2026-11)");
-    assert!(!notification.text.contains("Latest charge"));
-}
-
-#[test]
-fn an_item_status_email_is_keyed_by_item_status_and_day() {
-    let on = day(2026, 11, 22);
-
-    let notification =
-        render_item_status("Chase", "item-1", ItemStatus::PendingDisconnect, None, on).unwrap();
-
-    assert_eq!(
-        notification.key,
-        SentLogKey {
-            period_start: Some(on),
-            subject_id: Some("item-1:pending_disconnect".to_owned()),
-            ..SentLogKey::new("item_status")
-        }
-    );
-    assert_eq!(
-        notification.key,
-        item_status_key("item-1", ItemStatus::PendingDisconnect, on)
-    );
-}
-
-#[test]
-fn a_healthy_item_has_no_email() {
-    let none = render_item_status("Chase", "item-1", ItemStatus::Ok, None, day(2026, 11, 22));
-
-    assert!(none.is_none());
 }

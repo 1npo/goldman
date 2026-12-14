@@ -2,6 +2,7 @@
 //! and the CLI binary. Unit tests live in `tests/unit/` and touch none of these.
 
 mod backends;
+mod email;
 mod http;
 
 #[path = "../support/mod.rs"]

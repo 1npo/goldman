@@ -7,6 +7,7 @@
 //! behind them; each method is here because something calls it.
 
 mod http;
+mod smtp;
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -14,6 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 
 pub use http::{HttpRequest, HttpResponse, HttpTransport, NetworkError, ReqwestTransport, reason};
+pub use smtp::{LettreSmtp, SmtpClient, SmtpSettings, SmtpTls};
 
 /// What a held lock is: dropping it releases the lock.
 pub type LockGuard = Box<dyn Send>;
