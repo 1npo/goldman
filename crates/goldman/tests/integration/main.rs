@@ -6,6 +6,7 @@ mod api;
 mod backends;
 mod backup;
 mod cli;
+mod client;
 mod config;
 mod email;
 mod http;

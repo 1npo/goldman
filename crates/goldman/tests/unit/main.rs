@@ -13,6 +13,8 @@ mod fakes;
 #[path = "../cases/mod.rs"]
 mod cases;
 
+mod cli;
+mod client;
 mod config;
 mod doctor;
 mod domain;

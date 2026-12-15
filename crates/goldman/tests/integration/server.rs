@@ -21,6 +21,7 @@ fn options(dir: &Path) -> ServerOptions {
         events: goldman::server::Bus::new(),
         listen: None,
         ops: None,
+        config_text: None,
     }
 }
 

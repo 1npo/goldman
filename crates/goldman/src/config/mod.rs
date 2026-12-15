@@ -5,6 +5,7 @@
 //! reports them together. Secret values are refused anywhere in the file; `[secrets]`
 //! may only name `pass` entries.
 
+pub mod client;
 mod env;
 mod load;
 mod paths;

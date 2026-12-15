@@ -115,6 +115,7 @@ impl Api {
             events: events.clone(),
             history: History::default(),
             ops,
+            config_text: Some(Arc::from("# the server's config\n")),
         });
         Self {
             service: TowerToHyperService::new(app),
@@ -174,6 +175,40 @@ impl Api {
             .block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
             .unwrap();
         (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    /// Any request, as a client sends it: `path` follows `/api/v1` and may carry a
+    /// query. Returns the status, the headers, and the whole body.
+    pub fn send(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Option<(&str, Vec<u8>)>,
+    ) -> (u16, Vec<(String, String)>, Vec<u8>) {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"));
+        let body = match body {
+            Some((content_type, bytes)) => {
+                builder = builder.header(header::CONTENT_TYPE, content_type);
+                Body::from(bytes)
+            }
+            None => Body::empty(),
+        };
+        let response = self.call(builder.body(body).unwrap());
+        let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(n, v)| (n.as_str().to_owned(), v.to_str().unwrap().to_owned()))
+            .collect();
+        let bytes = self
+            .runtime
+            .block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
+            .unwrap();
+        (status, headers, bytes.to_vec())
     }
 
     pub fn get(&self, path: &str) -> (u16, Value) {

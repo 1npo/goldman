@@ -38,6 +38,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         schedule: goldman::server::schedule::Schedule::default(),
         jobs: None,
         ops: None,
+        config_text: None,
         poll: Duration::from_secs(5),
         events,
         listen: Some(goldman::server::Listen {
