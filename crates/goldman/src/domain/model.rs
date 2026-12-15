@@ -158,7 +158,7 @@ pub struct Account {
 ///
 /// `lineage_id` is the id of the first (usually pending) transaction in the chain
 /// pending → posted, or the transaction's own id. `removed_at` marks a soft delete.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Transaction {
     pub transaction_id: String,
     pub account_id: String,
@@ -262,7 +262,7 @@ pub struct SyncCursor {
 /// A budget category: what budgets and spend reports group by. `counts_toward_spend`
 /// is false for transfers and income. Transactions reach it through their
 /// [`TransactionCategory`].
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Category {
     pub id: i64,
     pub name: String,
@@ -293,7 +293,7 @@ impl Category {
 /// What a transaction is, as finely as the user wants (`utility-electric`,
 /// `utility-gas`). The classifier and the rules choose these; each belongs to one
 /// budget category, which is where its spend is counted.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TransactionCategory {
     pub id: i64,
     pub name: String,
@@ -328,7 +328,7 @@ impl TransactionCategory {
 /// One version of a category's budget, in effect from `effective_from`.
 ///
 /// `cap: None` ends the budget. `thresholds: None` uses the configured default.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Budget {
     pub id: i64,
     pub category_id: i64,
@@ -397,7 +397,7 @@ impl Classification {
 /// Maps matching transactions to a transaction category. Lower `priority` is tried
 /// first. `min_spend` / `max_spend` bound the transaction's spend (inclusive) when
 /// set.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rule {
     pub id: i64,
     pub priority: i64,
@@ -413,7 +413,7 @@ pub struct Rule {
 
 /// What makes a report or alert unique. `None` parts mean "not applicable"; an empty
 /// `subject_id` is the same key as `None`.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SentLogKey {
     pub kind: String,
     pub period_start: Option<Date>,
@@ -501,7 +501,7 @@ pub fn python_float(value: f64) -> String {
     format!("{value:?}")
 }
 
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SentLogEntry {
     pub key: SentLogKey,
     pub status: SentStatus,
@@ -523,7 +523,7 @@ pub struct CategorySpend {
     pub count: u64,
 }
 
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct BudgetStatus {
     pub category: Category,
     pub budget: Budget,

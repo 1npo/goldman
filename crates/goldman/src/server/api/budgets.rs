@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
-    Effective, NewBudget, budget_history, budget_status, end_budget, set_budget,
+    Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
 };
 use crate::domain::{Money, PeriodKind};
 use crate::storage::Tx;
@@ -127,4 +127,17 @@ pub(super) async fn history<D: Store>(
 ) -> Result<Json<Value>, ApiError> {
     let versions = blocking(move || budget_history(&state.db.begin()?, &p.category)).await?;
     Ok(Json(json!(versions)))
+}
+
+/// Each budget in effect today, with its category.
+pub(super) async fn current<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let today = state.clock.today();
+    let found = blocking(move || current_budgets(&state.db.begin()?, today)).await?;
+    let list: Vec<_> = found
+        .into_iter()
+        .map(|(category, budget)| json!({"category": category, "budget": budget}))
+        .collect();
+    Ok(Json(json!(list)))
 }

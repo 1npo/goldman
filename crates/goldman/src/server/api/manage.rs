@@ -14,8 +14,8 @@ use crate::domain::categories::{
     find_active, init_categories as init_budget_categories,
     rename_category as rename_budget_category, rename_transaction_category as rename_tc,
 };
-use crate::domain::classify::{DEFAULT_RULE_PRIORITY, add_rule as store_rule};
-use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin};
+use crate::domain::classify::{DEFAULT_RULE_PRIORITY, add_rule as store_rule, rule_matches};
+use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin, Transaction};
 use crate::error::Result;
 use crate::storage::Tx;
 
@@ -288,4 +288,52 @@ async fn set_enabled<D: Store>(
         tx.rule(id)
     })
     .await
+}
+
+#[derive(Deserialize)]
+pub(super) struct TestParams {
+    text: String,
+}
+
+/// The first enabled rule that would match `text`, tried as merchant, name, Plaid
+/// category, and account. Spend limits are ignored.
+pub(super) async fn test_rule<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(p): Params<TestParams>,
+) -> Result<Json<Value>, ApiError> {
+    let found = blocking(move || {
+        let (now, today) = (state.clock.now(), state.clock.today());
+        let text = p.text;
+        let probe = Transaction {
+            transaction_id: "probe".to_owned(),
+            account_id: "probe".to_owned(),
+            lineage_id: "probe".to_owned(),
+            pending_transaction_id: None,
+            amount: Money::usd(-100),
+            date: today,
+            authorized_date: None,
+            name: text.clone(),
+            merchant_name: Some(text.clone()),
+            pfc_primary: Some(text.clone()),
+            pfc_detailed: Some(text.clone()),
+            pending: false,
+            raw_json: "{}".to_owned(),
+            first_seen_at: now.timestamp(),
+            updated_at: now.timestamp(),
+            removed_at: None,
+        };
+        let tx = state.db.begin()?;
+        for rule in tx.rules(false)? {
+            if rule_matches(&rule, &probe, &text, false)? {
+                let category = tx
+                    .transaction_categories(true)?
+                    .into_iter()
+                    .find(|c| c.id == rule.transaction_category_id);
+                return Ok(json!({"rule": rule, "category": category}));
+            }
+        }
+        Ok(json!({"rule": null, "category": null}))
+    })
+    .await?;
+    Ok(Json(found))
 }

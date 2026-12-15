@@ -7,6 +7,7 @@
 
 mod connect;
 mod output;
+mod read;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,9 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::client::{Client, PinnedTransport, Transport};
 use crate::config::{self, Config, Env, Paths};
-use crate::domain::{Account, Item};
+use jiff::civil::Date;
+
+use crate::domain::{Account, Item, PeriodKind};
 use crate::error::{Error, Result};
 use crate::mdns::Found;
 use crate::server::{self, DeviceStore, ServerOptions};
@@ -80,6 +83,12 @@ impl From<LogLevel> for tracing::Level {
 enum Command {
     /// List accounts with their ids, institution, and last four digits.
     Accounts,
+    /// Budget alerts and large-charge alerts.
+    #[command(subcommand)]
+    Alerts(AlertsCommand),
+    /// Manage budget categories and budgets.
+    #[command(subcommand)]
+    Budget(BudgetCommand),
     /// Inspect the configuration.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -93,9 +102,164 @@ enum Command {
     /// Manage the SQLite database.
     #[command(subcommand)]
     Db(DbCommand),
+    /// List repeating charges (subscriptions, bills) found by Plaid, largest first.
+    Recurring {
+        /// Show repeating deposits, not charges.
+        #[arg(long)]
+        inflows: bool,
+        /// Include streams Plaid thinks have stopped.
+        #[arg(long = "all")]
+        include_ended: bool,
+        /// Print JSON instead of a table.
+        #[arg(long = "json")]
+        json: bool,
+    },
+    /// Email the report for the period that just ended, once per period.
+    Report {
+        /// daily, weekly, monthly, quarterly, or annual.
+        kind: String,
+        /// Report the period containing DATE (YYYY-MM-DD) instead of the one that
+        /// just ended.
+        #[arg(long, value_name = "DATE")]
+        period_of: Option<String>,
+        /// Write the HTML report instead of sending it. Sends nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// With --dry-run, write HTML to FILE.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+        /// Send even if this report was already sent.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Give a transaction category to each transaction that has none, oldest first.
+    Review {
+        /// Walk the queue.
+        #[arg(long, overrides_with = "list")]
+        interactive: bool,
+        /// Just print the queue.
+        #[arg(long, overrides_with = "interactive")]
+        list: bool,
+    },
+    /// Manage classification rules.
+    #[command(subcommand)]
+    Rules(RulesCommand),
     /// Run the server, or manage the devices that may call it.
     #[command(alias = "listen")]
     Server(ServerArgs),
+    /// List stored transactions, newest first. Purchases are negative.
+    Transactions {
+        /// From this day on.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        since: Option<Date>,
+        /// Account name or id.
+        #[arg(long, value_name = "NAME")]
+        account: Option<String>,
+        /// Show at most this many.
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: u32,
+    },
+    /// Manage transaction categories.
+    #[command(subcommand)]
+    TxnCategory(TxnCategoryCommand),
+}
+
+#[derive(Subcommand)]
+enum AlertsCommand {
+    /// List alerts goldman has sent (or is sending), oldest first.
+    List {
+        /// Only alerts from this day.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        since: Option<Date>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BudgetCommand {
+    /// List, add, rename, and archive budget categories.
+    #[command(subcommand)]
+    Category(BudgetCategoryCommand),
+    /// Show every version of a category's budget.
+    History {
+        /// Category name.
+        category: String,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the budgets in effect today.
+    List {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show cap, spend, and what's left for each budget in a period.
+    Status {
+        /// Budget period.
+        #[arg(long, value_enum, default_value = "month")]
+        period: BudgetPeriod,
+        /// Any day in the period (default: today).
+        #[arg(long = "date", value_name = "YYYY-MM-DD")]
+        on: Option<Date>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum BudgetCategoryCommand {
+    /// List budget categories.
+    List {
+        /// Include archived categories.
+        #[arg(long = "all")]
+        all: bool,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BudgetPeriod {
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
+
+impl BudgetPeriod {
+    const fn kind(self) -> PeriodKind {
+        match self {
+            Self::Week => PeriodKind::Week,
+            Self::Month => PeriodKind::Month,
+            Self::Quarter => PeriodKind::Quarter,
+            Self::Year => PeriodKind::Year,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum RulesCommand {
+    /// List rules in the order they are tried.
+    List {
+        /// Include disabled rules.
+        #[arg(long = "all")]
+        all: bool,
+    },
+    /// Show which rule would match TEXT, tried as merchant, name, Plaid category, and
+    /// account. Spend limits are ignored.
+    Test {
+        /// A merchant name to try.
+        text: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum TxnCategoryCommand {
+    /// List transaction categories with their budget category.
+    List {
+        /// Include archived transaction categories.
+        #[arg(long = "all")]
+        all: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -235,9 +399,10 @@ pub fn run_with(
         system,
         console,
         config_path: cli.config.as_deref(),
+        failed: false,
     };
     match dispatch(&command, &mut ctx) {
-        Ok(()) => 0,
+        Ok(()) => u8::from(ctx.failed),
         Err(e) => {
             let _ = writeln!(ctx.console.stderr, "error: {e}");
             1
@@ -251,6 +416,8 @@ struct Ctx<'a, 'b> {
     system: &'a System<'a>,
     console: &'a mut Console<'b>,
     config_path: Option<&'a Path>,
+    /// Set by a command that has said why it failed and wants exit status 1.
+    failed: bool,
 }
 
 impl Ctx<'_, '_> {
@@ -319,6 +486,54 @@ fn not_connected() -> Error {
 fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
     match command {
         Command::Accounts => accounts(ctx),
+        Command::Alerts(AlertsCommand::List { since }) => read::alerts_list(ctx, *since),
+        Command::Budget(budget) => match budget {
+            BudgetCommand::Category(BudgetCategoryCommand::List { all }) => {
+                read::category_list(ctx, *all)
+            }
+            BudgetCommand::History { category, json } => read::budget_history(ctx, category, *json),
+            BudgetCommand::List { json } => read::budget_list(ctx, *json),
+            BudgetCommand::Status { period, on, json } => {
+                read::budget_status(ctx, *period, *on, *json)
+            }
+        },
+        Command::Recurring {
+            inflows,
+            include_ended,
+            json,
+        } => read::recurring(ctx, *inflows, *include_ended, *json),
+        Command::Report {
+            kind,
+            period_of,
+            dry_run,
+            out,
+            force,
+        } => report(
+            ctx,
+            kind,
+            period_of.as_deref(),
+            *dry_run,
+            out.as_deref(),
+            *force,
+        ),
+        Command::Review { interactive, .. } => {
+            if *interactive {
+                return Err(Error::Client(
+                    "review --interactive is not available yet".to_owned(),
+                ));
+            }
+            read::review_list(ctx)
+        }
+        Command::Rules(RulesCommand::List { all }) => read::rules_list(ctx, *all),
+        Command::Rules(RulesCommand::Test { text }) => read::rules_test(ctx, text),
+        Command::Transactions {
+            since,
+            account,
+            limit,
+        } => read::transactions(ctx, *since, account.as_deref(), *limit as usize),
+        Command::TxnCategory(TxnCategoryCommand::List { all }) => {
+            read::txn_category_list(ctx, *all)
+        }
         Command::Config(ConfigCommand::Show) => config_show(ctx),
         Command::Connect { url } => connect::run(ctx, url.as_deref()),
         Command::Db(DbCommand::Path) => {
@@ -340,6 +555,31 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             }
         }
     }
+}
+
+/// `report`: only `--dry-run` is here so far; sending comes with the write commands.
+fn report(
+    ctx: &mut Ctx<'_, '_>,
+    kind: &str,
+    period_of: Option<&str>,
+    dry_run: bool,
+    out: Option<&Path>,
+    force: bool,
+) -> Result<()> {
+    if out.is_some() && !dry_run {
+        return Err(Error::Invalid("--out only works with --dry-run".to_owned()));
+    }
+    if dry_run && force {
+        return Err(Error::Invalid(
+            "--dry-run and --force cannot be used together".to_owned(),
+        ));
+    }
+    if !dry_run {
+        return Err(Error::Client(
+            "Sending a report through the server is not available yet; use --dry-run".to_owned(),
+        ));
+    }
+    read::report_preview(ctx, kind, period_of, out)
 }
 
 #[derive(serde::Deserialize)]

@@ -23,4 +23,4 @@ pub use clock::{Clock, FixedClock, SystemClock};
 pub use model::*;
 pub use money::{Currency, Money};
 pub use period::{EmptyPeriod, Period, PeriodKind, UnknownPeriodKind};
-pub use pyjson::python_json;
+pub use pyjson::{python_json, python_json_indented};

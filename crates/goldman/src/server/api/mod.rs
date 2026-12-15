@@ -169,6 +169,13 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             post(manage::disable_rule::<D>),
         )
         .route("/api/v1/budgets/history", get(budgets::history::<D>))
+        .route("/api/v1/budgets/current", get(budgets::current::<D>))
+        .route("/api/v1/rules/test", get(manage::test_rule::<D>))
+        .route("/api/v1/review", get(reference::review::<D>))
+        .route(
+            "/api/v1/reports/preview",
+            get(analytics::report_preview::<D>),
+        )
         .route("/api/v1/reports", get(analytics::report::<D>))
         .route("/api/v1/reconcile", post(admin::reconcile::<D>))
         .route(

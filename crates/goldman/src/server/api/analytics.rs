@@ -14,6 +14,7 @@ use crate::domain::insights::{
 };
 use crate::domain::reports::{REPORT_KINDS, build_report, due_report};
 use crate::domain::{ItemSource, ItemStatus, Period, PeriodKind};
+use crate::services::email::render_report;
 use crate::storage::Tx;
 
 #[derive(Deserialize)]
@@ -136,4 +137,27 @@ pub(super) async fn report<D: Store>(
     );
     let data = blocking(move || build_report(&state.db.begin()?, period)).await?;
     Ok(Json(json!(data)))
+}
+
+/// A report as the email would show it: subject, plain text, and HTML.
+pub(super) async fn report_preview<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(params): Params<ReportParams>,
+) -> Result<Json<Value>, ApiError> {
+    if !REPORT_KINDS.iter().any(|(_, k)| *k == params.kind) {
+        return Err(ApiError::bad_request(
+            "kind must be day, week, month, quarter or year",
+        ));
+    }
+    let period = params.date.map_or_else(
+        || due_report(params.kind, state.clock.today(), state.week_start),
+        |day| Period::containing(params.kind, day, state.week_start),
+    );
+    let note = render_report(&blocking(move || build_report(&state.db.begin()?, period)).await?);
+    Ok(Json(json!({
+        "period": period,
+        "subject": note.subject,
+        "text": note.text,
+        "html": note.html,
+    })))
 }

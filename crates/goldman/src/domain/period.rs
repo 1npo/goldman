@@ -201,3 +201,16 @@ impl serde::Serialize for Period {
         out.end()
     }
 }
+
+impl<'de> serde::Deserialize<'de> for Period {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            kind: PeriodKind,
+            start: Date,
+            end: Date,
+        }
+        let wire = Wire::deserialize(d)?;
+        Self::new(wire.kind, wire.start, wire.end).map_err(serde::de::Error::custom)
+    }
+}

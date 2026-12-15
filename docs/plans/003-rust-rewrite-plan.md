@@ -487,6 +487,15 @@ Phase 5 is split into four sessions, as [Risks](#risks) allows (the user agreed 
 - **Decisions**: human tables are always the plain aligned text Python printed off a terminal (no Rich boxes on a terminal); `Account` and `Item` derive `Deserialize` (later sessions add it to the records they read). The user guide still describes the Python build, as in earlier phases; its client/server sections are owed at the cutover (phase 6).
 - **Tests**: unit `client` 19, `cli` 25, `config::client` 7; integration `client` 7. One deliberate bug (the API version check) failed three tests before being reverted.
 
+**Session 5b, done** (2026-12-15, branch `feat/rust-client-5b`): the read-only commands as clients, their CLI tests, and the harness cases on the fixture database.
+
+- **Commands**: `budget category list`, `budget list|history|status` (`--json`), `rules list|test`, `txn-category list`, `alerts list`, `transactions`, `review --list`, `report KIND --dry-run`, and `recurring`. All in `src/cli/read.rs`. JSON is written by `python_json_indented` (Python's `json.dumps(indent=2)`).
+- **API additions**: `GET /budgets/current`, `/rules/test`, `/review`, `/reports/preview` (subject, text, HTML); `/alerts` entries carry `category_name` and `subject`; `/transactions` takes `hide_superseded`. The domain records the CLI reads (`Money`, `Period`, `Category`, `TransactionCategory`, `Budget`, `BudgetStatus`, `Rule`, `Transaction`, `SentLogKey`, `SentLogEntry`) gained `Deserialize`.
+- **Tests**: unit `cli::read` 37 (cases ported from the Python budget, txn-category, classify, alerts, sync, and report CLI tests; `recurring` runs against a stub `Operations`). The differential harness gained `python_and_rust_print_the_same_from_the_fixture_database`: 46 command lines, each run through Python on a copy of the fixture and through the Rust CLI connected to a real `goldman server` (loopback, TLS, pinned) over another copy. All match byte for byte, stdout and stderr. The existing `version` case fails locally only because `~/goldman/.venv` holds Python 0.18.0 while `main` is 0.20.0.
+- **Not covered by the harness**: `recurring` (it asks Plaid); the real-database run is 5d.
+- **Decisions**: `alerts list` prints times in the client's configured zone (Python used its own config's zone; on one machine they agree). `report --dry-run --out FILE` writes with `write_private` (owner-only, via a temporary file) rather than a plain write.
+- **Owed to 5c**: `review --interactive` (and so the walk Python starts by default on a terminal; `goldman review` lists for now) and sending a report (`report` without `--dry-run`) say "not available yet".
+
 
 ---
 
