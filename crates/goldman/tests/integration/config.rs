@@ -1,17 +1,16 @@
 //! The real filesystem under `Config::load` and `system_timezone`: a file whose mode
 //! refuses a read, and the `localtime` symlink. What the loader makes of the text is tested
-//! in `tests/unit/config/load.rs` over an in-memory filesystem.
+//! in `tests/unit/config/load.rs` over an in-memory filesystem. Unix only: both tests use
+//! Unix file modes and symlinks.
+
+#![cfg(unix)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
 use goldman::Error;
-#[cfg(unix)]
-use goldman::config::Config;
-use goldman::config::Env;
+use goldman::config::{Config, Env};
 
-#[cfg(unix)]
 #[test]
 fn an_unreadable_file_is_refused() {
     use std::os::unix::fs::PermissionsExt;

@@ -888,7 +888,11 @@ fn a_backup_asks_for_a_stamped_copy_and_keeps_the_number_asked() {
     let (status, body) = api.post("/db/backup", &json!({"keep": 3}));
 
     assert_eq!(status, 200);
-    assert_eq!(body["path"], "/data/backups/goldman-20261121-120000.db");
+    // Compared as a path: Windows joins with a backslash.
+    assert_eq!(
+        std::path::Path::new(body["path"].as_str().unwrap()),
+        std::path::Path::new("/data/backups/goldman-20261121-120000.db")
+    );
     assert_eq!(body["deleted"], json!([]));
     assert_eq!(
         *api.maintenance.backups.lock().unwrap(),
