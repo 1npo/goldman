@@ -3,11 +3,13 @@
 //! The binary in `main.rs` is a thin shell over [`cli::run`].
 
 pub mod cli;
+pub mod client;
 pub mod config;
 pub mod doctor;
 pub mod domain;
 pub mod error;
 mod logging;
+pub mod mdns;
 pub mod secrets;
 pub mod server;
 pub mod services;

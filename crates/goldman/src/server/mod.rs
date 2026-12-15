@@ -69,6 +69,8 @@ pub struct ServerOptions {
     pub listen: Option<Listen>,
     /// The calls that need secrets and the outside world.
     pub ops: Option<Arc<dyn services::Operations>>,
+    /// The configuration as `config show` prints it, secrets redacted.
+    pub config_text: Option<String>,
 }
 
 /// What the webhook loop needs.
@@ -131,6 +133,7 @@ impl RunningServer {
             events: events.clone(),
             history: history.clone(),
             ops: options.ops.clone(),
+            config_text: options.config_text.as_deref().map(Arc::from),
         });
         let (stop, stopped) = oneshot::channel();
         let clock = Arc::clone(&options.clock);
@@ -240,6 +243,17 @@ pub fn run(options: &ServerOptions) -> Result<()> {
         "Certificate fingerprint (SHA-256): {}",
         server.fingerprint()
     );
+    // Clients on the LAN find the server by this; without it they type the URL.
+    let _advertisement = (!options.bind.is_loopback())
+        .then(|| {
+            let name = tls::hostname().unwrap_or_else(|| "goldman".to_owned());
+            crate::mdns::Advertisement::start(&name, server.addr().port())
+        })
+        .transpose()
+        .unwrap_or_else(|e| {
+            tracing::warn!("{e}; clients must be given the server's URL");
+            None
+        });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

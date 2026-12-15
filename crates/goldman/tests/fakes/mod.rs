@@ -8,6 +8,7 @@ pub mod amazon;
 pub mod api;
 pub mod http;
 pub mod plaid;
+pub mod remote;
 pub mod services;
 pub mod smtp;
 
@@ -59,6 +60,11 @@ impl MemFs {
                 mode: 0o644,
             },
         );
+    }
+
+    /// Deletes the file, if it is there.
+    pub fn remove(&self, path: impl AsRef<Path>) {
+        self.state.lock().unwrap().files.remove(path.as_ref());
     }
 
     /// The file's text, or `None` when there is no such file.

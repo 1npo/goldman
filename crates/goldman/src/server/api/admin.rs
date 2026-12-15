@@ -37,6 +37,20 @@ pub(super) async fn reconcile<D: Store>(
     Ok(Json(json!(result)))
 }
 
+/// The server's configuration as `config show` prints it, secrets redacted.
+pub(super) async fn config<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let text = state.config_text.ok_or_else(|| {
+        ApiError::new(
+            axum::http::StatusCode::NOT_FOUND,
+            "not_configured",
+            "This server has no configuration to show",
+        )
+    })?;
+    Ok(Json(json!({"text": &*text})))
+}
+
 pub(super) async fn path<D: Store>(State(state): State<AppState<D>>) -> Json<Value> {
     Json(json!({"path": state.maintenance.path()}))
 }

@@ -473,7 +473,20 @@ Decided by the user on 2026-12-13. Done before phase 5 starts, on its own branch
 
 **Results**
 
-_(filled in by the phase 5 session)_
+Phase 5 is split into four sessions, as [Risks](#risks) allows (the user agreed on 2026-12-14): **5a** (step 1, step 2, the CLI test seam, and the first commands through the API), **5b** (every read-only command, with its CLI tests and harness cases on the fixture database), **5c** (every write command, `db shell`, `import amazon`, `doctor`, and `link`'s localhost page), and **5d** (the harness on a copy of the real database, and step 6, the side-by-side sync).
+
+**Test seams** (agreed with the user): CLI unit tests run `cli::run_with` in-process with captured output and a transport that hands each request to the real router over `MemoryDb`; the client's pin and version check are unit-tested over a scripted transport, with integration tests over real TLS; `connect` reads its answers from an injected stdin and writes through `Fs`; mDNS has one integration test.
+
+**Session 5a, done** (2026-12-15, branch `feat/rust-client-5a`): steps 1 and 2, the mDNS advertisement moved here from phase 4, and `accounts`, `db path`, and `config show` as clients.
+
+- **`client` module**: `Client` (JSON `get`/`post`/`put`/`delete`/`upload`, `events`), the `Transport` trait, `PinnedTransport` (blocking reqwest over rustls, TLS 1.3, a verifier that accepts only the pinned SHA-256 fingerprint and still checks the handshake signature), `probe` (reads the fingerprint without trusting it), and `EventStream` (SSE frames as `ServerEvent`s). An error answer is `Error::Api { status, code, message }`; no answer, a wrong pin, or an incompatible API is `Error::Client`. A different API version is refused, naming the side to upgrade; a different app version is a one-line note on stderr.
+- **`mdns` module** (crate `mdns-sd`, no default features): `goldman server` advertises `_goldman._tcp.local.` unless bound to loopback (a failure is a warning); `browse` lists servers by address (IPv4 first, never link-local IPv6), because `.local` names often don't resolve.
+- **`connect [URL]`**: takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443); without a URL it browses for 3 s and offers what it finds. It shows the fingerprint, asks to trust it and for a token, checks the token with `GET /about`, then writes `client-token` (0600) and `[client] url` and `fingerprint`. The config file is edited line by line (`config::client::set_server`), keeping comments; a `[client]` written as dotted keys or an inline table is refused with a message.
+- **CLI**: `src/cli.rs` became `src/cli/` (`mod.rs`, `connect.rs`, `output.rs`). `run_with(args, env, &System, &mut Console)` is the seam; `run` passes the real filesystem, network, and unlocked std streams. Every command except `server` needs `[client]` and a token, else "This machine is not connected to a goldman server. Run goldman connect." `config show` prints the local file exactly as before until `[client] url` is set (so the harness's cases still match Python), then `# Server: URL`, the server's rendering (new `GET /config`, rendered at start), and the client's `[client]` and token state.
+- **Bug found and fixed**: holding the stdout and stderr locks for the whole run made `goldman server` ignore SIGTERM, because its other threads blocked on stderr. `the_server_starts_from_the_config_and_stops_on_sigterm` caught it.
+- **Decisions**: human tables are always the plain aligned text Python printed off a terminal (no Rich boxes on a terminal); `Account` and `Item` derive `Deserialize` (later sessions add it to the records they read). The user guide still describes the Python build, as in earlier phases; its client/server sections are owed at the cutover (phase 6).
+- **Tests**: unit `client` 19, `cli` 25, `config::client` 7; integration `client` 7. One deliberate bug (the API version check) failed three tests before being reverted.
+
 
 ---
 

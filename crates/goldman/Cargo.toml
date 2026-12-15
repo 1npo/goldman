@@ -45,6 +45,7 @@ toml = { version = "1.2", default-features = false, features = ["parse", "preser
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+mdns-sd = { version = "0.23.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27"

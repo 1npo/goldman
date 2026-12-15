@@ -116,7 +116,7 @@ fn names() -> Vec<SanType> {
     sans
 }
 
-fn hostname() -> Option<String> {
+pub(crate) fn hostname() -> Option<String> {
     let from_env = ["HOSTNAME", "COMPUTERNAME"]
         .iter()
         .find_map(|k| std::env::var(k).ok());

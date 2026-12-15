@@ -55,6 +55,7 @@ impl Api {
             events: goldman::server::Bus::new(),
             listen: None,
             ops,
+            config_text: None,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();

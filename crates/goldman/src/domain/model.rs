@@ -131,7 +131,7 @@ pub fn is_liability(account_type: &str) -> bool {
 
 /// The non-secret state of one Item. A Plaid Item's access token stays in the token
 /// store; an Item from another source has none.
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub item_id: String,
     pub institution_id: Option<String>,
@@ -142,7 +142,7 @@ pub struct Item {
     pub source: ItemSource,
 }
 
-#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Account {
     pub account_id: String,
     pub item_id: String,

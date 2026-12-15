@@ -54,6 +54,8 @@ pub struct AppState<D> {
     pub history: super::schedule::History,
     /// What needs secrets and the outside world; `None` when the server has none.
     pub ops: Option<Arc<dyn super::services::Operations>>,
+    /// The server's configuration as `config show` prints it, secrets redacted.
+    pub config_text: Option<Arc<str>>,
 }
 
 /// The device that made the request.
@@ -72,7 +74,7 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "bad_request", message)
     }
 
-    fn new(status: StatusCode, code: &'static str, message: &str) -> Self {
+    pub(super) fn new(status: StatusCode, code: &'static str, message: &str) -> Self {
         Self {
             status,
             code,
@@ -175,6 +177,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v1/alerts", get(admin::alerts::<D>))
         .route("/api/v1/db/path", get(admin::path::<D>))
+        .route("/api/v1/config", get(admin::config::<D>))
         .route("/api/v1/db/migrate", post(admin::migrate::<D>))
         .route("/api/v1/db/backup", post(admin::backup::<D>))
         .route("/api/v1/analytics", get(analytics::analytics::<D>))

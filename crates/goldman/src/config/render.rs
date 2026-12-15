@@ -183,7 +183,7 @@ fn secrets(out: &mut String, config: &Config, env: &Env) {
 
 /// `text` as a JSON string, which is also a TOML basic string. Escapes what Python's
 /// `json.dumps(text, ensure_ascii=False)` escapes, so output matches the Python build.
-fn json_string(text: &str) -> String {
+pub(super) fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

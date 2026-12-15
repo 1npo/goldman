@@ -53,6 +53,18 @@ pub enum Error {
     /// A file being imported isn't what goldman expects.
     #[error("{0}")]
     ExportFormat(String),
+    /// The client could not reach the server, refused it (a certificate that doesn't
+    /// match the pin, an API it doesn't speak), or is not connected to one.
+    #[error("{0}")]
+    Client(String),
+    /// The server answered with an error: its HTTP status, its code (`not_found`,
+    /// `invalid`, …), and its message, which the CLI prints as it would its own.
+    #[error("{message}")]
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+    },
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
