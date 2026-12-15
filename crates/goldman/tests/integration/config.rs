@@ -5,8 +5,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use goldman::Error;
-use goldman::config::{Config, Env};
+#[cfg(unix)]
+use goldman::config::Config;
+use goldman::config::Env;
 
 #[cfg(unix)]
 #[test]
