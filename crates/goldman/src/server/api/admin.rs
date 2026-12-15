@@ -5,13 +5,14 @@ use axum::extract::State;
 use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 
-use super::{ApiError, AppState, Body, Event, Params, blocking};
+use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::alerts::ALERT_KINDS;
 use crate::domain::orders::{Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
-use crate::services::amazon::read_export;
-use crate::storage::{self, Database as _, Tx as _};
+use crate::services::amazon::read_export_from;
+use crate::storage::{self, Tx as _};
 
 #[derive(Deserialize, Default)]
 pub(super) struct ReconcileBody {
@@ -23,8 +24,8 @@ pub(super) struct ReconcileBody {
 }
 
 /// Links the order lines that have exactly one best charge.
-pub(super) async fn reconcile(
-    State(state): State<AppState>,
+pub(super) async fn reconcile<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<ReconcileBody>,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
@@ -36,14 +37,16 @@ pub(super) async fn reconcile(
     Ok(Json(json!(result)))
 }
 
-pub(super) async fn path(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({"path": state.db.path()}))
+pub(super) async fn path<D: Store>(State(state): State<AppState<D>>) -> Json<Value> {
+    Json(json!({"path": state.maintenance.path()}))
 }
 
 /// Applies any pending migrations (a running server has already done so) and says
 /// which schema version the database is at.
-pub(super) async fn migrate(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let (before, after) = blocking(move || storage::open(state.db.path()).map(|(_, v)| v)).await?;
+pub(super) async fn migrate<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let (before, after) = blocking(move || state.maintenance.migrate()).await?;
     Ok(Json(json!({"version": after, "migrated_from": before})))
 }
 
@@ -55,19 +58,15 @@ pub(super) struct BackupBody {
 
 /// Copies the database to `backups/` beside it, as `<name>-YYYYMMDD-HHMMSS.db`, and
 /// deletes all but the newest copies.
-pub(super) async fn backup(
-    State(state): State<AppState>,
+pub(super) async fn backup<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<BackupBody>,
 ) -> Result<Json<Value>, ApiError> {
     let out = blocking(move || {
-        let folder = state.db.path().with_file_name("backups");
         let stamp = state.clock.now().strftime("%Y%m%d-%H%M%S").to_string();
-        let (copy, deleted) = storage::backup_into(
-            state.db.path(),
-            &folder,
-            &stamp,
-            b.keep.unwrap_or(14).max(1),
-        )?;
+        let (copy, deleted) = state
+            .maintenance
+            .backup(&stamp, b.keep.unwrap_or(14).max(1))?;
         Ok(json!({"path": copy, "deleted": deleted}))
     })
     .await?;
@@ -87,16 +86,14 @@ pub(super) struct ImportParams {
 }
 
 /// Imports an Amazon "Your Orders.zip", sent as the request body.
-pub(super) async fn import_amazon(
-    State(state): State<AppState>,
+pub(super) async fn import_amazon<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<ImportParams>,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
     let report = blocking(move || {
-        // The reader wants a file; keep the upload private and short-lived.
-        let file = Upload::store(state.db.path(), &body)?;
-        let export = read_export(file.path())?;
+        let export = read_export_from(std::io::Cursor::new(&body[..]), "The upload")?;
         let since = match (p.all, p.since) {
             (true, _) => Since::All,
             (false, Some(day)) => Since::From(day),
@@ -111,43 +108,33 @@ pub(super) async fn import_amazon(
     Ok(Json(json!(report)))
 }
 
-/// An uploaded file stored beside the database, deleted when dropped.
-struct Upload(std::path::PathBuf);
+/// What the API does to the database's file, which a fake database does not have.
+pub trait Maintenance: Send + Sync {
+    /// Where the database is.
+    fn path(&self) -> PathBuf;
 
-impl Upload {
-    fn store(database: &std::path::Path, bytes: &[u8]) -> crate::Result<Self> {
-        use std::io::Write as _;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNT: AtomicU64 = AtomicU64::new(0);
-        let fail =
-            |e: std::io::Error| crate::Error::Storage(format!("Cannot store the upload: {e}"));
-        let name = format!(
-            "import-{}-{}.zip",
-            std::process::id(),
-            COUNT.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = database.with_file_name(name);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&path).map_err(fail)?;
-        let upload = Self(path);
-        file.write_all(bytes).map_err(fail)?;
-        Ok(upload)
-    }
+    /// Applies pending migrations; the schema version before and after.
+    fn migrate(&self) -> crate::Result<(u32, u32)>;
 
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
+    /// Copies the database into a `backups` folder beside it as `<name>-<stamp>.db`,
+    /// keeps the newest `keep` copies, and returns the new one and the deleted ones.
+    fn backup(&self, stamp: &str, keep: usize) -> crate::Result<(PathBuf, Vec<PathBuf>)>;
 }
 
-impl Drop for Upload {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+/// The real database file.
+pub struct SqliteMaintenance(pub PathBuf);
+
+impl Maintenance for SqliteMaintenance {
+    fn path(&self) -> PathBuf {
+        self.0.clone()
+    }
+
+    fn migrate(&self) -> crate::Result<(u32, u32)> {
+        storage::open(&self.0).map(|(_, version)| version)
+    }
+
+    fn backup(&self, stamp: &str, keep: usize) -> crate::Result<(PathBuf, Vec<PathBuf>)> {
+        storage::backup_into(&self.0, &self.0.with_file_name("backups"), stamp, keep)
     }
 }
 
@@ -158,8 +145,8 @@ pub(super) struct AlertParams {
 }
 
 /// The alerts goldman has sent (or is sending), oldest first.
-pub(super) async fn alerts(
-    State(state): State<AppState>,
+pub(super) async fn alerts<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<AlertParams>,
 ) -> Result<Json<Value>, ApiError> {
     let entries = blocking(move || {
@@ -183,6 +170,6 @@ pub(super) async fn alerts(
 }
 
 /// The newest scheduled runs, newest first (kept in memory, so a restart clears them).
-pub(super) async fn jobs(State(state): State<AppState>) -> Json<Value> {
+pub(super) async fn jobs<D: Store>(State(state): State<AppState<D>>) -> Json<Value> {
     Json(json!({"runs": state.history.list()}))
 }

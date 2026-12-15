@@ -23,6 +23,9 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv-ci-relay" uv run --locked --directory relay p
 echo "== ci-check: Rust $(rustc --version)"
 cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
-# The differential harness runs the Python CLI from the locked environment above.
-GOLDMAN_DIFF_PY="$UV_PROJECT_ENVIRONMENT/bin/goldman" cargo test --locked
+# Unit tests first (no disk, no network), then integration, then the rest. The parity
+# target runs the Python CLI from the locked environment above.
+cargo test --locked --test guard --test unit
+cargo test --locked --test integration
+GOLDMAN_DIFF_PY="$UV_PROJECT_ENVIRONMENT/bin/goldman" cargo test --locked --test parity --test sandbox --lib --bins
 echo "== ci-check: all checks passed"

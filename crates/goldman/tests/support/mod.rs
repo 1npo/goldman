@@ -1,5 +1,4 @@
-//! Builders with defaults, so tests state only what matters, and [`both_backends!`],
-//! which runs each test once on SQLite and once in memory.
+//! Builders with defaults, so tests state only what matters.
 
 #![allow(dead_code, unused_macros, unused_imports)]
 
@@ -87,38 +86,6 @@ pub fn seed_category(tx: &mut impl Tx, name: &str) -> (Category, TransactionCate
     (category, tc)
 }
 
-/// Defines each test twice, in modules `sqlite` and `memory`, binding `$db` to a
-/// fresh database of that backend.
-macro_rules! both_backends {
-    ($(fn $name:ident($db:ident) $body:block)*) => {
-        mod sqlite {
-            #[allow(unused_imports)]
-            use super::*;
-            $(
-                #[test]
-                fn $name() {
-                    let dir = tempfile::tempdir().unwrap();
-                    let $db = goldman::storage::SqliteDb::open(&dir.path().join("goldman.db"))
-                        .unwrap();
-                    $body
-                }
-            )*
-        }
-        mod memory {
-            #[allow(unused_imports)]
-            use super::*;
-            $(
-                #[test]
-                fn $name() {
-                    let $db = goldman::storage::MemoryDb::new();
-                    $body
-                }
-            )*
-        }
-    };
-}
-pub(crate) use both_backends;
-
 /// Records what it sends, or fails every send with `fail_with`.
 #[derive(Default)]
 pub struct FakeNotifier {
@@ -151,3 +118,17 @@ impl goldman::domain::notify::Notifier for FakeNotifier {
         Ok(())
     }
 }
+
+/// A service-account key file with a freshly made RSA key (made once: generating one
+/// takes a moment). Its project is `goldman-test`.
+pub static SERVICE_ACCOUNT_KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
+    serde_json::json!({
+        "type": "service_account",
+        "project_id": "goldman-test",
+        "private_key_id": "test",
+        "private_key": key.serialize_pem(),
+        "client_email": "goldman-home@goldman-test.iam.gserviceaccount.com",
+    })
+    .to_string()
+});

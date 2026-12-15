@@ -5,6 +5,7 @@
 //! secret: Plaid's own explanation is passed through [`redact`].
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::civil::Date;
@@ -16,6 +17,7 @@ pub use crate::domain::python_json;
 use crate::domain::recurring::RecurringStream;
 use crate::domain::{Currency, Money};
 use crate::secrets::{Secret, redact};
+use crate::system::{HttpRequest, HttpTransport, NetworkError, ReqwestTransport, reason};
 
 /// Plaid's error code when the user must log in again through Link update mode.
 pub const LOGIN_REQUIRED: &str = "ITEM_LOGIN_REQUIRED";
@@ -254,7 +256,7 @@ pub const fn host(environment: PlaidEnvironment) -> &'static str {
 
 /// [`Plaid`] over HTTPS. Blocking: async callers run it on a blocking thread.
 pub struct PlaidClient {
-    http: reqwest::blocking::Client,
+    http: Arc<dyn HttpTransport>,
     base_url: String,
     settings: PlaidSettings,
     client_id: Secret,
@@ -264,11 +266,18 @@ pub struct PlaidClient {
 impl PlaidClient {
     #[must_use]
     pub fn new(settings: PlaidSettings, client_id: Secret, secret: Secret) -> Self {
-        let http = reqwest::blocking::Client::builder()
-            .timeout(TIMEOUT)
-            .user_agent(concat!("goldman/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("the HTTP client's settings are valid");
+        let http = Arc::new(ReqwestTransport::new(Some(TIMEOUT)));
+        Self::with_transport(settings, client_id, secret, http)
+    }
+
+    /// A client that sends its requests through `http` (a fake, in unit tests).
+    #[must_use]
+    pub fn with_transport(
+        settings: PlaidSettings,
+        client_id: Secret,
+        secret: Secret,
+        http: Arc<dyn HttpTransport>,
+    ) -> Self {
         Self {
             http,
             base_url: host(settings.environment).to_owned(),
@@ -287,21 +296,18 @@ impl PlaidClient {
 
     fn call(&self, path: &str, body: &Value) -> PlaidResult<Value> {
         let operation = path.trim_start_matches('/');
-        let response = self
-            .http
-            .post(format!("{}{path}", self.base_url))
+        let request = HttpRequest::post_json(format!("{}{path}", self.base_url), body)
             .header("PLAID-CLIENT-ID", self.client_id.expose())
             .header("PLAID-SECRET", self.secret.expose())
-            .header("Plaid-Version", PLAID_VERSION)
-            .json(body)
-            .send()
-            .map_err(|e| network_error(operation, &e))?;
-        let status = response.status();
-        let text = response.text().map_err(|e| network_error(operation, &e))?;
-        if !status.is_success() {
-            return Err(api_error(operation, status, &text));
+            .header("Plaid-Version", PLAID_VERSION);
+        let response = self
+            .http
+            .post(&request)
+            .map_err(|e| network_error(operation, e))?;
+        if !response.is_success() {
+            return Err(api_error(operation, response.status, &response.body));
         }
-        serde_json::from_str(&text).map_err(|_| unexpected(operation))
+        serde_json::from_str(&response.body).map_err(|_| unexpected(operation))
     }
 
     /// Calls `path` and reads the answer as `T`.
@@ -321,10 +327,10 @@ impl PlaidClient {
     }
 }
 
-fn network_error(operation: &str, error: &reqwest::Error) -> PlaidError {
-    let kind = if error.is_timeout() {
+fn network_error(operation: &str, error: NetworkError) -> PlaidError {
+    let kind = if error.timed_out {
         "timed out"
-    } else if error.is_connect() {
+    } else if error.connect {
         "could not connect"
     } else {
         "the connection failed"
@@ -338,7 +344,7 @@ fn unexpected(operation: &str) -> PlaidError {
     ))
 }
 
-fn api_error(operation: &str, status: reqwest::StatusCode, body: &str) -> PlaidError {
+fn api_error(operation: &str, status: u16, body: &str) -> PlaidError {
     // Plaid's own field names.
     #[allow(clippy::struct_field_names)]
     #[derive(Deserialize, Default)]
@@ -351,14 +357,14 @@ fn api_error(operation: &str, status: reqwest::StatusCode, body: &str) -> PlaidE
     let detail = body
         .error_message
         .filter(|m| !m.is_empty())
-        .or_else(|| status.canonical_reason().map(str::to_owned))
+        .or_else(|| reason(status).map(str::to_owned))
         .unwrap_or_else(|| "no details".to_owned());
     let shown = body
         .error_code
         .clone()
-        .unwrap_or_else(|| status.as_u16().to_string());
-    let transient = status.as_u16() == 429
-        || status.is_server_error()
+        .unwrap_or_else(|| status.to_string());
+    let transient = status == 429
+        || (500..600).contains(&status)
         || body
             .error_type
             .as_deref()

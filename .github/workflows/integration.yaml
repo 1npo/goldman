@@ -52,4 +52,9 @@ jobs:
         run: |
           uv sync --locked
           echo "GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman" >> "$GITHUB_ENV"
-      - run: cargo test --locked
+      - name: Unit tests
+        run: cargo test --locked --test guard --test unit
+      - name: Integration tests
+        run: cargo test --locked --test integration
+      - name: Parity, sandbox (ignored), and library tests
+        run: cargo test --locked --test parity --test sandbox --lib --bins

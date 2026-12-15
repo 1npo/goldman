@@ -4,13 +4,12 @@
 //! Bridge serves a self-signed certificate, so `email.ca_file` names the one exported
 //! from the Bridge app; when it is set, only that certificate is trusted.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::civil::Date;
+use lettre::Message;
 use lettre::message::{Mailbox, MultiPart};
-use lettre::transport::smtp::authentication::Credentials;
-use lettre::transport::smtp::client::{Certificate, CertificateStore, Tls, TlsParameters};
-use lettre::{Message, SmtpTransport, Transport};
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, Output, State, UndefinedBehavior, Value};
@@ -22,6 +21,7 @@ use crate::domain::notify::{Notification, Notifier, NotifierError};
 use crate::domain::reports::{REPORT_KINDS, ReportData};
 use crate::domain::{Currency, ItemStatus, Money, PeriodKind, SentLogKey, Transaction};
 use crate::secrets::{Secret, redact};
+use crate::system::{Fs, LettreSmtp, OsFs, SmtpClient, SmtpSettings, SmtpTls};
 
 const SMTP_TIMEOUT: Duration = Duration::from_secs(30);
 const ITEM_STATUS_KIND: &str = "item_status";
@@ -440,11 +440,24 @@ pub struct SmtpNotifier {
     username: String,
     password: Secret,
     from: String,
+    fs: Arc<dyn Fs>,
+    client: Arc<dyn SmtpClient>,
 }
 
 impl SmtpNotifier {
     /// Refuses a configuration that is missing something needed to send.
     pub fn new(config: &EmailConfig, password: Secret) -> Result<Self, NotifierError> {
+        Self::with_system(config, password, Arc::new(OsFs), Arc::new(LettreSmtp))
+    }
+
+    /// Like [`SmtpNotifier::new`], reading the CA file through `fs` and talking to the
+    /// server through `client` (fakes, in unit tests).
+    pub fn with_system(
+        config: &EmailConfig,
+        password: Secret,
+        fs: Arc<dyn Fs>,
+        client: Arc<dyn SmtpClient>,
+    ) -> Result<Self, NotifierError> {
         let set = |value: &Option<String>| value.clone().filter(|v| !v.is_empty());
         let (host, username, from) = (set(&config.host), set(&config.username), set(&config.from));
         let missing: Vec<&str> = [
@@ -463,6 +476,8 @@ impl SmtpNotifier {
                 username,
                 password,
                 from,
+                fs,
+                client,
             }),
             _ => Err(NotifierError(format!(
                 "Email is not configured: set {} under [email] in config.toml",
@@ -474,11 +489,11 @@ impl SmtpNotifier {
     /// Connects, starts TLS, and logs in without sending anything.
     pub fn check(&self) -> Result<(), NotifierError> {
         let failed = |why: String| self.error("Could not reach", &why);
-        let transport = self.transport().map_err(failed)?;
-        match transport.test_connection() {
+        let settings = self.settings().map_err(failed)?;
+        match self.client.check(&settings) {
             Ok(true) => Ok(()),
             Ok(false) => Err(failed("the server did not answer".to_owned())),
-            Err(e) => Err(failed(describe(&e))),
+            Err(e) => Err(failed(e)),
         }
     }
 
@@ -486,29 +501,29 @@ impl SmtpNotifier {
         NotifierError(redact(&format!("{what} {}: {why}", self.host)))
     }
 
-    fn transport(&self) -> Result<SmtpTransport, String> {
+    /// The server, the login, and (with STARTTLS) the one certificate to trust.
+    fn settings(&self) -> Result<SmtpSettings, String> {
         let tls = if self.config.starttls {
-            let mut parameters = TlsParameters::builder(self.host.clone());
-            if let Some(path) = &self.config.ca_file {
-                let pem = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let certificate = Certificate::from_pem(&pem).map_err(|e| describe(&e))?;
-                parameters = parameters
-                    .certificate_store(CertificateStore::None)
-                    .add_root_certificate(certificate);
-            }
-            Tls::Required(parameters.build().map_err(|e| describe(&e))?)
+            let ca_pem = match &self.config.ca_file {
+                Some(path) => Some(
+                    self.fs
+                        .read_to_string(path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?,
+                ),
+                None => None,
+            };
+            SmtpTls::Required { ca_pem }
         } else {
-            Tls::None
+            SmtpTls::None
         };
-        Ok(SmtpTransport::builder_dangerous(self.host.as_str())
-            .port(self.config.port)
-            .tls(tls)
-            .credentials(Credentials::new(
-                self.username.clone(),
-                self.password.expose().to_owned(),
-            ))
-            .timeout(Some(SMTP_TIMEOUT))
-            .build())
+        Ok(SmtpSettings {
+            host: self.host.clone(),
+            port: self.config.port,
+            tls,
+            username: self.username.clone(),
+            password: self.password.expose().to_owned(),
+            timeout: SMTP_TIMEOUT,
+        })
     }
 
     fn message(&self, notification: &Notification) -> Result<Message, String> {
@@ -532,28 +547,16 @@ impl SmtpNotifier {
     }
 }
 
-/// An error with its causes: lettre's own message often names only the stage.
-fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        let cause_text = cause.to_string();
-        if !text.contains(&cause_text) {
-            text = format!("{text}: {cause_text}");
-        }
-        source = cause.source();
-    }
-    text
-}
-
 impl Notifier for SmtpNotifier {
     fn send(&self, notification: &Notification) -> Result<(), NotifierError> {
         let failed = |why: String| self.error("Could not send email via", &why);
         let message = self.message(notification).map_err(failed)?;
-        let transport = self.transport().map_err(failed)?;
-        transport
-            .send(&message)
-            .map(drop)
-            .map_err(|e| failed(describe(&e)))
+        let settings = self.settings().map_err(failed)?;
+        let envelope = message.envelope();
+        let from = envelope.from().map(ToString::to_string);
+        let to: Vec<String> = envelope.to().iter().map(ToString::to_string).collect();
+        self.client
+            .send(&settings, from.as_deref(), &to, &message.formatted())
+            .map_err(failed)
     }
 }

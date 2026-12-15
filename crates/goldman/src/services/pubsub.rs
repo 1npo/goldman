@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use crate::config::Env;
 use crate::error::{Error, Result};
 use crate::secrets::{Secret, redact};
+use crate::system::{Fs, HttpRequest, HttpTransport, NetworkError, OsFs, ReqwestTransport, reason};
 
 const BASE_URL: &str = "https://pubsub.googleapis.com";
 const SCOPE: &str = "https://www.googleapis.com/auth/pubsub";
@@ -71,7 +73,7 @@ pub trait MessageSource {
 /// [`MessageSource`] over Pub/Sub. Blocking: async callers run it on a blocking
 /// thread.
 pub struct PubSubClient {
-    http: reqwest::blocking::Client,
+    http: Arc<dyn HttpTransport>,
     base_url: String,
     path: String,
     credentials: AccessTokenCredentials,
@@ -92,6 +94,23 @@ impl PubSubClient {
     /// A client for `subscription` in the project of the credentials: `key` (the
     /// value of `GCP_HOME_KEY`) when given, else Application Default Credentials.
     pub fn new(subscription: &str, key: Option<&Secret>, env: &Env) -> Result<Self> {
+        Self::with_transport(
+            subscription,
+            key,
+            env,
+            Arc::new(ReqwestTransport::new(None)),
+        )
+    }
+
+    /// Like [`PubSubClient::new`], but sends its requests through `http` (a fake, in
+    /// unit tests). The credentials are still the real ones; signing a token from a
+    /// key needs no network.
+    pub fn with_transport(
+        subscription: &str,
+        key: Option<&Secret>,
+        env: &Env,
+        http: Arc<dyn HttpTransport>,
+    ) -> Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -103,10 +122,6 @@ impl PubSubClient {
             None => default_credentials(env)?,
         };
         drop(guard);
-        let http = reqwest::blocking::Client::builder()
-            .user_agent(concat!("goldman/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("the HTTP client's settings are valid");
         Ok(Self {
             http,
             base_url: BASE_URL.to_owned(),
@@ -134,10 +149,10 @@ impl PubSubClient {
                 transient: e.is_transient(),
                 timed_out: false,
             })?;
-        let network = |e: reqwest::Error| {
-            let kind = if e.is_connect() {
+        let network = |e: NetworkError| {
+            let kind = if e.connect {
                 "could not connect"
-            } else if e.is_timeout() {
+            } else if e.timed_out {
                 "timed out"
             } else {
                 "the connection failed"
@@ -147,30 +162,26 @@ impl PubSubClient {
                 detail: kind.to_owned(),
                 code: None,
                 transient: true,
-                timed_out: e.is_timeout() && !e.is_connect(),
+                timed_out: e.timed_out && !e.connect,
             }
         };
-        let response = self
-            .http
-            .post(format!("{}/v1/{}:{method}", self.base_url, self.path))
-            .bearer_auth(token.token)
-            .timeout(timeout)
-            .json(body)
-            .send()
-            .map_err(network)?;
-        let code = response.status();
-        let text = response.text().map_err(network)?;
-        let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if !code.is_success() {
+        let request =
+            HttpRequest::post_json(format!("{}/v1/{}:{method}", self.base_url, self.path), body)
+                .bearer(&token.token)
+                .timeout(timeout);
+        let response = self.http.post(&request).map_err(network)?;
+        let code = response.status;
+        let parsed: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+        if !response.is_success() {
             let field = |name: &str| parsed["error"][name].as_str().map(str::to_owned);
             return Err(Failure {
-                status: field("status").unwrap_or_else(|| format!("HTTP {}", code.as_u16())),
+                status: field("status").unwrap_or_else(|| format!("HTTP {code}")),
                 detail: field("message")
-                    .or_else(|| code.canonical_reason().map(str::to_owned))
+                    .or_else(|| reason(code).map(str::to_owned))
                     .unwrap_or_default(),
-                code: Some(code.as_u16()),
-                transient: matches!(code.as_u16(), 409 | 429 | 499 | 500..),
-                timed_out: code.as_u16() == 504,
+                code: Some(code),
+                transient: matches!(code, 409 | 429 | 499 | 500..),
+                timed_out: code == 504,
             });
         }
         Ok(parsed)
@@ -346,7 +357,9 @@ fn gcloud_dir(env: &Env) -> Option<PathBuf> {
 
 /// The project Application Default Credentials go with: `GOOGLE_CLOUD_PROJECT`, the
 /// credential file's, or gcloud's configured one.
-fn default_project(env: &Env) -> Option<String> {
+/// The Google Cloud project the environment, the credentials file, or gcloud's active
+/// configuration names, reading files through `fs`.
+pub fn default_project(env: &Env, fs: &dyn Fs) -> Option<String> {
     if let Some(project) = env
         .get("GOOGLE_CLOUD_PROJECT")
         .or_else(|| env.get("GCLOUD_PROJECT"))
@@ -362,7 +375,7 @@ fn default_project(env: &Env) -> Option<String> {
                 .map(|d| d.join("application_default_credentials.json"))
         });
     let from_file = file
-        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|path| fs.read_to_string(&path).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|info| {
             info["project_id"]
@@ -372,10 +385,12 @@ fn default_project(env: &Env) -> Option<String> {
         });
     from_file.or_else(|| {
         let dir = dir?;
-        let active = std::fs::read_to_string(dir.join("active_config"))
+        let active = fs
+            .read_to_string(&dir.join("active_config"))
             .map_or_else(|_| "default".to_owned(), |name| name.trim().to_owned());
-        let config =
-            std::fs::read_to_string(dir.join(format!("configurations/config_{active}"))).ok()?;
+        let config = fs
+            .read_to_string(&dir.join(format!("configurations/config_{active}")))
+            .ok()?;
         config.lines().find_map(|line| {
             let (name, value) = line.split_once('=')?;
             (name.trim() == "project").then(|| value.trim().to_owned())
@@ -394,7 +409,7 @@ fn default_credentials(env: &Env) -> Result<(AccessTokenCredentials, String)> {
                     .to_owned(),
             )
         })?;
-    let project = default_project(env).ok_or_else(|| {
+    let project = default_project(env, &OsFs).ok_or_else(|| {
         Error::Config(
             "Application Default Credentials name no project. Set GCP_HOME_KEY to the \
              goldman-home key (it names its project), or set GOOGLE_CLOUD_PROJECT."
@@ -402,36 +417,4 @@ fn default_credentials(env: &Env) -> Result<(AccessTokenCredentials, String)> {
         )
     })?;
     Ok((credentials, project))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_project_comes_from_the_environment_the_file_or_gcloud() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut env = Env::default();
-        env.set("CLOUDSDK_CONFIG", dir.path().to_str().unwrap());
-        assert_eq!(default_project(&env), None);
-
-        let configurations = dir.path().join("configurations");
-        std::fs::create_dir(&configurations).unwrap();
-        std::fs::write(
-            configurations.join("config_default"),
-            "[core]\nproject = from-gcloud\n",
-        )
-        .unwrap();
-        assert_eq!(default_project(&env).as_deref(), Some("from-gcloud"));
-
-        std::fs::write(
-            dir.path().join("application_default_credentials.json"),
-            r#"{"type": "authorized_user", "quota_project_id": "from-file"}"#,
-        )
-        .unwrap();
-        assert_eq!(default_project(&env).as_deref(), Some("from-file"));
-
-        env.set("GOOGLE_CLOUD_PROJECT", "from-env");
-        assert_eq!(default_project(&env).as_deref(), Some("from-env"));
-    }
 }

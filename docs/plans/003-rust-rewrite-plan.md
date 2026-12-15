@@ -440,6 +440,14 @@ Decided by the user on 2026-12-13. Done before phase 5 starts, on its own branch
 - **Guard**: a check that fails the build when a unit-test file imports `std::fs`, `std::net`, `std::process`, or `tempfile`.
 - **Starting point**: the files that break the rule are listed in the 4c Results ("Known gap"). `tests/services.rs` and the new 4c tests in `tests/api.rs` are the models: `Services` is generic over `Database` and every effect is a `Backend` method.
 
+**Results** (branch `refactor/rust-test-split`)
+
+- **Targets**: `unit` (no disk, no network, no subprocess), `integration`, `parity` (the Python differential harness), `sandbox` (ignored), and `guard` (fails the build if `unit/`, `fakes/`, or `cases/` mention `std::fs`, `std::net`, `std::process`, `tempfile`, `reqwest`, `rusqlite`, `SqliteDb`, and similar). `ci-check.sh` and `integration.yaml` run them as separate steps.
+- **Seams** in `goldman::system`: `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient`, with `Os*`/real implementations and fakes in `tests/fakes/`.
+- **Decisions**: SQLite `:memory:` is not a unit test; shared backend cases run on `MemoryDb` in `unit` and on a SQLite file in `integration`; `Fs` stays narrow (read, write private, create private dir), and backup pruning is a pure function (`copies_to_delete`) instead of a directory seam. The API is generic over `Store` and its file operations go through `Maintenance`, so 48 API tests run in-process; seven stay in `integration` for TLS, tokens, SSE, the scheduler, and the database file.
+- **Behaviour changes**: `POST /import/amazon` reads the upload from memory (no temporary file); a bad upload's message says "The upload" instead of a temp path.
+- **Left as integration on purpose**: `server/tls.rs` and `server/mod.rs` (real certificate files), the CLI binary, storage migrations, backup copying, gpg and file-lock tests.
+
 ---
 
 ## Phase 5: The CLI as a client, and parity

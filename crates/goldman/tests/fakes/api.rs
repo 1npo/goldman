@@ -1,0 +1,269 @@
+//! The API driven in-process: the real router over `MemoryDb`, called without a socket,
+//! TLS, or a thread of its own. Requests are built here and answered by the router; the
+//! device token is checked against an in-memory device file.
+
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::http::{Request, header};
+use goldman::domain::FixedClock;
+use goldman::server::schedule::History;
+use goldman::server::services::Operations;
+use goldman::server::{AppState, Bus, DeviceStore, Maintenance, router};
+use goldman::storage::MemoryDb;
+use hyper::service::Service as _;
+use hyper_util::service::TowerToHyperService;
+use jiff::civil::Weekday;
+use jiff::tz::TimeZone;
+use serde_json::Value;
+use tokio::runtime::Runtime;
+use tokio_stream::{Stream, StreamExt as _};
+
+use super::{MemFs, MemLocks, SeqRandom};
+use crate::support::t0;
+
+/// Stands in for the database's file: reports a path and records the backups asked for.
+pub struct FakeMaintenance {
+    pub path: PathBuf,
+    pub backups: Mutex<Vec<(String, usize)>>,
+}
+
+impl Maintenance for FakeMaintenance {
+    fn path(&self) -> PathBuf {
+        self.path.clone()
+    }
+
+    fn migrate(&self) -> goldman::Result<(u32, u32)> {
+        Ok((9, 9))
+    }
+
+    fn backup(&self, stamp: &str, keep: usize) -> goldman::Result<(PathBuf, Vec<PathBuf>)> {
+        self.backups.lock().unwrap().push((stamp.to_owned(), keep));
+        let copy = self
+            .path
+            .with_file_name("backups")
+            .join(format!("goldman-{stamp}.db"));
+        Ok((copy, Vec::new()))
+    }
+}
+
+/// The router, an in-memory database, and a device token that it accepts.
+pub struct Api {
+    service: TowerToHyperService<axum::Router>,
+    runtime: Arc<Runtime>,
+    pub token: String,
+    pub db: Arc<MemoryDb>,
+    pub clock: Arc<FixedClock>,
+    pub events: Bus,
+    pub maintenance: Arc<FakeMaintenance>,
+}
+
+/// What came back.
+pub struct Reply {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body: Bytes,
+}
+
+impl Reply {
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&self.body)))
+    }
+}
+
+impl Api {
+    #[must_use]
+    pub fn start() -> Self {
+        Self::start_with(None)
+    }
+
+    /// With `ops`, the calls that need secrets and the outside world.
+    #[must_use]
+    pub fn start_with(ops: Option<Arc<dyn Operations>>) -> Self {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap(),
+        );
+        let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
+        let fs = Arc::new(MemFs::new());
+        let devices = DeviceStore::with_system(
+            std::path::Path::new("/data"),
+            fs,
+            Arc::new(MemLocks::new()),
+            clock.clone(),
+            Arc::new(SeqRandom::new()),
+        );
+        let token = devices.add("test").unwrap();
+        let db = Arc::new(MemoryDb::new());
+        let maintenance = Arc::new(FakeMaintenance {
+            path: PathBuf::from("/data/goldman.db"),
+            backups: Mutex::default(),
+        });
+        let events = Bus::new();
+        let app = router(AppState {
+            devices,
+            db: db.clone(),
+            maintenance: maintenance.clone(),
+            clock: clock.clone(),
+            week_start: Weekday::Monday,
+            events: events.clone(),
+            history: History::default(),
+            ops,
+        });
+        Self {
+            service: TowerToHyperService::new(app),
+            runtime,
+            token,
+            db,
+            clock,
+            events,
+            maintenance,
+        }
+    }
+
+    fn call(&self, request: Request<Body>) -> axum::http::Response<Body> {
+        self.runtime
+            .block_on(self.service.call(request))
+            .expect("the router never fails")
+    }
+
+    fn request(&self, method: &str, path: &str, token: Option<&str>, body: Body) -> Reply {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"));
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let response = self.call(builder.body(body).unwrap());
+        let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let body = self
+            .runtime
+            .block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
+            .unwrap();
+        Reply {
+            status,
+            content_type,
+            body,
+        }
+    }
+
+    fn json_request(&self, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.token));
+        if method != "GET" && method != "DELETE" {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+        }
+        let response = self.call(builder.body(body).unwrap());
+        let status = response.status().as_u16();
+        let bytes = self
+            .runtime
+            .block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    pub fn get(&self, path: &str) -> (u16, Value) {
+        self.json_request("GET", path, None)
+    }
+
+    pub fn put(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.json_request("PUT", path, Some(body))
+    }
+
+    pub fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.json_request("POST", path, Some(body))
+    }
+
+    pub fn delete(&self, path: &str) -> (u16, Value) {
+        self.json_request("DELETE", path, None)
+    }
+
+    /// A request with no token.
+    pub fn get_without_token(&self, path: &str) -> Reply {
+        self.request("GET", path, None, Body::empty())
+    }
+
+    /// A request with a token the server has never issued.
+    pub fn get_with_token(&self, path: &str, token: &str) -> Reply {
+        self.request("GET", path, Some(token), Body::empty())
+    }
+
+    /// POSTs raw bytes (an uploaded file).
+    pub fn upload(&self, path: &str, bytes: Vec<u8>) -> (u16, Value) {
+        let reply = self.request("POST", path, Some(&self.token), Body::from(bytes));
+        let value = reply.json();
+        (reply.status, value)
+    }
+
+    /// The server-sent events, one `(event, data)` pair at a time.
+    pub fn events(&self) -> Events {
+        let response = self.call(
+            Request::builder()
+                .uri("/api/v1/events")
+                .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
+                .body(Body::empty())
+                .unwrap(),
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/event-stream"
+        );
+        Events {
+            runtime: self.runtime.clone(),
+            stream: Box::pin(response.into_body().into_data_stream()),
+            text: String::new(),
+        }
+    }
+}
+
+pub struct Events {
+    runtime: Arc<Runtime>,
+    stream: Pin<Box<dyn Stream<Item = Result<Bytes, axum::Error>> + Send>>,
+    text: String,
+}
+
+impl Events {
+    pub fn next(&mut self) -> (String, Value) {
+        loop {
+            if let Some(end) = self.text.find("\n\n") {
+                let frame: String = self.text.drain(..end + 2).collect();
+                let (mut name, mut data) = (String::new(), String::new());
+                for line in frame.lines() {
+                    if let Some(v) = line.strip_prefix("event:") {
+                        v.trim().clone_into(&mut name);
+                    } else if let Some(v) = line.strip_prefix("data:") {
+                        v.trim().clone_into(&mut data);
+                    }
+                }
+                if !name.is_empty() {
+                    return (name, serde_json::from_str(&data).unwrap());
+                }
+                continue;
+            }
+            let stream = &mut self.stream;
+            let chunk = self
+                .runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), stream.next()).await
+                })
+                .expect("an event within 10 seconds")
+                .expect("the stream ended")
+                .unwrap();
+            self.text.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+}

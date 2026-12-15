@@ -567,7 +567,7 @@ Prerequisites: [rustup](https://rustup.rs/), plus a C compiler, `make`, and `per
 cargo build                     # target/debug/goldman
 cargo run -- --version          # goldman 0.20.0 (api v1)
 cargo run -- config show        # the same output as the Python build
-TZ=UTC cargo test --locked      # every Rust test; the harness skips itself
+TZ=UTC cargo test --locked      # every Rust test; the parity target skips itself
 ```
 
 ### Layout
@@ -633,44 +633,26 @@ Later phases add `client/` and `ui/` beside these. Each module has a small publi
 
 ### Testing
 
-Tests sit at the seams agreed for each phase and port the Python tests' cases, not their code:
+Tests are in four targets under `crates/goldman/tests/` (each is one binary; a directory's `main.rs` only declares its files):
 
-| File | Seam |
-|---|---|
-| `tests/money.rs`, `tests/periods.rs` | `Money`, `Period`, `Clock` |
-| `tests/paths.rs` | `Paths::from_env` (Linux XDG, Windows `%APPDATA%`) |
-| `tests/config.rs` | `Config::load_in` and `Config::render` |
-| `tests/secrets.rs` | `Secrets::resolve` against a fake `PassStore`; `Secret`; `redact` |
-| `tests/storage.rs` | `storage::open` and `migrate`, including Python-built databases at every schema version, and reading their rows through `Tx` |
-| `tests/conformance.rs` | every `Tx` contract, on both backends |
-| `tests/budgets.rs` | `domain::categories` and `domain::budgets`, on both backends |
-| `tests/classify.rs` | `domain::classify` (rule matching, the pipeline against a fake `Classifier`, the review queue) |
-| `tests/notify.rs` | `domain::notify`: `send_once` and `force_send` against `FakeNotifier`, on both backends |
-| `tests/alerts.rs` | `domain::alerts`: the pure rules, then `evaluate_alerts`, `unsent`, and `send_alerts` on both backends |
-| `tests/reports.rs` | `domain::reports`: `due_report` and `build_report` on both backends |
-| `tests/reconcile.rs` | `domain::reconcile`: Amazon and PayPal claims and `reconcile_database` on both backends |
-| `tests/recurring.rs` | `domain::recurring` (pure) |
-| `tests/insights.rs` | `domain::insights` (pure, fixed dates) |
-| `tests/backup.rs` | `storage::backup` |
-| `tests/server.rs` | `DeviceStore`, and a `RunningServer` on an ephemeral port: TLS 1.3 only, token auth, version headers, the certificate |
-| `tests/parity.rs` | the Rust domain code against the Python domain code's results (see below) |
-| `tests/plaid.rs` | `PlaidClient` against a localhost HTTP server, with recorded Plaid responses |
-| `tests/tokens.rs` | `TokenStore` over a fake `Gpg`, plus one test against real gpg with a throwaway keyring (skipped without gpg) |
-| `tests/sync.rs` | `sync`: syncing against a fake `Plaid`, then `classify_synced` and `check_alerts`, on both backends |
-| `tests/sync_parity.rs` | the Rust sync against the Python sync's database (see below) |
-| `tests/jev.rs` | `JevClient` against a localhost HTTP server |
-| `tests/email.rs` | notification keys, and `SmtpNotifier` against a localhost SMTP server, with STARTTLS and a Bridge-style certificate on Unix |
-| `tests/email_parity.rs` | the rendered emails against the Python renderer's (see below) |
-| `tests/amazon_export.rs` | `services::amazon::read_export` on synthetic zips |
-| `tests/orders.rs` | `domain::orders`: storing an export and `import_orders`, on both backends |
-| `tests/amazon_parity.rs` | the Rust import against the Python importer's database (see below) |
-| `tests/pubsub.rs` | `PubSubClient` against a localhost HTTP server, signing with a throwaway key |
-| `tests/webhooks.rs` | `domain::webhooks` (pure) |
-| `tests/sandbox.rs` | the real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for |
-| `tests/cli.rs` | the `goldman` binary end to end |
-| `tests/diff.rs` | the differential harness |
+| Target | Run with | What it is |
+|---|---|---|
+| `unit/` | `cargo test --locked --test unit` | Unit tests. They read and write no disk and no network (loopback and subprocesses included) and fake every system boundary. About 780 tests, a few seconds. |
+| `guard.rs` | `cargo test --locked --test guard` | Fails the build when a file in `unit/`, `fakes/`, or `cases/` mentions `std::fs`, `tokio::fs`, `std::net`, `tokio::net`, `std::process`, `tokio::process`, `tempfile`, `reqwest`, `rusqlite`, `SqliteDb`, `TcpListener`, `TcpStream`, or `Command::new` (comment lines are skipped). |
+| `integration/` | `cargo test --locked --test integration` | Real SQLite files, TLS and SSE, loopback HTTP and SMTP, file locks, gpg, the `goldman` binary, and the server over a socket. Never counted as unit tests. |
+| `parity/` | `GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity` | Differential tests against the Python build (see below). They skip themselves without `GOLDMAN_DIFF_PY`. Removed with the Python code. |
+| `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |
 
-`tests/support/mod.rs` holds the builders (`item`, `account`, `txn`, `seed_category`, …), `FakeNotifier`, and `both_backends!`, which defines each test twice, in modules `sqlite` (a fresh file in a temporary directory) and `memory`. Run one backend with a filter: `cargo test --test conformance memory::`. `support/fake_plaid.rs` is the fake `Plaid` and its builders, `support/mock_http.rs` the localhost HTTP server, `support/fake_smtp.rs` the SMTP one, `support/amazon.rs` builds export zips, and `support/dump.rs` reads every table for the parity tests.
+**Seams.** Code that touches the outside world takes a trait from [`goldman::system`](../crates/goldman/src/system/mod.rs): `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient`, plus `Clock` from `domain`. Constructors keep real defaults (`new()`) and have a `with_system`/`with_transport` form that takes fakes. The API is generic over its database (`AppState<D: Store>`), and what it does to the database file (path, migrate, backup) goes through `Maintenance`. To add a seam: define the narrowest trait that the code needs, give it an `Os*` implementation, add a fake to `tests/fakes/`, and write the unit tests over the fake. Keep one integration test that uses the real implementation.
+
+**Support code** (shared by the targets; the guard scans `fakes/` and `cases/`, not `harness/`):
+
+- `tests/fakes/`: `MemFs`, `MemLocks`, `SeqRandom`, `FakeSleeper`, `FakeHttp`, `MemoryMail`, the fake Plaid and services, in-memory Amazon export zips (`amazon.rs`), and `api.rs`, which runs the real router over `MemoryDb` with no socket (`Api::start()`, `get`, `put`, `post`, `delete`, `events`).
+- `tests/harness/`: real loopback servers (`mock_http`, `fake_smtp`) and the Amazon zip writer, for integration tests.
+- `tests/support/`: builders (`item`, `account`, `txn`, `seed_category`, ...), `FakeNotifier`, and `dump.rs` (every table, for parity).
+- `tests/cases/`: the backend cases (storage, sync, notify, ...), included by both `unit` and `integration`. Each target defines `backend_cases!` in its own `backends.rs`: `unit` runs them on `MemoryDb`, `integration` on a SQLite file in a temporary directory. `unit_only!` keeps the plain unit tests in `unit` and drops them in `integration`. Run one backend's cases with a filter such as `cargo test --test unit cases::`.
+
+**Adding a test.** If it needs no real disk, socket, process, or database file, it is a unit test: put it in `tests/unit/` under the module that matches `src/`, using the fakes. Otherwise it goes in `tests/integration/`. If you reach for `tempfile` in a unit test, the code under test needs a seam.
 
 The sandbox tests call real services with real credentials from the environment (`PLAID_CLIENT_ID`, `PLAID_SECRET` with the sandbox secret, `TYPESAFE_API_KEY`, `GCP_HOME_KEY`). A test whose variables are unset passes and says it was skipped. The Pub/Sub one acknowledges nothing.
 
@@ -680,7 +662,7 @@ cargo test --locked --test sandbox -- --ignored --nocapture
 
 Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
 
-**Python-built databases.** `tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN, with rows seeded at version 1. `tests/storage.rs` loads each one, migrates it with the Rust code, and requires the schema and every row to equal the Python-migrated v9. After adding or changing a migration, copy it into `crates/goldman/migrations/`, list it in `MIGRATIONS` in `src/storage/mod.rs`, and regenerate the dumps:
+**Python-built databases.** `tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN, with rows seeded at version 1. `tests/integration/storage.rs` loads each one, migrates it with the Rust code, and requires the schema and every row to equal the Python-migrated v9. After adding or changing a migration, copy it into `crates/goldman/migrations/`, list it in `MIGRATIONS` in `src/storage/mod.rs`, and regenerate the dumps:
 
 ```sh
 uv run python scripts/make-db-fixtures.py
@@ -688,26 +670,26 @@ uv run python scripts/make-db-fixtures.py
 
 A test fails if a file in `migrations/` is missing from `MIGRATIONS`, or if a Rust copy differs from the Python one.
 
-**Differential harness.** `tests/diff.rs` runs each case's command line through the Python CLI and the Rust CLI with the same clean environment and fixture configs (`tests/fixtures/diff/`). Exit codes must match, and stdout and stderr must match byte for byte, except in help and usage-error cases. It runs only when `GOLDMAN_DIFF_PY` names the Python executable:
+**Differential harness.** `tests/parity/diff.rs` runs each case's command line through the Python CLI and the Rust CLI with the same clean environment and fixture configs (`tests/fixtures/diff/`). Exit codes must match, and stdout and stderr must match byte for byte, except in help and usage-error cases. It runs only when `GOLDMAN_DIFF_PY` names the Python executable:
 
 ```sh
 uv sync
-GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test diff
+GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity diff::
 ```
 
 To add a case, add an entry to `CASES`. Use `normalize` only for differences the plan makes on purpose, such as `(api v1)` in `--version`.
 
-**Domain parity.** Until the CLI reads the database (phase 5), parity with the Python build is checked one level down. `scripts/domain-snapshot.py DATABASE DAY` prints, as JSON, what the Python domain code computes: the review queue, current budgets, spend, budget status and trend, every report (due and so far), the insights of four periods, net worth now and over time, alerts, and a reconciliation dry run. `tests/parity.rs` builds the same JSON with the Rust code and compares, naming each difference by its path.
+**Domain parity.** Until the CLI reads the database (phase 5), parity with the Python build is checked one level down. `scripts/domain-snapshot.py DATABASE DAY` prints, as JSON, what the Python domain code computes: the review queue, current budgets, spend, budget status and trend, every report (due and so far), the insights of four periods, net worth now and over time, alerts, and a reconciliation dry run. `tests/parity/parity.rs` builds the same JSON with the Rust code and compares, naming each difference by its path.
 
 - The fixture, `tests/fixtures/fixture-db/goldman.sql`, is built through the Python repositories with rows in every table and the edge cases the domain code treats specially; `expected.json` is its snapshot as of 2026-11-22. This runs in every `cargo test`. After changing the snapshot or the schema, regenerate both with `uv run python scripts/make-fixture-db.py`.
 - A copy of a real database: set `GOLDMAN_PARITY_DB` to it and `GOLDMAN_DIFF_PY` to the Python `goldman` in a virtualenv (its sibling `python` runs the script). The test copies the database twice with `VACUUM INTO` through a read-only connection, one copy for each build, so the original is never written. `GOLDMAN_PARITY_TODAY` sets the day; the default is today in UTC.
 
 ```sh
 GOLDMAN_PARITY_DB=~/.local/share/goldman/goldman.db \
-GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity
+GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman cargo test --locked --test parity parity::
 ```
 
-**Sync parity.** `tests/fixtures/sync-parity/scenario.json` is a list of syncs, each with Plaid's answers and a fixed time: the recorded sandbox pages, pending to posted with an inherited category, modified and removed transactions, a replaced Item, Items that need a new login, and a failed `/accounts/get`. `scripts/sync-snapshot.py` runs it through the Python sync, each answer parsed by the Python gateway, and writes every table to `expected.json`; `tests/sync_parity.rs` does the same with the Rust code and compares row by row. After changing the scenario or the schema:
+**Sync parity.** `tests/fixtures/sync-parity/scenario.json` is a list of syncs, each with Plaid's answers and a fixed time: the recorded sandbox pages, pending to posted with an inherited category, modified and removed transactions, a replaced Item, Items that need a new login, and a failed `/accounts/get`. `scripts/sync-snapshot.py` runs it through the Python sync, each answer parsed by the Python gateway, and writes every table to `expected.json`; `tests/parity/sync_parity.rs` does the same with the Rust code and compares row by row. After changing the scenario or the schema:
 
 ```sh
 uv run python scripts/sync-snapshot.py
@@ -810,7 +792,7 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 
 ### Checks and CI
 
-`scripts/ci-check.sh` runs the Python checks, then `cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` (pedantic lints, `unsafe_code` forbidden), and `cargo test --locked` with the harness pointed at `.venv-ci`. The `rust` job in `integration.yaml` runs the same on `ubuntu-latest` and on `windows-latest`, where the harness skips itself.
+`scripts/ci-check.sh` runs the Python checks, then `cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` (pedantic lints, `unsafe_code` forbidden), and `cargo test --locked --test guard --test unit`, then `--test integration`, then the rest (parity, with the harness pointed at `.venv-ci`). The `rust` job in `integration.yaml` runs the same on `ubuntu-latest` and on `windows-latest`, where the harness skips itself.
 
 ### Gotchas
 

@@ -5,14 +5,19 @@
 //! (merchant, name, direction, amount in whole dollars, Plaid's category, account
 //! type), never ids, account numbers, or dates.
 
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
+use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::domain::classify::{Classifier, ClassifierAnswer, ClassifierError};
-use crate::domain::{Account, Transaction, TransactionCategory};
+use crate::domain::{Account, Clock, SystemClock, Transaction, TransactionCategory};
 use crate::secrets::{Secret, redact};
+use crate::system::{
+    HttpRequest, HttpResponse, HttpTransport, NetworkError, OsSleeper, ReqwestTransport, Sleeper,
+};
 
 const BASE_URL: &str = "https://api.typesafe.ai";
 const MODEL: &str = "jev-latest";
@@ -27,7 +32,9 @@ const RETRY_BUDGET: Duration = Duration::from_secs(30);
 
 /// [`Classifier`] over HTTPS. Blocking.
 pub struct JevClient {
-    http: reqwest::blocking::Client,
+    http: Arc<dyn HttpTransport>,
+    clock: Arc<dyn Clock>,
+    sleeper: Arc<dyn Sleeper>,
     base_url: String,
     api_key: Secret,
     backoff: Duration,
@@ -43,13 +50,27 @@ struct Failure {
 impl JevClient {
     #[must_use]
     pub fn new(api_key: Secret) -> Self {
-        let http = reqwest::blocking::Client::builder()
-            .timeout(TIMEOUT)
-            .user_agent(concat!("goldman/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("the HTTP client's settings are valid");
+        Self::with_system(
+            api_key,
+            Arc::new(ReqwestTransport::new(Some(TIMEOUT))),
+            Arc::new(SystemClock::new(TimeZone::UTC)),
+            Arc::new(OsSleeper),
+        )
+    }
+
+    /// A client that sends through `http`, tells the time by `clock`, and waits with
+    /// `sleeper` (fakes, in unit tests).
+    #[must_use]
+    pub fn with_system(
+        api_key: Secret,
+        http: Arc<dyn HttpTransport>,
+        clock: Arc<dyn Clock>,
+        sleeper: Arc<dyn Sleeper>,
+    ) -> Self {
         Self {
             http,
+            clock,
+            sleeper,
             base_url: BASE_URL.to_owned(),
             api_key,
             backoff: FIRST_BACKOFF,
@@ -72,7 +93,7 @@ impl JevClient {
 
     /// The response body, after retrying what may succeed on a second attempt.
     fn ask(&self, body: &Value) -> Result<String, ClassifierError> {
-        let started = Instant::now();
+        let started = self.clock.now().timestamp();
         let mut backoff = self.backoff;
         let mut retries = 0;
         loop {
@@ -81,23 +102,29 @@ impl JevClient {
                 Err(failure) => failure,
             };
             let wait = failure.retry_after.unwrap_or(backoff);
+            let elapsed = self
+                .clock
+                .now()
+                .timestamp()
+                .duration_since(started)
+                .unsigned_abs();
             if !failure.retry
                 || retries == MAX_RETRIES
-                || started.elapsed().saturating_add(wait) >= RETRY_BUDGET
+                || elapsed.saturating_add(wait) >= RETRY_BUDGET
             {
                 return Err(failure.error);
             }
-            std::thread::sleep(wait);
+            self.sleeper.sleep(wait);
             backoff *= 2;
             retries += 1;
         }
     }
 
     fn attempt(&self, body: &Value) -> Result<String, Failure> {
-        let network = |e: reqwest::Error| {
-            let kind = if e.is_timeout() {
+        let network = |e: NetworkError| {
+            let kind = if e.timed_out {
                 "timed out"
-            } else if e.is_connect() {
+            } else if e.connect {
                 "could not connect"
             } else {
                 "the connection failed"
@@ -108,16 +135,12 @@ impl JevClient {
                 retry_after: None,
             }
         };
-        let response = self
-            .http
-            .post(format!("{}/v1/systemone", self.base_url))
-            .bearer_auth(self.api_key.expose())
-            .json(body)
-            .send()
-            .map_err(network)?;
-        let status = response.status().as_u16();
-        let retry_after = retry_after(response.headers());
-        let text = response.text().map_err(network)?;
+        let request = HttpRequest::post_json(format!("{}/v1/systemone", self.base_url), body)
+            .bearer(self.api_key.expose());
+        let response = self.http.post(&request).map_err(network)?;
+        let status = response.status;
+        let retry_after = retry_after(&response);
+        let text = response.body;
         if (200..300).contains(&status) {
             return Ok(text);
         }
@@ -240,8 +263,8 @@ fn state(txn: &Transaction, account: &Account) -> Map<String, Value> {
 }
 
 /// The wait the server asked for, from `retry-after-ms` or `retry-after` (seconds).
-fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
-    let number = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<u64>().ok();
+fn retry_after(response: &HttpResponse) -> Option<Duration> {
+    let number = |name: &str| response.header(name)?.trim().parse::<u64>().ok();
     number("retry-after-ms")
         .map(Duration::from_millis)
         .or_else(|| number("retry-after").map(Duration::from_secs))

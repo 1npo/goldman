@@ -6,10 +6,10 @@ use axum::extract::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Params, blocking};
+use super::{ApiError, AppState, Params, Store, blocking};
 use crate::domain::classify::review_queue;
 use crate::domain::{ItemSource, ItemStatus};
-use crate::storage::{Database, Tx};
+use crate::storage::Tx;
 
 #[derive(Deserialize)]
 pub(super) struct Archived {
@@ -17,16 +17,16 @@ pub(super) struct Archived {
     include_archived: bool,
 }
 
-pub(super) async fn categories(
-    State(state): State<AppState>,
+pub(super) async fn categories<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<Archived>,
 ) -> Result<Json<Value>, ApiError> {
     let list = blocking(move || state.db.begin()?.categories(p.include_archived)).await?;
     Ok(Json(json!(list)))
 }
 
-pub(super) async fn transaction_categories(
-    State(state): State<AppState>,
+pub(super) async fn transaction_categories<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<Archived>,
 ) -> Result<Json<Value>, ApiError> {
     let list =
@@ -40,8 +40,8 @@ pub(super) struct Retired {
     include_retired: bool,
 }
 
-pub(super) async fn accounts(
-    State(state): State<AppState>,
+pub(super) async fn accounts<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<Retired>,
 ) -> Result<Json<Value>, ApiError> {
     let list = blocking(move || state.db.begin()?.accounts(None, p.include_retired)).await?;
@@ -49,14 +49,18 @@ pub(super) async fn accounts(
 }
 
 /// Every Item, removed ones included.
-pub(super) async fn items(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn items<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let list = blocking(move || state.db.begin()?.items()).await?;
     Ok(Json(json!(list)))
 }
 
 /// When each bank last synced, which connections need attention, and how many
 /// transactions wait for a category.
-pub(super) async fn status(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn status<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let body = blocking(move || {
         let tx = state.db.begin()?;
         let mut last_sync = Vec::new();

@@ -13,6 +13,7 @@ pub mod server;
 pub mod services;
 pub mod storage;
 pub mod sync;
+pub mod system;
 
 pub use error::{Error, Result};
 

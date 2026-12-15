@@ -4,16 +4,18 @@
 //! stored, in `devices.json` in the server's data directory. The file is read on every
 //! check, so `token revoke` takes effect in a running server without any signal.
 
-use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{create_private_dir, write_private};
+use crate::domain::{Clock, SystemClock};
 use crate::error::{Error, Result};
+use crate::system::{Fs, Locks, OsFs, OsLocks, OsRandom, Random};
 
 const FILE: &str = "devices.json";
 const LOCK: &str = "devices.lock";
@@ -42,16 +44,51 @@ struct Stored {
 }
 
 /// The device tokens kept in a data directory.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct DeviceStore {
     dir: PathBuf,
+    fs: Arc<dyn Fs>,
+    locks: Arc<dyn Locks>,
+    clock: Arc<dyn Clock>,
+    random: Arc<dyn Random>,
+}
+
+impl std::fmt::Debug for DeviceStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceStore")
+            .field("dir", &self.dir)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DeviceStore {
+    /// The store in `dir`, on the real filesystem, locks, clock, and randomness.
     #[must_use]
     pub fn new(dir: &Path) -> Self {
+        Self::with_system(
+            dir,
+            Arc::new(OsFs),
+            Arc::new(OsLocks),
+            Arc::new(SystemClock::new(TimeZone::UTC)),
+            Arc::new(OsRandom),
+        )
+    }
+
+    /// The store in `dir`, with the system boundaries given (fakes, in unit tests).
+    #[must_use]
+    pub fn with_system(
+        dir: &Path,
+        fs: Arc<dyn Fs>,
+        locks: Arc<dyn Locks>,
+        clock: Arc<dyn Clock>,
+        random: Arc<dyn Random>,
+    ) -> Self {
         Self {
             dir: dir.to_path_buf(),
+            fs,
+            locks,
+            clock,
+            random,
         }
     }
 
@@ -62,7 +99,8 @@ impl DeviceStore {
             return Err(Error::Invalid("A device needs a name".to_owned()));
         }
         let mut bytes = [0_u8; 32];
-        getrandom::fill(&mut bytes)
+        self.random
+            .fill(&mut bytes)
             .map_err(|e| self.fail(&format!("Cannot get random bytes: {e}")))?;
         let token = hex(&bytes);
         self.change(|devices| {
@@ -74,7 +112,7 @@ impl DeviceStore {
             devices.push(Stored {
                 name: name.to_owned(),
                 hash: hash(&token),
-                created_at: Timestamp::now().to_string(),
+                created_at: self.clock.now().timestamp().to_string(),
             });
             Ok(())
         })?;
@@ -129,7 +167,7 @@ impl DeviceStore {
     }
 
     fn read(&self) -> Result<Vec<Stored>> {
-        let text = match std::fs::read_to_string(self.path()) {
+        let text = match self.fs.read_to_string(&self.path()) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(self.fail(&format!("cannot read ({e})"))),
@@ -148,14 +186,12 @@ impl DeviceStore {
     /// Applies `edit` to the stored devices under an exclusive lock, and writes them
     /// back unless it refuses.
     fn change(&self, edit: impl FnOnce(&mut Vec<Stored>) -> Result<()>) -> Result<()> {
-        create_private_dir(&self.dir).map_err(|e| self.fail(&format!("cannot create ({e})")))?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join(LOCK))
-            .map_err(|e| self.fail(&format!("cannot open the lock file ({e})")))?;
-        lock.lock()
+        self.fs
+            .create_private_dir(&self.dir)
+            .map_err(|e| self.fail(&format!("cannot create ({e})")))?;
+        let _lock = self
+            .locks
+            .lock(&self.dir.join(LOCK))
             .map_err(|e| self.fail(&format!("cannot lock ({e})")))?;
         let mut devices = self.read()?;
         edit(&mut devices)?;
@@ -164,7 +200,8 @@ impl DeviceStore {
             devices,
         })
         .expect("a device list serializes");
-        write_private(&self.path(), text.as_bytes())
+        self.fs
+            .write_private(&self.path(), text.as_bytes())
             .map_err(|e| self.fail(&format!("cannot write ({e})")))
     }
 }

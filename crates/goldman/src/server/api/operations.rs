@@ -10,11 +10,11 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Body, Params, blocking};
+use super::{ApiError, AppState, Body, Params, Store, blocking};
 use crate::server::schedule::ReportKind;
 use crate::server::services::{Operations, RedoSource};
 
-fn ops(state: &AppState) -> Result<Arc<dyn Operations>, ApiError> {
+fn ops<D: Store>(state: &AppState<D>) -> Result<Arc<dyn Operations>, ApiError> {
     state.ops.clone().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -32,8 +32,8 @@ pub(super) struct SyncBody {
 }
 
 /// Syncs every Item, then classifies and checks alerts.
-pub(super) async fn sync(
-    State(state): State<AppState>,
+pub(super) async fn sync<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<SyncBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -41,7 +41,9 @@ pub(super) async fn sync(
     Ok(Json(json!({"ok": outcome.ok, "message": outcome.message})))
 }
 
-pub(super) async fn email_test(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn email_test<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
     let message = blocking(move || ops.email_test()).await?;
     Ok(Json(json!({"message": message})))
@@ -57,8 +59,8 @@ pub(super) struct ReportBody {
     force: bool,
 }
 
-pub(super) async fn send_report(
-    State(state): State<AppState>,
+pub(super) async fn send_report<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<ReportBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -73,8 +75,8 @@ pub(super) struct AlertsBody {
     dry_run: bool,
 }
 
-pub(super) async fn check_alerts(
-    State(state): State<AppState>,
+pub(super) async fn check_alerts<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<AlertsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -82,7 +84,9 @@ pub(super) async fn check_alerts(
     Ok(Json(json!({"message": message})))
 }
 
-pub(super) async fn alerts_test(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn alerts_test<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
     let message = blocking(move || ops.alerts_test()).await?;
     Ok(Json(json!({"message": message})))
@@ -95,8 +99,8 @@ pub(super) struct ClassifyBody {
 }
 
 /// Runs the rules and the classifier again over automatic classifications.
-pub(super) async fn classify(
-    State(state): State<AppState>,
+pub(super) async fn classify<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<ClassifyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -110,8 +114,8 @@ pub(super) struct LinkTokenBody {
     item_id: Option<String>,
 }
 
-pub(super) async fn link_token(
-    State(state): State<AppState>,
+pub(super) async fn link_token<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<LinkTokenBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -130,8 +134,8 @@ pub(super) struct ExchangeBody {
     replaces: Vec<String>,
 }
 
-pub(super) async fn link_exchange(
-    State(state): State<AppState>,
+pub(super) async fn link_exchange<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<ExchangeBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -146,8 +150,8 @@ pub(super) struct WebhooksBody {
     item_ids: Option<Vec<String>>,
 }
 
-pub(super) async fn set_webhooks(
-    State(state): State<AppState>,
+pub(super) async fn set_webhooks<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<WebhooksBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -160,8 +164,8 @@ pub(super) struct FireBody {
     code: Option<String>,
 }
 
-pub(super) async fn fire_webhook(
-    State(state): State<AppState>,
+pub(super) async fn fire_webhook<D: Store>(
+    State(state): State<AppState<D>>,
     Path(item_id): Path<String>,
     Body(b): Body<FireBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -183,8 +187,8 @@ pub(super) struct RecurringQuery {
     all: bool,
 }
 
-pub(super) async fn recurring(
-    State(state): State<AppState>,
+pub(super) async fn recurring<D: Store>(
+    State(state): State<AppState<D>>,
     Params(q): Params<RecurringQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
@@ -192,7 +196,9 @@ pub(super) async fn recurring(
     Ok(Json(json!(report)))
 }
 
-pub(super) async fn doctor(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+pub(super) async fn doctor<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
     let checks = blocking(move || Ok(ops.doctor())).await?;
     Ok(Json(json!({

@@ -344,12 +344,14 @@ pub fn read_export(path: &Path) -> Result<OrderExport> {
             format!("{} is not a readable zip file: {e}", path.display())
         })
     })?;
-    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| {
-        format_error(format!(
-            "{} is not a readable zip file: {e}",
-            path.display()
-        ))
-    })?;
+    read_export_from(BufReader::new(file), &path.display().to_string())
+}
+
+/// Reads the export zip from `reader`; `name` is what messages call it (a path, or
+/// "The upload"). Errors are as for [`read_export`].
+pub fn read_export_from(reader: impl Read + Seek, name: &str) -> Result<OrderExport> {
+    let mut archive = ZipArchive::new(reader)
+        .map_err(|e| format_error(format!("{name} is not a readable zip file: {e}")))?;
     let mut export = OrderExport::default();
     order_lines(
         &table(&mut archive, ORDERS_FILE, &ORDER_COLUMNS)?,

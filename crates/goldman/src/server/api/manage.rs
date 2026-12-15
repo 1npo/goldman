@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Body, Event, Params, blocking};
+use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::categories::{
     add_category as add_budget_category, add_transaction_category as add_tc,
     archive_category as archive_budget_category, archive_transaction_category as archive_tc,
@@ -17,14 +17,14 @@ use crate::domain::categories::{
 use crate::domain::classify::{DEFAULT_RULE_PRIORITY, add_rule as store_rule};
 use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin};
 use crate::error::Result;
-use crate::storage::{Database, Tx};
+use crate::storage::Tx;
 
 /// Runs `change` in one database transaction, commits, announces `event`, and
 /// answers with what `change` returned.
-async fn change<T: Serialize + Send + 'static>(
-    state: AppState,
+async fn change<D: Store, T: Serialize + Send + 'static>(
+    state: AppState<D>,
     event: Event,
-    change: impl FnOnce(&mut crate::storage::SqliteTx, &AppState) -> Result<T> + Send + 'static,
+    change: impl for<'t> FnOnce(&mut D::Tx<'t>, &AppState<D>) -> Result<T> + Send + 'static,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
     let out = blocking(move || {
@@ -54,8 +54,8 @@ const fn yes() -> bool {
     true
 }
 
-pub(super) async fn add_category(
-    State(state): State<AppState>,
+pub(super) async fn add_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<AddCategory>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -76,8 +76,8 @@ pub(super) struct InitCategories {
 }
 
 /// Creates the default categories that are missing; answers with the new ones.
-pub(super) async fn init_categories(
-    State(state): State<AppState>,
+pub(super) async fn init_categories<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<InitCategories>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -92,8 +92,8 @@ pub(super) struct Rename {
     new: String,
 }
 
-pub(super) async fn rename_category(
-    State(state): State<AppState>,
+pub(super) async fn rename_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<Rename>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -110,8 +110,8 @@ pub(super) struct ArchiveCategory {
     force: bool,
 }
 
-pub(super) async fn archive_category(
-    State(state): State<AppState>,
+pub(super) async fn archive_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<ArchiveCategory>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, s| {
@@ -137,8 +137,8 @@ pub(super) struct AddTransactionCategory {
     hint: Option<String>,
 }
 
-pub(super) async fn add_transaction_category(
-    State(state): State<AppState>,
+pub(super) async fn add_transaction_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<AddTransactionCategory>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -155,8 +155,8 @@ pub(super) struct Assign {
 
 /// Moves a transaction category, and its past transactions, to another budget
 /// category.
-pub(super) async fn assign_transaction_category(
-    State(state): State<AppState>,
+pub(super) async fn assign_transaction_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<Assign>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -172,8 +172,8 @@ pub(super) struct Describe {
     hint: Option<String>,
 }
 
-pub(super) async fn describe_transaction_category(
-    State(state): State<AppState>,
+pub(super) async fn describe_transaction_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<Describe>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -182,8 +182,8 @@ pub(super) async fn describe_transaction_category(
     .await
 }
 
-pub(super) async fn rename_transaction_category(
-    State(state): State<AppState>,
+pub(super) async fn rename_transaction_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<Rename>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
@@ -197,8 +197,8 @@ pub(super) struct Named {
     name: String,
 }
 
-pub(super) async fn archive_transaction_category(
-    State(state): State<AppState>,
+pub(super) async fn archive_transaction_category<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<Named>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, s| {
@@ -216,8 +216,8 @@ pub(super) struct RuleParams {
 }
 
 /// Rules in the order they are tried.
-pub(super) async fn rules(
-    State(state): State<AppState>,
+pub(super) async fn rules<D: Store>(
+    State(state): State<AppState<D>>,
     Params(p): Params<RuleParams>,
 ) -> Result<Json<Value>, ApiError> {
     let rules = blocking(move || state.db.begin()?.rules(p.include_disabled)).await?;
@@ -238,8 +238,8 @@ pub(super) struct NewRule {
     max_spend: Option<String>,
 }
 
-pub(super) async fn add_rule(
-    State(state): State<AppState>,
+pub(super) async fn add_rule<D: Store>(
+    State(state): State<AppState<D>>,
     Body(b): Body<NewRule>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::RulesChanged, move |tx, _| {
@@ -264,21 +264,25 @@ pub(super) async fn add_rule(
     .await
 }
 
-pub(super) async fn enable_rule(
-    State(state): State<AppState>,
+pub(super) async fn enable_rule<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     set_enabled(state, id, true).await
 }
 
-pub(super) async fn disable_rule(
-    State(state): State<AppState>,
+pub(super) async fn disable_rule<D: Store>(
+    State(state): State<AppState<D>>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     set_enabled(state, id, false).await
 }
 
-async fn set_enabled(state: AppState, id: i64, enabled: bool) -> Result<Json<Value>, ApiError> {
+async fn set_enabled<D: Store>(
+    state: AppState<D>,
+    id: i64,
+    enabled: bool,
+) -> Result<Json<Value>, ApiError> {
     change(state, Event::RulesChanged, move |tx, _| {
         tx.set_rule_enabled(id, enabled)?;
         tx.rule(id)

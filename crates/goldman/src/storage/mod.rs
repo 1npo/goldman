@@ -122,10 +122,30 @@ pub fn backup_into(
         .map_or_else(String::new, |e| format!(".{e}"));
     let copy = folder.join(format!("{stem}-{stamp}{extension}"));
     backup(source, &copy)?;
+    let read = |e: std::io::Error| Error::Storage(format!("Cannot read {}: {e}", folder.display()));
+    let names: Vec<String> = std::fs::read_dir(folder)
+        .map_err(read)?
+        .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
+        .collect();
+    let deleted: Vec<PathBuf> = copies_to_delete(&names, stem, &extension, keep)
+        .into_iter()
+        .map(|name| folder.join(name))
+        .collect();
+    for old in &deleted {
+        std::fs::remove_file(old)
+            .map_err(|e| Error::Storage(format!("Cannot delete {}: {e}", old.display())))?;
+    }
+    Ok((copy, deleted))
+}
+
+/// Which of the `names` in a backup folder to delete so the newest `keep` copies of
+/// `<stem>-YYYYMMDD-HHMMSS<extension>` remain, oldest first. Other names are never listed.
+#[must_use]
+pub fn copies_to_delete(names: &[String], stem: &str, extension: &str, keep: usize) -> Vec<String> {
     let prefix = format!("{stem}-");
     let is_copy = |name: &str| {
         name.strip_prefix(&prefix)
-            .and_then(|rest| rest.strip_suffix(&extension))
+            .and_then(|rest| rest.strip_suffix(extension))
             .is_some_and(|s| {
                 s.len() == 15
                     && s.bytes().enumerate().all(|(i, b)| {
@@ -137,20 +157,11 @@ pub fn backup_into(
                     })
             })
     };
-    let read = |e: std::io::Error| Error::Storage(format!("Cannot read {}: {e}", folder.display()));
-    let mut copies: Vec<PathBuf> = std::fs::read_dir(folder)
-        .map_err(read)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(is_copy))
-        .collect();
+    let mut copies: Vec<String> = names.iter().filter(|n| is_copy(n)).cloned().collect();
     copies.sort();
     let doomed = copies.len().saturating_sub(keep);
-    let deleted: Vec<PathBuf> = copies.drain(..doomed).collect();
-    for old in &deleted {
-        std::fs::remove_file(old)
-            .map_err(|e| Error::Storage(format!("Cannot delete {}: {e}", old.display())))?;
-    }
-    Ok((copy, deleted))
+    copies.truncate(doomed);
+    copies
 }
 
 #[cfg(unix)]

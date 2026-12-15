@@ -8,12 +8,12 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, AppState, Params, blocking};
+use super::{ApiError, AppState, Params, Store, blocking};
 use crate::domain::categories::budget_categories_by_transaction_category;
 use crate::domain::reconcile::is_detail_account;
 use crate::domain::{Account, Transaction};
 use crate::error::Result;
-use crate::storage::{Database, TransactionFilter, Tx};
+use crate::storage::{TransactionFilter, Tx};
 
 const DEFAULT_LIMIT: usize = 500;
 
@@ -38,8 +38,8 @@ pub(super) struct ListParams {
 
 /// Transactions, newest first. A charge that live details pay for is listed with
 /// `covers` > 0 (superseded): its details carry the spend.
-pub(super) async fn list(
-    State(state): State<AppState>,
+pub(super) async fn list<D: Store>(
+    State(state): State<AppState<D>>,
     Params(params): Params<ListParams>,
 ) -> Result<Json<Value>, ApiError> {
     let rows = blocking(move || rows(&state.db.begin()?, &params)).await?;

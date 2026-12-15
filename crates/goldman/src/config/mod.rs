@@ -24,6 +24,7 @@ pub use paths::{APP_NAME, Paths};
 use crate::domain::Money;
 use crate::error::{Error, Result};
 use crate::secrets::SecretName;
+use crate::system::{Fs, OsFs};
 
 /// The pass entry that holds Plaid access tokens, unless configured otherwise.
 pub const DEFAULT_TOKEN_ENTRY: &str = "goldman/token.json";
@@ -156,7 +157,17 @@ impl Config {
 
     /// [`Config::load`] with `system_zone` as the zone when the file names none.
     pub fn load_in(path: Option<&Path>, env: &Env, system_zone: &str) -> Result<Self> {
-        load::load(path, env, system_zone)
+        Self::load_with(path, env, system_zone, &OsFs)
+    }
+
+    /// [`Config::load_in`], reading the file through `fs` (a fake, in unit tests).
+    pub fn load_with(
+        path: Option<&Path>,
+        env: &Env,
+        system_zone: &str,
+        fs: &dyn Fs,
+    ) -> Result<Self> {
+        load::load(path, env, system_zone, fs)
     }
 
     /// The database for a Plaid environment: production uses `database`; sandbox uses
