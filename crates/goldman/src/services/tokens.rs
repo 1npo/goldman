@@ -94,12 +94,12 @@ pub struct TokenStore<B> {
 }
 
 impl TokenStore<PassBackend<SystemGpg>> {
-    /// The real store: [`ENTRY`] in the password store, locked by `token.lock` in
-    /// the lock directory.
+    /// The real store: `entry` (the config's `token_entry`, [`ENTRY`] by default) in
+    /// the password store, locked by `token.lock` in the lock directory.
     #[must_use]
-    pub fn open(paths: &Paths, env: &Env) -> Self {
+    pub fn open(entry: &str, paths: &Paths, env: &Env) -> Self {
         Self::new(
-            ENTRY,
+            entry,
             PassBackend::new(paths.password_store.clone(), env, SystemGpg),
             paths.lock_dir.join("token.lock"),
         )

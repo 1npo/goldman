@@ -211,6 +211,12 @@ pub struct LinkedAccount {
     pub name: Option<String>,
     pub official_name: Option<String>,
     pub mask: Option<String>,
+    /// Plaid's account `subtype` (`checking`) and `type` (`depository`), as Link
+    /// reported them. Absent in answers from servers before they were sent.
+    #[serde(default)]
+    pub subtype: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
 }
 
 /// An Item's state at Plaid.
@@ -1310,6 +1316,8 @@ impl LinkedView {
                     name: a.name.clone(),
                     official_name: a.official_name.clone(),
                     mask: a.mask.clone(),
+                    subtype: a.subtype.clone(),
+                    kind: a.kind.clone(),
                 })
                 .collect(),
             linked: entry
@@ -1489,19 +1497,20 @@ impl Backend for SystemBackend {
     }
 
     fn entries(&self) -> Result<Vec<TokenEntry>> {
-        TokenStore::open(&self.paths, &self.env).items(self.config.plaid.environment)
+        TokenStore::open(&self.config.token_entry, &self.paths, &self.env)
+            .items(self.config.plaid.environment)
     }
 
     fn all_entries(&self) -> Result<Vec<TokenEntry>> {
-        TokenStore::open(&self.paths, &self.env).load()
+        TokenStore::open(&self.config.token_entry, &self.paths, &self.env).load()
     }
 
     fn save_entry(&self, entry: TokenEntry) -> Result<()> {
-        TokenStore::open(&self.paths, &self.env).upsert(entry)
+        TokenStore::open(&self.config.token_entry, &self.paths, &self.env).upsert(entry)
     }
 
     fn remove_entry(&self, item_id: &str) -> Result<()> {
-        TokenStore::open(&self.paths, &self.env)
+        TokenStore::open(&self.config.token_entry, &self.paths, &self.env)
             .remove(item_id)
             .map(|_| ())
     }
@@ -1511,7 +1520,7 @@ impl Backend for SystemBackend {
     }
 
     fn token_location(&self) -> String {
-        TokenStore::open(&self.paths, &self.env).location()
+        TokenStore::open(&self.config.token_entry, &self.paths, &self.env).location()
     }
 
     fn check_smtp(&self) -> Option<std::result::Result<String, String>> {

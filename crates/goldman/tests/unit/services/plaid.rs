@@ -562,6 +562,48 @@ mod sync {
         );
     }
 
+    /// The Python SDK typed these fields before goldman wrote the record: floats
+    /// (`amount`, `running_balance`, `location.lat`, `location.lon`) and datetimes
+    /// (`datetime`, `authorized_datetime`, written back by `isoformat()`). The expected
+    /// text is what plaid-python 47 gave for each input.
+    #[test]
+    fn raw_json_writes_the_sdk_typed_fields_as_python_did() {
+        let server = serving(
+            "/transactions/sync",
+            &json!({"added": [{
+                "transaction_id": "t", "account_id": "a", "amount": 5, "count": 3,
+                "running_balance": -12, "location": {"lat": 40, "lon": -73.5, "zip": 10001},
+                "date": "2026-11-20", "name": "n", "pending": false,
+                "iso_currency_code": "USD",
+                "datetime": "2026-11-20T12:00:00Z",
+                "authorized_datetime": "2026-11-20T12:00:00.1234567+0530",
+            }, {
+                "transaction_id": "u", "account_id": "a", "amount": 0,
+                "date": "2026-11-20", "name": "n", "pending": false,
+                "iso_currency_code": "USD",
+                "datetime": "2026-11-20T07:00:00.5-05:00",
+                "authorized_datetime": "2026-11-20T12:00:00",
+            }, {
+                "transaction_id": "v", "account_id": "a", "amount": 1,
+                "date": "2026-11-20", "name": "n", "pending": false,
+                "iso_currency_code": "USD",
+                "datetime": null, "authorized_datetime": "2026-11-20T12:00:00.000Z",
+            }], "next_cursor": "c", "has_more": false}),
+        );
+
+        let page = client(&server).sync_transactions(&token(), None).unwrap();
+
+        let raw: Vec<&str> = page.added.iter().map(|t| t.raw_json.as_str()).collect();
+        assert_eq!(
+            raw,
+            [
+                r#"{"account_id": "a", "amount": 5.0, "authorized_datetime": "2026-11-20T12:00:00.123456+05:30", "count": 3, "date": "2026-11-20", "datetime": "2026-11-20T12:00:00+00:00", "iso_currency_code": "USD", "location": {"lat": 40.0, "lon": -73.5, "zip": 10001}, "name": "n", "pending": false, "running_balance": -12.0, "transaction_id": "t"}"#,
+                r#"{"account_id": "a", "amount": 0.0, "authorized_datetime": "2026-11-20T12:00:00", "date": "2026-11-20", "datetime": "2026-11-20T07:00:00.500000-05:00", "iso_currency_code": "USD", "name": "n", "pending": false, "transaction_id": "u"}"#,
+                r#"{"account_id": "a", "amount": 1.0, "authorized_datetime": "2026-11-20T12:00:00+00:00", "date": "2026-11-20", "datetime": null, "iso_currency_code": "USD", "name": "n", "pending": false, "transaction_id": "v"}"#,
+            ]
+        );
+    }
+
     #[test]
     fn modified_removed_accounts_and_paging() {
         let page = client(&mixed()).sync_transactions(&token(), None).unwrap();

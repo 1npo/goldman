@@ -647,8 +647,86 @@ fn transaction(record: &Value) -> Option<PlaidTransaction> {
         pfc_primary,
         pfc_detailed,
         pending: t.pending,
-        raw_json: python_json(record),
+        raw_json: python_json(&as_the_sdk_typed_it(record)),
     })
+}
+
+/// `record` with the fields the Python SDK typed written back as Python wrote them, so
+/// `raw_json` matches the Python build's: whole numbers in `float` fields become floats
+/// (`5` is `5.0`), and datetimes are what `isoformat()` gave (`Z` is `+00:00`).
+fn as_the_sdk_typed_it(record: &Value) -> Value {
+    fn float(v: Option<&mut Value>) {
+        if let Some(v) = v
+            && let Some(n) = v.as_number()
+            && (n.is_i64() || n.is_u64())
+            && let Some(f) = n.as_f64()
+        {
+            *v = Value::from(f);
+        }
+    }
+    let mut record = record.clone();
+    float(record.get_mut("amount"));
+    float(record.get_mut("running_balance"));
+    if let Some(location) = record.get_mut("location") {
+        float(location.get_mut("lat"));
+        float(location.get_mut("lon"));
+    }
+    for key in ["datetime", "authorized_datetime"] {
+        if let Some(v) = record.get_mut(key)
+            && let Some(iso) = v.as_str().and_then(python_isoformat)
+        {
+            *v = Value::String(iso);
+        }
+    }
+    record
+}
+
+/// An RFC 3339 date and time as Python's `datetime.isoformat()` writes it after the
+/// SDK parsed it: microseconds (6 digits, truncated) only when not zero, and the
+/// offset as `+HH:MM` (`Z` is `+00:00`; none stays none). None if `text` isn't one.
+fn python_isoformat(text: &str) -> Option<String> {
+    let base = text.get(..19)?;
+    let b = base.as_bytes();
+    let digits = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
+    if !digits.iter().all(|&i| b[i].is_ascii_digit())
+        || (b[4], b[7], b[10], b[13], b[16]) != (b'-', b'-', b'T', b':', b':')
+    {
+        return None;
+    }
+    let mut rest = &text[19..];
+    let mut micros = String::new();
+    if let Some(after) = rest.strip_prefix('.') {
+        let end = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
+        if end == 0 {
+            return None;
+        }
+        micros = format!("{:0<6}", &after[..end.min(6)]);
+        rest = &after[end..];
+    }
+    let offset = match rest {
+        "" => String::new(),
+        "Z" => "+00:00".to_owned(),
+        _ => {
+            let (sign, hm) = if let Some(hm) = rest.strip_prefix('+') {
+                ("+", hm)
+            } else {
+                ("-", rest.strip_prefix('-')?)
+            };
+            let hm = hm.replacen(':', "", 1);
+            if hm.len() != 4 || !hm.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            format!("{sign}{}:{}", &hm[..2], &hm[2..])
+        }
+    };
+    let fraction = if micros.bytes().all(|c| c == b'0') {
+        String::new()
+    } else {
+        format!(".{micros}")
+    };
+    Some(format!("{base}{fraction}{offset}"))
 }
 
 /// A [`SyncPage`] from a `/transactions/sync` answer; None if it isn't one.

@@ -429,9 +429,27 @@ mod pass_backend {
         let env = Env::from_pairs([("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")]);
         let paths = goldman::config::Paths::from_env(&env);
 
-        let store = TokenStore::open(&paths, &env);
+        let store = TokenStore::open("goldman/token.json", &paths, &env);
 
         assert_eq!(store.location(), "pass entry goldman/token.json");
+    }
+
+    #[test]
+    fn the_server_uses_the_configured_token_entry() {
+        use goldman::server::services::{Backend, SystemBackend};
+        let env = Env::from_pairs([
+            ("HOME", "/nonexistent-home"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("GOLDMAN_TOKEN_ENTRY", "goldman/other-token.json"),
+        ]);
+        let config = goldman::config::Config::load_in(None, &env, "UTC").unwrap();
+
+        let backend = SystemBackend::new(config, env);
+
+        assert_eq!(
+            backend.token_location(),
+            "pass entry goldman/other-token.json"
+        );
     }
 }
 
