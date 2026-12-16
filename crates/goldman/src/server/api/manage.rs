@@ -14,7 +14,10 @@ use crate::domain::categories::{
     find_active, init_categories as init_budget_categories,
     rename_category as rename_budget_category, rename_transaction_category as rename_tc,
 };
-use crate::domain::classify::{DEFAULT_RULE_PRIORITY, add_rule as store_rule, rule_matches};
+use crate::domain::classify::{
+    DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, add_rule as store_rule, init_rules as seed_rules,
+    rule_matches,
+};
 use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin, Transaction};
 use crate::error::Result;
 use crate::storage::Tx;
@@ -155,14 +158,19 @@ pub(super) struct Assign {
 
 /// Moves a transaction category, and its past transactions, to another budget
 /// category.
+/// Moves a transaction category, then sends the alerts the move caused: its past
+/// spending now counts toward another budget.
 pub(super) async fn assign_transaction_category<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<Assign>,
 ) -> Result<Json<Value>, ApiError> {
-    change(state, Event::CategoriesChanged, move |tx, _| {
+    let ops = state.ops.clone();
+    let Json(category) = change(state, Event::CategoriesChanged, move |tx, _| {
         assign_tc(tx, &b.name, &b.budget_category)
     })
-    .await
+    .await?;
+    let alerts = super::alerts_after(ops).await?;
+    Ok(Json(json!({"category": category, "alerts": alerts})))
 }
 
 #[derive(Deserialize)]
@@ -260,6 +268,19 @@ pub(super) async fn add_rule<D: Store>(
                 enabled: true,
             },
         )
+    })
+    .await
+}
+
+/// Creates a rule for each Plaid category that maps to a default transaction category:
+/// `{"created": [Rule], "missing": [name]}`, `missing` naming the transaction
+/// categories that don't exist. Safe to run again.
+pub(super) async fn init_rules<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    change(state, Event::RulesChanged, move |tx, _| {
+        let (created, missing) = seed_rules(tx, &DEFAULT_PFC_SEEDS)?;
+        Ok(json!({"created": created, "missing": missing}))
     })
     .await
 }

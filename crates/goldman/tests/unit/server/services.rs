@@ -12,7 +12,7 @@ use goldman::error::{Error, Result};
 use goldman::secrets::SecretName;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, ReportKind};
-use goldman::server::services::{Operations, Services, Settings};
+use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services, Settings};
 use goldman::services::plaid::PlaidError;
 use goldman::services::tokens::TokenEntry;
 use goldman::storage::{Database, Tx};
@@ -302,10 +302,68 @@ fn a_requested_sync_reports_how_it_went() {
     let s = setup(false);
     one_page(&s);
 
-    let outcome = s.services.sync_now(false).unwrap();
+    let report = s.services.sync_now(None, false).unwrap();
 
-    assert!(outcome.ok);
-    assert_eq!(outcome.message, "First Platypus Bank: +1 ~0 -0");
+    assert!(report.ok);
+    assert_eq!(report.items, ["First Platypus Bank: +1 ~0 -0"]);
+    assert_eq!(report.environment, "sandbox");
+    assert_eq!(report.alerts, Some(AlertReport::default()));
+    assert_eq!(report.error, None);
+}
+
+#[test]
+fn a_requested_sync_of_one_item_syncs_only_that_item() {
+    let s = setup(false);
+    two_items(&s);
+    one_page(&s);
+
+    let report = s.services.sync_now(Some("item-1"), false).unwrap();
+
+    assert_eq!(report.items, ["First Platypus Bank: +1 ~0 -0"]);
+}
+
+#[test]
+fn a_requested_sync_of_an_unknown_item_is_not_found() {
+    let s = setup(false);
+
+    let error = s.services.sync_now(Some("nope"), false).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "No linked Item nope in the sandbox environment"
+    );
+}
+
+#[test]
+fn a_requested_sync_with_nothing_linked_syncs_nothing() {
+    let s = setup(false);
+    *s.rig.linked.lock().unwrap() = Ok(Vec::new());
+
+    let report = s.services.sync_now(None, false).unwrap();
+
+    assert!(report.ok);
+    assert!(report.items.is_empty());
+    assert!(s.rig.plaid.called("sync_transactions").is_empty());
+}
+
+#[test]
+fn a_failed_refresh_is_listed_and_the_sync_still_runs() {
+    let s = setup(true);
+    one_page(&s);
+    s.rig
+        .plaid
+        .fail("refresh_transactions", PlaidError::new("not enabled"));
+
+    let report = s.services.sync_now(None, true).unwrap();
+
+    assert!(!report.ok);
+    assert_eq!(report.refresh_errors.len(), 1);
+    assert!(
+        report.refresh_errors[0].starts_with("First Platypus Bank: refresh failed: "),
+        "{:?}",
+        report.refresh_errors
+    );
+    assert_eq!(report.items, ["First Platypus Bank: +1 ~0 -0"]);
 }
 
 #[test]
@@ -315,16 +373,16 @@ fn a_requested_sync_with_a_failing_item_is_not_ok() {
         .plaid
         .fail("sync_transactions", PlaidError::new("bad request"));
 
-    assert!(!s.services.sync_now(false).unwrap().ok);
+    assert!(!s.services.sync_now(None, false).unwrap().ok);
 }
 
 #[test]
 fn a_requested_refresh_needs_refresh_to_be_on() {
     let s = setup(false);
 
-    let error = s.services.sync_now(true).unwrap_err();
+    let error = s.services.sync_now(None, true).unwrap_err();
 
-    assert!(matches!(error, Error::Config(m) if m.contains("refresh_enabled")));
+    assert!(matches!(error, Error::Config(m) if m.starts_with("--refresh calls Plaid")));
 }
 
 #[test]
@@ -332,14 +390,18 @@ fn a_locked_store_is_an_error_for_a_requested_sync() {
     let s = setup(false);
     *s.rig.plaid_locked.lock().unwrap() = true;
 
-    assert!(matches!(s.services.sync_now(false), Err(Error::Secret(_))));
+    assert!(matches!(
+        s.services.sync_now(None, false),
+        Err(Error::Secret(_))
+    ));
 }
 
 #[test]
 fn the_test_email_is_sent_and_needs_email_set_up() {
     let s = setup(false);
-    s.services.email_test().unwrap();
+    let to = s.services.email_test().unwrap();
     assert_eq!(s.rig.sent.sent()[0].subject, "Goldman test email");
+    assert_eq!(to, ["me@example.com"]);
 
     *s.rig.mail_off.lock().unwrap() = true;
     assert!(matches!(s.services.email_test(), Err(Error::Config(_))));
@@ -350,7 +412,8 @@ fn a_report_can_be_forced_and_asked_for_by_date() {
     let s = setup(false);
     let day = jiff::civil::date(2026, 10, 15);
 
-    s.services
+    let first = s
+        .services
         .send_report(ReportKind::Monthly, Some(day), false)
         .unwrap();
     let again = s
@@ -361,7 +424,9 @@ fn a_report_can_be_forced_and_asked_for_by_date() {
         .send_report(ReportKind::Monthly, Some(day), true)
         .unwrap();
 
-    assert!(again.starts_with("Already sent"), "{again}");
+    assert_eq!(first.outcome, ReportOutcome::Sent);
+    assert_eq!(first.period, "2026-10");
+    assert_eq!(again.outcome, ReportOutcome::AlreadySent);
     assert_eq!(s.rig.sent.sent().len(), 2);
     assert!(
         s.rig.sent.sent()[0].subject.contains("2026-10"),
@@ -374,8 +439,11 @@ fn a_report_can_be_forced_and_asked_for_by_date() {
 fn checking_alerts_with_nothing_due_says_so() {
     let s = setup(false);
 
-    assert_eq!(s.services.check_alerts(false).unwrap(), "No new alerts");
-    assert_eq!(s.services.check_alerts(true).unwrap(), "No new alerts");
+    assert_eq!(
+        s.services.check_alerts(false).unwrap(),
+        AlertReport::default()
+    );
+    assert!(s.services.check_alerts(true).unwrap().subjects.is_empty());
 }
 
 // --- The remaining operations ----------------------------------------------------------
@@ -388,9 +456,9 @@ fn error_of<T: std::fmt::Debug>(result: Result<T>) -> Error {
 fn a_sample_alert_is_sent_with_a_test_tag() {
     let s = setup(false);
 
-    let message = s.services.alerts_test().unwrap();
+    let to = s.services.alerts_test().unwrap();
 
-    assert_eq!(message, "Sent a sample alert");
+    assert_eq!(to, ["me@example.com"]);
     let sent = s.rig.sent.sent();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].subject.ends_with("[test]"), "{}", sent[0].subject);
@@ -412,9 +480,13 @@ fn a_sample_alert_without_email_set_up_is_a_config_error() {
 fn reclassifying_with_nothing_to_classify_says_so() {
     let s = setup(false);
 
-    let message = s.services.reclassify(None, None).unwrap();
+    let done = s.services.reclassify(None, None).unwrap();
 
-    assert_eq!(message, "Classified 0: 0 rule, 0 jev, 0 queued for review");
+    assert_eq!(
+        done.summary,
+        "Classified 0: 0 rule, 0 jev, 0 queued for review"
+    );
+    assert_eq!(done.alerts, Some(AlertReport::default()));
 }
 
 #[test]
@@ -646,8 +718,8 @@ fn webhooks_for_every_item_go_to_the_configured_url() {
 
     let outcome = s.services.set_webhooks(None).unwrap();
 
-    assert_eq!(outcome.updated, 2);
-    assert!(outcome.failed.is_empty());
+    assert_eq!(outcome.items.len(), 2);
+    assert!(outcome.items.iter().all(|i| i.error.is_none()));
     assert_eq!(
         s.rig.plaid.called("update_webhook"),
         [
@@ -673,7 +745,7 @@ fn webhooks_for_named_items_touch_each_once() {
         .set_webhooks(Some(&["item-2".to_owned(), "item-2".to_owned()]))
         .unwrap();
 
-    assert_eq!(outcome.updated, 1);
+    assert_eq!(outcome.items.len(), 1);
     assert_eq!(s.rig.plaid.called("update_webhook").len(), 1);
 }
 
@@ -717,9 +789,9 @@ fn a_webhook_update_that_fails_for_one_item_is_listed_and_the_rest_go_on() {
 
     let outcome = s.services.set_webhooks(None).unwrap();
 
-    assert_eq!(outcome.updated, 0);
-    assert_eq!(outcome.failed.len(), 2);
-    assert!(outcome.failed[0].starts_with("First Platypus Bank (item-1): "));
+    assert_eq!(outcome.items.len(), 2);
+    assert_eq!(outcome.items[0].name, "First Platypus Bank (item-1)");
+    assert!(outcome.items.iter().all(|i| i.error.is_some()));
 }
 
 #[test]
@@ -776,10 +848,10 @@ fn firing_a_webhook_outside_the_sandbox_is_refused() {
 fn firing_a_webhook_for_an_unknown_item_is_not_found() {
     let s = setup(false);
 
-    assert!(matches!(
-        error_of(s.services.fire_webhook("nope", "DEFAULT_UPDATE")),
-        Error::NotFound(_)
-    ));
+    assert_eq!(
+        error_of(s.services.fire_webhook("nope", "DEFAULT_UPDATE")).to_string(),
+        "No sandbox Item nope (see goldman link list)"
+    );
 }
 
 fn netflix(inflow: bool) -> goldman::domain::recurring::RecurringStream {

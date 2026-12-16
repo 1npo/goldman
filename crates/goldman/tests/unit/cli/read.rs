@@ -587,58 +587,10 @@ mod report {
 mod recurring {
     use std::sync::Arc;
 
-    use goldman::doctor::Check;
-    use goldman::server::schedule::ReportKind;
-    use goldman::server::services::{
-        LinkResult, Operations, RecurringReport, RecurringView, RedoSource, SyncOutcome,
-        WebhookOutcome,
-    };
-    use jiff::civil::Date;
-    use serde_json::Value;
+    use goldman::server::services::{RecurringReport, RecurringView};
 
     use super::*;
-
-    /// Answers `recurring` with a canned report; the rest is not asked.
-    struct Streams(RecurringReport);
-
-    impl Operations for Streams {
-        fn recurring(&self, _inflows: bool, _all: bool) -> goldman::Result<RecurringReport> {
-            Ok(self.0.clone())
-        }
-        fn sync_now(&self, _: bool) -> goldman::Result<SyncOutcome> {
-            unimplemented!()
-        }
-        fn email_test(&self) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn send_report(&self, _: ReportKind, _: Option<Date>, _: bool) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn check_alerts(&self, _: bool) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn alerts_test(&self) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn reclassify(&self, _: Option<Date>, _: Option<RedoSource>) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn link_token(&self, _: Option<&str>) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn link_exchange(&self, _: &str, _: &Value, _: &[String]) -> goldman::Result<LinkResult> {
-            unimplemented!()
-        }
-        fn set_webhooks(&self, _: Option<&[String]>) -> goldman::Result<WebhookOutcome> {
-            unimplemented!()
-        }
-        fn fire_webhook(&self, _: &str, _: &str) -> goldman::Result<String> {
-            unimplemented!()
-        }
-        fn doctor(&self) -> Vec<Check> {
-            unimplemented!()
-        }
-    }
+    use crate::fakes::ops::ScriptedOps;
 
     fn netflix() -> RecurringView {
         RecurringView {
@@ -657,11 +609,13 @@ mod recurring {
     }
 
     fn machine(streams: Vec<RecurringView>, errors: &[&str]) -> Machine {
-        Machine::connected_with(Arc::new(Streams(RecurringReport {
+        let ops = ScriptedOps::default();
+        *ops.recurring.lock().unwrap() = RecurringReport {
             monthly_total: "$15.49".to_owned(),
             streams,
             errors: errors.iter().map(|e| (*e).to_owned()).collect(),
-        })))
+        };
+        Machine::connected_with(Arc::new(ops))
     }
 
     #[test]

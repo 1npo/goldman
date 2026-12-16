@@ -12,7 +12,7 @@ use axum::http::{Request, header};
 use goldman::domain::FixedClock;
 use goldman::server::schedule::History;
 use goldman::server::services::Operations;
-use goldman::server::{AppState, Bus, DeviceStore, Maintenance, router};
+use goldman::server::{AppState, BackedUp, Bus, DeviceStore, Maintenance, Migrated, router};
 use goldman::storage::MemoryDb;
 use hyper::service::Service as _;
 use hyper_util::service::TowerToHyperService;
@@ -36,17 +36,28 @@ impl Maintenance for FakeMaintenance {
         self.path.clone()
     }
 
-    fn migrate(&self) -> goldman::Result<(u32, u32)> {
-        Ok((9, 9))
+    fn migrate(&self) -> goldman::Result<Vec<Migrated>> {
+        Ok(vec![Migrated {
+            environment: "production".to_owned(),
+            path: self.path.clone(),
+            before: 9,
+            after: 9,
+        }])
     }
 
-    fn backup(&self, stamp: &str, keep: usize) -> goldman::Result<(PathBuf, Vec<PathBuf>)> {
+    fn backup(
+        &self,
+        stamp: &str,
+        keep: usize,
+        to: Option<&std::path::Path>,
+    ) -> goldman::Result<Vec<BackedUp>> {
         self.backups.lock().unwrap().push((stamp.to_owned(), keep));
-        let copy = self
-            .path
-            .with_file_name("backups")
-            .join(format!("goldman-{stamp}.db"));
-        Ok((copy, Vec::new()))
+        let folder = to.map_or_else(|| self.path.with_file_name("backups"), Into::into);
+        Ok(vec![BackedUp {
+            path: self.path.clone(),
+            copy: folder.join(format!("goldman-{stamp}.db")),
+            deleted: Vec::new(),
+        }])
     }
 }
 

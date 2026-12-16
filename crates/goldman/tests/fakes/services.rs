@@ -214,6 +214,7 @@ pub fn settings(refresh_enabled: bool) -> Settings {
         config_file: "/fake/config.toml".to_owned(),
         config_found: true,
         database: "/fake/goldman.db".to_owned(),
+        email_to: vec!["me@example.com".to_owned()],
     }
 }
 

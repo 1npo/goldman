@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use super::output::table;
 use super::{BudgetPeriod, Ctx};
 use crate::client::Client;
-use crate::domain::reports::REPORT_KINDS;
 use crate::domain::{
     Account, Budget, BudgetStatus, Category, Money, Rule, SentLogKey, SentStatus, Transaction,
     TransactionCategory, python_json_indented,
@@ -20,7 +19,7 @@ use crate::domain::{
 use crate::error::{Error, Result, quote};
 
 /// `path` with `params` as a query string; a parameter that is `None` is left out.
-fn query(path: &str, params: &[(&str, Option<String>)]) -> String {
+pub(super) fn query(path: &str, params: &[(&str, Option<String>)]) -> String {
     let mut out = path.to_owned();
     let mut sep = '?';
     for (name, value) in params {
@@ -541,32 +540,16 @@ struct Preview {
 /// `report KIND --dry-run`: the HTML the email would carry, on stdout or in `out`.
 pub(super) fn report_preview(
     ctx: &mut Ctx<'_, '_>,
-    kind: &str,
-    period_of: Option<&str>,
+    kind: crate::domain::PeriodKind,
+    day: Option<Date>,
     out: Option<&Path>,
 ) -> Result<()> {
-    let Some((_, period_kind)) = REPORT_KINDS.iter().find(|(name, _)| *name == kind) else {
-        let names: Vec<&str> = REPORT_KINDS.iter().map(|(name, _)| *name).collect();
-        return Err(Error::Invalid(format!(
-            "Unknown report \"{kind}\"; choose from {}",
-            names.join(", ")
-        )));
-    };
-    let day = period_of
-        .map(|text| {
-            text.parse::<Date>().map_err(|_| {
-                Error::Invalid(format!(
-                    "--period-of needs a date like 2026-11-21, not \"{text}\""
-                ))
-            })
-        })
-        .transpose()?;
     let config = ctx.config()?;
     let preview: Preview = ctx.with_client(&config, |_, c: &Client| {
         c.get(&query(
             "/reports/preview",
             &[
-                ("kind", Some(period_kind.to_string())),
+                ("kind", Some(kind.to_string())),
                 ("date", day.map(|d| d.to_string())),
             ],
         ))

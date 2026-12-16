@@ -89,6 +89,11 @@ pub enum Since {
 
 #[derive(Debug, serde::Serialize)]
 pub struct ImportReport {
+    /// Rows read from the export's files.
+    pub rows_read: usize,
+    /// Rows that couldn't be used, by reason: the export's own reasons, and `before
+    /// the start date`.
+    pub skipped: BTreeMap<String, usize>,
     /// The start date used.
     pub since: Option<Date>,
     pub applied: Applied,
@@ -399,8 +404,20 @@ pub fn import_orders(
         Since::From(day) => Some(day),
     };
     let applied = apply_export(&mut tx, &export.lines, &export.refunds, clock, since)?;
+    let mut skipped: BTreeMap<String, usize> = export
+        .skipped
+        .iter()
+        .map(|(reason, n)| ((*reason).to_owned(), *n))
+        .collect();
+    if applied.before_start > 0 {
+        *skipped
+            .entry("before the start date".to_owned())
+            .or_default() += applied.before_start;
+    }
     if dry_run {
         return Ok(ImportReport {
+            rows_read: export.rows_read,
+            skipped,
             since,
             applied,
             reconciled: None,
@@ -425,6 +442,8 @@ pub fn import_orders(
         .filter(|q| q.transaction.account_id == AMAZON_ACCOUNT_ID)
         .count();
     Ok(ImportReport {
+        rows_read: export.rows_read,
+        skipped,
         since,
         applied,
         reconciled: Some(reconciled),

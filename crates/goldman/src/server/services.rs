@@ -21,7 +21,7 @@ use super::schedule::{Job, JobResult, JobRunner, ReportKind};
 use crate::config::{Config, Env, Paths, PlaidEnvironment};
 use crate::doctor::{self, Check};
 use crate::domain::alerts::{Alert, ThresholdAlert};
-use crate::domain::alerts::{AlertSettings, evaluate_alerts, send_alerts, unsent};
+use crate::domain::alerts::{AlertSettings, evaluate_alerts, unsent};
 use crate::domain::classify::Classifier;
 use crate::domain::notify::{Notification, force_send};
 use crate::domain::notify::{Notifier, SendOutcome, send_once};
@@ -94,6 +94,8 @@ pub struct Settings {
     pub config_file: String,
     pub config_found: bool,
     pub database: String,
+    /// Where mail goes (`[email] to`).
+    pub email_to: Vec<String>,
 }
 
 impl Settings {
@@ -113,6 +115,7 @@ impl Settings {
             config_file: config.file.display().to_string(),
             config_found: config.file_found,
             database: config.active_database().display().to_string(),
+            email_to: config.email.to.clone(),
         }
     }
 }
@@ -120,16 +123,28 @@ impl Settings {
 /// What the API asks of the server beyond the database. Each call resolves its own
 /// secrets, so a locked password store is an error for that request only.
 pub trait Operations: Send + Sync {
-    /// Syncs every Item; `refresh` asks Plaid to fetch new data first.
-    fn sync_now(&self, refresh: bool) -> Result<SyncOutcome>;
-    fn email_test(&self) -> Result<String>;
-    fn send_report(&self, kind: ReportKind, period_of: Option<Date>, force: bool)
-    -> Result<String>;
-    fn check_alerts(&self, dry_run: bool) -> Result<String>;
-    /// Sends a sample budget alert, to see how alerts look. Not logged.
-    fn alerts_test(&self) -> Result<String>;
-    /// Runs the rules and the classifier again over automatic classifications.
-    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<String>;
+    /// Syncs every Item, or only `item_id`, then classifies and checks alerts;
+    /// `refresh` asks Plaid to fetch new data first.
+    fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport>;
+    /// Sends a one-line test email; answers who it went to.
+    fn email_test(&self) -> Result<Vec<String>>;
+    fn send_report(
+        &self,
+        kind: ReportKind,
+        period_of: Option<Date>,
+        force: bool,
+    ) -> Result<ReportSent>;
+    fn check_alerts(&self, dry_run: bool) -> Result<AlertReport>;
+    /// Sends a sample budget alert, to see how alerts look. Not logged. Answers who
+    /// it went to.
+    fn alerts_test(&self) -> Result<Vec<String>>;
+    /// Runs the rules and the classifier again over automatic classifications, then
+    /// sends the alerts that came due.
+    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified>;
+    /// The classifier, or `None` to classify by rules only.
+    fn classifier(&self) -> Option<Box<dyn Classifier>> {
+        None
+    }
     /// A Link token for a new Item, or for update mode when `item_id` is given.
     fn link_token(&self, item_id: Option<&str>) -> Result<String>;
     /// Stores the Item a finished Link produced; `replaces` are Items it supersedes.
@@ -168,13 +183,93 @@ pub struct LinkResult {
 }
 
 /// What pointing webhooks at the relay did.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct WebhookOutcome {
     pub url: String,
-    pub updated: usize,
-    /// One line per Item that failed.
-    pub failed: Vec<String>,
+    /// The Plaid environment the Items are in.
+    pub environment: String,
+    /// One entry per Item, in order; none when no Item is linked.
+    pub items: Vec<WebhookItem>,
 }
+
+/// One Item's webhook update: its name, and why it failed if it did.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct WebhookItem {
+    /// `Institution (item id)`.
+    pub name: String,
+    pub error: Option<String>,
+}
+
+/// What checking alerts did. A check with nothing due has no subjects and no problem.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct AlertReport {
+    /// Nothing was sent: `subjects` are what would have been.
+    pub dry_run: bool,
+    /// The subjects of the alerts sent.
+    pub subjects: Vec<String>,
+    /// Alerts due but left for a later run.
+    pub not_sent: usize,
+    /// Why nothing could be sent: email isn't set up.
+    pub not_configured: Option<String>,
+    /// Why sending stopped part way.
+    pub error: Option<String>,
+}
+
+impl AlertReport {
+    /// Everything due was sent (or listed).
+    #[must_use]
+    pub fn ok(&self) -> bool {
+        self.not_configured.is_none() && self.error.is_none()
+    }
+}
+
+/// What a requested sync did, for the CLI to print.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct SyncReport {
+    pub environment: String,
+    /// One line per Item synced (see [`ItemOutcome::summary`](crate::sync::ItemOutcome::summary));
+    /// none when no Item is linked.
+    pub items: Vec<String>,
+    /// One line per Item whose refresh failed.
+    pub refresh_errors: Vec<String>,
+    /// What classifying did, when it classified anything.
+    pub classified: Option<String>,
+    /// What checking alerts did; `None` when it was not reached.
+    pub alerts: Option<AlertReport>,
+    /// Why the run stopped after syncing (classifying or checking alerts failed).
+    pub error: Option<String>,
+    /// Every Item synced, every refresh worked, and nothing failed after.
+    pub ok: bool,
+}
+
+/// How sending a report went.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct ReportSent {
+    pub outcome: ReportOutcome,
+    /// The period's label (`2026-11`, `2026-W47`, ...).
+    pub period: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportOutcome {
+    Sent,
+    AlreadySent,
+    InProgress,
+}
+
+/// What `reclassify` did.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Reclassified {
+    /// The classification summary.
+    pub summary: String,
+    /// The alerts it caused; `None` when checking them failed (logged).
+    pub alerts: Option<AlertReport>,
+}
+
+/// Why `sync --refresh` is refused while refreshing is off.
+pub const REFRESH_REFUSED: &str = "--refresh calls Plaid /transactions/refresh, a separately \
+     billed add-on. Set plaid.refresh_enabled = true in config.toml to allow it.";
 
 /// One repeating stream, as the API shows it.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -203,14 +298,6 @@ pub struct RecurringReport {
 
 /// The codes `fire_webhook` accepts.
 const FIRE_CODES: [&str; 2] = ["SYNC_UPDATES_AVAILABLE", "DEFAULT_UPDATE"];
-
-/// How a requested sync went: `ok` is false when an Item failed for another reason
-/// than needing a new login.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct SyncOutcome {
-    pub ok: bool,
-    pub message: String,
-}
 
 pub struct Services<B, D> {
     backend: B,
@@ -314,9 +401,60 @@ impl<B: Backend, D: Database> Services<B, D> {
             .entries()?
             .into_iter()
             .find(|e| e.item_id == item_id)
-            .ok_or_else(|| {
-                Error::NotFound(format!("No {} Item {item_id}", self.settings.environment))
-            })
+            .ok_or_else(|| self.no_item(item_id))
+    }
+
+    fn no_item(&self, ids: &str) -> Error {
+        Error::NotFound(format!(
+            "No {} Item {ids} (see goldman link list)",
+            self.settings.environment
+        ))
+    }
+
+    /// Evaluates alerts and sends the due ones (or, `dry_run`, lists them).
+    fn alert_report(&self, dry_run: bool) -> Result<AlertReport> {
+        let subjects = |alerts: &[Alert]| -> Vec<String> {
+            alerts.iter().map(|a| render_alert(a).subject).collect()
+        };
+        if dry_run {
+            let alerts = evaluate_alerts(&self.db, self.clock.today(), &self.settings.alerts)?;
+            let due = unsent(&self.db, alerts, self.now())?;
+            return Ok(AlertReport {
+                dry_run: true,
+                subjects: subjects(&due),
+                ..AlertReport::default()
+            });
+        }
+        let notifier = self.backend.notifier();
+        let check = check_alerts(
+            &self.db,
+            &self.settings.alerts,
+            || notifier.as_deref().map_err(Clone::clone),
+            render_alert,
+            &*self.clock,
+        )?;
+        Ok(match check {
+            AlertCheck::Quiet => AlertReport::default(),
+            AlertCheck::NotSent { due, why } => AlertReport {
+                not_sent: due.len(),
+                not_configured: Some(why),
+                ..AlertReport::default()
+            },
+            AlertCheck::Sent(run) => AlertReport {
+                subjects: subjects(&run.sent),
+                not_sent: run.not_sent,
+                error: run.error.map(|e| e.to_string()),
+                ..AlertReport::default()
+            },
+        })
+    }
+
+    /// The alerts a change caused, logging a failure instead of returning it: the
+    /// change itself has been made.
+    pub fn alerts_after_change(&self) -> Option<AlertReport> {
+        self.alert_report(false)
+            .inspect_err(|e| tracing::error!("Checking alerts failed: {e}"))
+            .ok()
     }
 
     /// Fills in the institution and accounts from Plaid and saves them. Best effort:
@@ -439,6 +577,22 @@ impl<B: Backend, D: Database> Services<B, D> {
         period_of: Option<Date>,
         force: bool,
     ) -> Result<String> {
+        let (outcome, subject, _) = self.deliver_report(kind, period_of, force)?;
+        Ok(match outcome {
+            ReportOutcome::Sent => format!("Sent: {subject}"),
+            ReportOutcome::AlreadySent => format!("Already sent: {subject}"),
+            ReportOutcome::InProgress => format!("Being sent: {subject}"),
+        })
+    }
+
+    /// Sends a report once per period (`force`: again); its outcome, subject, and
+    /// period label.
+    fn deliver_report(
+        &self,
+        kind: ReportKind,
+        period_of: Option<Date>,
+        force: bool,
+    ) -> Result<(ReportOutcome, String, String)> {
         let kind = match kind {
             ReportKind::Daily => PeriodKind::Day,
             ReportKind::Weekly => PeriodKind::Week,
@@ -453,16 +607,17 @@ impl<B: Backend, D: Database> Services<B, D> {
         };
         let notification = render_report(&build_report(&self.db.begin()?, period)?);
         let notifier = self.backend.notifier().map_err(Error::Config)?;
-        if force {
+        let outcome = if force {
             force_send(&self.db, &*notifier, &notification, &*self.clock)?;
-            return Ok(format!("Sent: {}", notification.subject));
-        }
-        let outcome = send_once(&self.db, &*notifier, &notification, &*self.clock)?;
-        Ok(match outcome {
-            SendOutcome::Sent => format!("Sent: {}", notification.subject),
-            SendOutcome::AlreadySent => format!("Already sent: {}", notification.subject),
-            SendOutcome::InProgress => format!("Being sent: {}", notification.subject),
-        })
+            ReportOutcome::Sent
+        } else {
+            match send_once(&self.db, &*notifier, &notification, &*self.clock)? {
+                SendOutcome::Sent => ReportOutcome::Sent,
+                SendOutcome::AlreadySent => ReportOutcome::AlreadySent,
+                SendOutcome::InProgress => ReportOutcome::InProgress,
+            }
+        };
+        Ok((outcome, notification.subject, period.label()))
     }
 
     fn backup(&self) -> Result<JobResult> {
@@ -567,28 +722,73 @@ impl<B: Backend, D: Database> Services<B, D> {
 }
 
 impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
-    fn sync_now(&self, refresh: bool) -> Result<SyncOutcome> {
+    fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport> {
         if refresh && !self.settings.refresh_enabled {
-            return Err(Error::Config(
-                "Refreshing is off: set refresh_enabled = true under [plaid] \
-                 (Plaid bills it as an add-on)"
-                    .to_owned(),
-            ));
+            return Err(Error::Config(REFRESH_REFUSED.to_owned()));
         }
-        let result = if refresh {
-            self.refresh()?
-        } else {
-            self.sync_all()?
+        let environment = self.settings.environment.to_string();
+        let mut items = self.backend.linked()?;
+        if let Some(id) = item_id {
+            items.retain(|i| i.item_id == id);
+            if items.is_empty() {
+                return Err(Error::NotFound(format!(
+                    "No linked Item {id} in the {environment} environment"
+                )));
+            }
+        }
+        let mut report = SyncReport {
+            environment,
+            ok: true,
+            ..SyncReport::default()
         };
-        let (ok, message) = match result {
-            JobResult::Done(m) => (true, m),
-            JobResult::Failed(m) | JobResult::Retry(m) => (false, m),
-        };
+        if items.is_empty() {
+            return Ok(report);
+        }
+        let plaid = self.backend.plaid()?;
+        if refresh {
+            for item in &items {
+                if let Err(e) = plaid.refresh_transactions(&item.access_token) {
+                    report
+                        .refresh_errors
+                        .push(format!("{}: refresh failed: {e}", item.label()));
+                }
+            }
+        }
+        let sleep = |d| self.backend.pause(d);
+        let outcomes = crate::sync::sync_items(&self.db, &plaid, &items, &*self.clock, &sleep)?;
+        report.items = outcomes
+            .iter()
+            .map(crate::sync::ItemOutcome::summary)
+            .collect();
+        report.ok = report.refresh_errors.is_empty() && outcomes.iter().all(|o| o.result.is_ok());
         self.events.send(Event::JobFinished);
-        Ok(SyncOutcome { ok, message })
+        let results = outcomes.iter().filter_map(|o| o.result.as_ref().ok());
+        let classifier = self.backend.classifier();
+        match classify_synced(&self.db, results, classifier.as_deref(), &*self.clock) {
+            Ok(Some(summary)) if summary.total() > 0 => {
+                report.classified = Some(summary.to_string());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                report.error = Some(format!("classifying failed: {e}"));
+                report.ok = false;
+                return Ok(report);
+            }
+        }
+        match self.alert_report(false) {
+            Ok(alerts) => {
+                report.ok &= alerts.error.is_none();
+                report.alerts = Some(alerts);
+            }
+            Err(e) => {
+                report.error = Some(format!("checking alerts failed: {e}"));
+                report.ok = false;
+            }
+        }
+        Ok(report)
     }
 
-    fn email_test(&self) -> Result<String> {
+    fn email_test(&self) -> Result<Vec<String>> {
         let notifier = self.backend.notifier().map_err(Error::Config)?;
         let text = "This is a test email from goldman. Email is working.";
         notifier.send(&Notification {
@@ -601,7 +801,7 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             },
             covers: Vec::new(),
         })?;
-        Ok("Sent a test email".to_owned())
+        Ok(self.settings.email_to.clone())
     }
 
     fn send_report(
@@ -609,35 +809,16 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         kind: ReportKind,
         period_of: Option<Date>,
         force: bool,
-    ) -> Result<String> {
-        self.send_report_for(kind, period_of, force)
+    ) -> Result<ReportSent> {
+        let (outcome, _, period) = self.deliver_report(kind, period_of, force)?;
+        Ok(ReportSent { outcome, period })
     }
 
-    fn check_alerts(&self, dry_run: bool) -> Result<String> {
-        let alerts = evaluate_alerts(&self.db, self.clock.today(), &self.settings.alerts)?;
-        let due = unsent(&self.db, alerts, self.now())?;
-        if due.is_empty() {
-            return Ok("No new alerts".to_owned());
-        }
-        let subjects = |alerts: &[crate::domain::alerts::Alert]| {
-            alerts
-                .iter()
-                .map(|a| format!("  {}", render_alert(a).subject))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        if dry_run {
-            return Ok(format!("Would send {}:\n{}", due.len(), subjects(&due)));
-        }
-        let notifier = self.backend.notifier().map_err(Error::Config)?;
-        let run = send_alerts(&self.db, &*notifier, &due, render_alert, &*self.clock)?;
-        if let Some(e) = run.error {
-            return Err(e.into());
-        }
-        Ok(format!("Sent {}:\n{}", run.sent.len(), subjects(&run.sent)))
+    fn check_alerts(&self, dry_run: bool) -> Result<AlertReport> {
+        self.alert_report(dry_run)
     }
 
-    fn alerts_test(&self) -> Result<String> {
+    fn alerts_test(&self) -> Result<Vec<String>> {
         let notifier = self.backend.notifier().map_err(Error::Config)?;
         let mut mail = render_alert(&self.sample_alert());
         mail.subject = format!("{} [test]", mail.subject);
@@ -647,10 +828,10 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         };
         mail.covers = Vec::new();
         notifier.send(&mail)?;
-        Ok("Sent a sample alert".to_owned())
+        Ok(self.settings.email_to.clone())
     }
 
-    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<String> {
+    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified> {
         let redo = match source {
             Some(RedoSource::Rule) => vec![ClassificationSource::Rule],
             Some(RedoSource::Jev) => vec![ClassificationSource::Jev],
@@ -675,9 +856,15 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             &*self.clock,
             &redo,
         )?;
-        self.alerts_after();
         self.events.send(Event::Categorized);
-        Ok(summary.to_string())
+        Ok(Reclassified {
+            summary: summary.to_string(),
+            alerts: self.alerts_after_change(),
+        })
+    }
+
+    fn classifier(&self) -> Option<Box<dyn Classifier>> {
+        self.backend.classifier()
     }
 
     fn link_token(&self, item_id: Option<&str>) -> Result<String> {
@@ -751,11 +938,7 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
                     .filter(|id| all.iter().all(|e| e.item_id != *id))
                     .collect();
                 if !unknown.is_empty() {
-                    return Err(Error::NotFound(format!(
-                        "No {} Item {}",
-                        self.settings.environment,
-                        unknown.join(", ")
-                    )));
+                    return Err(self.no_item(&unknown.join(", ")));
                 }
                 let mut seen = std::collections::BTreeSet::new();
                 ids.iter()
@@ -766,18 +949,21 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         };
         let mut outcome = WebhookOutcome {
             url: url.clone(),
-            updated: 0,
-            failed: Vec::new(),
+            environment: self.settings.environment.to_string(),
+            items: Vec::new(),
         };
         if chosen.is_empty() {
             return Ok(outcome);
         }
         let plaid = self.backend.plaid()?;
         for entry in &chosen {
-            match plaid.update_webhook(&entry.access_token, &url) {
-                Ok(()) => outcome.updated += 1,
-                Err(e) => outcome.failed.push(format!("{}: {e}", item_label(entry))),
-            }
+            outcome.items.push(WebhookItem {
+                name: item_label(entry),
+                error: plaid
+                    .update_webhook(&entry.access_token, &url)
+                    .err()
+                    .map(|e| e.to_string()),
+            });
         }
         Ok(outcome)
     }

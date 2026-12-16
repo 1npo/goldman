@@ -7,6 +7,7 @@
 pub mod amazon;
 pub mod api;
 pub mod http;
+pub mod ops;
 pub mod plaid;
 pub mod remote;
 pub mod services;
@@ -57,6 +58,17 @@ impl MemFs {
             path.as_ref().to_path_buf(),
             File {
                 bytes: text.as_bytes().to_vec(),
+                mode: 0o644,
+            },
+        );
+    }
+
+    /// Puts a binary file there.
+    pub fn put_bytes(&self, path: impl AsRef<Path>, bytes: &[u8]) {
+        self.state.lock().unwrap().files.insert(
+            path.as_ref().to_path_buf(),
+            File {
+                bytes: bytes.to_vec(),
                 mode: 0o644,
             },
         );

@@ -25,8 +25,8 @@ use tokio::sync::oneshot;
 use tokio_rustls::TlsAcceptor;
 
 pub use api::{
-    API_VERSION_HEADER, AppState, Bus, Event, Maintenance, SqliteMaintenance, Store,
-    VERSION_HEADER, router,
+    API_VERSION_HEADER, AppState, BackedUp, Bus, Event, Maintenance, Migrated, SqliteMaintenance,
+    Store, VERSION_HEADER, router,
 };
 
 pub use devices::{Device, DeviceStore};
@@ -55,6 +55,9 @@ pub struct ServerOptions {
     pub port: u16,
     /// The SQLite database the API reads and writes.
     pub database: PathBuf,
+    /// Every environment's database (`(environment, path)`), for `db migrate` and
+    /// `db backup`; empty means only `database`.
+    pub databases: Vec<(String, PathBuf)>,
     pub clock: Arc<dyn Clock>,
     pub week_start: jiff::civil::Weekday,
     pub schedule: schedule::Schedule,
@@ -127,7 +130,14 @@ impl RunningServer {
         let router = api::router(api::AppState {
             devices: DeviceStore::new(&options.data_dir),
             db: SqliteDb::open(&options.database)?,
-            maintenance: Arc::new(api::SqliteMaintenance(options.database.clone())),
+            maintenance: Arc::new(api::SqliteMaintenance {
+                active: options.database.clone(),
+                databases: if options.databases.is_empty() {
+                    vec![(String::new(), options.database.clone())]
+                } else {
+                    options.databases.clone()
+                },
+            }),
             clock: Arc::clone(&options.clock),
             week_start: options.week_start,
             events: events.clone(),
