@@ -120,6 +120,25 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v1/recurring", get(operations::recurring::<D>))
         .route("/api/v1/doctor", get(operations::doctor::<D>))
+        .route("/api/v1/link/items", get(operations::link_items::<D>))
+        .route(
+            "/api/v1/link/items/{id}",
+            axum::routing::delete(operations::link_remove::<D>),
+        )
+        .route(
+            "/api/v1/link/items/{id}/reset-login",
+            post(operations::link_reset_login::<D>),
+        )
+        .route(
+            "/api/v1/link/duplicates",
+            post(operations::link_duplicates::<D>),
+        )
+        .route(
+            "/api/v1/link/update-done",
+            post(operations::link_update_done::<D>),
+        )
+        .route("/api/v1/link/status", get(operations::link_status::<D>))
+        .route("/api/v1/link/import", post(operations::link_import::<D>))
         .route("/api/v1/accounts", get(reference::accounts::<D>))
         .route("/api/v1/items", get(reference::items::<D>))
         .route("/api/v1/status", get(reference::status::<D>))
@@ -188,6 +207,8 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/config", get(admin::config::<D>))
         .route("/api/v1/db/migrate", post(admin::migrate::<D>))
         .route("/api/v1/db/backup", post(admin::backup::<D>))
+        .route("/api/v1/db/query", post(admin::query::<D>))
+        .route("/api/v1/db/download", get(admin::download::<D>))
         .route("/api/v1/analytics", get(analytics::analytics::<D>))
         .route("/api/v1/balances", get(analytics::balances::<D>))
         .route("/api/v1/transactions", get(transactions::list::<D>))

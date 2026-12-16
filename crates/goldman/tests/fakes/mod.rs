@@ -6,6 +6,7 @@
 
 pub mod amazon;
 pub mod api;
+pub mod host;
 pub mod http;
 pub mod ops;
 pub mod plaid;
@@ -84,6 +85,12 @@ impl MemFs {
         let state = self.state.lock().unwrap();
         let file = state.files.get(path.as_ref())?;
         Some(String::from_utf8(file.bytes.clone()).expect("a text file"))
+    }
+
+    /// The file's bytes, or `None` when there is no such file.
+    pub fn bytes(&self, path: impl AsRef<Path>) -> Option<Vec<u8>> {
+        let state = self.state.lock().unwrap();
+        Some(state.files.get(path.as_ref())?.bytes.clone())
     }
 
     /// The mode the file was written with.

@@ -10,6 +10,7 @@ mod client;
 mod config;
 mod email;
 mod http;
+mod query;
 mod server;
 mod storage;
 mod tokens;

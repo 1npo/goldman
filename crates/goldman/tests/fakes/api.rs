@@ -13,7 +13,7 @@ use goldman::domain::FixedClock;
 use goldman::server::schedule::History;
 use goldman::server::services::Operations;
 use goldman::server::{AppState, BackedUp, Bus, DeviceStore, Maintenance, Migrated, router};
-use goldman::storage::MemoryDb;
+use goldman::storage::{MemoryDb, QueryRows};
 use hyper::service::Service as _;
 use hyper_util::service::TowerToHyperService;
 use jiff::civil::Weekday;
@@ -25,10 +25,28 @@ use tokio_stream::{Stream, StreamExt as _};
 use super::{MemFs, MemLocks, SeqRandom};
 use crate::support::t0;
 
-/// Stands in for the database's file: reports a path and records the backups asked for.
+/// Stands in for the database's file: reports a path and records the backups asked
+/// for. A query answers [`query_rows`], or SQLite's words for a syntax error when it
+/// contains `nonsense`; a snapshot is [`SNAPSHOT`].
 pub struct FakeMaintenance {
     pub path: PathBuf,
     pub backups: Mutex<Vec<(String, usize)>>,
+    pub queries: Mutex<Vec<String>>,
+}
+
+/// What the fake database file holds.
+pub const SNAPSHOT: &[u8] = b"SQLite format 3\0(a fake database)";
+
+/// What every query on the fake database answers.
+pub fn query_rows() -> QueryRows {
+    QueryRows {
+        columns: vec!["id".to_owned(), "name".to_owned()],
+        rows: vec![
+            vec![serde_json::json!(1), serde_json::json!("groceries")],
+            vec![serde_json::json!(22), Value::Null],
+        ],
+        truncated: false,
+    }
 }
 
 impl Maintenance for FakeMaintenance {
@@ -58,6 +76,20 @@ impl Maintenance for FakeMaintenance {
             copy: folder.join(format!("goldman-{stamp}.db")),
             deleted: Vec::new(),
         }])
+    }
+
+    fn query(&self, sql: &str, _limit: usize) -> goldman::Result<QueryRows> {
+        self.queries.lock().unwrap().push(sql.to_owned());
+        if sql.contains("nonsense") {
+            return Err(goldman::Error::Invalid(
+                "near \"nonsense\": syntax error".to_owned(),
+            ));
+        }
+        Ok(query_rows())
+    }
+
+    fn snapshot(&self) -> goldman::Result<Vec<u8>> {
+        Ok(SNAPSHOT.to_vec())
     }
 }
 
@@ -115,6 +147,7 @@ impl Api {
         let maintenance = Arc::new(FakeMaintenance {
             path: PathBuf::from("/data/goldman.db"),
             backups: Mutex::default(),
+            queries: Mutex::default(),
         });
         let events = Bus::new();
         let app = router(AppState {

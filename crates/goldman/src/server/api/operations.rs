@@ -208,3 +208,96 @@ pub(super) async fn doctor<D: Store>(
         "checks": checks,
     })))
 }
+
+/// The Items linked in the server's environment, without their access tokens.
+pub(super) async fn link_items<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let items = blocking(move || ops.link_items()).await?;
+    Ok(Json(json!(items)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct DuplicatesBody {
+    /// What Link reported: the institution and the accounts chosen.
+    #[serde(default)]
+    metadata: Value,
+}
+
+pub(super) async fn link_duplicates<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<DuplicatesBody>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let found = blocking(move || ops.link_duplicates(&b.metadata)).await?;
+    Ok(Json(json!({"duplicates": found})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ItemBody {
+    item_id: String,
+}
+
+/// After Link's update mode fixed an Item: refreshes its account list.
+pub(super) async fn link_update_done<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<ItemBody>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let item_id = b.item_id.clone();
+    let warnings = blocking(move || ops.link_update_done(&b.item_id)).await?;
+    Ok(Json(json!({"item_id": item_id, "warnings": warnings})))
+}
+
+/// Each Item's state at Plaid.
+pub(super) async fn link_status<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let items = blocking(move || ops.link_status()).await?;
+    Ok(Json(json!({"items": items})))
+}
+
+pub(super) async fn link_remove<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(item_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let id = item_id.clone();
+    blocking(move || ops.link_remove(&id)).await?;
+    Ok(Json(json!({"item_id": item_id})))
+}
+
+pub(super) async fn link_reset_login<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(item_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let id = item_id.clone();
+    blocking(move || ops.link_reset_login(&id)).await?;
+    Ok(Json(json!({"item_id": item_id})))
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct ImportParams {
+    /// Say what would be imported; import nothing.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// Imports the Items of a token document, sent as the request body.
+pub(super) async fn link_import<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(p): Params<ImportParams>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let report = blocking(move || {
+        let text = std::str::from_utf8(&body)
+            .map_err(|_| crate::Error::Invalid("The upload is not valid JSON".to_owned()))?;
+        ops.link_import(text, p.dry_run)
+    })
+    .await?;
+    Ok(Json(json!(report)))
+}

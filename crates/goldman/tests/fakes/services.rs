@@ -88,6 +88,12 @@ impl Backend for Backed {
     }
 
     fn entries(&self) -> Result<Vec<TokenEntry>> {
+        let mut entries = self.all_entries()?;
+        entries.retain(|e| e.environment == PlaidEnvironment::Sandbox);
+        Ok(entries)
+    }
+
+    fn all_entries(&self) -> Result<Vec<TokenEntry>> {
         self.0
             .linked
             .lock()

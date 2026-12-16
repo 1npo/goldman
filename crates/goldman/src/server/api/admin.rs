@@ -12,7 +12,7 @@ use crate::domain::alerts::ALERT_KINDS;
 use crate::domain::orders::{Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
 use crate::services::amazon::read_export_from;
-use crate::storage::{self, Tx as _};
+use crate::storage::{self, QueryRows, Tx as _};
 
 #[derive(Deserialize, Default)]
 pub(super) struct ReconcileBody {
@@ -160,7 +160,18 @@ pub trait Maintenance: Send + Sync {
     /// Copies each database that exists into `to` (default: a `backups` folder beside
     /// it) as `<name>-<stamp>.db`, and keeps the newest `keep` copies of each.
     fn backup(&self, stamp: &str, keep: usize, to: Option<&Path>) -> crate::Result<Vec<BackedUp>>;
+
+    /// Runs one SQL statement that changes nothing and answers its first `limit` rows.
+    fn query(&self, sql: &str, limit: usize) -> crate::Result<QueryRows>;
+
+    /// A consistent copy of the database file.
+    fn snapshot(&self) -> crate::Result<Vec<u8>>;
 }
+
+/// The most rows a client's query gets back.
+const QUERY_ROWS: usize = 10_000;
+/// How long a client's query may run.
+const QUERY_TIME: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The real database files: the server's own, and every environment's (`(name, path)`).
 pub struct SqliteMaintenance {
@@ -213,6 +224,52 @@ impl Maintenance for SqliteMaintenance {
             })
             .collect()
     }
+
+    fn query(&self, sql: &str, limit: usize) -> crate::Result<QueryRows> {
+        storage::query_read_only(&self.active, sql, limit, QUERY_TIME)
+    }
+
+    fn snapshot(&self) -> crate::Result<Vec<u8>> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TAKEN: AtomicU32 = AtomicU32::new(0);
+        let name = self
+            .active
+            .file_name()
+            .map_or_else(|| "goldman.db".into(), |n| n.to_string_lossy());
+        let scratch = self.active.with_file_name(format!(
+            ".{name}-download-{}-{}",
+            std::process::id(),
+            TAKEN.fetch_add(1, Ordering::Relaxed)
+        ));
+        storage::snapshot(&self.active, &scratch)
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct QueryBody {
+    sql: String,
+}
+
+/// Runs one read-only SQL statement on the database: `QueryRows`.
+pub(super) async fn query<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<QueryBody>,
+) -> Result<Json<Value>, ApiError> {
+    let rows = blocking(move || state.maintenance.query(&b.sql, QUERY_ROWS)).await?;
+    Ok(Json(json!(rows)))
+}
+
+/// A consistent copy of the database file, as the body.
+pub(super) async fn download<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse as _;
+    let bytes = blocking(move || state.maintenance.snapshot()).await?;
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]

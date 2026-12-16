@@ -55,6 +55,8 @@ pub trait Backend: Send + Sync {
     fn plaid(&self) -> Result<Self::Plaid>;
     /// The Items linked in the active Plaid environment, as the token store holds them.
     fn entries(&self) -> Result<Vec<TokenEntry>>;
+    /// Every Item in the token store, whatever its environment.
+    fn all_entries(&self) -> Result<Vec<TokenEntry>>;
     /// Adds or replaces an entry in the token store.
     fn save_entry(&self, entry: TokenEntry) -> Result<()>;
     /// Removes an entry from the token store (none is fine).
@@ -162,6 +164,76 @@ pub trait Operations: Send + Sync {
     fn recurring(&self, inflows: bool, include_ended: bool) -> Result<RecurringReport>;
     /// Checks the config, secrets, token store, database, Items, mail, and Pub/Sub.
     fn doctor(&self) -> Vec<Check>;
+    /// The Items linked in the active environment, without their access tokens.
+    fn link_items(&self) -> Result<LinkedItems>;
+    /// Linked Items at the institution Link reports that may hold the same accounts:
+    /// one sharing an account mask, or either side without masks.
+    fn link_duplicates(&self, metadata: &Value) -> Result<Vec<LinkedView>>;
+    /// Records that Link's update mode fixed an Item: refreshes its account list.
+    /// Answers warnings about what could not be done.
+    fn link_update_done(&self, item_id: &str) -> Result<Vec<String>>;
+    /// Each Item's state at Plaid: `ok`, or its error code.
+    fn link_status(&self) -> Result<Vec<ItemState>>;
+    /// Removes an Item at Plaid (one Plaid no longer knows is fine) and from the
+    /// token store.
+    fn link_remove(&self, item_id: &str) -> Result<()>;
+    /// Sandbox only: makes an Item need a new login, to try Link's update mode.
+    fn link_reset_login(&self, item_id: &str) -> Result<()>;
+    /// Imports the Items of a token document (goldman's or the Plaid Quickstart's)
+    /// that the token store doesn't hold yet. `dry_run` says what would be imported.
+    fn link_import(&self, document: &str, dry_run: bool) -> Result<LinkImport>;
+}
+
+/// The Items linked in the active environment.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct LinkedItems {
+    pub environment: String,
+    /// Where the token store is, for messages.
+    pub location: String,
+    pub items: Vec<LinkedView>,
+}
+
+/// A linked Item as clients see it: everything but the access token.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct LinkedView {
+    pub item_id: String,
+    pub environment: String,
+    pub institution_id: Option<String>,
+    pub institution_name: Option<String>,
+    pub accounts: Vec<LinkedAccount>,
+    /// The day it was linked, in the server's time zone.
+    pub linked: Option<Date>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct LinkedAccount {
+    pub account_id: String,
+    pub name: Option<String>,
+    pub official_name: Option<String>,
+    pub mask: Option<String>,
+}
+
+/// An Item's state at Plaid.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct ItemState {
+    pub item_id: String,
+    /// `ok`, or the Item's (or the lookup's) error code.
+    pub status: String,
+}
+
+/// What importing a token document did, or would do.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct LinkImport {
+    /// Where the token store is, for messages.
+    pub location: String,
+    /// Items in the document that the store already holds, left alone.
+    pub skipped: usize,
+    /// The Items imported (or, in a dry run, to import), in document order.
+    pub new: Vec<LinkedView>,
+    /// Why account details were not looked up for the imported Items, if they weren't.
+    pub lookup_skipped: Option<String>,
+    /// `item_id: problem`, one per problem looking up or saving account details.
+    pub warnings: Vec<String>,
 }
 
 /// Which automatic classifications `reclassify` may replace.
@@ -509,12 +581,25 @@ impl<B: Backend, D: Database> Services<B, D> {
     }
 
     /// Removes an Item a new link replaced, at Plaid and from the token store.
+    /// Removes an Item at Plaid (one Plaid no longer knows is fine), then from the
+    /// token store.
+    fn remove_linked(&self, plaid: &B::Plaid, entry: &TokenEntry) -> Result<()> {
+        match plaid.remove_item(&entry.access_token) {
+            Err(e) if e.code.as_deref() != Some("ITEM_NOT_FOUND") => return Err(e.into()),
+            Err(_) => tracing::info!("Item {} was already removed at Plaid", entry.item_id),
+            Ok(()) => {}
+        }
+        self.backend.remove_entry(&entry.item_id)?;
+        tracing::info!("Removed Item {}", entry.item_id);
+        Ok(())
+    }
+
+    fn view(&self, entry: &TokenEntry) -> LinkedView {
+        LinkedView::of(entry, self.clock.now().time_zone())
+    }
+
     fn remove_replaced(&self, plaid: &B::Plaid, old: &TokenEntry, warnings: &mut Vec<String>) {
-        let removed = match plaid.remove_item(&old.access_token) {
-            Err(e) if e.code.as_deref() != Some("ITEM_NOT_FOUND") => Err(Error::from(e)),
-            _ => self.backend.remove_entry(&old.item_id),
-        };
-        if let Err(e) = removed {
+        if let Err(e) = self.remove_linked(plaid, old) {
             tracing::warn!("Could not remove replaced Item {}: {e}", old.item_id);
             warnings.push(format!(
                 "The old link ({}) could not be removed and is still listed: {e}",
@@ -1076,6 +1161,162 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         ));
         checks
     }
+
+    fn link_items(&self) -> Result<LinkedItems> {
+        Ok(LinkedItems {
+            environment: self.settings.environment.to_string(),
+            location: self.backend.token_location(),
+            items: self
+                .backend
+                .entries()?
+                .iter()
+                .map(|e| self.view(e))
+                .collect(),
+        })
+    }
+
+    fn link_duplicates(&self, metadata: &Value) -> Result<Vec<LinkedView>> {
+        let entries = self.backend.entries()?;
+        Ok(super::link::duplicates(&entries, metadata)
+            .into_iter()
+            .map(|e| self.view(e))
+            .collect())
+    }
+
+    fn link_update_done(&self, item_id: &str) -> Result<Vec<String>> {
+        let entry = self.entry_for(item_id)?;
+        let mut warnings = Vec::new();
+        let accounts = match self.backend.plaid()?.get_accounts(&entry.access_token) {
+            Ok(found) => token_accounts(&found),
+            Err(e) => {
+                tracing::warn!("Item {item_id} account refresh failed: {e}");
+                warnings.push(format!("Could not refresh the account list: {e}"));
+                Vec::new()
+            }
+        };
+        let updated = TokenEntry {
+            accounts: if accounts.is_empty() {
+                entry.accounts.clone()
+            } else {
+                accounts
+            },
+            updated_at: Some(self.now()),
+            ..entry
+        };
+        self.backend.save_entry(updated)?;
+        self.events.send(Event::LinkChanged);
+        Ok(warnings)
+    }
+
+    fn link_status(&self) -> Result<Vec<ItemState>> {
+        let entries = self.backend.entries()?;
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let plaid = self.backend.plaid()?;
+        Ok(entries
+            .iter()
+            .map(|e| ItemState {
+                item_id: e.item_id.clone(),
+                status: match plaid.get_item(&e.access_token) {
+                    Ok(item) => item.error_code.unwrap_or_else(|| "ok".to_owned()),
+                    Err(error) => error.code.unwrap_or_else(|| "UNKNOWN".to_owned()),
+                },
+            })
+            .collect())
+    }
+
+    fn link_remove(&self, item_id: &str) -> Result<()> {
+        let entry = self.entry_for(item_id)?;
+        self.remove_linked(&self.backend.plaid()?, &entry)?;
+        self.events.send(Event::LinkChanged);
+        Ok(())
+    }
+
+    fn link_reset_login(&self, item_id: &str) -> Result<()> {
+        if self.settings.environment != PlaidEnvironment::Sandbox {
+            return Err(Error::Invalid(
+                "reset-login works only with plaid.environment = \"sandbox\"".to_owned(),
+            ));
+        }
+        let entry = self.entry_for(item_id)?;
+        self.backend
+            .plaid()?
+            .sandbox_reset_login(&entry.access_token)?;
+        Ok(())
+    }
+
+    fn link_import(&self, document: &str, dry_run: bool) -> Result<LinkImport> {
+        let location = self.backend.token_location();
+        let incoming = crate::services::tokens::parse_document(document, "The upload")
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let existing = self.backend.all_entries()?;
+        let (new, held): (Vec<TokenEntry>, Vec<TokenEntry>) = incoming
+            .into_iter()
+            .partition(|e| existing.iter().all(|x| x.item_id != e.item_id));
+        let mut report = LinkImport {
+            location,
+            skipped: held.len(),
+            new: new.iter().map(|e| self.view(e)).collect(),
+            ..LinkImport::default()
+        };
+        if dry_run || new.is_empty() {
+            return Ok(report);
+        }
+        for entry in &new {
+            self.backend.save_entry(entry.clone())?;
+        }
+        tracing::info!("Imported {} Item(s)", new.len());
+        self.events.send(Event::LinkChanged);
+        let current: Vec<&TokenEntry> = new
+            .iter()
+            .filter(|e| e.environment == self.settings.environment)
+            .collect();
+        if current.is_empty() {
+            return Ok(report);
+        }
+        let plaid = match self.backend.plaid() {
+            Ok(plaid) => plaid,
+            Err(e) => {
+                report.lookup_skipped = Some(e.to_string());
+                return Ok(report);
+            }
+        };
+        for entry in current {
+            let mut warnings = Vec::new();
+            self.enrich(&plaid, entry.clone(), &mut warnings);
+            report.warnings.extend(
+                warnings
+                    .into_iter()
+                    .map(|w| format!("{}: {w}", entry.item_id)),
+            );
+        }
+        Ok(report)
+    }
+}
+
+impl LinkedView {
+    fn of(entry: &TokenEntry, zone: &jiff::tz::TimeZone) -> Self {
+        Self {
+            item_id: entry.item_id.clone(),
+            environment: entry.environment.to_string(),
+            institution_id: entry.institution_id.clone(),
+            institution_name: entry.institution_name.clone(),
+            accounts: entry
+                .accounts
+                .iter()
+                .map(|a| LinkedAccount {
+                    account_id: a.account_id.clone(),
+                    name: a.name.clone(),
+                    official_name: a.official_name.clone(),
+                    mask: a.mask.clone(),
+                })
+                .collect(),
+            linked: entry
+                .linked_at
+                .map(|at| at.to_zoned_datetime(zone.clone()).date()),
+        }
+    }
 }
 
 /// How messages name an Item: the institution, else the id.
@@ -1249,6 +1490,10 @@ impl Backend for SystemBackend {
 
     fn entries(&self) -> Result<Vec<TokenEntry>> {
         TokenStore::open(&self.paths, &self.env).items(self.config.plaid.environment)
+    }
+
+    fn all_entries(&self) -> Result<Vec<TokenEntry>> {
+        TokenStore::open(&self.paths, &self.env).load()
     }
 
     fn save_entry(&self, entry: TokenEntry) -> Result<()> {

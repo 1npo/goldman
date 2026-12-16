@@ -995,3 +995,315 @@ fn the_doctor_reports_a_mail_login_that_fails() {
     assert_eq!(smtp.status, goldman::doctor::Status::Fail);
     assert_eq!(smtp.detail, "bad password");
 }
+
+mod linked_items {
+    use super::*;
+    use goldman::server::services::{ItemState, LinkedAccount};
+    use goldman::services::plaid::ItemInfo;
+    use goldman::services::tokens::TokenAccount;
+
+    fn with_accounts(masks: &[Option<&str>]) -> TokenEntry {
+        TokenEntry {
+            accounts: masks
+                .iter()
+                .enumerate()
+                .map(|(n, mask)| TokenAccount {
+                    account_id: format!("acc-{n}"),
+                    mask: mask.map(str::to_owned),
+                    ..TokenAccount::default()
+                })
+                .collect(),
+            ..entry("item-1", FAKE_ACCESS_TOKEN)
+        }
+    }
+
+    fn stored(s: &Setup) -> Vec<TokenEntry> {
+        s.rig.linked.lock().unwrap().clone().unwrap()
+    }
+
+    #[test]
+    fn items_are_listed_without_their_tokens_and_dated_in_the_servers_zone() {
+        let db = Arc::new(goldman::storage::MemoryDb::new());
+        let rig = Rig::new(Arc::default(), Ok(vec![with_accounts(&[Some("1111")])]));
+        rig.linked.lock().unwrap().as_mut().unwrap()[0].linked_at =
+            Some("2026-11-21T03:00:00Z".parse().unwrap());
+        let zone = TimeZone::fixed(jiff::tz::offset(-5));
+        let services = Services::new(
+            Backed(rig),
+            db,
+            Arc::new(FixedClock::new(t0(), zone)),
+            settings(false),
+            goldman::server::Bus::new(),
+        );
+
+        let linked = services.link_items().unwrap();
+
+        assert_eq!(
+            (linked.environment.as_str(), linked.location.as_str()),
+            ("sandbox", "the fake store")
+        );
+        let item = &linked.items[0];
+        assert_eq!(item.linked, Some(day(2026, 11, 20)));
+        assert_eq!(
+            item.accounts,
+            [LinkedAccount {
+                account_id: "acc-0".to_owned(),
+                name: None,
+                official_name: None,
+                mask: Some("1111".to_owned()),
+            }]
+        );
+        assert!(
+            !serde_json::to_string(&linked)
+                .unwrap()
+                .contains(FAKE_ACCESS_TOKEN)
+        );
+    }
+
+    #[test]
+    fn duplicates_share_the_institution_and_a_mask_or_lack_masks() {
+        let s = setup(false);
+        let metadata = |masks: serde_json::Value| serde_json::json!({"institution": {"institution_id": "ins_1"}, "accounts": masks});
+        let found = |entry: TokenEntry, meta: &serde_json::Value| {
+            *s.rig.linked.lock().unwrap() = Ok(vec![entry]);
+            s.services.link_duplicates(meta).unwrap().len()
+        };
+        let mask = |m: &str| serde_json::json!([{"id": "x", "mask": m}]);
+
+        assert_eq!(
+            found(with_accounts(&[Some("1111")]), &metadata(mask("1111"))),
+            1
+        );
+        assert_eq!(
+            found(with_accounts(&[Some("1111")]), &metadata(mask("2222"))),
+            0
+        );
+        assert_eq!(found(with_accounts(&[None]), &metadata(mask("2222"))), 1);
+        assert_eq!(
+            found(with_accounts(&[Some("")]), &metadata(mask("2222"))),
+            1
+        );
+        assert_eq!(
+            found(
+                with_accounts(&[Some("1111")]),
+                &metadata(serde_json::json!([]))
+            ),
+            1
+        );
+        assert_eq!(
+            found(
+                with_accounts(&[Some("1111")]),
+                &serde_json::json!({"institution": {"institution_id": "ins_9"}, "accounts": mask("1111")})
+            ),
+            0
+        );
+        assert_eq!(found(with_accounts(&[]), &serde_json::json!({})), 0);
+    }
+
+    #[test]
+    fn update_done_refreshes_the_accounts_and_the_time() {
+        let s = setup(false);
+        s.rig
+            .plaid
+            .set_accounts(FAKE_ACCESS_TOKEN, vec![account_info("acc-1")]);
+
+        let warnings = s.services.link_update_done("item-1").unwrap();
+
+        assert!(warnings.is_empty());
+        let entry = &stored(&s)[0];
+        assert_eq!(entry.accounts[0].account_id, "acc-1");
+        assert_eq!(entry.updated_at, Some(t0()));
+    }
+
+    #[test]
+    fn update_done_keeps_the_accounts_when_plaid_cannot_say() {
+        let s = setup(false);
+        *s.rig.linked.lock().unwrap() = Ok(vec![with_accounts(&[Some("1111")])]);
+
+        let warnings = s.services.link_update_done("item-1").unwrap();
+
+        assert_eq!(
+            warnings,
+            ["Could not refresh the account list: Plaid accounts/get failed (ITEM_NOT_FOUND)"]
+        );
+        let entry = &stored(&s)[0];
+        assert_eq!(entry.accounts.len(), 1);
+        assert_eq!(entry.updated_at, Some(t0()));
+    }
+
+    #[test]
+    fn status_is_ok_the_items_error_or_the_lookups() {
+        let s = setup(false);
+        *s.rig.linked.lock().unwrap() = Ok(vec![
+            entry("item-1", "token-1"),
+            entry("item-2", "token-2"),
+            entry("item-3", "token-3"),
+        ]);
+        let info = |code: Option<&str>| ItemInfo {
+            item_id: String::new(),
+            institution_id: None,
+            error_code: code.map(str::to_owned),
+        };
+        s.rig.plaid.script_item("token-1", info(None));
+        s.rig
+            .plaid
+            .script_item("token-2", info(Some("ITEM_LOGIN_REQUIRED")));
+
+        let states = s.services.link_status().unwrap();
+
+        let state = |id: &str, status: &str| ItemState {
+            item_id: id.to_owned(),
+            status: status.to_owned(),
+        };
+        assert_eq!(
+            states,
+            [
+                state("item-1", "ok"),
+                state("item-2", "ITEM_LOGIN_REQUIRED"),
+                state("item-3", "ITEM_NOT_FOUND"),
+            ]
+        );
+    }
+
+    #[test]
+    fn remove_deletes_at_plaid_and_from_the_store() {
+        let s = setup(false);
+
+        s.services.link_remove("item-1").unwrap();
+
+        assert!(stored(&s).is_empty());
+        assert_eq!(
+            s.rig.plaid.called("remove_item"),
+            [(FAKE_ACCESS_TOKEN.to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn remove_of_an_item_plaid_no_longer_knows_still_deletes_it() {
+        let s = setup(false);
+        s.rig.plaid.fail(
+            "remove_item",
+            PlaidError::new("Plaid item/remove failed (ITEM_NOT_FOUND)")
+                .with_code("ITEM_NOT_FOUND"),
+        );
+
+        s.services.link_remove("item-1").unwrap();
+
+        assert!(stored(&s).is_empty());
+    }
+
+    #[test]
+    fn remove_that_plaid_refuses_keeps_the_item() {
+        let s = setup(false);
+        s.rig.plaid.fail(
+            "remove_item",
+            PlaidError::new("Plaid item/remove failed (INTERNAL_SERVER_ERROR)")
+                .with_code("INTERNAL_SERVER_ERROR"),
+        );
+
+        assert!(matches!(
+            error_of(s.services.link_remove("item-1")),
+            Error::Plaid(_)
+        ));
+        assert_eq!(stored(&s).len(), 1);
+    }
+
+    #[test]
+    fn remove_of_an_unknown_item_is_not_found() {
+        let s = setup(false);
+
+        assert_eq!(
+            error_of(s.services.link_remove("nope")).to_string(),
+            "No sandbox Item nope (see goldman link list)"
+        );
+    }
+
+    #[test]
+    fn reset_login_works_only_in_the_sandbox() {
+        let s = setup(false);
+        s.services.link_reset_login("item-1").unwrap();
+        assert_eq!(s.rig.plaid.called("sandbox_reset_login").len(), 1);
+
+        let rig = Rig::new(Arc::default(), Ok(vec![entry("item-1", FAKE_ACCESS_TOKEN)]));
+        let production = Services::new(
+            Backed(rig.clone()),
+            Arc::new(goldman::storage::MemoryDb::new()),
+            Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
+            Settings {
+                environment: PlaidEnvironment::Production,
+                ..settings(false)
+            },
+            goldman::server::Bus::new(),
+        );
+        assert_eq!(
+            error_of(production.link_reset_login("item-1")).to_string(),
+            "reset-login works only with plaid.environment = \"sandbox\""
+        );
+        assert!(rig.plaid.called("sandbox_reset_login").is_empty());
+    }
+
+    const DOCUMENT: &str = r#"{"items": {
+        "item-1": {"access_token": "a-1", "environment": "sandbox"},
+        "item-2": {"access_token": "a-2", "environment": "sandbox", "institution_name": "Two"},
+        "item-3": {"access_token": "a-3", "environment": "production"}
+    }}"#;
+
+    #[test]
+    fn an_import_dry_run_says_what_is_new_and_writes_nothing() {
+        let s = setup(false);
+
+        let preview = s.services.link_import(DOCUMENT, true).unwrap();
+
+        assert_eq!(preview.skipped, 1);
+        let new: Vec<&str> = preview.new.iter().map(|v| v.item_id.as_str()).collect();
+        assert_eq!(new, ["item-2", "item-3"]);
+        assert_eq!(preview.new[1].environment, "production");
+        assert_eq!(stored(&s).len(), 1);
+        assert!(s.rig.plaid.called("get_item").is_empty());
+    }
+
+    #[test]
+    fn an_import_saves_the_new_items_and_looks_up_this_environments() {
+        let s = setup(false);
+
+        let done = s.services.link_import(DOCUMENT, false).unwrap();
+
+        let ids: Vec<String> = stored(&s).into_iter().map(|e| e.item_id).collect();
+        assert_eq!(ids, ["item-1", "item-2", "item-3"]);
+        assert_eq!(s.rig.plaid.called("get_item"), [("a-2".to_owned(), None)]);
+        assert_eq!(
+            done.warnings,
+            [
+                "item-2: Could not look up account details (the link is saved): \
+              Plaid item/get failed (ITEM_NOT_FOUND)"
+            ]
+        );
+        assert_eq!(done.lookup_skipped, None);
+    }
+
+    #[test]
+    fn an_import_whose_items_are_all_known_writes_nothing() {
+        let s = setup(false);
+        *s.rig.store_read_only.lock().unwrap() = true;
+
+        let done = s
+            .services
+            .link_import(
+                r#"{"items": {"item-1": {"access_token": "x", "environment": "sandbox"}}}"#,
+                false,
+            )
+            .unwrap();
+
+        assert_eq!((done.skipped, done.new.len()), (1, 0));
+    }
+
+    #[test]
+    fn an_import_of_a_bad_document_is_invalid() {
+        let s = setup(false);
+
+        let error = error_of(s.services.link_import("[]", false));
+
+        assert!(matches!(error, Error::Invalid(_)), "{error:?}");
+        assert_eq!(error.to_string(), "The upload must hold a JSON object");
+    }
+}

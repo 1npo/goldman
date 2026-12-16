@@ -204,6 +204,12 @@ impl<B: TokenBackend> TokenStore<B> {
 
 // --- The document -----------------------------------------------------------------
 
+/// The entries of a token document (goldman's, or the Plaid Quickstart's
+/// `tokens.json`), in document order. `location` names it in error messages.
+pub fn parse_document(text: &str, location: &str) -> Result<Vec<TokenEntry>> {
+    parse(text, location)
+}
+
 fn parse(text: &str, location: &str) -> Result<Vec<TokenEntry>> {
     let fail = Error::TokenStore;
     let data: Value =
@@ -547,7 +553,7 @@ impl<G: Gpg> TokenBackend for PassBackend<G> {
 // --- Files ------------------------------------------------------------------------
 
 /// The OS's description of `error`, without Rust's `(os error N)` suffix.
-fn strerror(error: &io::Error) -> String {
+pub(crate) fn strerror(error: &io::Error) -> String {
     let text = error.to_string();
     match text.rfind(" (os error ") {
         Some(at) => text[..at].to_owned(),

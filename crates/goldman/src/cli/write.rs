@@ -30,7 +30,7 @@ fn plural(count: usize, noun: &str) -> String {
 }
 
 /// `text` made safe to use as one path segment.
-fn segment(text: &str) -> String {
+pub(super) fn segment(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
@@ -43,19 +43,19 @@ fn segment(text: &str) -> String {
 }
 
 impl Ctx<'_, '_> {
-    fn eprint(&mut self, text: &str) {
+    pub(super) fn eprint(&mut self, text: &str) {
         let _ = self.console.stderr.write_all(text.as_bytes());
     }
 
     /// Runs `work` against the server this machine is connected to.
-    fn call<T>(&mut self, work: impl FnOnce(&Client) -> Result<T>) -> Result<T> {
+    pub(super) fn call<T>(&mut self, work: impl FnOnce(&Client) -> Result<T>) -> Result<T> {
         let config = self.config()?;
         self.with_client(&config, |_, client| work(client))
     }
 
     /// Prints what checking alerts did, as the Python build's `check_alerts` did.
     /// `quiet` leaves out "No new alerts". False when something due was not sent.
-    fn print_alerts(&mut self, report: &AlertReport, quiet: bool) -> bool {
+    pub(super) fn print_alerts(&mut self, report: &AlertReport, quiet: bool) -> bool {
         let list = |subjects: &[String]| -> String {
             subjects.iter().fold(String::new(), |mut out, s| {
                 let _ = writeln!(out, "  {s}");
@@ -94,7 +94,7 @@ impl Ctx<'_, '_> {
     }
 
     /// Asks a yes/no question on the terminal; no unless the answer starts with y.
-    fn confirm(&mut self, question: &str) -> bool {
+    pub(super) fn confirm(&mut self, question: &str) -> bool {
         self.print(&format!("{question} [y/N]: "));
         let _ = self.console.stdout.flush();
         let mut answer = String::new();
@@ -892,15 +892,30 @@ struct BackupAnswer {
     backups: Vec<BackedUp>,
 }
 
-pub(super) fn db_backup(ctx: &mut Ctx<'_, '_>, to: Option<&Path>, keep: u32) -> Result<()> {
-    let answer: BackupAnswer =
-        ctx.call(|c| c.post("/db/backup", &json!({"to": to, "keep": keep})))?;
-    for b in &answer.backups {
-        let mut text = format!("Backed up {} to {}\n", b.path.display(), b.copy.display());
-        for old in &b.deleted {
-            let _ = writeln!(text, "Deleted old backup {}", old.display());
-        }
-        ctx.print(&text);
+/// `db backup`: the server copies its databases; with `download`, a copy of the
+/// active one also comes to this machine.
+pub(super) fn db_backup(
+    ctx: &mut Ctx<'_, '_>,
+    to: Option<&Path>,
+    keep: u32,
+    download: Option<&Path>,
+) -> Result<()> {
+    if let Some(file) = download {
+        super::admin::check_download_target(ctx, file)?;
     }
-    Ok(())
+    let config = ctx.config()?;
+    ctx.with_client(&config, |ctx, client| {
+        let answer: BackupAnswer = client.post("/db/backup", &json!({"to": to, "keep": keep}))?;
+        for b in &answer.backups {
+            let mut text = format!("Backed up {} to {}\n", b.path.display(), b.copy.display());
+            for old in &b.deleted {
+                let _ = writeln!(text, "Deleted old backup {}", old.display());
+            }
+            ctx.print(&text);
+        }
+        match download {
+            Some(file) => super::admin::download(ctx, client, file),
+            None => Ok(()),
+        }
+    })
 }
