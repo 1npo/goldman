@@ -1,7 +1,7 @@
 //! The storage interface: a [`Database`] hands out [`Tx`]s, each one atomic database
 //! transaction across every kind of record.
 //!
-//! Each method's doc is its contract; `tests/conformance.rs` checks both backends
+//! Each method's doc is its contract; `tests/cases/conformance.rs` checks both backends
 //! (SQLite and [`super::MemoryDb`]) against it. Shared rules:
 //!
 //! - A reference to a missing record (an account's Item, a budget's category) is

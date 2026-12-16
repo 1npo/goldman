@@ -574,7 +574,22 @@ Note for the user: between this phase and phase 7 there is no TUI and no UI yet;
 
 **Results**
 
-_(filled in by the phase 6 session)_
+Phase 6 is split into two sessions (the user agreed on 2026-12-16): **6a** (steps 1–7 on a branch off `rewrite/rust`; nothing reaches `main`) and **6b** (steps 8 and 9: the bump, the merge to `main`, the release, and the deployment). The user chose **0.21.0** for the cutover release, to delete the differential harness, and to have a `rust-projects` skill written.
+
+**Session 6a, done** (2026-12-16, branch `chore/rust-cutover-6a`):
+
+- **Step 1**: `main` was already merged into `rewrite/rust`; nothing to port.
+- **Step 2**: deleted `src/`, `tests/` (Python), `pyproject.toml`, `uv.lock`, `_version.py`, `deploy/systemd/`, and the Python snapshot scripts. `relay/` stays, with its CI job; its ruff config, which extended the root `pyproject.toml`, is now its own, and ruff is in its dev group, so CI lints the relay too.
+- **Harness**: `tests/parity/diff.rs`, its fixtures, the real-database parity test, and the Python-migration comparison are gone. The tests that compare with committed Python output and need no Python to run are kept as the `golden` target (`domain.rs`, `sync.rs`, `email.rs`, `amazon_import.rs`), their `expected.json` files frozen.
+- **Step 3**: `release.yaml` reads the version from `Cargo.toml`, builds the headless `.tar.gz`, `.deb` (cargo-deb, variant `headless` in `crates/goldman/Cargo.toml`, package `goldman-headless`, conflicts with `goldman`), and Windows `.zip`, and only then tags, creates the Release with `scripts/release-notes.sh` notes (components changed, API version), and publishes to crates.io when `CARGO_REGISTRY_TOKEN` is set (skipped with a notice otherwise; the user adds the secret). The crate excludes `tests/` from the package. The `.deb` was built locally from a debug binary and inspected.
+- **Unit**: `deploy/goldman-server.service` runs `/usr/bin/goldman server` (the `.deb` path); other installs override `ExecStart` with a drop-in (user guide).
+- **Step 4**: `integration.yaml` and `ci-check.sh` run the Rust job and the relay job only.
+- **Step 5**: `CLAUDE.md` names the Rust checks and `scripts/windows-check.sh`.
+- **Step 6**: `README.md`, `docs/user-guide.md` (installation, a new Server and clients section, one systemd unit, `[schedule]`, Windows suggestions, every command), and `docs/developer-guide.md` (now Rust only; behaviour sections rewritten against the Rust code) are rewritten. `docs/images/tui.svg` is deleted.
+- **Step 7**: `rust-projects` written and `git-release` points to it (skills repo, merged locally, not pushed: its remote is HTTPS, not the `github-1npo` identity). `cargo-edit` is not installed on this machine yet; 6b installs it for the bump.
+- **Found while documenting** (not fixed; for the user to decide before or after the cutover): the server logs at WARNING by default, where `listen` logged at INFO; scheduled jobs log nothing on success and no command reads `GET /jobs`; the scheduled backup copies only the active environment's database (the old timer ran `db backup`, both); the weekly report runs on Monday whatever `week_start` is; `connect` echoes the device token as it is typed; a permanent Pub/Sub error stops the webhook loop for good while the server keeps running; a login-required email from a webhook-driven sync is not retried when it fails; the notifier (and so `SMTP_PASSWORD`) is resolved on every alert check; a locked token store is logged on every retry. A schema change (migration 010) needs `LATEST` raised in `tests/integration/storage.rs` and a v10 dump made by hand.
+- **Checks**: `ci-check.sh` is green locally (1024 unit, 415 integration, 5 golden, the relay).
+
 
 ---
 

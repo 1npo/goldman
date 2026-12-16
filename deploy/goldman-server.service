@@ -9,7 +9,9 @@ Type=simple
 # Secrets come from the [secrets] table in config.toml (pass entries goldman decrypts
 # itself), so no wrapper script is needed. While the store is locked, jobs retry.
 Environment="PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error"
-ExecStart=%h/.local/bin/goldman server
+# The path the .deb installs to. For a cargo or .tar.gz install, override it with
+# `systemctl --user edit goldman-server` (see the user guide).
+ExecStart=/usr/bin/goldman server
 Restart=on-failure
 RestartSec=30
 RestartSteps=5

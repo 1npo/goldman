@@ -1,4 +1,4 @@
-# Python / uv
+# Python / uv (the relay)
 .venv/
 __pycache__/
 *.egg-info/
@@ -18,8 +18,6 @@ tokens.json
 .env
 *.pem
 *-key.json
-snapshot_report.html
-.venv-ci/
 .venv-ci-relay/
 
 # Rust

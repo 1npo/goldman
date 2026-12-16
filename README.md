@@ -1,14 +1,30 @@
 # goldman
 
-A personal finance tool for a home Linux server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
+A personal finance tool for a home server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. Linking accounts, downloading transactions, budgets, categorizing transactions, emailed reports, and budget and large-charge alerts work, and `goldman listen` syncs as Plaid webhooks arrive (through a Cloud Run relay and Pub/Sub). `goldman` with no command opens a terminal UI for budgets, transactions, analytics, and account balances.
-
-![The goldman terminal UI, showing the Transactions tab](docs/images/tui.svg)
+> Experimental: under active development. One `goldman` binary is both the server, which holds the database, runs scheduled syncs and reports, and syncs as Plaid webhooks arrive, and the command-line client, which reaches the server over HTTPS from any machine on your network. Linux and Windows. A graphical app is planned; the terminal UI of earlier releases is gone.
 
 ## Usage
 
-Link your bank and card accounts through Plaid on a local page:
+Run the server on your home server, give each device a token, and connect:
+
+```sh
+goldman server
+# goldman server listening on https://0.0.0.0:24443
+# Certificate fingerprint (SHA-256): 3f9c…
+
+goldman server token add laptop
+# Token for 'laptop' (shown only once):
+# …
+
+goldman connect myserver      # on the laptop, or on the server itself
+# The server at https://myserver:24443 presents a certificate with this SHA-256 fingerprint:
+# …
+# Trust this server? [y/N]: y
+# Connected to https://myserver:24443 as 'laptop' (server goldman 0.21.0, API v1).
+```
+
+Every other command runs on a client and goes through the server. Link your bank and card accounts through Plaid on a local page:
 
 ```sh
 goldman link
@@ -77,33 +93,27 @@ goldman alerts check
 #   dining at 1033% of $50 (2026-11)
 ```
 
-Sync as soon as Plaid announces new transactions, instead of on a timer (needs the Google Cloud setup in the user guide):
-
-```sh
-goldman listen
-# INFO goldman.app.listen: received TRANSACTIONS/SYNC_UPDATES_AVAILABLE item=nzV9VmlMMEfERonqeKzgSGDNgXvvn7U8ZK6wJ
-# INFO goldman.app.listen_cli: synced First Platypus Bank +0 ~0 -0
-# INFO goldman.app.listen: acked 1
-```
+The server syncs every few hours, sends the daily to annual reports, and backs up the database on the schedule in `config.toml`. With the Google Cloud setup in the user guide, it also syncs as soon as Plaid announces new transactions.
 
 See what repeats, and check that the setup is healthy:
 
 ```sh
 goldman recurring    # subscriptions and bills Plaid found, with a monthly total
-goldman doctor       # config, secrets, token store, database, Items, SMTP, Pub/Sub
+goldman doctor       # the server's config, secrets, database, Items, SMTP, and Pub/Sub; then this client
 ```
 
 See the [user guide](docs/user-guide.md) for setup and everything that works today.
 
 ## Install
 
-Prerequisites: Python 3.13+ and [uv](https://docs.astral.sh/uv/).
+Download the `.deb`, `.tar.gz`, or Windows `.zip` from the [latest release](https://github.com/1npo/goldman/releases/latest), or build it with [Rust](https://rustup.rs):
 
 ```sh
-git clone https://github.com/1npo/goldman.git
-cd goldman
-uv tool install .
+sudo apt install ./goldman-headless_0.21.0_amd64.deb   # Debian, Ubuntu
+cargo install goldman                                  # anywhere Rust runs
 ```
+
+The [user guide](docs/user-guide.md#installation) covers each, and setting up the server.
 
 ## Goals and status
 
@@ -116,6 +126,7 @@ For users, in the [user guide](docs/user-guide.md):
 
 - [Overview](docs/user-guide.md#overview)
 - [Installation](docs/user-guide.md#installation)
+- [Server and clients](docs/user-guide.md#server-and-clients)
 - [Linking accounts](docs/user-guide.md#linking-accounts)
 - [Syncing transactions](docs/user-guide.md#syncing-transactions)
 - [Importing Amazon orders](docs/user-guide.md#importing-amazon-orders)
@@ -123,6 +134,7 @@ For users, in the [user guide](docs/user-guide.md):
 - [Budgets](docs/user-guide.md#budgets)
 - [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
 - [Real-time updates](docs/user-guide.md#real-time-updates)
+- [Running on a server](docs/user-guide.md#running-on-a-server)
 - [Querying your data](docs/user-guide.md#querying-your-data)
 - [Configuration](docs/user-guide.md#configuration)
 - [Reference](docs/user-guide.md#reference)

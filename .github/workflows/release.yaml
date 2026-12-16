@@ -1,7 +1,9 @@
 name: Release
 
-# A release happens when a push to main carries a version with no tag yet,
-# i.e. a version bump. Any other push to main only runs the tests.
+# A release happens when a push to main carries a version with no tag yet, i.e. a
+# version bump (`cargo set-version --workspace --bump <part>`). Any other push to main
+# only runs the tests. The tag is made only after every artifact builds, so a failed
+# build can be fixed and pushed again.
 on:
   push:
     branches: [main]
@@ -10,18 +12,18 @@ jobs:
   integration:
     uses: ./.github/workflows/integration.yaml
 
-  release:
+  version:
     needs: integration
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Read version
         id: version
         run: |
-          version=$(python3 -c "exec(open('_version.py').read()); print(__version__)")
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
             echo "new=false" >> "$GITHUB_OUTPUT"
@@ -30,16 +32,98 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The headless build (no `ui` feature). The builds with the UI join in phase 8.
+  build:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p goldman --no-default-features
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo install cargo-deb --locked --version 3.8.0
+          mkdir -p dist "goldman-headless-$VERSION"
+          cp target/release/goldman LICENSE README.md "goldman-headless-$VERSION/"
+          tar -czf "dist/goldman-headless-$VERSION-linux-x86_64.tar.gz" "goldman-headless-$VERSION"
+          cargo deb -p goldman --variant headless --no-build \
+            --output "dist/goldman-headless_${VERSION}_amd64.deb"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist, "goldman-headless-$env:VERSION" | Out-Null
+          Copy-Item target/release/goldman.exe, LICENSE, README.md "goldman-headless-$env:VERSION/"
+          Compress-Archive -Path "goldman-headless-$env:VERSION" `
+            -DestinationPath "dist/goldman-headless-$env:VERSION-windows-x86_64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes
+        run: scripts/release-notes.sh "$VERSION" > notes.md
+
       - name: Tag
-        if: steps.version.outputs.new == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "v${{ steps.version.outputs.version }}" -m "v${{ steps.version.outputs.version }}"
-          git push origin "v${{ steps.version.outputs.version }}"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push origin "v$VERSION"
 
-      # TODO: replace with `uv build` + `uv publish` (PyPI trusted publishing)
-      # once PyPI projects are set up.
-      - name: Publish
-        if: steps.version.outputs.new == 'true'
-        run: echo "Would publish v${{ steps.version.outputs.version }} (no-op until PyPI is configured)"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: goldman ${{ env.VERSION }}
+          body_path: notes.md
+          files: dist/*
+          fail_on_unmatched_files: true
+
+  # Waits for the release, so crates.io never has a version GitHub doesn't. Skipped,
+  # with a notice, until the CARGO_REGISTRY_TOKEN repository secret exists.
+  publish:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - if: env.CARGO_REGISTRY_TOKEN == ''
+        run: echo "::notice::CARGO_REGISTRY_TOKEN is not set; skipped cargo publish"
+      - if: env.CARGO_REGISTRY_TOKEN != ''
+        uses: actions/checkout@v4
+      - if: env.CARGO_REGISTRY_TOKEN != ''
+        run: rustup toolchain install
+      - if: env.CARGO_REGISTRY_TOKEN != ''
+        uses: Swatinem/rust-cache@v2
+      - if: env.CARGO_REGISTRY_TOKEN != ''
+        run: cargo publish --locked -p goldman
