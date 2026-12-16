@@ -8,9 +8,40 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage = "https://github.com/1npo/goldman"
+keywords = ["finance", "budget", "plaid", "transactions"]
+categories = ["command-line-utilities", "finance"]
+# The tests and their fixtures stay in the repository; the crate builds without them.
+exclude = ["tests/"]
 
 [lints]
 workspace = true
+
+# Debian packages, built by cargo-deb in .github/workflows/release.yaml. The base is
+# the package with the UI (from phase 8); `headless` is the build without it. Both ship
+# the systemd user unit, not enabled.
+[package.metadata.deb]
+name = "goldman"
+maintainer = "Nick OMalley <nickpeteromalley@gmail.com>"
+copyright = "2026, Nick OMalley <nickpeteromalley@gmail.com>"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+goldman syncs bank transactions from Plaid into a local SQLite database, categorizes \
+them, tracks budgets, and sends alerts and reports by email. One binary is both the \
+server (HTTPS API, scheduled jobs, Plaid webhooks) and the CLI client."""
+section = "utils"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/goldman", "usr/bin/", "755"],
+    ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
+]
+
+[package.metadata.deb.variants.headless]
+name = "goldman-headless"
+conflicts = "goldman"
+provides = "goldman"
+replaces = "goldman"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }

@@ -125,22 +125,6 @@ fn migrations_are_numbered_from_one_without_gaps_and_ship_every_file() {
 }
 
 #[test]
-fn migrations_match_the_python_build_while_it_exists() {
-    let python =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/goldman/adapters/sqlite/migrations");
-    if !python.exists() {
-        return;
-    }
-    for m in MIGRATIONS {
-        // The Python copies sit outside `crates/`, so Windows checks them out with CRLF.
-        let theirs = std::fs::read_to_string(python.join(m.name))
-            .unwrap()
-            .replace("\r\n", "\n");
-        assert_eq!(m.sql, theirs, "{} differs from the Python copy", m.name);
-    }
-}
-
-#[test]
 fn a_new_file_is_created_and_fully_migrated() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sub/dir/goldman.db");

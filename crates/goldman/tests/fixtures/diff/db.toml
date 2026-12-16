@@ -1,5 +1,0 @@
-# The config for the cases that read the fixture database: both builds open
-# `goldman.db` beside this file, loaded from tests/fixtures/fixture-db/goldman.sql.
-timezone = "UTC"
-week_start = "monday"
-database = "goldman.db"

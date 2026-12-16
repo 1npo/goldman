@@ -9,26 +9,17 @@ on:
   workflow_call:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest
-
   relay:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --directory relay
-      - run: uv run --directory relay pytest
+      - run: uv run --locked --directory relay ruff check .
+      - run: uv run --locked --directory relay ruff format --check .
+      - run: uv run --locked --directory relay pytest
 
-  # The Rust build (docs/plans/003-rust-rewrite-plan.md). scripts/ci-check.sh runs the
-  # Linux steps locally; keep the two in step.
+  # scripts/ci-check.sh runs the Linux steps locally; keep the two in step.
   rust:
     strategy:
       fail-fast: false
@@ -45,16 +36,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
-      # The differential harness compares against the Python CLI, on Linux only.
-      - if: runner.os == 'Linux'
-        uses: astral-sh/setup-uv@v6
-      - if: runner.os == 'Linux'
-        run: |
-          uv sync --locked
-          echo "GOLDMAN_DIFF_PY=$PWD/.venv/bin/goldman" >> "$GITHUB_ENV"
       - name: Unit tests
         run: cargo test --locked --test guard --test unit
       - name: Integration tests
         run: cargo test --locked --test integration
-      - name: Parity, sandbox (ignored), and library tests
-        run: cargo test --locked --test parity --test sandbox --lib --bins
+      - name: Golden, sandbox (ignored), and library tests
+        run: cargo test --locked --test golden --test sandbox --lib --bins
