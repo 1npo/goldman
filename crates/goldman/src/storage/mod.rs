@@ -15,10 +15,12 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::error::{Error, Result};
 
 mod memory;
+mod query;
 mod sqlite;
 mod tx;
 
 pub use memory::{MemoryDb, MemoryTx};
+pub use query::{QueryRows, query_read_only, snapshot};
 pub use sqlite::{SqliteDb, SqliteTx, ts};
 pub use tx::{Database, TransactionFilter, Tx};
 

@@ -139,6 +139,12 @@ impl Client {
         )
     }
 
+    /// `GET path` and the raw bytes of the answer (a file).
+    pub fn download(&self, path: &str) -> Result<Vec<u8>> {
+        let response = self.call(Method::Get, path, None, Some(CALL_TIMEOUT))?;
+        read_all(response.body)
+    }
+
     /// The server's event stream, open until dropped.
     pub fn events(&self) -> Result<EventStream> {
         let response = self.call(Method::Get, "/events", None, None)?;

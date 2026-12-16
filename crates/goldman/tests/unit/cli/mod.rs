@@ -4,7 +4,10 @@
 mod accounts;
 mod connect;
 mod db;
+mod doctor;
+mod link;
 mod read;
+mod review;
 mod show;
 mod write;
 
@@ -15,12 +18,14 @@ use goldman::config::Env;
 
 use crate::fakes::MemFs;
 use crate::fakes::api::Api;
+use crate::fakes::host::FakeHost;
 use crate::fakes::remote::{FINGERPRINT, RouterRemote, URL};
 
 /// A machine with goldman's config in memory, and a server to talk to.
 pub struct Machine {
     pub fs: MemFs,
     pub remote: RouterRemote,
+    pub host: FakeHost,
     pub env: Env,
     /// Whether stdin is a terminal (off: input comes from a pipe).
     pub interactive: bool,
@@ -64,6 +69,7 @@ impl Machine {
         Self {
             fs: MemFs::new(),
             remote: RouterRemote::new(api),
+            host: FakeHost::default(),
             env,
             interactive: false,
         }
@@ -101,6 +107,7 @@ impl Machine {
         let system = System {
             fs: &self.fs,
             remote: &self.remote,
+            host: &self.host,
             system_zone: "UTC".to_owned(),
         };
         let (mut stdin, mut stdout, mut stderr) = (input.as_bytes(), Vec::new(), Vec::new());

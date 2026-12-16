@@ -6,8 +6,9 @@ use std::sync::Mutex;
 use goldman::doctor::Check;
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
-    AlertReport, LinkResult, Operations, Reclassified, RecurringReport, RedoSource, ReportOutcome,
-    ReportSent, SyncReport, WebhookOutcome,
+    AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
+    Reclassified, RecurringReport, RedoSource, ReportOutcome, ReportSent, SyncReport,
+    WebhookOutcome,
 };
 use jiff::civil::Date;
 use serde_json::Value;
@@ -139,6 +140,34 @@ impl Operations for ScriptedOps {
     }
 
     fn doctor(&self) -> Vec<Check> {
-        unimplemented!("doctor comes in 5c part 2")
+        unimplemented!("the doctor tests run over Services")
+    }
+
+    fn link_items(&self) -> goldman::Result<LinkedItems> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_duplicates(&self, _: &Value) -> goldman::Result<Vec<LinkedView>> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_update_done(&self, _: &str) -> goldman::Result<Vec<String>> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_status(&self) -> goldman::Result<Vec<ItemState>> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_remove(&self, _: &str) -> goldman::Result<()> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_reset_login(&self, _: &str) -> goldman::Result<()> {
+        unimplemented!("the link tests run over Services")
+    }
+
+    fn link_import(&self, _: &str, _: bool) -> goldman::Result<LinkImport> {
+        unimplemented!("the link tests run over Services")
     }
 }

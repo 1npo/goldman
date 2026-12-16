@@ -5,10 +5,16 @@
 //! reaches the outside world only through [`System`] and [`Console`], so unit tests
 //! run it in-process against the real router with nothing on disk.
 
+mod admin;
 mod connect;
+mod host;
+mod link;
 mod output;
 mod read;
+mod review;
 mod write;
+
+pub use link::page_router;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -116,6 +122,11 @@ enum Command {
     /// Manage the SQLite database.
     #[command(subcommand)]
     Db(DbCommand),
+    /// Check the server (config, secrets, the token store, the database, Items, SMTP,
+    /// and Pub/Sub) and this machine's connection to it.
+    ///
+    /// Prints one line per check (OK, WARN, FAIL, or SKIP). Exits 1 if any check fails.
+    Doctor,
     /// Check the email setup.
     #[command(subcommand)]
     Email(EmailCommand),
@@ -125,6 +136,9 @@ enum Command {
     /// Plaid Items: webhooks.
     #[command(subcommand)]
     Items(ItemsCommand),
+    /// Link bank and card accounts through Plaid. With no subcommand, start the Link
+    /// page on 127.0.0.1.
+    Link(LinkArgs),
     /// Run the rules and Jev again over automatic classifications (useful after adding
     /// rules). Manual and inherited choices stay.
     Reclassify {
@@ -170,7 +184,7 @@ enum Command {
     },
     /// Give a transaction category to each transaction that has none, oldest first.
     Review {
-        /// Walk the queue.
+        /// Walk the queue (the default on a terminal).
         #[arg(long, overrides_with = "list")]
         interactive: bool,
         /// Just print the queue.
@@ -570,6 +584,44 @@ enum ReconcileCommand {
 }
 
 #[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+struct LinkArgs {
+    #[command(subcommand)]
+    command: Option<LinkCommand>,
+    /// Open the page in a browser on this machine.
+    #[arg(long = "open")]
+    open: bool,
+}
+
+#[allow(clippy::doc_markdown)]
+#[derive(Subcommand)]
+enum LinkCommand {
+    /// Import Items from a Plaid Quickstart tokens.json, so they need no relinking.
+    Import {
+        /// A Plaid Quickstart tokens.json file.
+        path: PathBuf,
+        /// Do not ask to confirm.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// List linked Items for the server's Plaid environment (never tokens).
+    List,
+    /// Remove an Item at Plaid and delete it from the token store.
+    Remove {
+        /// The Item to remove (see goldman link list).
+        item_id: String,
+        /// Do not ask to confirm.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Sandbox only: force an Item to need a new login, to try Fix login.
+    ResetLogin {
+        /// A sandbox Item.
+        item_id: String,
+    },
+}
+
+#[derive(clap::Args)]
 struct ServerArgs {
     #[command(subcommand)]
     command: Option<ServerCommand>,
@@ -617,12 +669,18 @@ enum DbCommand {
         /// Copies to keep per database.
         #[arg(long, default_value_t = 14, value_parser = clap::value_parser!(u32).range(1..))]
         keep: u32,
+        /// Also copy the server's database to FILE on this machine.
+        #[arg(long, value_name = "FILE")]
+        download: Option<PathBuf>,
     },
     /// Create the production and sandbox databases if needed and apply any pending
     /// migrations.
     Migrate,
     /// Print the database path for the configured Plaid environment.
     Path,
+    /// On the server machine, open the database in the sqlite3 shell (migrating the
+    /// databases first). From a client, run read-only SQL on the server's database.
+    Shell,
 }
 
 /// The terminal: where input comes from and output goes.
@@ -666,10 +724,28 @@ impl Remote for NetworkRemote {
     }
 }
 
+/// What the CLI does on this machine besides reading and writing files.
+pub trait Host {
+    /// Whether `path` is a file here.
+    fn is_file(&self, path: &Path) -> bool;
+    /// Migrates `migrate` (creating them if needed), then opens `database` in the
+    /// `sqlite3` shell on this terminal; answers its exit status.
+    fn sqlite_shell(&self, database: &Path, migrate: &[PathBuf]) -> Result<u8>;
+    /// This machine's name.
+    fn hostname(&self) -> String;
+    /// A new random key for a web page's session.
+    fn session_key(&self) -> String;
+    /// Serves `app` on `127.0.0.1:port` until Ctrl-C; calls `ready` once it listens.
+    fn serve(&self, port: u16, app: axum::Router, ready: &mut dyn FnMut()) -> Result<()>;
+    /// Opens `url` in a browser.
+    fn open_browser(&self, url: &str) -> Result<()>;
+}
+
 /// What the CLI uses besides the terminal.
 pub struct System<'a> {
     pub fs: &'a dyn Fs,
     pub remote: &'a dyn Remote,
+    pub host: &'a dyn Host,
     /// The time zone when the config file names none.
     pub system_zone: String,
 }
@@ -679,6 +755,7 @@ pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>, env: &Env) -> Exi
     let system = System {
         fs: &OsFs,
         remote: &NetworkRemote,
+        host: &host::OsHost,
         system_zone: config::system_timezone(env, Path::new("/etc/localtime")),
     };
     // Unlocked handles: holding stderr's lock for the whole run would block every other
@@ -825,6 +902,7 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         Command::Config(ConfigCommand::Show) => config_show(ctx),
         Command::Connect { url } => connect::run(ctx, url.as_deref()),
         Command::Db(db) => db_command(ctx, db),
+        Command::Doctor => admin::doctor(ctx),
         Command::Email(EmailCommand::Test) => write::email_test(ctx),
         Command::Import(ImportCommand::Amazon {
             export,
@@ -838,6 +916,13 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         Command::Items(ItemsCommand::SetWebhook { item, all }) => {
             write::set_webhooks(ctx, item, *all)
         }
+        Command::Link(args) => match &args.command {
+            None => link::serve(ctx, args.open),
+            Some(LinkCommand::Import { path, yes }) => link::import(ctx, path, *yes),
+            Some(LinkCommand::List) => link::list(ctx),
+            Some(LinkCommand::Remove { item_id, yes }) => link::remove(ctx, item_id, *yes),
+            Some(LinkCommand::ResetLogin { item_id }) => link::reset_login(ctx, item_id),
+        },
         Command::Reclassify { since, source } => write::reclassify(
             ctx,
             *since,
@@ -873,14 +958,7 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             out.as_deref(),
             *force,
         ),
-        Command::Review { interactive, .. } => {
-            if *interactive {
-                return Err(Error::Client(
-                    "review --interactive is not available yet".to_owned(),
-                ));
-            }
-            read::review_list(ctx)
-        }
+        Command::Review { interactive, list } => review::review(ctx, *interactive, *list),
         Command::Rules(rules) => rules_command(ctx, rules),
         Command::Server(args) => {
             let config = ctx.config()?;
@@ -904,7 +982,10 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
 
 fn db_command(ctx: &mut Ctx<'_, '_>, command: &DbCommand) -> Result<()> {
     match command {
-        DbCommand::Backup { to, keep } => write::db_backup(ctx, to.as_deref(), *keep),
+        DbCommand::Backup { to, keep, download } => {
+            write::db_backup(ctx, to.as_deref(), *keep, download.as_deref())
+        }
+        DbCommand::Shell => admin::db_shell(ctx),
         DbCommand::Migrate => write::db_migrate(ctx),
         DbCommand::Path => {
             let config = ctx.config()?;

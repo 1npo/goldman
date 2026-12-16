@@ -1026,9 +1026,109 @@ fn the_endpoints_that_need_secrets_are_unavailable_without_them() {
         assert_eq!(status, 503, "{path}");
         assert_eq!(body["error"]["code"], "unavailable");
     }
-    for path in ["/recurring", "/doctor"] {
+    for path in [
+        "/link/duplicates",
+        "/link/update-done",
+        "/link/items/item-1/reset-login",
+        "/link/import",
+    ] {
+        assert_eq!(api.post(path, &json!({"item_id": "x"})).0, 503, "{path}");
+    }
+    for path in ["/recurring", "/doctor", "/link/items", "/link/status"] {
         assert_eq!(api.get(path).0, 503, "{path}");
     }
+    assert_eq!(api.delete("/link/items/item-1").0, 503);
+}
+
+#[test]
+fn the_link_endpoints_pass_their_arguments_on() {
+    let (api, ops) = with_ops();
+
+    let items = api.get("/link/items");
+    let duplicates = api.post("/link/duplicates", &json!({"metadata": {"a": 1}}));
+    let done = api.post("/link/update-done", &json!({"item_id": "item-1"}));
+    let status = api.get("/link/status");
+    let removed = api.delete("/link/items/item%201");
+    let reset = api.post("/link/items/item-1/reset-login", &json!({}));
+    let preview = api.upload("/link/import?dry_run=true", b"{}".to_vec());
+    let imported = api.upload("/link/import", b"{}".to_vec());
+
+    assert_eq!(
+        items,
+        (
+            200,
+            json!({"environment": "sandbox", "location": "the store", "items": []})
+        )
+    );
+    assert_eq!(duplicates, (200, json!({"duplicates": []})));
+    assert_eq!(
+        done,
+        (200, json!({"item_id": "item-1", "warnings": ["a warning"]}))
+    );
+    assert_eq!(
+        status,
+        (
+            200,
+            json!({"items": [{"item_id": "item-1", "status": "ok"}]})
+        )
+    );
+    assert_eq!(removed, (200, json!({"item_id": "item 1"})));
+    assert_eq!(reset, (200, json!({"item_id": "item-1"})));
+    assert_eq!((preview.0, imported.0), (200, 200));
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        [
+            "link_items",
+            r#"duplicates {"a":1}"#,
+            "update_done item-1",
+            "status",
+            "remove item 1",
+            "reset_login item-1",
+            "import {} true",
+            "import {} false",
+        ]
+    );
+}
+
+#[test]
+fn an_upload_that_is_not_text_is_refused() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.upload("/link/import", vec![0xff, 0xfe]);
+
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["message"], "The upload is not valid JSON");
+    assert!(ops.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_query_runs_on_the_database_and_a_bad_one_is_unprocessable() {
+    let api = Api::start();
+
+    let (status, body) = api.post("/db/query", &json!({"sql": "select 1"}));
+    let (bad, error) = api.post("/db/query", &json!({"sql": "nonsense"}));
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({"columns": ["id", "name"], "rows": [[1, "groceries"], [22, null]], "truncated": false})
+    );
+    assert_eq!(bad, 422);
+    assert_eq!(error["error"]["message"], "near \"nonsense\": syntax error");
+}
+
+#[test]
+fn a_download_is_the_database_file() {
+    let api = Api::start();
+
+    let (status, headers, body) = api.send("GET", "/db/download", &api.token, None);
+
+    assert_eq!(status, 200);
+    assert!(headers.contains(&(
+        "content-type".to_owned(),
+        "application/octet-stream".to_owned()
+    )));
+    assert_eq!(body, crate::fakes::api::SNAPSHOT);
 }
 
 /// An `Operations` that records its calls and answers from fixed values.
@@ -1152,6 +1252,46 @@ impl goldman::server::services::Operations for FakeOps {
             goldman::doctor::Check::new("config", goldman::doctor::Status::Ok, "/c.toml"),
             goldman::doctor::Check::new("smtp", goldman::doctor::Status::Fail, "down"),
         ]
+    }
+    fn link_items(&self) -> goldman::Result<goldman::server::services::LinkedItems> {
+        self.note("link_items".to_owned())?;
+        Ok(goldman::server::services::LinkedItems {
+            environment: "sandbox".to_owned(),
+            location: "the store".to_owned(),
+            items: Vec::new(),
+        })
+    }
+    fn link_duplicates(
+        &self,
+        metadata: &Value,
+    ) -> goldman::Result<Vec<goldman::server::services::LinkedView>> {
+        self.note(format!("duplicates {metadata}"))?;
+        Ok(Vec::new())
+    }
+    fn link_update_done(&self, item_id: &str) -> goldman::Result<Vec<String>> {
+        self.note(format!("update_done {item_id}"))?;
+        Ok(vec!["a warning".to_owned()])
+    }
+    fn link_status(&self) -> goldman::Result<Vec<goldman::server::services::ItemState>> {
+        self.note("status".to_owned())?;
+        Ok(vec![goldman::server::services::ItemState {
+            item_id: "item-1".to_owned(),
+            status: "ok".to_owned(),
+        }])
+    }
+    fn link_remove(&self, item_id: &str) -> goldman::Result<()> {
+        self.note(format!("remove {item_id}"))
+    }
+    fn link_reset_login(&self, item_id: &str) -> goldman::Result<()> {
+        self.note(format!("reset_login {item_id}"))
+    }
+    fn link_import(
+        &self,
+        document: &str,
+        dry_run: bool,
+    ) -> goldman::Result<goldman::server::services::LinkImport> {
+        self.note(format!("import {document} {dry_run}"))?;
+        Ok(goldman::server::services::LinkImport::default())
     }
 }
 

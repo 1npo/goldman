@@ -497,9 +497,9 @@ pub(super) fn transactions(
 }
 
 #[derive(Deserialize)]
-struct ReviewRow {
-    transaction: Transaction,
-    account_name: String,
+pub(super) struct ReviewRow {
+    pub(super) transaction: Transaction,
+    pub(super) account_name: String,
 }
 
 pub(super) fn review_list(ctx: &mut Ctx<'_, '_>) -> Result<()> {

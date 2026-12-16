@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use crate::services::plaid::AccountInfo;
-use crate::services::tokens::TokenAccount;
+use crate::services::tokens::{TokenAccount, TokenEntry};
 
 /// The `user_id` goldman gives Plaid for its one user.
 pub const USER_ID: &str = "goldman-local";
@@ -61,6 +61,32 @@ pub fn token_accounts(accounts: &[AccountInfo]) -> Vec<TokenAccount> {
             kind: Some(a.kind.clone()),
             subtype: a.subtype.clone(),
             official_name: a.official_name.clone(),
+        })
+        .collect()
+}
+
+/// The linked Items at the institution Link reports that may hold the same accounts:
+/// one sharing an account mask with the new link, or either side without masks.
+#[must_use]
+pub fn duplicates<'a>(entries: &'a [TokenEntry], metadata: &Value) -> Vec<&'a TokenEntry> {
+    let (Some(institution_id), _) = metadata_institution(metadata) else {
+        return Vec::new();
+    };
+    let masks: Vec<String> = metadata_accounts(metadata)
+        .into_iter()
+        .filter_map(|a| a.mask)
+        .collect();
+    entries
+        .iter()
+        .filter(|e| e.institution_id.as_deref() == Some(institution_id.as_str()))
+        .filter(|e| {
+            let known: Vec<&String> = e
+                .accounts
+                .iter()
+                .filter_map(|a| a.mask.as_ref())
+                .filter(|m| !m.is_empty())
+                .collect();
+            known.is_empty() || masks.is_empty() || known.iter().any(|m| masks.contains(m))
         })
         .collect()
 }
