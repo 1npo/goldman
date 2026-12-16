@@ -8,6 +8,7 @@ mod doctor;
 mod link;
 mod read;
 mod review;
+mod server_info;
 mod show;
 mod write;
 

@@ -113,4 +113,70 @@ impl Host for OsHost {
             .map(drop)
             .map_err(|e| Error::Client(e.to_string()))
     }
+
+    fn read_secret(&self, prompt: &str) -> Result<Option<String>> {
+        use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+        use crossterm::{cursor, queue, style, terminal};
+        use std::io::Write as _;
+
+        /// Puts the terminal back however the prompt ends.
+        struct Raw;
+        impl Drop for Raw {
+            fn drop(&mut self) {
+                let _ = terminal::disable_raw_mode();
+            }
+        }
+
+        let failed =
+            |e: std::io::Error| Error::Client(format!("Cannot read from the terminal: {e}"));
+        let mut out = std::io::stdout();
+        // The input sits on a line of its own, so a long token never wraps under the
+        // prompt, which redrawing the line could not clear.
+        let _ = write!(out, "{prompt}\n(Tab shows or hides what you type)\n");
+        terminal::enable_raw_mode().map_err(failed)?;
+        let _raw = Raw;
+        let (mut text, mut shown) = (String::new(), false);
+        loop {
+            let display = if shown {
+                text.clone()
+            } else {
+                "*".repeat(text.chars().count())
+            };
+            queue!(
+                out,
+                cursor::MoveToColumn(0),
+                terminal::Clear(terminal::ClearType::CurrentLine),
+                style::Print(format!("> {display}"))
+            )
+            .and_then(|()| out.flush())
+            .map_err(failed)?;
+            let Event::Key(key) = event::read().map_err(failed)? else {
+                continue;
+            };
+            if key.kind == KeyEventKind::Release {
+                continue;
+            }
+            let control = key.modifiers.contains(KeyModifiers::CONTROL);
+            match key.code {
+                KeyCode::Enter => break,
+                KeyCode::Tab => shown = !shown,
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Char('c') if control => {
+                    let _ = write!(out, "\r\n");
+                    return Ok(None);
+                }
+                KeyCode::Char('d') if control && text.is_empty() => {
+                    let _ = write!(out, "\r\n");
+                    return Ok(None);
+                }
+                KeyCode::Char('u') if control => text.clear(),
+                KeyCode::Char(c) if !control => text.push(c),
+                _ => {}
+            }
+        }
+        let _ = write!(out, "\r\n");
+        Ok(Some(text.trim().to_owned()))
+    }
 }

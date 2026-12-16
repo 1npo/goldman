@@ -12,6 +12,7 @@ mod link;
 mod output;
 mod read;
 mod review;
+mod server_info;
 mod write;
 
 pub use link::page_router;
@@ -52,7 +53,7 @@ struct Cli {
     )]
     config: Option<PathBuf>,
 
-    /// Log verbosity on stderr [default: WARNING].
+    /// Log verbosity on stderr [default: INFO for goldman server, WARNING otherwise].
     #[arg(
         long,
         value_enum,
@@ -73,6 +74,18 @@ enum LogLevel {
     Info,
     Warning,
     Error,
+}
+
+impl LogLevel {
+    /// The name the API takes: `DEBUG`, `INFO`, `WARNING`, `ERROR`.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Debug => "DEBUG",
+            Self::Info => "INFO",
+            Self::Warning => "WARNING",
+            Self::Error => "ERROR",
+        }
+    }
 }
 
 impl From<LogLevel> for tracing::Level {
@@ -101,6 +114,12 @@ enum Command {
     /// Inspect the configuration.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Show or change when the server runs its jobs ([schedule] in its config.toml).
+    /// With no subcommand, list each key, its value, and when its job runs next.
+    Schedule {
+        #[command(subcommand)]
+        command: Option<ScheduleCommand>,
+    },
     /// Connect this machine to a goldman server: confirm its certificate and give
     /// it a device token.
     Connect {
@@ -136,9 +155,28 @@ enum Command {
     /// Plaid Items: webhooks.
     #[command(subcommand)]
     Items(ItemsCommand),
+    /// The newest runs of the server's scheduled jobs (sync, reports, backup), newest
+    /// first.
+    Jobs {
+        /// Show at most this many runs.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Link bank and card accounts through Plaid. With no subcommand, start the Link
     /// page on 127.0.0.1.
     Link(LinkArgs),
+    /// The server's log, oldest first: jobs, syncs, webhooks, and what went wrong.
+    Logs {
+        /// Show at most this many entries, the newest.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Show this level and worse.
+        #[arg(long, value_enum, ignore_case = true, default_value = "INFO")]
+        level: LogLevel,
+        /// Only entries from this instant on (RFC 3339, such as 2026-12-16T07:00:00Z).
+        #[arg(long, value_name = "INSTANT")]
+        since: Option<jiff::Timestamp>,
+    },
     /// Run the rules and Jev again over automatic classifications (useful after adding
     /// rules). Manual and inherited choices stay.
     Reclassify {
@@ -651,6 +689,24 @@ enum TokenCommand {
 }
 
 #[derive(Subcommand)]
+enum ScheduleCommand {
+    /// Set a key, such as `report-weekly "sun 07:05"` or `backup off`. The server
+    /// saves it in its config.toml and uses it at once.
+    Set {
+        /// A [schedule] key (see goldman schedule).
+        key: String,
+        /// "HH:MM", "off", a whole number for sync-every-hours and sync-minute, or for
+        /// report-weekly a day and a time ("sun 07:05").
+        value: String,
+    },
+    /// Put a key back to its default.
+    Reset {
+        /// A [schedule] key (see goldman schedule).
+        key: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum ConfigCommand {
     /// Print the effective configuration as TOML. Secrets show as *** or unset.
     Show,
@@ -739,6 +795,10 @@ pub trait Host {
     fn serve(&self, port: u16, app: axum::Router, ready: &mut dyn FnMut()) -> Result<()>;
     /// Opens `url` in a browser.
     fn open_browser(&self, url: &str) -> Result<()>;
+    /// Reads a secret typed on this terminal, shown as `*` until Tab shows it (Tab
+    /// again hides it). `None` when the user gives up (Ctrl-C, or Ctrl-D on an empty
+    /// line).
+    fn read_secret(&self, prompt: &str) -> Result<Option<String>>;
 }
 
 /// What the CLI uses besides the terminal.
@@ -789,7 +849,16 @@ pub fn run_with(
             return u8::try_from(e.exit_code()).unwrap_or(2);
         }
     };
-    crate::logging::init(cli.log_level.unwrap_or(LogLevel::Warning).into(), env);
+    let serving = matches!(
+        &cli.command,
+        Some(Command::Server(ServerArgs { command: None }))
+    );
+    let default_level = if serving {
+        LogLevel::Info
+    } else {
+        LogLevel::Warning
+    };
+    crate::logging::init(cli.log_level.unwrap_or(default_level).into(), env);
     let Some(command) = cli.command else {
         // Bare `goldman`: the UI will open here once the build has one.
         let help = Cli::command().render_help().to_string();
@@ -888,6 +957,13 @@ fn not_connected() -> Error {
 fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
     match command {
         Command::Accounts => accounts(ctx),
+        Command::Jobs { limit } => server_info::jobs(ctx, *limit),
+        Command::Logs {
+            limit,
+            level,
+            since,
+        } => server_info::logs(ctx, *limit, level.name(), *since),
+        Command::Schedule { command } => server_info::schedule(ctx, command.as_ref()),
         Command::Alerts(alerts) => match alerts {
             AlertsCommand::Check { dry_run } => write::alerts_check(ctx, *dry_run),
             AlertsCommand::List { since } => read::alerts_list(ctx, *since),
@@ -1266,6 +1342,9 @@ fn run_server(config: &Config, env: &Env, data_dir: PathBuf) -> Result<()> {
         bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
         port: config.server.port.unwrap_or(server::DEFAULT_PORT),
         config_text: Some(config.render(env)),
+        schedule_file: Some((std::sync::Arc::new(OsFs), config.file.clone())),
+        schedule_table: config.schedule.clone(),
+        keep: Some(std::sync::Arc::new(OsFs)),
     })
 }
 

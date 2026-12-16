@@ -57,6 +57,9 @@ impl Api {
             listen: None,
             ops,
             config_text: None,
+            schedule_file: None,
+            schedule_table: toml::Table::new(),
+            keep: None,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("test").unwrap();

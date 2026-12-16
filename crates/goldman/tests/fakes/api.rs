@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::http::{Request, header};
 use goldman::domain::FixedClock;
-use goldman::server::schedule::History;
+use goldman::server::runtime::{LogBook, LogStore, Runtime as ServerRuntime, ScheduleControl};
 use goldman::server::services::Operations;
 use goldman::server::{AppState, BackedUp, Bus, DeviceStore, Maintenance, Migrated, router};
 use goldman::storage::{MemoryDb, QueryRows};
@@ -102,6 +102,42 @@ pub struct Api {
     pub clock: Arc<FixedClock>,
     pub events: Bus,
     pub maintenance: Arc<FakeMaintenance>,
+    /// The job history, log, schedule, and webhook health the router serves.
+    pub server: ServerRuntime,
+    /// Holds the server's `config.toml` at [`CONFIG_FILE`], which schedule changes edit.
+    pub fs: Arc<MemFs>,
+    /// The lines the server's log book holds.
+    pub log: Arc<MemLog>,
+}
+
+/// Where the fake server's configuration file is.
+pub const CONFIG_FILE: &str = "/home/me/.config/goldman/config.toml";
+
+/// A log book's lines, in memory.
+#[derive(Default)]
+pub struct MemLog(pub Mutex<Vec<String>>);
+
+impl LogStore for MemLog {
+    fn append(&self, line: &str) {
+        self.0.lock().unwrap().push(line.to_owned());
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// So `LogBook` can own a handle while the test keeps another.
+struct SharedLog(Arc<MemLog>);
+
+impl LogStore for SharedLog {
+    fn append(&self, line: &str) {
+        self.0.append(line);
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.0.lines()
+    }
 }
 
 /// What came back.
@@ -150,6 +186,18 @@ impl Api {
             queries: Mutex::default(),
         });
         let events = Bus::new();
+        let fs = Arc::new(MemFs::new());
+        let log = Arc::new(MemLog::default());
+        let server = ServerRuntime {
+            history: goldman::server::schedule::History::default(),
+            health: goldman::server::runtime::Health::default(),
+            schedule: ScheduleControl::new(
+                toml::Table::new(),
+                TimeZone::UTC,
+                Some((fs.clone(), PathBuf::from(CONFIG_FILE))),
+            ),
+            log: Some(Arc::new(LogBook::new(Box::new(SharedLog(log.clone()))))),
+        };
         let app = router(AppState {
             devices,
             db: db.clone(),
@@ -157,7 +205,7 @@ impl Api {
             clock: clock.clone(),
             week_start: Weekday::Monday,
             events: events.clone(),
-            history: History::default(),
+            runtime: server.clone(),
             ops,
             config_text: Some(Arc::from("# the server's config\n")),
         });
@@ -169,6 +217,9 @@ impl Api {
             clock,
             events,
             maintenance,
+            server,
+            fs,
+            log,
         }
     }
 

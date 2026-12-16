@@ -47,6 +47,8 @@ replaces = "goldman"
 axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
+# The masked token prompt of `goldman connect` (raw terminal input on Linux and Windows).
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 csv = "1"
 google-cloud-auth = { version = "1.19", default-features = false, features = ["default-rustls-provider"] }
 getrandom = "0.4"

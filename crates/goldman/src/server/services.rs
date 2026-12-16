@@ -383,7 +383,24 @@ pub struct Services<B, D> {
     clock: Arc<dyn Clock>,
     settings: Settings,
     events: Bus,
+    /// Item status emails that failed, waiting to be sent again.
+    mail_retries: std::sync::Mutex<Vec<MailRetry>>,
 }
+
+/// An email to send again: what it says, and when to try next.
+struct MailRetry {
+    notification: Notification,
+    /// For the log: "that First Platypus Bank is `login_required`".
+    what: String,
+    /// Sends tried so far, the first included.
+    attempts: u32,
+    next_at: Timestamp,
+}
+
+/// How many times an Item status email is sent before goldman gives up: the first
+/// try, then retries after 1, 2, 4, 8, 16, and 32 minutes (about an hour in all).
+pub const MAIL_ATTEMPTS: u32 = 7;
+const MAIL_RETRY_FIRST: jiff::SignedDuration = jiff::SignedDuration::from_mins(1);
 
 impl<B: Backend, D: Database> Services<B, D> {
     pub fn new(backend: B, db: D, clock: Arc<dyn Clock>, settings: Settings, events: Bus) -> Self {
@@ -393,7 +410,69 @@ impl<B: Backend, D: Database> Services<B, D> {
             clock,
             settings,
             events,
+            mail_retries: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// Sends again the Item status emails whose time has come. Each failure doubles
+    /// the wait; after [`MAIL_ATTEMPTS`] sends in all, the email is dropped, logged.
+    pub fn retry_mail(&self) {
+        let now = self.now();
+        let due: Vec<MailRetry> = {
+            let mut queue = self
+                .mail_retries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (due, later) = queue.drain(..).partition(|r| r.next_at <= now);
+            *queue = later;
+            due
+        };
+        for mut retry in due {
+            let sent = self.backend.notifier().and_then(|n| {
+                force_send(&self.db, &*n, &retry.notification, &*self.clock)
+                    .map_err(|e| e.to_string())
+            });
+            retry.attempts += 1;
+            match sent {
+                Ok(()) => tracing::info!(
+                    "Emailed {} (try {} of {MAIL_ATTEMPTS})",
+                    retry.what,
+                    retry.attempts
+                ),
+                Err(e) if retry.attempts >= MAIL_ATTEMPTS => tracing::error!(
+                    "Giving up emailing {} after {MAIL_ATTEMPTS} tries: {e}",
+                    retry.what
+                ),
+                Err(e) => {
+                    let wait = MAIL_RETRY_FIRST * (1 << (retry.attempts - 1));
+                    tracing::warn!(
+                        "Emailing {} failed again (try {} of {MAIL_ATTEMPTS}): {e}; trying \
+                         again in {} min",
+                        retry.what,
+                        retry.attempts,
+                        wait.as_mins()
+                    );
+                    retry.next_at = self.now() + wait;
+                    self.queue_mail(retry);
+                }
+            }
+        }
+    }
+
+    fn queue_mail(&self, retry: MailRetry) {
+        self.mail_retries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(retry);
+    }
+
+    /// How many emails wait to be sent again.
+    #[must_use]
+    pub fn mail_waiting(&self) -> usize {
+        self.mail_retries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     fn now(&self) -> Timestamp {
@@ -782,7 +861,9 @@ impl<B: Backend, D: Database> Services<B, D> {
         Ok(true)
     }
 
-    /// `false` when the email failed, so the webhook is delivered again.
+    /// Emails a status change. A failed send is queued to be sent again (see
+    /// [`Self::retry_mail`]), so the status is still recorded; `false` never happens
+    /// now, but callers keep honouring it.
     fn email_status(
         &self,
         item_id: &str,
@@ -805,8 +886,19 @@ impl<B: Backend, D: Database> Services<B, D> {
         match send_once(&self.db, &*notifier, &notification, &*self.clock) {
             Ok(_) => true,
             Err(e) => {
-                tracing::error!("Emailing that {label} is {status} failed: {e}");
-                false
+                let wait = MAIL_RETRY_FIRST;
+                tracing::error!(
+                    "Emailing that {label} is {status} failed (try 1 of {MAIL_ATTEMPTS}): {e}; \
+                     trying again in {} min",
+                    wait.as_mins()
+                );
+                self.queue_mail(MailRetry {
+                    notification,
+                    what: format!("that {label} is {status}"),
+                    attempts: 1,
+                    next_at: self.now() + wait,
+                });
+                true
             }
         }
     }
@@ -1339,6 +1431,10 @@ fn item_label(entry: &TokenEntry) -> String {
 impl<B: Backend, D: Database + Send + Sync> JobRunner for Services<B, D> {
     fn run(&self, job: Job) -> JobResult {
         self.run_job(job)
+    }
+
+    fn poll(&self) {
+        self.retry_mail();
     }
 }
 

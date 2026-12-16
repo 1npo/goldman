@@ -97,7 +97,9 @@ pub struct Client {
     transport: Box<dyn Transport>,
     token: String,
     /// The first difference in app versions seen, said once.
-    notice: Mutex<Option<String>>,
+    /// Notes for the user from the answers so far: a version difference, a server
+    /// warning. Each is kept once.
+    notice: Mutex<Vec<String>>,
 }
 
 impl Client {
@@ -106,7 +108,7 @@ impl Client {
         Self {
             transport,
             token,
-            notice: Mutex::new(None),
+            notice: Mutex::new(Vec::new()),
         }
     }
 
@@ -151,10 +153,11 @@ impl Client {
         Ok(EventStream::new(response.body))
     }
 
-    /// What differs between this client and the server, when something does that
-    /// doesn't stop them working together (the app versions). Said once.
+    /// What the user should know from the answers so far, once each: a difference in
+    /// app versions, a warning from the server (`X-Goldman-Warning`).
     pub fn take_notice(&self) -> Option<String> {
-        self.notice.lock().ok()?.take()
+        let notes = std::mem::take(&mut *self.notice.lock().ok()?);
+        (!notes.is_empty()).then(|| notes.join("\n"))
     }
 
     fn json<T: DeserializeOwned>(
@@ -217,13 +220,23 @@ impl Client {
         let ours = env!("CARGO_PKG_VERSION");
         if let Some(theirs) = response.header(crate::server::VERSION_HEADER)
             && theirs != ours
-            && let Ok(mut notice) = self.notice.lock()
         {
-            notice.get_or_insert_with(|| {
-                format!("note: the server runs goldman {theirs} and this client {ours}")
-            });
+            self.note(format!(
+                "note: the server runs goldman {theirs} and this client {ours}"
+            ));
+        }
+        if let Some(warning) = response.header(crate::server::WARNING_HEADER) {
+            self.note(format!("warning: {warning}"));
         }
         Ok(())
+    }
+
+    fn note(&self, text: String) {
+        if let Ok(mut notes) = self.notice.lock()
+            && !notes.contains(&text)
+        {
+            notes.push(text);
+        }
     }
 }
 

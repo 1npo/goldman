@@ -91,12 +91,24 @@ pub fn seed_category(tx: &mut impl Tx, name: &str) -> (Category, TransactionCate
 pub struct FakeNotifier {
     pub sent: std::sync::Mutex<Vec<goldman::domain::notify::Notification>>,
     pub fail_with: Option<String>,
+    /// Fail this many sends ("smtp down") before working.
+    pub failures: std::sync::Mutex<u32>,
+    /// Sends tried, failed ones included.
+    pub tries: std::sync::Mutex<u32>,
 }
 
 impl FakeNotifier {
     pub fn failing(message: &str) -> Self {
         Self {
             fail_with: Some(message.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// Fails the first `times` sends, then works.
+    pub fn failing_first(times: u32) -> Self {
+        Self {
+            failures: std::sync::Mutex::new(times),
             ..Self::default()
         }
     }
@@ -111,8 +123,16 @@ impl goldman::domain::notify::Notifier for FakeNotifier {
         &self,
         notification: &goldman::domain::notify::Notification,
     ) -> Result<(), goldman::domain::notify::NotifierError> {
+        *self.tries.lock().unwrap() += 1;
         if let Some(message) = &self.fail_with {
             return Err(goldman::domain::notify::NotifierError(message.clone()));
+        }
+        let mut failures = self.failures.lock().unwrap();
+        if *failures > 0 {
+            *failures -= 1;
+            return Err(goldman::domain::notify::NotifierError(
+                "smtp down".to_owned(),
+            ));
         }
         self.sent.lock().unwrap().push(notification.clone());
         Ok(())

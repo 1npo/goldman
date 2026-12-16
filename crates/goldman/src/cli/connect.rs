@@ -29,10 +29,16 @@ pub(super) fn run(ctx: &mut Ctx<'_, '_>, url: Option<&str>) -> Result<()> {
     if !confirm(ctx, "Trust this server? [y/N]: ")? {
         return Err(Error::Client("Not connected.".to_owned()));
     }
-    let token = ask(
-        ctx,
-        "Device token (from goldman server token add DEVICE on the server): ",
-    )?
+    let token = if ctx.console.interactive {
+        ctx.system
+            .host
+            .read_secret("Device token (from goldman server token add DEVICE on the server):")?
+    } else {
+        ask(
+            ctx,
+            "Device token (from goldman server token add DEVICE on the server): ",
+        )?
+    }
     .unwrap_or_default();
     if token.is_empty() {
         return Err(Error::Client("Not connected: no token given.".to_owned()));
