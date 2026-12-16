@@ -56,6 +56,18 @@ pub(super) async fn items<D: Store>(
     Ok(Json(json!(list)))
 }
 
+/// Transactions that wait for a transaction category, oldest first.
+pub(super) async fn review<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let queue = blocking(move || review_queue(&state.db.begin()?)).await?;
+    let list: Vec<_> = queue
+        .into_iter()
+        .map(|q| json!({"transaction": q.transaction, "account_name": q.account_name}))
+        .collect();
+    Ok(Json(json!(list)))
+}
+
 /// When each bank last synced, which connections need attention, and how many
 /// transactions wait for a category.
 pub(super) async fn status<D: Store>(

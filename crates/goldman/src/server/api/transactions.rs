@@ -34,6 +34,9 @@ pub(super) struct ListParams {
     /// Comma-separated transaction ids: show just these.
     only_ids: Option<String>,
     limit: Option<usize>,
+    /// Leave out charges that live details pay for.
+    #[serde(default)]
+    hide_superseded: bool,
 }
 
 /// Transactions, newest first. A charge that live details pay for is listed with
@@ -62,7 +65,7 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
         since: params.since,
         until: params.until.and_then(|d| d.tomorrow().ok()),
         account_id: params.account_id.clone(),
-        include_superseded: true,
+        include_superseded: !params.hide_superseded,
         ..TransactionFilter::default()
     })?;
     let only: Option<Vec<&str>> = params.only_ids.as_deref().map(|s| s.split(',').collect());

@@ -48,6 +48,50 @@ fn write_python_json(value: &Value, out: &mut String) {
     }
 }
 
+/// `value` as Python's `json.dumps(value, indent=2)` writes it: keys in the order the
+/// value holds them, one item per line, non-ASCII escaped.
+#[must_use]
+pub fn python_json_indented(value: &Value) -> String {
+    let mut out = String::new();
+    write_indented(value, 0, &mut out);
+    out
+}
+
+fn write_indented(value: &Value, depth: usize, out: &mut String) {
+    let pad = |out: &mut String, depth: usize| out.push_str(&"  ".repeat(depth));
+    match value {
+        Value::Array(items) if !items.is_empty() => {
+            out.push_str("[\n");
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(",\n");
+                }
+                pad(out, depth + 1);
+                write_indented(item, depth + 1, out);
+            }
+            out.push('\n');
+            pad(out, depth);
+            out.push(']');
+        }
+        Value::Object(map) if !map.is_empty() => {
+            out.push_str("{\n");
+            for (i, (key, item)) in map.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(",\n");
+                }
+                pad(out, depth + 1);
+                write_python_string(key, out);
+                out.push_str(": ");
+                write_indented(item, depth + 1, out);
+            }
+            out.push('\n');
+            pad(out, depth);
+            out.push('}');
+        }
+        other => write_python_json(other, out),
+    }
+}
+
 fn write_python_string(text: &str, out: &mut String) {
     use std::fmt::Write as _;
     out.push('"');

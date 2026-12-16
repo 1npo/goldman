@@ -177,7 +177,27 @@ pub(super) async fn alerts<D: Store>(
         };
         let mut log = state.db.begin()?.sent_log(since)?;
         log.retain(|e| ALERT_KINDS.contains(&e.key.kind.as_str()));
-        Ok(log)
+        let tx = state.db.begin()?;
+        let mut out = Vec::new();
+        for entry in log {
+            let category = match entry.key.category_id {
+                Some(id) => tx.category(id)?.map(|c| c.name),
+                None => None,
+            };
+            // The charge an alert is about: its newest version, as "merchant $amount".
+            let subject = match entry.key.subject_id.as_deref() {
+                None => None,
+                Some(id) => Some(match tx.lineage(id)?.last() {
+                    Some(t) => format!("{} {}", t.merchant_or_name(), t.spend()),
+                    None => id.to_owned(),
+                }),
+            };
+            let mut value = json!(entry);
+            value["category_name"] = json!(category);
+            value["subject"] = json!(subject);
+            out.push(value);
+        }
+        Ok(out)
     })
     .await?;
     Ok(Json(json!(entries)))

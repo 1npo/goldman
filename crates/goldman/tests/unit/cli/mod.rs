@@ -4,6 +4,7 @@
 mod accounts;
 mod connect;
 mod db;
+mod read;
 mod show;
 
 use std::path::PathBuf;
@@ -46,6 +47,10 @@ impl Machine {
 
     /// Not yet connected: no config file at all.
     pub fn new() -> Self {
+        Self::with_api(Api::start())
+    }
+
+    fn with_api(api: Api) -> Self {
         let home = Self::root().join("home");
         let mut env = Env::from_pairs([("TZ", "UTC")]);
         for name in ["HOME", "USERPROFILE"] {
@@ -55,14 +60,22 @@ impl Machine {
         env.set("GOLDMAN_CONFIG", Self::config_file().to_str().unwrap());
         Self {
             fs: MemFs::new(),
-            remote: RouterRemote::new(Api::start()),
+            remote: RouterRemote::new(api),
             env,
         }
     }
 
     /// Connected to the fake server with a token it accepts.
     pub fn connected() -> Self {
-        let machine = Self::new();
+        Self::connect(Self::new())
+    }
+
+    /// Connected to a server whose operations are `ops`.
+    pub fn connected_with(ops: std::sync::Arc<dyn goldman::server::services::Operations>) -> Self {
+        Self::connect(Self::with_api(Api::start_with(Some(ops))))
+    }
+
+    fn connect(machine: Self) -> Self {
         machine.fs.put(
             Self::config_file(),
             &format!("[client]\nurl = \"{URL}\"\nfingerprint = \"{FINGERPRINT}\"\n"),

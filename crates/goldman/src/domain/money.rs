@@ -267,3 +267,16 @@ impl serde::Serialize for Money {
         out.end()
     }
 }
+
+impl<'de> serde::Deserialize<'de> for Money {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            amount: String,
+            currency: String,
+        }
+        let wire = Wire::deserialize(d)?;
+        let currency = Currency::new(&wire.currency).map_err(serde::de::Error::custom)?;
+        Self::parse_in(&wire.amount, currency).map_err(serde::de::Error::custom)
+    }
+}
