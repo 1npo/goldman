@@ -42,6 +42,9 @@ impl Running {
             listen: None,
             ops: None,
             config_text: Some("# served\n".to_owned()),
+            schedule_file: None,
+            schedule_table: toml::Table::new(),
+            keep: None,
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("laptop").unwrap();

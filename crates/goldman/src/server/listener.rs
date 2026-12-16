@@ -150,6 +150,7 @@ pub struct Listener<'a, S: ?Sized, H: ?Sized> {
     held: BTreeMap<String, Held>,
     last_activity: Timestamp,
     pull_backoff: Duration,
+    health: Option<super::runtime::Health>,
 }
 
 impl<'a, S: MessageSource + ?Sized, H: ListenHandler + ?Sized> Listener<'a, S, H> {
@@ -173,7 +174,15 @@ impl<'a, S: MessageSource + ?Sized, H: ListenHandler + ?Sized> Listener<'a, S, H
             held: BTreeMap::new(),
             last_activity: clock.now().timestamp(),
             pull_backoff: Duration::ZERO,
+            health: None,
         }
+    }
+
+    /// Reports each pull's outcome to `health`, for the API to show.
+    #[must_use]
+    pub fn with_health(mut self, health: super::runtime::Health) -> Self {
+        self.health = Some(health);
+        self
     }
 
     fn now(&self) -> Timestamp {
@@ -229,6 +238,9 @@ impl<'a, S: MessageSource + ?Sized, H: ListenHandler + ?Sized> Listener<'a, S, H
         match self.source.pull(PULL_MAX_MESSAGES, self.pull_timeout()) {
             Ok(messages) => {
                 self.pull_backoff = Duration::ZERO;
+                if let Some(health) = &self.health {
+                    health.pulled(self.now());
+                }
                 if !messages.is_empty() {
                     self.last_activity = self.now();
                 }
@@ -241,6 +253,9 @@ impl<'a, S: MessageSource + ?Sized, H: ListenHandler + ?Sized> Listener<'a, S, H
                     (self.pull_backoff * 2).min(PULL_BACKOFF_MAX)
                 };
                 self.pull_backoff = delay;
+                if let Some(health) = &self.health {
+                    health.pull_failed(&e.to_string(), self.now());
+                }
                 tracing::warn!("{e}; pulling again in {} s", delay.as_secs());
                 (self.sleep)(delay);
                 Ok(Vec::new())

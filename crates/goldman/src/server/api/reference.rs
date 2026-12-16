@@ -73,7 +73,8 @@ pub(super) async fn review<D: Store>(
 pub(super) async fn status<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
-    let body = blocking(move || {
+    let webhooks = super::runtime::webhooks(&state);
+    let mut body = blocking(move || {
         let tx = state.db.begin()?;
         let mut last_sync = Vec::new();
         let mut attention = Vec::new();
@@ -97,5 +98,6 @@ pub(super) async fn status<D: Store>(
         }))
     })
     .await?;
+    body["webhooks"] = webhooks;
     Ok(Json(body))
 }

@@ -590,6 +590,19 @@ Phase 6 is split into two sessions (the user agreed on 2026-12-16): **6a** (step
 - **Found while documenting** (not fixed; for the user to decide before or after the cutover): the server logs at WARNING by default, where `listen` logged at INFO; scheduled jobs log nothing on success and no command reads `GET /jobs`; the scheduled backup copies only the active environment's database (the old timer ran `db backup`, both); the weekly report runs on Monday whatever `week_start` is; `connect` echoes the device token as it is typed; a permanent Pub/Sub error stops the webhook loop for good while the server keeps running; a login-required email from a webhook-driven sync is not retried when it fails; the notifier (and so `SMTP_PASSWORD`) is resolved on every alert check; a locked token store is logged on every retry. A schema change (migration 010) needs `LATEST` raised in `tests/integration/storage.rs` and a v10 dump made by hand.
 - **Checks**: `ci-check.sh` is green locally (1024 unit, 415 integration, 5 golden, the relay).
 
+**Session 6a, part 2** (2026-12-16, branch `feat/server-ops-6a2`): the user reviewed the list above and asked for fixes before 6b.
+
+- **Log level**: `goldman server` logs at `INFO` by default (other commands `WARNING`); `--log-level` and `GOLDMAN_LOG_LEVEL` still set it.
+- **Job logs and history**: each job is logged as it starts and ends. The history keeps 500 runs in `jobs.json`. A `Capture` layer keeps the log in `logs/server.jsonl`, rotated at 4 MiB. New: `GET /jobs?limit=`, `GET /logs`, `goldman jobs`, `goldman logs`.
+- **Weekly report day**: `report-weekly` takes `"DAY HH:MM"` (a bare time means Monday). The schedule can be changed from a client: `GET`/`PUT /schedule`, `goldman schedule [set|reset]`, and the `schedule_changed` event. The server edits its `config.toml` line by line (`config::edit::set_key`) and applies the change without a restart.
+- **Connect token**: masked on a terminal; Tab shows or hides it (`Host::read_secret`, crossterm). From a pipe it is still read as a line.
+- **Pub/Sub failures**: the loop's state is kept in `runtime::Health` and reported in three places: `GET /status` `webhooks`, the `X-Goldman-Warning` header (after 3 failed pulls in a row, or once stopped), which every client prints, and a `webhook loop` doctor check.
+- **Status email retries**: a failed status email no longer leaves the webhook unacked. It is queued and sent again from the scheduler's tick after 1, 2, 4, 8, 16, and 32 minutes (7 tries), then dropped with an error.
+- **Left as is**, by the user's decision: the backup of the active database only.
+- **Not addressed yet**: the notifier is resolved on every alert check, and a migration 010 needs a v10 dump.
+- **OAuth wording**: the user guide now says that OAuth banks link in a desktop pop-up, and that only redirect-based flows are missing.
+- **cargo-edit**: 0.13.13 is installed; 0.13.14 needs rustc 1.97.
+
 
 ---
 

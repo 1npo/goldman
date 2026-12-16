@@ -19,6 +19,46 @@ mod with_a_url {
     use super::*;
 
     #[test]
+    fn on_a_terminal_the_token_is_read_without_echoing_it() {
+        let mut machine = Machine::new();
+        machine.interactive = true;
+        machine
+            .host
+            .secrets
+            .lock()
+            .unwrap()
+            .push(Some(machine.api().token.clone()));
+
+        let run = machine.run_with_input(&["connect", URL], "y\n");
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert!(!run.stdout.contains(&machine.api().token), "{}", run.stdout);
+        assert_eq!(
+            *machine.host.secret_prompts.lock().unwrap(),
+            ["Device token (from goldman server token add DEVICE on the server):"]
+        );
+        assert_eq!(
+            machine.fs.text(Machine::token_file()),
+            Some(format!("{}\n", machine.api().token))
+        );
+    }
+
+    #[test]
+    fn giving_up_at_the_token_prompt_saves_nothing() {
+        let mut machine = Machine::new();
+        machine.interactive = true;
+        machine.host.secrets.lock().unwrap().push(None);
+
+        let run = machine.run_with_input(&["connect", URL], "y\n");
+
+        assert_eq!(
+            (run.code, run.stderr.as_str()),
+            (1, "error: Not connected: no token given.\n")
+        );
+        assert_eq!(machine.fs.text(Machine::token_file()), None);
+    }
+
+    #[test]
     fn confirming_the_fingerprint_and_giving_a_token_connects() {
         let machine = Machine::new();
 

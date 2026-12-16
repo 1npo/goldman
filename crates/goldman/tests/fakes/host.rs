@@ -25,6 +25,10 @@ pub struct FakeHost {
     pub opened: Mutex<Vec<String>>,
     /// `serve` fails as if the port were taken.
     pub port_taken: Mutex<bool>,
+    /// What `read_secret` answers, in order; `None` once they run out.
+    pub secrets: Mutex<Vec<Option<String>>>,
+    /// The prompts `read_secret` was given.
+    pub secret_prompts: Mutex<Vec<String>>,
 }
 
 impl FakeHost {
@@ -77,5 +81,15 @@ impl Host for FakeHost {
     fn open_browser(&self, url: &str) -> goldman::Result<()> {
         self.opened.lock().unwrap().push(url.to_owned());
         Ok(())
+    }
+
+    fn read_secret(&self, prompt: &str) -> goldman::Result<Option<String>> {
+        self.secret_prompts.lock().unwrap().push(prompt.to_owned());
+        let mut secrets = self.secrets.lock().unwrap();
+        Ok(if secrets.is_empty() {
+            None
+        } else {
+            secrets.remove(0)
+        })
     }
 }

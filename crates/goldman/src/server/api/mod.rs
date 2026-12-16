@@ -26,6 +26,7 @@ mod links;
 mod manage;
 mod operations;
 mod reference;
+mod runtime;
 mod transactions;
 
 pub use admin::{BackedUp, Maintenance, Migrated, SqliteMaintenance};
@@ -35,6 +36,8 @@ pub use events::{Bus, Event};
 pub const VERSION_HEADER: &str = "x-goldman-version";
 /// The API version, sent as `X-Goldman-Api-Version` on every response.
 pub const API_VERSION_HEADER: &str = "x-goldman-api-version";
+/// Sent on every response while something on the server needs the user's attention.
+pub const WARNING_HEADER: &str = "x-goldman-warning";
 
 /// A database the API can serve: any [`Database`] that can be shared across threads.
 pub trait Store: Database + Clone + Send + Sync + 'static {}
@@ -51,7 +54,8 @@ pub struct AppState<D> {
     pub clock: Arc<dyn Clock>,
     pub week_start: Weekday,
     pub events: Bus,
-    pub history: super::schedule::History,
+    /// The job history, the log, the schedule, and the webhook loop's health.
+    pub runtime: super::runtime::Runtime,
     /// What needs secrets and the outside world; `None` when the server has none.
     pub ops: Option<Arc<dyn super::services::Operations>>,
     /// The server's configuration as `config show` prints it, secrets redacted.
@@ -101,7 +105,12 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v1/budgets/end", post(budgets::end::<D>))
         .route("/api/v1/events", get(events::stream::<D>))
-        .route("/api/v1/jobs", get(admin::jobs::<D>))
+        .route("/api/v1/jobs", get(runtime::jobs::<D>))
+        .route("/api/v1/logs", get(runtime::logs::<D>))
+        .route(
+            "/api/v1/schedule",
+            get(runtime::schedule::<D>).put(runtime::set_schedule::<D>),
+        )
         .route("/api/v1/sync", post(operations::sync::<D>))
         .route("/api/v1/email/test", post(operations::email_test::<D>))
         .route("/api/v1/reports/send", post(operations::send_report::<D>))
@@ -234,7 +243,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             state.clone(),
             authenticate::<D>,
         ))
-        .layer(middleware::from_fn(add_version_headers))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            add_version_headers::<D>,
+        ))
         .with_state(state)
 }
 
@@ -287,9 +299,20 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(ApiError::from)
 }
 
-async fn add_version_headers(request: Request, next: Next) -> Response {
+/// The versions on every response, and a warning when something on the server needs
+/// attention (the webhook loop is failing), which clients show to the user.
+async fn add_version_headers<D: Store>(
+    State(state): State<AppState<D>>,
+    request: Request,
+    next: Next,
+) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    if let Some(warning) = state.runtime.health.warning()
+        && let Ok(value) = HeaderValue::from_str(&warning.replace(['\r', '\n'], " "))
+    {
+        headers.insert(WARNING_HEADER, value);
+    }
     headers.insert(
         VERSION_HEADER,
         HeaderValue::from_static(env!("CARGO_PKG_VERSION")),

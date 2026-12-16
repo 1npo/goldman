@@ -6,6 +6,7 @@
 //! may only name `pass` entries.
 
 pub mod client;
+pub mod edit;
 mod env;
 mod load;
 mod paths;

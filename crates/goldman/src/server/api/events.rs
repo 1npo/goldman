@@ -30,6 +30,8 @@ pub enum Event {
     RulesChanged,
     /// A scheduled job finished (see `GET /jobs`); a sync's new data comes with it.
     JobFinished,
+    /// `[schedule]` was changed (see `GET /schedule`).
+    ScheduleChanged,
 }
 
 /// Hands every event to every open stream. Events nobody listens to are dropped.
@@ -65,6 +67,7 @@ fn frame(event: Event) -> sse::Event {
         Event::CategoriesChanged => "categories_changed",
         Event::RulesChanged => "rules_changed",
         Event::JobFinished => "job_finished",
+        Event::ScheduleChanged => "schedule_changed",
     };
     sse::Event::default()
         .event(name)

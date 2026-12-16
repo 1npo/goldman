@@ -31,6 +31,7 @@ fn prints_the_servers_checks_then_the_clients() {
              WARN  items: no linked Items in the database\n\
              SKIP  smtp: no [email] host in config.toml\n\
              SKIP  pubsub: GCP_HOME_KEY is not set (only the webhook listener needs it)\n\
+             SKIP  webhook loop: the server runs no webhook loop\n\
              OK    connection: https://server.test:24443 answers as goldman {VERSION} (api v1)\n\
              OK    device token: accepted as 'test'\n\
              OK    versions: both run goldman {VERSION}\n"
@@ -137,4 +138,51 @@ fn a_wrong_pin_fails_the_connection_check() {
             "FAIL  connection: The server presented a certificate that does not match\n"
         )
     );
+}
+
+mod webhook_loop {
+    use goldman::doctor::{Status, webhook_loop};
+    use goldman::server::runtime::WebhookState;
+
+    fn ts(text: &str) -> jiff::Timestamp {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn each_state_is_a_check() {
+        let since = ts("2026-12-16T07:00:00Z");
+        let cases = [
+            (WebhookState::Off, Status::Skip),
+            (WebhookState::Starting, Status::Ok),
+            (WebhookState::Running { since }, Status::Ok),
+            (
+                WebhookState::Retrying {
+                    message: "reset".to_owned(),
+                    failures: 1,
+                    since,
+                },
+                Status::Warn,
+            ),
+            (
+                WebhookState::Retrying {
+                    message: "reset".to_owned(),
+                    failures: 3,
+                    since,
+                },
+                Status::Fail,
+            ),
+            (
+                WebhookState::Stopped {
+                    message: "no credentials".to_owned(),
+                    since,
+                },
+                Status::Fail,
+            ),
+        ];
+        for (state, status) in cases {
+            let check = webhook_loop(&state);
+            assert_eq!(check.status, status, "{state:?}");
+            assert_eq!(check.name, "webhook loop");
+        }
+    }
 }

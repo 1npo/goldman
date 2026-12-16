@@ -11,6 +11,7 @@ macro_rules! put {
     }};
 }
 
+use super::edit::{is_header, key_of};
 use super::render::json_string;
 use super::{Config, Theme};
 use crate::error::{Error, Result};
@@ -74,21 +75,6 @@ fn cannot_edit() -> Error {
         "Cannot update [client] in the config file; set url and fingerprint there by hand"
             .to_owned(),
     )
-}
-
-/// Whether `line` opens the table `[name]` (a trailing comment allowed).
-fn is_header(line: &str, name: &str) -> bool {
-    let line = line.split('#').next().unwrap_or_default().trim();
-    line.strip_prefix('[')
-        .and_then(|l| l.strip_suffix(']'))
-        .is_some_and(|inner| inner.trim() == name)
-}
-
-/// The bare key a `key = value` line sets.
-fn key_of(line: &str) -> Option<&str> {
-    let (key, _) = line.split_once('=')?;
-    let key = key.trim();
-    (!key.is_empty() && !key.starts_with('#')).then_some(key)
 }
 
 /// The client's half of `config show`: where it connects and whether it holds a token.

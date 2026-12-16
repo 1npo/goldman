@@ -999,6 +999,220 @@ fn alerts_lists_what_was_sent_since_a_day_and_nothing_else() {
 
 // --- Jobs ----------------------------------------------------------------------------
 
+fn job_run(job: &str, minute: u32) -> goldman::server::schedule::JobRun {
+    let at: jiff::Timestamp = format!("2026-12-16T07:{minute:02}:00Z").parse().unwrap();
+    goldman::server::schedule::JobRun {
+        job: job.to_owned(),
+        started_at: at,
+        finished_at: at,
+        status: goldman::server::schedule::RunStatus::Ok,
+        message: "done".to_owned(),
+    }
+}
+
+#[test]
+fn jobs_lists_the_newest_runs_first_up_to_the_limit() {
+    let api = Api::start();
+    for (i, job) in ["backup", "sync", "report-daily"].into_iter().enumerate() {
+        api.server
+            .history
+            .record(job_run(job, u32::try_from(i).unwrap()));
+    }
+
+    let (status, body) = api.get("/jobs?limit=2");
+
+    assert_eq!(status, 200);
+    let jobs: Vec<&str> = body["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["job"].as_str().unwrap())
+        .collect();
+    assert_eq!(jobs, ["report-daily", "sync"]);
+}
+
+// --- Logs ----------------------------------------------------------------------------
+
+fn log_line(time: &str, level: &str, message: &str) -> goldman::server::runtime::LogEntry {
+    goldman::server::runtime::LogEntry {
+        time: time.parse().unwrap(),
+        level: level.to_owned(),
+        message: message.to_owned(),
+    }
+}
+
+#[test]
+fn logs_answers_entries_at_the_level_and_worse_oldest_first() {
+    let api = Api::start();
+    let book = api.server.log.clone().unwrap();
+    book.record(&log_line(
+        "2026-12-16T07:00:00Z",
+        "INFO",
+        "Job backup started",
+    ));
+    book.record(&log_line("2026-12-16T07:00:01Z", "DEBUG", "noise"));
+    book.record(&log_line(
+        "2026-12-16T07:00:02Z",
+        "ERROR",
+        "Job backup failed: disk full",
+    ));
+
+    let (status, all) = api.get("/logs");
+    let (_, errors) = api.get("/logs?level=error");
+    let (_, since) = api.get("/logs?since=2026-12-16T07:00:01Z");
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        all["entries"],
+        json!([
+            {"time": "2026-12-16T07:00:00Z", "level": "INFO", "message": "Job backup started"},
+            {"time": "2026-12-16T07:00:02Z", "level": "ERROR", "message": "Job backup failed: disk full"},
+        ])
+    );
+    assert_eq!(errors["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(since["entries"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn logs_refuses_an_unknown_level() {
+    let api = Api::start();
+
+    let (status, body) = api.get("/logs?level=loud");
+
+    assert_eq!(status, 400);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("level must be")
+    );
+}
+
+// --- Schedule ------------------------------------------------------------------------
+
+#[test]
+fn schedule_lists_every_key_with_its_next_run() {
+    let api = Api::start();
+
+    let (status, body) = api.get("/schedule");
+
+    assert_eq!(status, 200);
+    let entries = body["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), goldman::server::schedule::KEYS.len());
+    let weekly = entries
+        .iter()
+        .find(|e| e["key"] == "report-weekly")
+        .unwrap();
+    assert_eq!(weekly["value"], "mon 07:05");
+    assert_eq!(weekly["default"], true);
+    assert!(weekly["next"].is_string());
+}
+
+#[test]
+fn putting_a_key_saves_the_config_file_and_tells_the_clients() {
+    let api = Api::start();
+    let mut events = api.events();
+    events.next();
+
+    let (status, body) = api.put(
+        "/schedule",
+        &json!({"key": "report-weekly", "value": "fri 18:00"}),
+    );
+
+    assert_eq!(status, 200);
+    let weekly = body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["key"] == "report-weekly")
+        .unwrap()
+        .clone();
+    assert_eq!(weekly["value"], "fri 18:00");
+    assert_eq!(weekly["default"], false);
+    assert_eq!(events.next().0, "schedule_changed");
+    assert_eq!(
+        api.fs.text(crate::fakes::api::CONFIG_FILE).unwrap(),
+        "[schedule]\nreport-weekly = \"fri 18:00\"\n"
+    );
+    assert!(api.server.schedule.take_pending().is_some());
+}
+
+#[test]
+fn putting_null_puts_the_key_back_to_its_default() {
+    let api = Api::start();
+    api.put("/schedule", &json!({"key": "backup", "value": "off"}));
+
+    let (status, body) = api.put("/schedule", &json!({"key": "backup", "value": null}));
+
+    assert_eq!(status, 200);
+    let backup = body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["key"] == "backup")
+        .unwrap()
+        .clone();
+    assert_eq!(backup["value"], "03:30");
+    assert_eq!(backup["default"], true);
+}
+
+#[test]
+fn a_bad_schedule_value_is_refused_and_nothing_changes() {
+    let api = Api::start();
+
+    let (status, body) = api.put("/schedule", &json!({"key": "backup", "value": "25:00"}));
+
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "invalid");
+    assert_eq!(api.fs.text(crate::fakes::api::CONFIG_FILE), None);
+}
+
+// --- Webhook health ------------------------------------------------------------------
+
+#[test]
+fn status_reports_the_webhook_loop() {
+    let api = Api::start();
+
+    let (_, before) = api.get("/status");
+    api.server
+        .health
+        .pulled("2026-12-16T07:00:00Z".parse().unwrap());
+    let (_, after) = api.get("/status");
+
+    assert_eq!(before["webhooks"], json!({"state": "off"}));
+    assert_eq!(
+        after["webhooks"],
+        json!({"state": "running", "since": "2026-12-16T07:00:00Z"})
+    );
+}
+
+#[test]
+fn every_answer_carries_a_warning_while_the_webhook_loop_is_failing() {
+    let api = Api::start();
+    let warning = |api: &Api| {
+        let (_, headers, _) = api.send("GET", "/categories", &api.token, None);
+        headers
+            .into_iter()
+            .find(|(n, _)| n == goldman::server::WARNING_HEADER)
+            .map(|(_, v)| v)
+    };
+
+    let healthy = warning(&api);
+    for _ in 0..3 {
+        api.server.health.pull_failed(
+            "PERMISSION_DENIED\non the subscription",
+            "2026-12-16T07:00:00Z".parse().unwrap(),
+        );
+    }
+    let failing = warning(&api).unwrap();
+
+    assert_eq!(healthy, None);
+    assert!(
+        failing.contains("PERMISSION_DENIED on the subscription"),
+        "{failing}"
+    );
+}
+
 #[test]
 fn jobs_need_a_token() {
     let api = Api::start();

@@ -237,27 +237,103 @@ fn a_repeated_status_is_not_emailed_again() {
     assert_eq!(s.rig.sent.sent().len(), 1);
 }
 
-#[test]
-fn a_failed_status_email_leaves_the_webhook_to_be_delivered_again() {
-    let s = setup(false);
-    let failing = Arc::new(crate::support::FakeNotifier::failing("smtp down"));
-    // Swap the rig's mailer for one that fails.
-    let rig = Rig::new(failing, s.rig.linked.lock().unwrap().clone());
-    let services = Services::new(
-        Backed(rig),
-        s.db.clone(),
-        Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
-        settings(false),
-        goldman::server::Bus::new(),
-    );
+mod status_email_retries {
+    use super::*;
+    use goldman::server::services::MAIL_ATTEMPTS;
+    use goldman::storage::MemoryDb;
+    use jiff::SignedDuration;
 
-    let done = services.set_item_status(
-        &webhook("PENDING_DISCONNECT"),
-        &set(ItemStatus::PendingDisconnect, Some("PENDING_DISCONNECT")),
-    );
+    /// Services whose mailer is `notifier`, on a clock the test moves.
+    fn with_mailer(
+        s: &Setup,
+        notifier: Arc<crate::support::FakeNotifier>,
+    ) -> (Services<Backed, Arc<MemoryDb>>, Arc<FixedClock>) {
+        let rig = Rig::new(notifier, s.rig.linked.lock().unwrap().clone());
+        let clock = Arc::new(FixedClock::new(t0(), TimeZone::UTC));
+        let services = Services::new(
+            Backed(rig),
+            s.db.clone(),
+            clock.clone(),
+            settings(false),
+            goldman::server::Bus::new(),
+        );
+        (services, clock)
+    }
 
-    assert!(!done);
-    assert_eq!(stored_status(&s), None);
+    fn pending_disconnect(services: &Services<Backed, Arc<MemoryDb>>) -> bool {
+        services.set_item_status(
+            &webhook("PENDING_DISCONNECT"),
+            &set(ItemStatus::PendingDisconnect, Some("PENDING_DISCONNECT")),
+        )
+    }
+
+    #[test]
+    fn a_failed_email_still_stores_the_status_and_waits_to_be_sent_again() {
+        let s = setup(false);
+        let notifier = Arc::new(crate::support::FakeNotifier::failing_first(1));
+        let (services, _) = with_mailer(&s, notifier.clone());
+
+        assert!(pending_disconnect(&services));
+
+        assert_eq!(stored_status(&s).unwrap().0, ItemStatus::PendingDisconnect);
+        assert_eq!(services.mail_waiting(), 1);
+        assert!(notifier.sent().is_empty());
+    }
+
+    #[test]
+    fn the_email_is_sent_again_a_minute_later() {
+        let s = setup(false);
+        let notifier = Arc::new(crate::support::FakeNotifier::failing_first(1));
+        let (services, clock) = with_mailer(&s, notifier.clone());
+        pending_disconnect(&services);
+
+        clock.advance(SignedDuration::from_secs(59));
+        services.retry_mail();
+        let too_soon = notifier.sent().len();
+        clock.advance(SignedDuration::from_secs(1));
+        services.retry_mail();
+
+        assert_eq!(too_soon, 0);
+        assert_eq!(notifier.sent().len(), 1);
+        assert_eq!(services.mail_waiting(), 0);
+    }
+
+    #[test]
+    fn each_failure_doubles_the_wait_until_goldman_gives_up() {
+        let s = setup(false);
+        let notifier = Arc::new(crate::support::FakeNotifier::failing("smtp down"));
+        let (services, clock) = with_mailer(&s, notifier.clone());
+        pending_disconnect(&services);
+
+        let mut tried_at = Vec::new();
+        for minute in 1..=120 {
+            clock.advance(SignedDuration::from_mins(1));
+            let before = *notifier.tries.lock().unwrap();
+            services.retry_mail();
+            if *notifier.tries.lock().unwrap() > before {
+                tried_at.push(minute);
+            }
+        }
+
+        // After the first try at 0: 1, then 1+2, 3+4, 7+8, 15+16, 31+32 minutes.
+        assert_eq!(tried_at, [1, 3, 7, 15, 31, 63]);
+        assert_eq!(*notifier.tries.lock().unwrap(), MAIL_ATTEMPTS);
+        assert_eq!(services.mail_waiting(), 0);
+    }
+
+    #[test]
+    fn the_scheduler_poll_sends_the_retries() {
+        use goldman::server::schedule::JobRunner as _;
+        let s = setup(false);
+        let notifier = Arc::new(crate::support::FakeNotifier::failing_first(1));
+        let (services, clock) = with_mailer(&s, notifier.clone());
+        pending_disconnect(&services);
+
+        clock.advance(SignedDuration::from_mins(1));
+        services.poll();
+
+        assert_eq!(notifier.sent().len(), 1);
+    }
 }
 
 #[test]

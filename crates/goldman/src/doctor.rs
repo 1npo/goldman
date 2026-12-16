@@ -66,6 +66,36 @@ impl fmt::Display for Check {
     }
 }
 
+/// The server's webhook loop: running, retrying, or stopped.
+#[must_use]
+pub fn webhook_loop(state: &crate::server::runtime::WebhookState) -> Check {
+    use crate::server::runtime::WebhookState as W;
+    const NAME: &str = "webhook loop";
+    match state {
+        W::Off => Check::new(NAME, Status::Skip, "the server runs no webhook loop"),
+        W::Starting => Check::new(NAME, Status::Ok, "starting; no pull has answered yet"),
+        W::Running { since } => Check::new(NAME, Status::Ok, format!("pulling since {since}")),
+        W::Retrying {
+            message,
+            failures,
+            since,
+        } => Check::new(
+            NAME,
+            if *failures >= 3 {
+                Status::Fail
+            } else {
+                Status::Warn
+            },
+            format!("{failures} failed pulls since {since}: {message}"),
+        ),
+        W::Stopped { message, since } => Check::new(
+            NAME,
+            Status::Fail,
+            format!("stopped at {since}: {message}; restart the server after fixing it"),
+        ),
+    }
+}
+
 /// True when no check failed (warnings and skips are fine).
 #[must_use]
 pub fn all_passed(checks: &[Check]) -> bool {

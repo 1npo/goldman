@@ -202,7 +202,10 @@ pub(super) async fn doctor<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let checks = blocking(move || Ok(ops.doctor())).await?;
+    let mut checks = blocking(move || Ok(ops.doctor())).await?;
+    checks.push(crate::doctor::webhook_loop(
+        &state.runtime.health.webhooks(),
+    ));
     Ok(Json(json!({
         "ok": crate::doctor::all_passed(&checks),
         "checks": checks,

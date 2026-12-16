@@ -40,6 +40,9 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         jobs: None,
         ops: None,
         config_text: None,
+        schedule_file: None,
+        schedule_table: toml::Table::new(),
+        keep: None,
         poll: Duration::from_secs(5),
         events,
         listen: Some(goldman::server::Listen {

@@ -1,5 +1,4 @@
-//! `goldman server`: the HTTPS API (and, in later sessions, the scheduler and the
-//! webhook loop) in one process.
+//! `goldman server`: the HTTPS API, the scheduler, and the webhook loop in one process.
 //!
 //! TLS is 1.3 only, with a self-signed certificate the clients pin. Every request
 //! needs a device token (see [`DeviceStore`]). [`RunningServer`] runs the server on
@@ -9,6 +8,7 @@ mod api;
 mod devices;
 pub mod link;
 pub mod listener;
+pub mod runtime;
 pub mod schedule;
 pub mod services;
 mod tls;
@@ -26,7 +26,7 @@ use tokio_rustls::TlsAcceptor;
 
 pub use api::{
     API_VERSION_HEADER, AppState, BackedUp, Bus, Event, Maintenance, Migrated, SqliteMaintenance,
-    Store, VERSION_HEADER, router,
+    Store, VERSION_HEADER, WARNING_HEADER, router,
 };
 
 pub use devices::{Device, DeviceStore};
@@ -75,6 +75,12 @@ pub struct ServerOptions {
     pub ops: Option<Arc<dyn services::Operations>>,
     /// The configuration as `config show` prints it, secrets redacted.
     pub config_text: Option<String>,
+    /// The configuration file and `[schedule]` as loaded, so clients can change the
+    /// schedule; without it they can only read it.
+    pub schedule_file: Option<(Arc<dyn crate::system::Fs>, PathBuf)>,
+    pub schedule_table: toml::Table,
+    /// Where the job history and the log are kept; `None` keeps them in memory only.
+    pub keep: Option<Arc<dyn crate::system::Fs>>,
 }
 
 /// What the webhook loop needs.
@@ -97,6 +103,36 @@ pub struct RunningServer {
     listener: Option<std::thread::JoinHandle<()>>,
 }
 
+/// What the server keeps about itself: with `options.keep`, the job history in
+/// `jobs.json` and the log in `logs/` under the data directory (the log book also takes
+/// this process's log); otherwise both in memory only.
+fn runtime_for(options: &ServerOptions) -> runtime::Runtime {
+    let runtime = runtime::Runtime {
+        history: options
+            .keep
+            .clone()
+            .map_or_else(schedule::History::default, |fs| {
+                schedule::History::open(fs, options.data_dir.join("jobs.json"))
+            }),
+        health: runtime::Health::default(),
+        schedule: runtime::ScheduleControl::new(
+            options.schedule_table.clone(),
+            options.clock.now().time_zone().clone(),
+            options.schedule_file.clone(),
+        ),
+        log: options.keep.as_ref().map(|_| {
+            Arc::new(runtime::LogBook::new(Box::new(runtime::FileLog::new(
+                options.data_dir.join("logs"),
+                runtime::FileLog::DEFAULT_MAX_BYTES,
+            ))))
+        }),
+    };
+    if let Some(book) = &runtime.log {
+        crate::logging::keep_in(Arc::clone(book));
+    }
+    runtime
+}
+
 impl RunningServer {
     /// Binds the port and starts serving; returns once it is listening.
     pub fn start(options: &ServerOptions) -> Result<Self> {
@@ -117,7 +153,9 @@ impl RunningServer {
             .local_addr()
             .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
         let events = options.events.clone();
-        let history = schedule::History::default();
+        let runtime = runtime_for(options);
+        let history = runtime.history.clone();
+        let control = runtime.schedule.clone();
         let scheduler = options.jobs.clone().map(|runner| {
             (
                 schedule::Scheduler::new(
@@ -142,7 +180,7 @@ impl RunningServer {
             clock: Arc::clone(&options.clock),
             week_start: options.week_start,
             events: events.clone(),
-            history: history.clone(),
+            runtime: runtime.clone(),
             ops: options.ops.clone(),
             config_text: options.config_text.as_deref().map(Arc::from),
         });
@@ -160,7 +198,7 @@ impl RunningServer {
                 runtime.block_on(async {
                     if let Some((scheduler, runner)) = scheduler {
                         tokio::spawn(run_scheduler(
-                            scheduler, runner, clock, history, events, poll,
+                            scheduler, runner, clock, history, control, events, poll,
                         ));
                     }
                     serve(listener, acceptor, router, stopped).await;
@@ -170,9 +208,11 @@ impl RunningServer {
         let listener_stop = listener::StopFlag::default();
         let listener = options.listen.clone().map(|listen| {
             let (stop, clock) = (listener_stop.clone(), Arc::clone(&options.clock));
+            let health = runtime.health.clone();
+            health.set(runtime::WebhookState::Starting);
             std::thread::Builder::new()
                 .name("goldman-webhooks".to_owned())
-                .spawn(move || run_listener(&listen, clock.as_ref(), stop))
+                .spawn(move || run_listener(&listen, clock.as_ref(), stop, &health))
         });
         let listener = listener
             .transpose()
@@ -225,7 +265,12 @@ impl Drop for RunningServer {
     }
 }
 
-fn run_listener(listen: &Listen, clock: &dyn Clock, stop: listener::StopFlag) {
+fn run_listener(
+    listen: &Listen,
+    clock: &dyn Clock,
+    stop: listener::StopFlag,
+    health: &runtime::Health,
+) {
     tracing::info!(
         "listening on {} for {} webhooks",
         listen.source.describe(),
@@ -241,9 +286,20 @@ fn run_listener(listen: &Listen, clock: &dyn Clock, stop: listener::StopFlag) {
         listen.timing,
         &sleep,
         stop,
-    );
-    if let Err(e) = loop_.run() {
-        tracing::error!("The webhook loop stopped: {e}");
+    )
+    .with_health(health.clone());
+    match loop_.run() {
+        Ok(()) => health.set(runtime::WebhookState::Off),
+        Err(e) => {
+            tracing::error!(
+                "The webhook loop stopped: {e}. Webhooks are not received until the server \
+                 restarts; scheduled syncs still run"
+            );
+            health.set(runtime::WebhookState::Stopped {
+                message: e.to_string(),
+                since: clock.now().timestamp(),
+            });
+        }
     }
 }
 
@@ -298,6 +354,7 @@ async fn run_scheduler(
     runner: Arc<dyn schedule::JobRunner>,
     clock: Arc<dyn Clock>,
     history: schedule::History,
+    control: runtime::ScheduleControl,
     events: api::Bus,
     every: Duration,
 ) {
@@ -305,7 +362,12 @@ async fn run_scheduler(
     loop {
         poll.tick().await;
         let (c, r, h) = (Arc::clone(&clock), Arc::clone(&runner), history.clone());
+        let pending = control.take_pending();
         let joined = tokio::task::spawn_blocking(move || {
+            if let Some(schedule) = pending {
+                scheduler.replace(schedule, c.now().timestamp());
+            }
+            r.poll();
             let runs = scheduler.tick(&|| c.now().timestamp(), r.as_ref(), &h);
             (scheduler, runs)
         })

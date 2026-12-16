@@ -76,6 +76,8 @@
   - [Run it with systemd](#run-it-with-systemd)
   - [A binary outside /usr/bin](#a-binary-outside-usrbin)
   - [Schedules](#schedules)
+  - [See and change the schedule](#see-and-change-the-schedule)
+  - [See what ran](#see-what-ran)
   - [Day to day](#day-to-day)
   - [Check the setup](#check-the-setup)
   - [Back up the database](#back-up-the-database)
@@ -135,6 +137,9 @@
   - [`goldman items set-webhook`](#goldman-items-set-webhook)
   - [`goldman items fire-webhook`](#goldman-items-fire-webhook)
   - [`goldman doctor`](#goldman-doctor)
+  - [`goldman jobs`](#goldman-jobs)
+  - [`goldman logs`](#goldman-logs)
+  - [`goldman schedule`](#goldman-schedule)
   - [`goldman db migrate`](#goldman-db-migrate)
   - [`goldman db backup`](#goldman-db-backup)
   - [`goldman db path`](#goldman-db-path)
@@ -294,9 +299,13 @@ The server at https://192.168.1.10:24443 presents a certificate with this SHA-25
   3f9c0a…
 Check that it matches the fingerprint goldman server printed when it started.
 Trust this server? [y/N]: y
-Device token (from goldman server token add DEVICE on the server): 9b1e…
+Device token (from goldman server token add DEVICE on the server):
+(Tab shows or hides what you type)
+> ****************************************************************
 Connected to https://192.168.1.10:24443 as 'laptop' (server goldman 0.21.0, API v1).
 ```
+
+The token shows as `*` while you type or paste it: press Tab to see it, Tab again to hide it, Enter when done, or Ctrl-C to give up. When stdin isn't a terminal (`printf 'y\n%s\n' "$TOKEN" | goldman connect myserver`), connect reads the token as a plain line.
 
 If it finds several servers, it lists them and asks which. If it finds none, or your network doesn't pass multicast DNS, give the address: `goldman connect myserver`, `goldman connect 192.168.1.10:24443`, or `goldman connect https://myserver:24443`. The port defaults to 24443.
 
@@ -470,7 +479,7 @@ goldman never prints the tokens. Items already in the token entry are skipped. F
 
 ### Banks that use OAuth
 
-Banks that send you to their own site to log in through an OAuth redirect aren't supported. goldman has no OAuth redirect page, and `plaid.redirect_uri` in `config.toml` is ignored (goldman warns when it is set).
+Some banks have you log in on their own site (OAuth). In a desktop browser, Plaid opens that login in a pop-up window and needs no redirect, so these banks link from the `goldman link` page like any other. What goldman lacks is an OAuth redirect page, which Plaid needs when the bank's login can't open in a pop-up (a phone's browser, or a browser that blocks the pop-up). Allow pop-ups for `127.0.0.1` if the bank's login doesn't appear. `plaid.redirect_uri` in `config.toml` is ignored (goldman warns when it is set).
 
 ### Where tokens are stored
 
@@ -1067,7 +1076,15 @@ gcp-home-key = "pass:gcp/home-key.json"
 
 Until the server has credentials (or while its password store is locked), the loop logs a warning, such as `No Google Cloud credentials. ...; pulling again in 60 s`, and tries again every minute; the API and the scheduled jobs carry on. If the machine has Application Default Credentials from `gcloud` for another purpose, the server uses them, so make sure they can't pull a subscription you don't mean it to.
 
-The webhooks, syncs, and acknowledgements are logged at `INFO`, which the default log level (`WARNING`) hides. To see them, run the server with `--log-level INFO`, or set `GOLDMAN_LOG_LEVEL=INFO` for the service (see [A binary outside /usr/bin](#a-binary-outside-usrbin) for how to edit the unit).
+Clients are told too. After 3 failed pulls in a row, or if the loop stops for good, every command on every client prints the reason on stderr after its output, until a pull works again (or, for a stopped loop, until the server restarts):
+
+```text
+warning: the server cannot pull webhooks from Pub/Sub (3 failures since 2026-12-16T07:00:00Z): No Google Cloud credentials. ...
+```
+
+`goldman doctor` shows the same in its `webhook loop` check, and `goldman logs` shows each failure.
+
+The webhooks, syncs, and acknowledgements are logged at `INFO`, which `goldman server` logs by default. See them from any client with [`goldman logs`](#goldman-logs).
 
 The server reads the linked Items from the token entry on every sync, so an Item you link while it runs is picked up without a restart. It uses only webhooks of its own Plaid environment and removes others from the queue unused. When it stops, it finishes a sync in progress and leaves any webhooks it hasn't synced in the queue.
 
@@ -1083,7 +1100,7 @@ The server reads the linked Items from the token entry on every sync, so an Item
 | Other `ITEM` webhooks (other errors, revoked access, new accounts available) | Logged as a warning, with what to do. |
 | Anything else, or a webhook for an Item not linked in this environment | Logged and dropped. |
 
-Status emails go out once per Item, status, and day, and only when the status changes. If email isn't configured, the status is still recorded and a warning is logged.
+Status emails go out once per Item, status, and day, and only when the status changes. If email isn't configured, the status is still recorded and a warning is logged. If sending fails (the mail server is down), the status is still recorded and the email is tried again after 1 minute, then 2, 4, 8, 16, and 32 minutes: 7 tries over about an hour. After the last it is dropped, with an error in the log. The retries are kept in memory, so a restart drops them.
 
 When a sync fails (Plaid is down, the password store is locked), the server keeps the Item's webhooks and tries again after 1 minute, then 2, 4, and so on up to every 30 minutes, until a sync succeeds.
 
@@ -1150,14 +1167,14 @@ The empty `ExecStart=` clears the unit's own; `%h` is your home directory. Use t
 
 ### Schedules
 
-The server runs these jobs itself. Set the times in `[schedule]` in the server's `config.toml` (see [Schedule keys](#schedule-keys)):
+The server runs these jobs itself. Set the times with [`goldman schedule`](#see-and-change-the-schedule) from any client, or in `[schedule]` in the server's `config.toml` (see [Schedule keys](#schedule-keys)):
 
 | Job | Runs by default | What it does |
 |---|---|---|
 | `sync` | every 4 hours at :15 (00:15, 04:15, ... 20:15) | Syncs every Item, categorizes, checks alerts. |
 | `refresh` | every day, 06:45 | With `plaid.refresh_enabled = true`, asks Plaid to refresh, waits two minutes, and syncs (billed; see [How often new transactions arrive](#how-often-new-transactions-arrive)). Otherwise does nothing. |
 | `report-daily` | every day, 07:00 | Sends yesterday's report. |
-| `report-weekly` | Monday, 07:05 | Sends last week's report. |
+| `report-weekly` | Monday, 07:05 (any day you choose) | Sends last week's report. |
 | `report-monthly` | the 1st, 07:10 | Sends last month's report. |
 | `report-quarterly` | 1 Jan, Apr, Jul, Oct, 07:15 | Sends last quarter's report. |
 | `report-annual` | 1 Jan, 07:20 | Sends last year's report. |
@@ -1167,17 +1184,71 @@ Times are in the server's `timezone`. The server runs one job at a time. A run m
 
 A job that fails in a way that may pass (a locked password store, a token store that can't be read, Plaid briefly down) is tried again after 1 minute, then 2, 4, and so on up to every 30 minutes, until its next scheduled time.
 
+### See and change the schedule
+
+```sh
+goldman schedule
+```
+
+```text
+KEY               VALUE                NEXT RUN
+sync-every-hours  4 (default)          2026-12-16 16:15
+sync-minute       15 (default)         2026-12-16 16:15
+refresh           06:45 (default)      2026-12-17 06:45
+report-daily      07:00 (default)      2026-12-17 07:00
+report-weekly     mon 07:05 (default)  2026-12-21 07:05
+...
+```
+
+```sh
+goldman schedule set report-weekly "sun 18:00"   # the weekly report on Sunday evenings
+goldman schedule set backup off                  # no backups
+goldman schedule reset backup                    # back to the default, 03:30
+```
+
+```text
+schedule.report-weekly = sun 18:00 (next 2026-12-20 18:00)
+```
+
+The server checks the value, writes it to `[schedule]` in its `config.toml` (keeping the rest of the file and its comments), and uses it at once, with no restart. A bad value is refused and changes nothing. A job whose time changed next runs at its new time.
+
+### See what ran
+
+```sh
+goldman jobs                 # the 20 newest runs, newest first
+goldman jobs --limit 100
+```
+
+```text
+STARTED           JOB           STATUS  TOOK  MESSAGE
+2026-12-16 12:15  sync          ok       4 s  First Platypus Bank: +3 ~0 -0
+2026-12-16 07:00  report-daily  failed   1 s  SMTP: connection refused
+2026-12-16 03:30  backup        ok       0 s  Backed up goldman.db
+```
+
+`STATUS` is `ok`, `failed`, or `retrying` (failed, and will be tried again). The server keeps the newest 500 runs in `jobs.json` in its data directory, so they survive a restart.
+
 ### Day to day
 
 ```sh
 systemctl --user status goldman-server         # running, and since when
-journalctl --user -u goldman-server -n 50      # recent warnings and errors
-journalctl --user -u goldman-server -f         # follow the log
+goldman jobs                                   # what the scheduled jobs did
+goldman logs                                   # the server's log, from any client
+goldman logs --level warning --limit 200       # only what went wrong
 goldman sync                                   # sync now, from any client
 goldman doctor                                 # check the setup
 ```
 
-The journal shows what goes wrong (a failed sync, a locked store, a mail failure) but not each scheduled job that succeeds; check results with `goldman transactions`, your inbox, and the `backups/` folder. Logs never contain secrets: any secret goldman has loaded is replaced by `***`. To check that no access token reached the journal, this prints nothing:
+The server logs at `INFO` by default: each job as it starts and ends, each webhook, sync, and email, and what goes wrong. It writes the log to stderr, which systemd sends to the journal (`journalctl --user -u goldman-server -f` follows it), and keeps it in `logs/server.jsonl` in its data directory for [`goldman logs`](#goldman-logs):
+
+```text
+2026-12-16 07:00:00  INFO     Job report-daily started
+2026-12-16 07:00:01  ERROR    Job report-daily failed: SMTP: connection refused
+```
+
+The kept log moves to `server.1.jsonl` at 4 MiB, replacing the older one, so it holds the newest 4 to 8 MiB. To log less or more, start the server with `--log-level` (see [`goldman`](#goldman)) or set `GOLDMAN_LOG_LEVEL` for the service (see [A binary outside /usr/bin](#a-binary-outside-usrbin) for how to edit the unit). `goldman logs` shows only what the server logged.
+
+Logs never contain secrets: any secret goldman has loaded is replaced by `***`. To check that no access token reached the journal, this prints nothing:
 
 ```sh
 journalctl --user -u goldman-server | grep -E 'access-(sandbox|production)'
@@ -1373,6 +1444,8 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | `backups/` | beside the database | The server's database backups. |
 | `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. |
 | `devices.json` | `~/.local/share/goldman/` | The device names and token hashes, on the server. |
+| `jobs.json` | `~/.local/share/goldman/` | The newest 500 scheduled job runs, on the server (see [See what ran](#see-what-ran)). |
+| `logs/server.jsonl`, `logs/server.1.jsonl` | `~/.local/share/goldman/` | The server's log, one JSON object per line (see [Day to day](#day-to-day)). |
 | `goldman/token.json.gpg` | `~/.password-store/` | The Plaid access tokens (see [Where tokens are stored](#where-tokens-are-stored)). |
 
 `~/.local/share` is `$XDG_DATA_HOME` when that is set. On Windows, everything goldman writes itself is in `%APPDATA%\goldman` (see [On Windows](#on-windows)).
@@ -1480,7 +1553,7 @@ theme = "system"                     # for the graphical app of a later release
 
 ### Schedule keys
 
-`[schedule]` in the server's `config.toml` sets when the [scheduled jobs](#schedules) run. Times are `"HH:MM"` in the server's `timezone`, or `"off"` to not run that job. Unknown keys and bad values stop the server from starting, with every problem listed.
+`[schedule]` in the server's `config.toml` sets when the [scheduled jobs](#schedules) run. Change it with `goldman schedule set` (see [See and change the schedule](#see-and-change-the-schedule)), or edit the file and restart the server. Times are `"HH:MM"` in the server's `timezone`, or `"off"` to not run that job. Unknown keys and bad values stop the server from starting, with every problem listed.
 
 | Key | Type | Default | Runs |
 |---|---|---|---|
@@ -1488,13 +1561,13 @@ theme = "system"                     # for the graphical app of a later release
 | `sync-minute` | integer 0-59 | `15` | The minute of those hours. |
 | `refresh` | `"HH:MM"` or `"off"` | `"06:45"` | `refresh`, every day. Does nothing unless `plaid.refresh_enabled = true`. |
 | `report-daily` | `"HH:MM"` or `"off"` | `"07:00"` | The daily report, every day. |
-| `report-weekly` | `"HH:MM"` or `"off"` | `"07:05"` | The weekly report, every Monday. |
+| `report-weekly` | `"DAY HH:MM"`, `"HH:MM"`, or `"off"` | `"mon 07:05"` | The weekly report, every week on DAY: `mon` to `sun` or the full name, any case. `"HH:MM"` alone means Monday. |
 | `report-monthly` | `"HH:MM"` or `"off"` | `"07:10"` | The monthly report, on the 1st. |
 | `report-quarterly` | `"HH:MM"` or `"off"` | `"07:15"` | The quarterly report, on 1 January, April, July, and October. |
 | `report-annual` | `"HH:MM"` or `"off"` | `"07:20"` | The annual report, on 1 January. |
 | `backup` | `"HH:MM"` or `"off"` | `"03:30"` | The backup, every day. |
 
-For example, to sync every 2 hours on the hour and never send quarterly or annual reports:
+For example, to sync every 2 hours on the hour, never send quarterly or annual reports, and send the weekly report on Friday afternoons:
 
 ```toml
 [schedule]
@@ -1502,6 +1575,7 @@ sync-every-hours = 2
 sync-minute = 0
 report-quarterly = "off"
 report-annual = "off"
+report-weekly = "fri 17:30"
 ```
 
 ### Secrets
@@ -1588,7 +1662,7 @@ With no command, goldman prints its help and exits 0.
 |---|---|---|
 | `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman 0.21.0 (api v1)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
-| `--log-level LEVEL` | `WARNING` (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr. Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
+| `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
 
 `--config` and `--log-level` go before or after the command: `goldman --config ./test.toml config show`.
@@ -1639,7 +1713,7 @@ Run on the server. Ends `DEVICE`'s token at once, even while the server runs, an
 goldman connect [URL]
 ```
 
-Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v1).` See [Connect a client](#connect-a-client).
+Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v1).` See [Connect a client](#connect-a-client).
 
 Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
 
@@ -1971,6 +2045,8 @@ Prints `OK`, `WARN`, `FAIL`, or `SKIP`, a name, and a detail for each check, and
 | `smtp` | the server can't be reached, or refuses the login (nothing is sent) | never |
 | `pubsub` | the subscription doesn't exist or can't be pulled (nothing is pulled) | never |
 
+| `webhook loop` | the loop stopped, or 3 or more pulls in a row failed | 1 or 2 pulls in a row failed |
+
 `smtp` is skipped when `[email] host` is unset, and `pubsub` when the server has no `gcp-home-key`. Then the client's:
 
 | Check | Fails when | Warns when |
@@ -1980,6 +2056,40 @@ Prints `OK`, `WARN`, `FAIL`, or `SKIP`, a name, and a detail for each check, and
 | `versions` | never | the client and server run different versions of goldman |
 
 Without a connection, or with a refused token, only the client's checks print. Secret values never print.
+
+### `goldman jobs`
+
+```sh
+goldman jobs [--limit N]
+```
+
+Prints the server's newest scheduled job runs, newest first: when each started, the job, `ok`, `failed`, or `retrying`, how long it took, and its message. `--limit` defaults to 20. Prints `No scheduled job has run yet` when there are none. See [See what ran](#see-what-ran).
+
+### `goldman logs`
+
+```sh
+goldman logs [--limit N] [--level LEVEL] [--since INSTANT]
+```
+
+Prints the server's kept log, oldest first, one entry per line: the time in your `timezone`, the level, and the message.
+
+| Option | Default | Description |
+|---|---|---|
+| `--limit N` | `50` | The newest N entries (the server caps it at 5000). |
+| `--level LEVEL` | `info` | This level and worse: `debug`, `info`, `warning`, `error`, any case. |
+| `--since INSTANT` | | Only entries from this instant on, in RFC 3339: `2026-12-16T07:00:00Z`. |
+
+See [Day to day](#day-to-day).
+
+### `goldman schedule`
+
+```sh
+goldman schedule
+goldman schedule set KEY VALUE
+goldman schedule reset KEY
+```
+
+With no subcommand, prints each [schedule key](#schedule-keys), its value (marked `(default)` when not set), and when its job next runs (`off` for none). `set` changes a key on the server, which saves it in its `config.toml` and uses it at once; `reset` removes the key so the default applies. Both print the key's new value and next run. Exits 1 for an unknown key or a bad value, changing nothing. See [See and change the schedule](#see-and-change-the-schedule).
 
 ### `goldman db migrate`
 

@@ -235,20 +235,163 @@ fn the_next_regular_run_replaces_a_pending_retry() {
     assert_eq!(runs.iter().filter(|r| r.job == "backup").count(), 1);
 }
 
+fn run(job: &str) -> goldman::server::schedule::JobRun {
+    goldman::server::schedule::JobRun {
+        job: job.to_owned(),
+        started_at: ts("2026-12-12T00:00:00Z"),
+        finished_at: ts("2026-12-12T00:00:05Z"),
+        status: RunStatus::Ok,
+        message: "done".to_owned(),
+    }
+}
+
 #[test]
-fn the_history_keeps_the_newest_hundred() {
+fn the_history_keeps_the_newest_five_hundred() {
     let history = History::default();
-    for i in 0..105 {
-        history.record(goldman::server::schedule::JobRun {
-            job: format!("job-{i}"),
-            started_at: ts("2026-12-12T00:00:00Z"),
-            finished_at: ts("2026-12-12T00:00:00Z"),
-            status: RunStatus::Ok,
-            message: String::new(),
-        });
+    for i in 0..505 {
+        history.record(run(&format!("job-{i}")));
     }
     let runs = history.list();
-    assert_eq!(runs.len(), 100);
-    assert_eq!(runs[0].job, "job-104");
-    assert_eq!(runs[99].job, "job-5");
+    assert_eq!(runs.len(), 500);
+    assert_eq!(runs[0].job, "job-504");
+    assert_eq!(runs[499].job, "job-5");
+}
+
+mod saved_history {
+    use super::*;
+    use crate::fakes::MemFs;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    const FILE: &str = "/data/goldman/jobs.json";
+
+    #[test]
+    fn each_run_is_saved_and_read_back_by_the_next_server() {
+        let fs = Arc::new(MemFs::new());
+        let first = History::open(fs.clone(), FILE.into());
+        first.record(run("backup"));
+        first.record(run("sync"));
+
+        let second = History::open(fs.clone(), FILE.into());
+
+        let jobs: Vec<String> = second.list().into_iter().map(|r| r.job).collect();
+        assert_eq!(jobs, ["sync", "backup"]);
+        assert_eq!(fs.mode(Path::new(FILE)), Some(0o600));
+    }
+
+    #[test]
+    fn a_damaged_file_starts_an_empty_history() {
+        let fs = Arc::new(MemFs::new());
+        fs.put(FILE, "not json");
+
+        let history = History::open(fs.clone(), FILE.into());
+
+        assert!(history.list().is_empty());
+    }
+
+    #[test]
+    fn no_file_starts_an_empty_history() {
+        let history = History::open(Arc::new(MemFs::new()), FILE.into());
+
+        assert!(history.list().is_empty());
+    }
+}
+
+mod weekly_report {
+    use super::*;
+
+    #[test]
+    fn a_time_alone_means_monday() {
+        let s = Schedule::from_table(&table("report-weekly = \"08:00\"\n")).unwrap();
+        // 2026-12-12 is a Saturday.
+        assert_eq!(
+            next(&s, Job::Report(ReportKind::Weekly), "2026-12-12T12:00:00Z"),
+            "2026-12-14 08:00"
+        );
+    }
+
+    #[test]
+    fn a_day_before_the_time_picks_that_day() {
+        for (value, expected) in [
+            ("sun 07:05", "2026-12-13 07:05"),
+            ("Friday 18:30", "2026-12-18 18:30"),
+            ("SAT 13:00", "2026-12-12 13:00"),
+        ] {
+            let s =
+                Schedule::from_table(&table(&format!("report-weekly = \"{value}\"\n"))).unwrap();
+            assert_eq!(
+                next(&s, Job::Report(ReportKind::Weekly), "2026-12-12T12:00:00Z"),
+                expected,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_day_or_a_day_elsewhere_is_refused() {
+        for text in [
+            "report-weekly = \"someday 07:05\"\n",
+            "report-weekly = \"mon\"\n",
+            "report-daily = \"mon 07:00\"\n",
+        ] {
+            assert!(Schedule::from_table(&table(text)).is_err(), "{text}");
+        }
+    }
+}
+
+mod replacing {
+    use super::*;
+
+    #[test]
+    fn a_moved_job_fires_at_its_new_time_and_not_at_the_old_one() {
+        let mut scheduler =
+            Scheduler::new(only_backup(), TimeZone::UTC, ts("2026-12-12T03:00:00Z"));
+        let runner = Script::new(vec![JobResult::Done("ok".into())]);
+        let history = History::default();
+        let mut moved = table(
+            "report-daily = \"off\"\nreport-weekly = \"off\"\nreport-monthly = \"off\"\n\
+             report-quarterly = \"off\"\nreport-annual = \"off\"\nrefresh = \"off\"\n\
+             backup = \"04:00\"\n",
+        );
+        moved.insert("sync-every-hours".to_owned(), 24.into());
+        moved.insert("sync-minute".to_owned(), 59.into());
+
+        scheduler.replace(
+            Schedule::from_table(&moved).unwrap(),
+            ts("2026-12-12T03:10:00Z"),
+        );
+        let at_old_time = scheduler.tick(&|| ts("2026-12-12T03:30:05Z"), &runner, &history);
+        let at_new_time = scheduler.tick(&|| ts("2026-12-12T04:00:05Z"), &runner, &history);
+
+        assert!(at_old_time.is_empty());
+        assert_eq!(at_new_time.len(), 1);
+    }
+
+    #[test]
+    fn a_job_turned_off_never_runs() {
+        let mut scheduler =
+            Scheduler::new(only_backup(), TimeZone::UTC, ts("2026-12-12T03:00:00Z"));
+        let runner = Script::new(vec![JobResult::Done("ok".into())]);
+        let mut off = table("backup = \"off\"\n");
+        for k in [
+            "report-daily",
+            "report-weekly",
+            "report-monthly",
+            "report-quarterly",
+            "report-annual",
+            "refresh",
+        ] {
+            off.insert(k.to_owned(), "off".into());
+        }
+        off.insert("sync-every-hours".to_owned(), 24.into());
+        off.insert("sync-minute".to_owned(), 59.into());
+
+        scheduler.replace(
+            Schedule::from_table(&off).unwrap(),
+            ts("2026-12-12T03:10:00Z"),
+        );
+        let runs = scheduler.tick(&|| ts("2026-12-12T03:30:05Z"), &runner, &History::default());
+
+        assert!(runs.is_empty());
+    }
 }

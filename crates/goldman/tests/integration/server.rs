@@ -23,6 +23,9 @@ fn options(dir: &Path) -> ServerOptions {
         listen: None,
         ops: None,
         config_text: None,
+        schedule_file: None,
+        schedule_table: toml::Table::new(),
+        keep: None,
     }
 }
 
