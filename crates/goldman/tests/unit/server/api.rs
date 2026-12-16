@@ -726,7 +726,8 @@ fn transaction_categories_can_be_added_moved_described_and_archived() {
         .find(|c| c["name"] == "Home")
         .unwrap()
         .clone();
-    assert_eq!(moved["budget_category_id"], home["id"]);
+    assert_eq!(moved["category"]["budget_category_id"], home["id"]);
+    assert_eq!(moved["alerts"], Value::Null);
     let (_, described) = api.post(
         "/transaction-categories/describe",
         &json!({"name": "pizza"}),
@@ -878,7 +879,10 @@ fn the_database_path_and_migration_state_are_reported() {
 
     assert_eq!(path["path"], "/data/goldman.db");
     assert_eq!(status, 200);
-    assert_eq!(migrated, json!({"version": 9, "migrated_from": 9}));
+    assert_eq!(
+        migrated["databases"][0],
+        json!({"environment": "production", "path": "/data/goldman.db", "before": 9, "after": 9})
+    );
 }
 
 #[test]
@@ -890,10 +894,10 @@ fn a_backup_asks_for_a_stamped_copy_and_keeps_the_number_asked() {
     assert_eq!(status, 200);
     // Compared as a path: Windows joins with a backslash.
     assert_eq!(
-        std::path::Path::new(body["path"].as_str().unwrap()),
+        std::path::Path::new(body["backups"][0]["copy"].as_str().unwrap()),
         std::path::Path::new("/data/backups/goldman-20261121-120000.db")
     );
-    assert_eq!(body["deleted"], json!([]));
+    assert_eq!(body["backups"][0]["deleted"], json!([]));
     assert_eq!(
         *api.maintenance.backups.lock().unwrap(),
         [("20261121-120000".to_owned(), 3)]
@@ -1045,41 +1049,54 @@ impl FakeOps {
 }
 
 impl goldman::server::services::Operations for FakeOps {
-    fn sync_now(&self, refresh: bool) -> goldman::Result<goldman::server::services::SyncOutcome> {
-        self.note(format!("sync {refresh}"))?;
-        Ok(goldman::server::services::SyncOutcome {
+    fn sync_now(
+        &self,
+        item_id: Option<&str>,
+        refresh: bool,
+    ) -> goldman::Result<goldman::server::services::SyncReport> {
+        self.note(format!("sync {item_id:?} {refresh}"))?;
+        Ok(goldman::server::services::SyncReport {
             ok: true,
-            message: "synced".to_owned(),
+            ..Default::default()
         })
     }
-    fn email_test(&self) -> goldman::Result<String> {
+    fn email_test(&self) -> goldman::Result<Vec<String>> {
         self.note("email".to_owned())?;
-        Ok("sent".to_owned())
+        Ok(vec!["me@example.com".to_owned()])
     }
     fn send_report(
         &self,
         kind: goldman::server::schedule::ReportKind,
         period_of: Option<jiff::civil::Date>,
         force: bool,
-    ) -> goldman::Result<String> {
+    ) -> goldman::Result<goldman::server::services::ReportSent> {
         self.note(format!("report {kind:?} {period_of:?} {force}"))?;
-        Ok("sent".to_owned())
+        Ok(goldman::server::services::ReportSent {
+            outcome: goldman::server::services::ReportOutcome::Sent,
+            period: "November 2026".to_owned(),
+        })
     }
-    fn check_alerts(&self, dry_run: bool) -> goldman::Result<String> {
+    fn check_alerts(
+        &self,
+        dry_run: bool,
+    ) -> goldman::Result<goldman::server::services::AlertReport> {
         self.note(format!("alerts {dry_run}"))?;
-        Ok("none".to_owned())
+        Ok(goldman::server::services::AlertReport::default())
     }
-    fn alerts_test(&self) -> goldman::Result<String> {
+    fn alerts_test(&self) -> goldman::Result<Vec<String>> {
         self.note("alerts_test".to_owned())?;
-        Ok("sample sent".to_owned())
+        Ok(vec!["me@example.com".to_owned()])
     }
     fn reclassify(
         &self,
         since: Option<jiff::civil::Date>,
         source: Option<goldman::server::services::RedoSource>,
-    ) -> goldman::Result<String> {
+    ) -> goldman::Result<goldman::server::services::Reclassified> {
         self.note(format!("reclassify {since:?} {source:?}"))?;
-        Ok("Classified 0".to_owned())
+        Ok(goldman::server::services::Reclassified {
+            summary: "Classified 0".to_owned(),
+            alerts: None,
+        })
     }
     fn link_token(&self, item_id: Option<&str>) -> goldman::Result<String> {
         self.note(format!("link_token {item_id:?}"))?;
@@ -1106,8 +1123,11 @@ impl goldman::server::services::Operations for FakeOps {
         self.note(format!("webhooks {item_ids:?}"))?;
         Ok(goldman::server::services::WebhookOutcome {
             url: "https://relay.example/w".to_owned(),
-            updated: 1,
-            failed: Vec::new(),
+            environment: "sandbox".to_owned(),
+            items: vec![goldman::server::services::WebhookItem {
+                name: "Bank (item-1)".to_owned(),
+                error: None,
+            }],
         })
     }
     fn fire_webhook(&self, item_id: &str, code: &str) -> goldman::Result<String> {
@@ -1149,7 +1169,7 @@ fn classify_passes_the_date_and_source_on() {
         &json!({"since": "2026-11-01", "source": "jev"}),
     );
 
-    assert_eq!((status, &body["message"]), (200, &json!("Classified 0")));
+    assert_eq!((status, &body["summary"]), (200, &json!("Classified 0")));
     assert_eq!(
         ops.calls.lock().unwrap()[0],
         "reclassify Some(2026-11-01) Some(Jev)"
@@ -1220,7 +1240,10 @@ fn webhooks_go_to_every_item_unless_some_are_named() {
     let (status, body) = api.post("/items/webhook", &json!({}));
     api.post("/items/webhook", &json!({"item_ids": ["item-1"]}));
 
-    assert_eq!((status, body["updated"].clone()), (200, json!(1)));
+    assert_eq!(
+        (status, body["items"][0]["name"].clone()),
+        (200, json!("Bank (item-1)"))
+    );
     let calls = ops.calls.lock().unwrap();
     assert_eq!(calls[0], "webhooks None");
     assert_eq!(calls[1], "webhooks Some([\"item-1\"])");
@@ -1259,7 +1282,7 @@ fn the_sample_alert_endpoint_calls_through() {
 
     let (status, body) = api.post("/alerts/test", &json!({}));
 
-    assert_eq!((status, &body["message"]), (200, &json!("sample sent")));
+    assert_eq!((status, &body["to"]), (200, &json!(["me@example.com"])));
     assert_eq!(ops.calls.lock().unwrap()[0], "alerts_test");
 }
 

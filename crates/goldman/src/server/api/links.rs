@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
+use crate::domain::categories::find_active;
 use crate::domain::classify::{
     add_rule, classify_transactions, correct, review_queue, rule_for_correction,
 };
@@ -114,6 +115,11 @@ pub(super) async fn link<D: Store>(
     let events = state.events.clone();
     blocking(move || {
         let mut tx = state.db.begin()?;
+        for tid in [&id, &body.settlement_id] {
+            if tx.transaction(tid)?.is_none() {
+                return Err(Error::NotFound(format!("No transaction {tid}")));
+            }
+        }
         tx.add_link(&TransactionLink {
             detail_id: id,
             settlement_id: body.settlement_id,
@@ -217,20 +223,31 @@ pub(super) struct RuleChoice {
 
 #[derive(Deserialize)]
 pub(super) struct RecategorizeBody {
-    category_id: i64,
+    /// The transaction category, by id or by name (an active one).
+    category_id: Option<i64>,
+    category: Option<String>,
+    /// A rule to add, built from the correction.
     rule: Option<RuleChoice>,
+    /// Add the rule the correction suggests (as `goldman categorize --rule`), and run
+    /// it over nothing.
+    #[serde(default)]
+    suggested_rule: bool,
+    /// The transactions a new rule runs over; leave out for the whole review queue.
+    classify: Option<Vec<String>>,
 }
 
-/// Records the manual choice, adds the chosen rule, and runs the rules over what is
-/// still waiting for a category.
+/// Records the manual choice, adds the chosen rule, runs the rules over what is still
+/// waiting for a category, and sends the alerts the change caused.
 pub(super) async fn recategorize<D: Store>(
     State(state): State<AppState<D>>,
     Path(id): Path<String>,
     Body(body): Body<RecategorizeBody>,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
-    let result = blocking(move || recategorize_now(&state, &id, &body)).await?;
+    let ops = state.ops.clone();
+    let mut result = blocking(move || recategorize_now(&state, &id, &body)).await?;
     events.send(Event::Categorized);
+    result["alerts"] = json!(super::alerts_after(ops).await?);
     Ok(Json(result))
 }
 
@@ -241,32 +258,42 @@ fn recategorize_now<D: Store>(
 ) -> Result<Value> {
     let (category, added, waiting) = {
         let mut tx = state.db.begin()?;
-        let category = tx
-            .transaction_category(body.category_id)?
-            .ok_or_else(|| Error::NotFound(format!("No category {}", body.category_id)))?;
+        let category = match (&body.category, body.category_id) {
+            (Some(name), _) => find_active(&tx, name)?,
+            (None, Some(category_id)) => tx
+                .transaction_category(category_id)?
+                .ok_or_else(|| Error::NotFound(format!("No category {category_id}")))?,
+            (None, None) => {
+                return Err(Error::Invalid("Give category or category_id".to_owned()));
+            }
+        };
         correct(&mut tx, id, &category, state.clock.now().timestamp())?;
-        let added = match &body.rule {
-            None => None,
-            Some(choice) => {
+        let wanted = match (&body.rule, body.suggested_rule) {
+            (None, false) => None,
+            (choice, _) => {
                 let txn = tx
                     .transaction(id)?
                     .ok_or_else(|| Error::NotFound(format!("No transaction {id}")))?;
-                let rule = crate::domain::Rule {
-                    field: choice.field,
-                    match_kind: choice.match_kind,
-                    pattern: choice.pattern.clone(),
-                    ..rule_for_correction(&txn, category.id)
-                };
-                Some(add_rule(&mut tx, &rule)?)
+                let suggested = rule_for_correction(&txn, category.id);
+                Some(match choice {
+                    Some(c) => crate::domain::Rule {
+                        field: c.field,
+                        match_kind: c.match_kind,
+                        pattern: c.pattern.clone(),
+                        ..suggested
+                    },
+                    None => suggested,
+                })
             }
         };
-        let waiting: Vec<String> = if added.is_some() {
-            review_queue(&tx)?
+        let added = wanted.map(|rule| add_rule(&mut tx, &rule)).transpose()?;
+        let waiting: Vec<String> = match (&added, &body.classify, body.suggested_rule) {
+            (None, _, _) | (_, None, true) => Vec::new(),
+            (Some(_), Some(ids), _) => ids.clone(),
+            (Some(_), None, false) => review_queue(&tx)?
                 .into_iter()
                 .map(|q| q.transaction.transaction_id)
-                .collect()
-        } else {
-            Vec::new()
+                .collect(),
         };
         tx.commit()?;
         (category, added, waiting)

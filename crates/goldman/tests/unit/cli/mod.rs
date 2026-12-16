@@ -6,6 +6,7 @@ mod connect;
 mod db;
 mod read;
 mod show;
+mod write;
 
 use std::path::PathBuf;
 
@@ -21,6 +22,8 @@ pub struct Machine {
     pub fs: MemFs,
     pub remote: RouterRemote,
     pub env: Env,
+    /// Whether stdin is a terminal (off: input comes from a pipe).
+    pub interactive: bool,
 }
 
 /// What a run printed and how it ended.
@@ -62,6 +65,7 @@ impl Machine {
             fs: MemFs::new(),
             remote: RouterRemote::new(api),
             env,
+            interactive: false,
         }
     }
 
@@ -101,6 +105,7 @@ impl Machine {
         };
         let (mut stdin, mut stdout, mut stderr) = (input.as_bytes(), Vec::new(), Vec::new());
         let mut console = Console {
+            interactive: self.interactive,
             stdin: &mut stdin,
             stdout: &mut stdout,
             stderr: &mut stderr,

@@ -32,6 +32,7 @@ impl Running {
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
             database: db.path().to_path_buf(),
+            databases: Vec::new(),
             clock: Arc::new(FixedClock::new(t0(), TimeZone::UTC)),
             week_start: Weekday::Monday,
             schedule: goldman::server::schedule::Schedule::default(),

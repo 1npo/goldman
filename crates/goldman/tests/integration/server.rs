@@ -13,6 +13,7 @@ fn options(dir: &Path) -> ServerOptions {
         bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
         port: 0,
         database: dir.join("goldman.db"),
+        databases: Vec::new(),
         clock: std::sync::Arc::new(goldman::domain::SystemClock::new(jiff::tz::TimeZone::UTC)),
         week_start: jiff::civil::Weekday::Monday,
         schedule: goldman::server::schedule::Schedule::default(),

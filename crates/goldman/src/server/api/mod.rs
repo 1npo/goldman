@@ -28,7 +28,7 @@ mod operations;
 mod reference;
 mod transactions;
 
-pub use admin::{Maintenance, SqliteMaintenance};
+pub use admin::{BackedUp, Maintenance, Migrated, SqliteMaintenance};
 pub use events::{Bus, Event};
 
 /// The app version, sent as `X-Goldman-Version` on every response.
@@ -163,6 +163,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             "/api/v1/rules",
             get(manage::rules::<D>).post(manage::add_rule::<D>),
         )
+        .route("/api/v1/rules/init", post(manage::init_rules::<D>))
         .route("/api/v1/rules/{id}/enable", post(manage::enable_rule::<D>))
         .route(
             "/api/v1/rules/{id}/disable",
@@ -238,6 +239,21 @@ impl From<Error> for ApiError {
             }
         }
     }
+}
+
+/// The alerts a change caused: the server sends them as soon as the change is made.
+/// `None` without a mailer (no operations), or when checking failed (logged).
+pub(super) async fn alerts_after(
+    ops: Option<Arc<dyn super::services::Operations>>,
+) -> Result<Option<super::services::AlertReport>, ApiError> {
+    let Some(ops) = ops else { return Ok(None) };
+    blocking(move || {
+        Ok(ops
+            .check_alerts(false)
+            .inspect_err(|e| tracing::error!("Checking alerts failed: {e}"))
+            .ok())
+    })
+    .await
 }
 
 /// Runs `work` on a blocking thread: the database calls are synchronous.

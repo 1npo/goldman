@@ -8,6 +8,7 @@
 mod connect;
 mod output;
 mod read;
+mod write;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -17,10 +18,10 @@ use std::time::Duration;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::client::{Client, PinnedTransport, Transport};
-use crate::config::{self, Config, Env, Paths};
+use crate::config::{self, Config, Env, Paths, PlaidEnvironment};
 use jiff::civil::Date;
 
-use crate::domain::{Account, Item, PeriodKind};
+use crate::domain::{Account, Item, Money, PeriodKind};
 use crate::error::{Error, Result};
 use crate::mdns::Found;
 use crate::server::{self, DeviceStore, ServerOptions};
@@ -79,6 +80,8 @@ impl From<LogLevel> for tracing::Level {
     }
 }
 
+// The doc comments are the commands' help text, worded as the Python build's.
+#[allow(clippy::doc_markdown)]
 #[derive(Subcommand)]
 enum Command {
     /// List accounts with their ids, institution, and last four digits.
@@ -99,9 +102,42 @@ enum Command {
         /// it, look for servers on the LAN.
         url: Option<String>,
     },
+    /// Set a transaction's transaction category by hand. The choice is never
+    /// overwritten.
+    Categorize {
+        /// Transaction id.
+        transaction_id: String,
+        /// Transaction category name.
+        category: String,
+        /// Also add a rule for this merchant.
+        #[arg(long)]
+        rule: bool,
+    },
     /// Manage the SQLite database.
     #[command(subcommand)]
     Db(DbCommand),
+    /// Check the email setup.
+    #[command(subcommand)]
+    Email(EmailCommand),
+    /// Import data from files.
+    #[command(subcommand)]
+    Import(ImportCommand),
+    /// Plaid Items: webhooks.
+    #[command(subcommand)]
+    Items(ItemsCommand),
+    /// Run the rules and Jev again over automatic classifications (useful after adding
+    /// rules). Manual and inherited choices stay.
+    Reclassify {
+        /// From this day on.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        since: Option<Date>,
+        /// Only redo classifications from this source.
+        #[arg(long, value_enum)]
+        source: Option<RedoSourceArg>,
+    },
+    /// Link order lines to the card charges that paid for them, so each purchase
+    /// counts once.
+    Reconcile(ReconcileArgs),
     /// List repeating charges (subscriptions, bills) found by Plaid, largest first.
     Recurring {
         /// Show repeating deposits, not charges.
@@ -147,6 +183,16 @@ enum Command {
     /// Run the server, or manage the devices that may call it.
     #[command(alias = "listen")]
     Server(ServerArgs),
+    /// Fetch new, changed, and removed transactions for every linked Item.
+    Sync {
+        /// Sync only this Item.
+        #[arg(long = "item", value_name = "ITEM_ID")]
+        item: Option<String>,
+        /// Ask Plaid to fetch new data first (paid add-on; needs
+        /// plaid.refresh_enabled).
+        #[arg(long)]
+        refresh: bool,
+    },
     /// List stored transactions, newest first. Purchases are negative.
     Transactions {
         /// From this day on.
@@ -166,6 +212,14 @@ enum Command {
 
 #[derive(Subcommand)]
 enum AlertsCommand {
+    /// Send any budget or large-charge alert that is due and not sent yet.
+    Check {
+        /// List the alerts that would be sent; send none.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Send a sample budget alert, to see how alerts look. Not logged.
+    Test,
     /// List alerts goldman has sent (or is sending), oldest first.
     List {
         /// Only alerts from this day.
@@ -179,6 +233,14 @@ enum BudgetCommand {
     /// List, add, rename, and archive budget categories.
     #[command(subcommand)]
     Category(BudgetCategoryCommand),
+    /// End a category's budget. By default it ends with the current period.
+    End {
+        /// Category name.
+        category: String,
+        /// First day without the budget.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        effective: Option<Date>,
+    },
     /// Show every version of a category's budget.
     History {
         /// Category name.
@@ -187,11 +249,37 @@ enum BudgetCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Create the default budget categories (safe to run again).
+    Init {
+        /// Also give each budget category a transaction category of its name.
+        #[arg(long)]
+        with_txn_categories: bool,
+    },
     /// List the budgets in effect today.
     List {
         /// Print JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Set a category's budget. By default it starts with the next period.
+    Set {
+        /// Category name.
+        category: String,
+        /// Cap per period, e.g. 600 or 49.99.
+        #[arg(value_parser = parse_amount)]
+        amount: Money,
+        /// Budget period.
+        #[arg(long, value_enum, default_value = "month")]
+        period: BudgetPeriod,
+        /// First day the cap applies.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        effective: Option<Date>,
+        /// Apply from the start of the current period.
+        #[arg(long, conflicts_with = "effective")]
+        now: bool,
+        /// Alert fractions, e.g. 0.5,0.8,1 (default: from config).
+        #[arg(long, value_parser = parse_thresholds)]
+        thresholds: Option<Thresholds>,
     },
     /// Show cap, spend, and what's left for each budget in a period.
     Status {
@@ -209,12 +297,79 @@ enum BudgetCommand {
 
 #[derive(Subcommand)]
 enum BudgetCategoryCommand {
+    /// Add a budget category.
+    Add {
+        /// Category name.
+        name: String,
+        /// Don't count it toward spending (e.g. Income).
+        #[arg(long)]
+        no_spend: bool,
+        /// Also add a transaction category of the same name under it.
+        #[arg(long)]
+        with_txn_category: bool,
+    },
+    /// Archive a category (refused while it has a budget, unless --force).
+    Archive {
+        /// Category name.
+        name: String,
+        /// End its budget first, then archive.
+        #[arg(long)]
+        force: bool,
+    },
     /// List budget categories.
     List {
         /// Include archived categories.
         #[arg(long = "all")]
         all: bool,
     },
+    /// Rename a category.
+    Rename {
+        /// Current name.
+        old: String,
+        /// New name.
+        new: String,
+    },
+}
+
+/// Alert fractions, as `--thresholds` gives them.
+#[derive(Clone)]
+struct Thresholds(Vec<f64>);
+
+fn parse_amount(text: &str) -> std::result::Result<Money, String> {
+    Money::parse(text).map_err(|e| e.to_string())
+}
+
+fn parse_thresholds(text: &str) -> std::result::Result<Thresholds, String> {
+    let values: Option<Vec<f64>> = text.split(',').map(|p| p.trim().parse().ok()).collect();
+    match values {
+        Some(v) if !v.is_empty() && v.iter().all(|f| *f > 0.0) => Ok(Thresholds(v)),
+        _ => Err(format!(
+            "{} is not a list of positive fractions such as 0.5,0.8,1",
+            crate::error::quote(text)
+        )),
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RedoSourceArg {
+    Rule,
+    Jev,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FieldChoice {
+    Merchant,
+    Name,
+    #[value(name = "plaid_pfc")]
+    PlaidPfc,
+    Account,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum KindChoice {
+    Exact,
+    Contains,
+    Regex,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -238,6 +393,36 @@ impl BudgetPeriod {
 
 #[derive(Subcommand)]
 enum RulesCommand {
+    /// Add a rule: transactions whose FIELD matches PATTERN go to the transaction
+    /// category CATEGORY.
+    Add {
+        /// What the pattern is matched against.
+        #[arg(value_enum)]
+        field: FieldChoice,
+        /// Text to match, ignoring case.
+        pattern: String,
+        /// Transaction category name.
+        category: String,
+        /// How to match.
+        #[arg(long, value_enum, default_value = "exact")]
+        kind: KindChoice,
+        /// Lower is tried first.
+        #[arg(long, default_value_t = crate::domain::classify::DEFAULT_RULE_PRIORITY)]
+        priority: i64,
+        /// Only spend of at least this.
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount)]
+        min: Option<Money>,
+        /// Only spend of at most this.
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount)]
+        max: Option<Money>,
+    },
+    /// Stop using a rule. Existing classifications stay.
+    Disable { rule_id: i64 },
+    /// Use a disabled rule again.
+    Enable { rule_id: i64 },
+    /// Create a rule for each Plaid category that maps to a default transaction
+    /// category.
+    Init,
     /// List rules in the order they are tried.
     List {
         /// Include disabled rules.
@@ -254,11 +439,133 @@ enum RulesCommand {
 
 #[derive(Subcommand)]
 enum TxnCategoryCommand {
+    /// Add a transaction category, e.g. `utility-electric utilities`.
+    Add {
+        /// Transaction category name.
+        name: String,
+        /// Budget category its spend counts toward.
+        budget: String,
+        /// What belongs here; the classifier reads it.
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// Archive a transaction category: no new transactions go to it. Refused while a
+    /// rule uses it.
+    Archive {
+        /// Transaction category name.
+        name: String,
+    },
+    /// Move a transaction category to another budget category. Its past transactions
+    /// move with it.
+    Assign {
+        /// Transaction category name.
+        name: String,
+        /// Budget category to move it to.
+        budget: String,
+    },
+    /// Set the hint the classifier reads for a transaction category.
+    Describe {
+        /// Transaction category name.
+        name: String,
+        /// What belongs here (empty to clear).
+        #[arg(default_value = "")]
+        description: String,
+    },
     /// List transaction categories with their budget category.
     List {
         /// Include archived transaction categories.
         #[arg(long = "all")]
         all: bool,
+    },
+    /// Rename a transaction category.
+    Rename {
+        /// Current name.
+        old: String,
+        /// New name.
+        new: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum EmailCommand {
+    /// Send a one-line test email to the configured address.
+    Test,
+}
+
+#[derive(Subcommand)]
+enum ImportCommand {
+    /// Import an Amazon order-history export, one transaction per order line. Safe to
+    /// run on every new export: unchanged lines are left alone and orders that have
+    /// since shipped are updated.
+    Amazon {
+        /// The "Your Orders.zip" Amazon export.
+        #[arg(value_name = "ZIP")]
+        export: PathBuf,
+        /// Skip orders before this day (default: the oldest transaction goldman has
+        /// from anywhere else).
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        since: Option<Date>,
+        /// Import every order, however old.
+        #[arg(long = "all")]
+        all: bool,
+        /// Report what would change; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[allow(clippy::doc_markdown)]
+#[derive(Subcommand)]
+enum ItemsCommand {
+    /// Sandbox only: make Plaid send an Item a TRANSACTIONS webhook.
+    FireWebhook {
+        /// A sandbox Item.
+        item_id: String,
+        /// The TRANSACTIONS webhook code (SYNC_UPDATES_AVAILABLE, DEFAULT_UPDATE).
+        #[arg(long, default_value = "SYNC_UPDATES_AVAILABLE")]
+        code: String,
+    },
+    /// Send Items' webhooks to plaid.webhook_url (the relay).
+    SetWebhook {
+        /// An Item to update (repeatable).
+        #[arg(long = "item")]
+        item: Vec<String>,
+        /// Update every Item in the configured environment.
+        #[arg(long = "all")]
+        all: bool,
+    },
+}
+
+#[derive(clap::Args)]
+struct ReconcileArgs {
+    #[command(subcommand)]
+    command: Option<ReconcileCommand>,
+    /// Report what would link; write nothing.
+    #[arg(long)]
+    dry_run: bool,
+    /// Only order dates from here.
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    since: Option<Date>,
+    /// List the ambiguous and unmatched rows.
+    #[arg(long)]
+    verbose: bool,
+}
+
+#[derive(Subcommand)]
+enum ReconcileCommand {
+    /// Say by hand that a charge paid for an order line. The charge stops counting.
+    Link {
+        /// The order line or refund id.
+        detail_id: String,
+        /// The card or bank charge id.
+        settlement_id: String,
+    },
+    /// Undo a link. The charge counts again. An automatic link that you undo is
+    /// remembered, and reconcile never makes that pair again; linking it by hand
+    /// forgets that.
+    Unlink {
+        /// The order line or refund id.
+        detail_id: String,
     },
 }
 
@@ -299,12 +606,29 @@ enum ConfigCommand {
 
 #[derive(Subcommand)]
 enum DbCommand {
+    /// Copy each existing database to a timestamped file, then delete older copies.
+    /// Safe while goldman is running. Backups are named
+    /// `<database>-YYYYMMDD-HHMMSS.db`.
+    Backup {
+        /// Folder for the copies, on the server (default: backups/ beside the
+        /// database).
+        #[arg(long, value_name = "DIR")]
+        to: Option<PathBuf>,
+        /// Copies to keep per database.
+        #[arg(long, default_value_t = 14, value_parser = clap::value_parser!(u32).range(1..))]
+        keep: u32,
+    },
+    /// Create the production and sandbox databases if needed and apply any pending
+    /// migrations.
+    Migrate,
     /// Print the database path for the configured Plaid environment.
     Path,
 }
 
 /// The terminal: where input comes from and output goes.
 pub struct Console<'a> {
+    /// Whether stdin is a terminal a person types at.
+    pub interactive: bool,
     pub stdin: &'a mut dyn BufRead,
     pub stdout: &'a mut dyn Write,
     pub stderr: &'a mut dyn Write,
@@ -360,6 +684,7 @@ pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>, env: &Env) -> Exi
     // Unlocked handles: holding stderr's lock for the whole run would block every other
     // thread that logs, and `goldman server` waits for those threads to stop.
     let mut console = Console {
+        interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
         stdin: &mut std::io::BufReader::new(std::io::stdin()),
         stdout: &mut std::io::stdout(),
         stderr: &mut std::io::stderr(),
@@ -486,16 +811,48 @@ fn not_connected() -> Error {
 fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
     match command {
         Command::Accounts => accounts(ctx),
-        Command::Alerts(AlertsCommand::List { since }) => read::alerts_list(ctx, *since),
-        Command::Budget(budget) => match budget {
-            BudgetCommand::Category(BudgetCategoryCommand::List { all }) => {
-                read::category_list(ctx, *all)
-            }
-            BudgetCommand::History { category, json } => read::budget_history(ctx, category, *json),
-            BudgetCommand::List { json } => read::budget_list(ctx, *json),
-            BudgetCommand::Status { period, on, json } => {
-                read::budget_status(ctx, *period, *on, *json)
-            }
+        Command::Alerts(alerts) => match alerts {
+            AlertsCommand::Check { dry_run } => write::alerts_check(ctx, *dry_run),
+            AlertsCommand::List { since } => read::alerts_list(ctx, *since),
+            AlertsCommand::Test => write::alerts_test(ctx),
+        },
+        Command::Budget(budget) => budget_command(ctx, budget),
+        Command::Categorize {
+            transaction_id,
+            category,
+            rule,
+        } => write::categorize(ctx, transaction_id, category, *rule),
+        Command::Config(ConfigCommand::Show) => config_show(ctx),
+        Command::Connect { url } => connect::run(ctx, url.as_deref()),
+        Command::Db(db) => db_command(ctx, db),
+        Command::Email(EmailCommand::Test) => write::email_test(ctx),
+        Command::Import(ImportCommand::Amazon {
+            export,
+            since,
+            all,
+            dry_run,
+        }) => write::import_amazon(ctx, export, *since, *all, *dry_run),
+        Command::Items(ItemsCommand::FireWebhook { item_id, code }) => {
+            write::fire_webhook(ctx, item_id, code)
+        }
+        Command::Items(ItemsCommand::SetWebhook { item, all }) => {
+            write::set_webhooks(ctx, item, *all)
+        }
+        Command::Reclassify { since, source } => write::reclassify(
+            ctx,
+            *since,
+            source.map(|s| match s {
+                RedoSourceArg::Rule => "rule",
+                RedoSourceArg::Jev => "jev",
+            }),
+        ),
+        Command::Reconcile(args) => match &args.command {
+            None => write::reconcile(ctx, args.dry_run, args.since, args.verbose),
+            Some(ReconcileCommand::Link {
+                detail_id,
+                settlement_id,
+            }) => write::reconcile_link(ctx, detail_id, settlement_id),
+            Some(ReconcileCommand::Unlink { detail_id }) => write::reconcile_unlink(ctx, detail_id),
         },
         Command::Recurring {
             inflows,
@@ -524,26 +881,7 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             }
             read::review_list(ctx)
         }
-        Command::Rules(RulesCommand::List { all }) => read::rules_list(ctx, *all),
-        Command::Rules(RulesCommand::Test { text }) => read::rules_test(ctx, text),
-        Command::Transactions {
-            since,
-            account,
-            limit,
-        } => read::transactions(ctx, *since, account.as_deref(), *limit as usize),
-        Command::TxnCategory(TxnCategoryCommand::List { all }) => {
-            read::txn_category_list(ctx, *all)
-        }
-        Command::Config(ConfigCommand::Show) => config_show(ctx),
-        Command::Connect { url } => connect::run(ctx, url.as_deref()),
-        Command::Db(DbCommand::Path) => {
-            let config = ctx.config()?;
-            ctx.with_client(&config, |ctx, client| {
-                let found: PathAnswer = client.get("/db/path")?;
-                ctx.print(&format!("{}\n", found.path.display()));
-                Ok(())
-            })
-        }
+        Command::Rules(rules) => rules_command(ctx, rules),
         Command::Server(args) => {
             let config = ctx.config()?;
             let data_dir = Paths::from_env(ctx.env).data_dir;
@@ -554,10 +892,138 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
                 }
             }
         }
+        Command::Sync { item, refresh } => write::sync(ctx, item.as_deref(), *refresh),
+        Command::Transactions {
+            since,
+            account,
+            limit,
+        } => read::transactions(ctx, *since, account.as_deref(), *limit as usize),
+        Command::TxnCategory(command) => txn_category_command(ctx, command),
     }
 }
 
-/// `report`: only `--dry-run` is here so far; sending comes with the write commands.
+fn db_command(ctx: &mut Ctx<'_, '_>, command: &DbCommand) -> Result<()> {
+    match command {
+        DbCommand::Backup { to, keep } => write::db_backup(ctx, to.as_deref(), *keep),
+        DbCommand::Migrate => write::db_migrate(ctx),
+        DbCommand::Path => {
+            let config = ctx.config()?;
+            ctx.with_client(&config, |ctx, client| {
+                let found: PathAnswer = client.get("/db/path")?;
+                ctx.print(&format!("{}\n", found.path.display()));
+                Ok(())
+            })
+        }
+    }
+}
+
+fn budget_command(ctx: &mut Ctx<'_, '_>, command: &BudgetCommand) -> Result<()> {
+    match command {
+        BudgetCommand::Category(category) => match category {
+            BudgetCategoryCommand::Add {
+                name,
+                no_spend,
+                with_txn_category,
+            } => write::category_add(ctx, name, *no_spend, *with_txn_category),
+            BudgetCategoryCommand::Archive { name, force } => {
+                write::category_archive(ctx, name, *force)
+            }
+            BudgetCategoryCommand::List { all } => read::category_list(ctx, *all),
+            BudgetCategoryCommand::Rename { old, new } => write::category_rename(ctx, old, new),
+        },
+        BudgetCommand::End {
+            category,
+            effective,
+        } => write::budget_end(ctx, category, *effective),
+        BudgetCommand::History { category, json } => read::budget_history(ctx, category, *json),
+        BudgetCommand::Init {
+            with_txn_categories,
+        } => write::budget_init(ctx, *with_txn_categories),
+        BudgetCommand::List { json } => read::budget_list(ctx, *json),
+        BudgetCommand::Set {
+            category,
+            amount,
+            period,
+            effective,
+            now,
+            thresholds,
+        } => write::budget_set(
+            ctx,
+            &write::NewBudget {
+                category,
+                cap: *amount,
+                period: *period,
+                starting: match (effective, now) {
+                    (Some(day), _) => write::Starting::On(*day),
+                    (None, true) => write::Starting::Now,
+                    (None, false) => write::Starting::Next,
+                },
+                thresholds: thresholds.as_ref().map(|t| t.0.clone()),
+            },
+        ),
+        BudgetCommand::Status { period, on, json } => read::budget_status(ctx, *period, *on, *json),
+    }
+}
+
+fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
+    match command {
+        RulesCommand::Add {
+            field,
+            pattern,
+            category,
+            kind,
+            priority,
+            min,
+            max,
+        } => write::rules_add(
+            ctx,
+            &write::NewRule {
+                field: match field {
+                    FieldChoice::Merchant => "merchant",
+                    FieldChoice::Name => "name",
+                    FieldChoice::PlaidPfc => "plaid_pfc",
+                    FieldChoice::Account => "account",
+                },
+                kind: match kind {
+                    KindChoice::Exact => "exact",
+                    KindChoice::Contains => "contains",
+                    KindChoice::Regex => "regex",
+                },
+                pattern,
+                category,
+                priority: *priority,
+                min: *min,
+                max: *max,
+            },
+        ),
+        RulesCommand::Disable { rule_id } => write::rules_enable(ctx, *rule_id, false),
+        RulesCommand::Enable { rule_id } => write::rules_enable(ctx, *rule_id, true),
+        RulesCommand::Init => write::rules_init(ctx),
+        RulesCommand::List { all } => read::rules_list(ctx, *all),
+        RulesCommand::Test { text } => read::rules_test(ctx, text),
+    }
+}
+
+fn txn_category_command(ctx: &mut Ctx<'_, '_>, command: &TxnCategoryCommand) -> Result<()> {
+    match command {
+        TxnCategoryCommand::Add {
+            name,
+            budget,
+            description,
+        } => write::txn_category_add(ctx, name, budget, description.as_deref()),
+        TxnCategoryCommand::Archive { name } => write::txn_category_archive(ctx, name),
+        TxnCategoryCommand::Assign { name, budget } => {
+            write::txn_category_assign(ctx, name, budget)
+        }
+        TxnCategoryCommand::Describe { name, description } => {
+            write::txn_category_describe(ctx, name, description)
+        }
+        TxnCategoryCommand::List { all } => read::txn_category_list(ctx, *all),
+        TxnCategoryCommand::Rename { old, new } => write::txn_category_rename(ctx, old, new),
+    }
+}
+
+/// `report KIND`: write the HTML with `--dry-run`, else send it.
 fn report(
     ctx: &mut Ctx<'_, '_>,
     kind: &str,
@@ -566,6 +1032,14 @@ fn report(
     out: Option<&Path>,
     force: bool,
 ) -> Result<()> {
+    let kinds = crate::domain::reports::REPORT_KINDS;
+    let Some((_, period_kind)) = kinds.iter().find(|(name, _)| *name == kind) else {
+        let names: Vec<&str> = kinds.iter().map(|(name, _)| *name).collect();
+        return Err(Error::Invalid(format!(
+            "Unknown report \"{kind}\"; choose from {}",
+            names.join(", ")
+        )));
+    };
     if out.is_some() && !dry_run {
         return Err(Error::Invalid("--out only works with --dry-run".to_owned()));
     }
@@ -574,12 +1048,20 @@ fn report(
             "--dry-run and --force cannot be used together".to_owned(),
         ));
     }
-    if !dry_run {
-        return Err(Error::Client(
-            "Sending a report through the server is not available yet; use --dry-run".to_owned(),
-        ));
+    let day = period_of
+        .map(|text| {
+            text.parse::<Date>().map_err(|_| {
+                Error::Invalid(format!(
+                    "--period-of needs a date like 2026-11-21, not \"{text}\""
+                ))
+            })
+        })
+        .transpose()?;
+    if dry_run {
+        read::report_preview(ctx, *period_kind, day, out)
+    } else {
+        write::report_send(ctx, kind, *period_kind, day, force)
     }
-    read::report_preview(ctx, kind, period_of, out)
 }
 
 #[derive(serde::Deserialize)]
@@ -679,6 +1161,10 @@ fn run_server(config: &Config, env: &Env, data_dir: PathBuf) -> Result<()> {
     let source = std::sync::Arc::new(LazyPubSub::new(config.clone(), env.clone()));
     server::run(&ServerOptions {
         data_dir,
+        databases: [PlaidEnvironment::Production, PlaidEnvironment::Sandbox]
+            .into_iter()
+            .map(|e| (e.to_string(), config.database_for(e)))
+            .collect(),
         database,
         clock,
         week_start: config.week_start,

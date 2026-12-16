@@ -33,6 +33,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         bind: std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
         port: 0,
         database: dir.path().join("goldman.db"),
+        databases: Vec::new(),
         clock,
         week_start: Weekday::Monday,
         schedule: goldman::server::schedule::Schedule::default(),

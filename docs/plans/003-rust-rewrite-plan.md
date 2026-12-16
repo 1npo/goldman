@@ -496,6 +496,23 @@ Phase 5 is split into four sessions, as [Risks](#risks) allows (the user agreed 
 - **Decisions**: `alerts list` prints times in the client's configured zone (Python used its own config's zone; on one machine they agree). `report --dry-run --out FILE` writes with `write_private` (owner-only, via a temporary file) rather than a plain write.
 - **Owed to 5c**: `review --interactive` (and so the walk Python starts by default on a terminal; `goldman review` lists for now) and sending a report (`report` without `--dry-run`) say "not available yet".
 
+Session 5c is split into two parts (the user agreed on 2026-12-15): **part 1**, the write commands whose server endpoints exist, and **part 2**, `review --interactive`, `doctor`, `db shell`, and `link` with its localhost page.
+
+**Session 5c, part 1, done** (2026-12-15, branch `feat/rust-client-5c`): every write command except those of part 2, with CLI tests.
+
+- **Commands** (`src/cli/write.rs`): `budget init|set|end`, `budget category add|rename|archive`, `txn-category add|rename|assign|describe|archive`, `rules init|add|enable|disable`, `categorize`, `reclassify`, `sync`, `alerts check|test`, `email test`, `report` (sending, with `--force` asking first on a terminal), `items set-webhook|fire-webhook`, `reconcile` (and `link`, `unlink`), `import amazon` (uploads the file), and `db migrate|backup`. Each prints what the Python command printed, with its exit status. Bad amounts, thresholds, and dates, and `--now` with `--effective`, are usage errors (exit 2) through clap's value parsers, as typer's were.
+- **API changes**: the operations answer with structured data the CLI renders, instead of log-style messages: `AlertReport`, `SyncReport`, `ReportSent`, `Reclassified`, per-Item `WebhookOutcome`, and the recipients of a test mail. `POST /sync` takes `item_id`. New `POST /rules/init`. `PUT /transactions/{id}/category` takes a category by name, `suggested_rule`, and `classify` (the ids a new rule runs over). `/transaction-categories/assign` and the category endpoint send the alerts the change caused and include them in the answer, as the Python commands did; so does `/classify`. `PUT /transactions/{id}/link` checks that both transactions exist. `db migrate` and `db backup` cover every environment's database (`ServerOptions::databases`), and `backup` takes `to`. The Amazon import reports rows read and skip reasons, and classifies with Jev when the server has it (it used rules only). The developer guide's Server section lists every change.
+- **Decisions**:
+  - The post-write alert check runs on the server, so the UI's changes alert too. A failure to check is logged; the change stands.
+  - `sync` with `--refresh` no longer waits between refreshing and syncing on request (the scheduled refresh job still waits), as the Python command did.
+  - `items fire-webhook` checks `--code` on the client before asking the server, so with a wrong code and a non-sandbox server the code error comes first (Python checked the environment first).
+  - Unknown Items are "No ENV Item ID (see goldman link list)", for every endpoint.
+  - `import amazon` no longer logs each step on stderr (the server logs them).
+  - `--to` for `db backup` is a folder on the server; `~` is not expanded there.
+- **Console**: `Console` gained `interactive` (stdin is a terminal), which `report --force` uses and the `review` walk will.
+- **Tests**: unit `cli::write` 67 (new), `fakes::ops::ScriptedOps` (a scripted `Operations` shared by the CLI tests), four more `server::services` cases (`sync --item`, unknown Item, nothing linked, failed refresh). `ci-check.sh` is green locally (936 unit, 408 integration, parity, the Python suites), and `scripts/windows-check.sh clippy` and `test` pass under Wine. The write commands are not in the differential harness, which covers read-only commands; the real-database run and the side-by-side sync are 5d.
+- **Owed to part 2**: `review --interactive`, `doctor`, `db shell`, `link` (page, `list`, `import`, `remove`, `reset-login`), and `db backup --download`.
+
 
 ---
 

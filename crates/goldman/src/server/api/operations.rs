@@ -26,27 +26,29 @@ fn ops<D: Store>(state: &AppState<D>) -> Result<Arc<dyn Operations>, ApiError> {
 
 #[derive(Deserialize, Default)]
 pub(super) struct SyncBody {
-    /// Ask Plaid to refresh first (a billed add-on), wait, then sync.
+    /// Sync only this Item.
+    item_id: Option<String>,
+    /// Ask Plaid to refresh first (a billed add-on), then sync.
     #[serde(default)]
     refresh: bool,
 }
 
-/// Syncs every Item, then classifies and checks alerts.
+/// Syncs every Item (or one), then classifies and checks alerts.
 pub(super) async fn sync<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<SyncBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let outcome = blocking(move || ops.sync_now(b.refresh)).await?;
-    Ok(Json(json!({"ok": outcome.ok, "message": outcome.message})))
+    let report = blocking(move || ops.sync_now(b.item_id.as_deref(), b.refresh)).await?;
+    Ok(Json(json!(report)))
 }
 
 pub(super) async fn email_test<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let message = blocking(move || ops.email_test()).await?;
-    Ok(Json(json!({"message": message})))
+    let to = blocking(move || ops.email_test()).await?;
+    Ok(Json(json!({"to": to})))
 }
 
 #[derive(Deserialize)]
@@ -64,8 +66,8 @@ pub(super) async fn send_report<D: Store>(
     Body(b): Body<ReportBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let message = blocking(move || ops.send_report(b.kind, b.period_of, b.force)).await?;
-    Ok(Json(json!({"message": message})))
+    let sent = blocking(move || ops.send_report(b.kind, b.period_of, b.force)).await?;
+    Ok(Json(json!(sent)))
 }
 
 #[derive(Deserialize, Default)]
@@ -80,16 +82,16 @@ pub(super) async fn check_alerts<D: Store>(
     Body(b): Body<AlertsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let message = blocking(move || ops.check_alerts(b.dry_run)).await?;
-    Ok(Json(json!({"message": message})))
+    let report = blocking(move || ops.check_alerts(b.dry_run)).await?;
+    Ok(Json(json!(report)))
 }
 
 pub(super) async fn alerts_test<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let message = blocking(move || ops.alerts_test()).await?;
-    Ok(Json(json!({"message": message})))
+    let to = blocking(move || ops.alerts_test()).await?;
+    Ok(Json(json!({"to": to})))
 }
 
 #[derive(Deserialize, Default)]
@@ -104,8 +106,8 @@ pub(super) async fn classify<D: Store>(
     Body(b): Body<ClassifyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let message = blocking(move || ops.reclassify(b.since, b.source)).await?;
-    Ok(Json(json!({"message": message})))
+    let done = blocking(move || ops.reclassify(b.since, b.source)).await?;
+    Ok(Json(json!(done)))
 }
 
 #[derive(Deserialize, Default)]

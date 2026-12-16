@@ -47,6 +47,7 @@ impl Api {
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
             database: db.path().to_path_buf(),
+            databases: Vec::new(),
             clock: clock.clone(),
             week_start: Weekday::Monday,
             schedule: goldman::server::schedule::Schedule::default(),
@@ -208,7 +209,7 @@ fn the_database_path_is_reported_and_migrating_is_safe_to_repeat() {
 
     assert_eq!(path["path"], api.db.path().to_str().unwrap());
     assert_eq!(status, 200);
-    assert!(migrated["version"].as_u64().unwrap() >= 9);
+    assert!(migrated["databases"][0]["after"].as_u64().unwrap() >= 9);
 }
 
 #[test]
@@ -218,14 +219,14 @@ fn a_backup_is_a_timestamped_copy_beside_the_database() {
     let (status, body) = api.post("/db/backup", &json!({"keep": 3}));
 
     assert_eq!(status, 200);
-    let copy = std::path::PathBuf::from(body["path"].as_str().unwrap());
+    let copy = std::path::PathBuf::from(body["backups"][0]["copy"].as_str().unwrap());
     assert_eq!(
         copy.parent().unwrap(),
         api.db.path().parent().unwrap().join("backups")
     );
     assert_eq!(copy.file_name().unwrap(), "goldman-20261121-120000.db");
     assert!(copy.exists());
-    assert_eq!(body["deleted"], json!([]));
+    assert_eq!(body["backups"][0]["deleted"], json!([]));
 }
 
 #[test]

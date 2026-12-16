@@ -3,9 +3,9 @@
 use axum::Json;
 use axum::extract::State;
 use jiff::civil::Date;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::alerts::ALERT_KINDS;
@@ -55,36 +55,38 @@ pub(super) async fn path<D: Store>(State(state): State<AppState<D>>) -> Json<Val
     Json(json!({"path": state.maintenance.path()}))
 }
 
-/// Applies any pending migrations (a running server has already done so) and says
-/// which schema version the database is at.
+/// Creates every environment's database if needed and applies pending migrations (a
+/// running server has already done so for its own): `{"databases": [Migrated]}`.
 pub(super) async fn migrate<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
-    let (before, after) = blocking(move || state.maintenance.migrate()).await?;
-    Ok(Json(json!({"version": after, "migrated_from": before})))
+    let databases = blocking(move || state.maintenance.migrate()).await?;
+    Ok(Json(json!({"databases": databases})))
 }
 
 #[derive(Deserialize, Default)]
 pub(super) struct BackupBody {
-    /// Copies to keep; default 14.
+    /// Copies to keep per database; default 14.
     keep: Option<usize>,
+    /// The folder for the copies, on the server (default: `backups/` beside the
+    /// database).
+    to: Option<PathBuf>,
 }
 
-/// Copies the database to `backups/` beside it, as `<name>-YYYYMMDD-HHMMSS.db`, and
-/// deletes all but the newest copies.
+/// Copies each existing database to `<name>-YYYYMMDD-HHMMSS.db` and deletes all but
+/// the newest copies: `{"backups": [BackedUp]}`.
 pub(super) async fn backup<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<BackupBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let out = blocking(move || {
+    let backups = blocking(move || {
         let stamp = state.clock.now().strftime("%Y%m%d-%H%M%S").to_string();
-        let (copy, deleted) = state
+        state
             .maintenance
-            .backup(&stamp, b.keep.unwrap_or(14).max(1))?;
-        Ok(json!({"path": copy, "deleted": deleted}))
+            .backup(&stamp, b.keep.unwrap_or(14).max(1), b.to.as_deref())
     })
     .await?;
-    Ok(Json(out))
+    Ok(Json(json!({"backups": backups})))
 }
 
 #[derive(Deserialize)]
@@ -113,7 +115,15 @@ pub(super) async fn import_amazon<D: Store>(
             (false, Some(day)) => Since::From(day),
             (false, None) => Since::Default,
         };
-        import_orders(&state.db, &export, since, None, &*state.clock, p.dry_run)
+        let classifier = state.ops.as_ref().and_then(|ops| ops.classifier());
+        import_orders(
+            &state.db,
+            &export,
+            since,
+            classifier.as_deref(),
+            &*state.clock,
+            p.dry_run,
+        )
     })
     .await?;
     if !p.dry_run {
@@ -122,33 +132,86 @@ pub(super) async fn import_amazon<D: Store>(
     Ok(Json(json!(report)))
 }
 
-/// What the API does to the database's file, which a fake database does not have.
+/// One database `db migrate` looked at: its schema version before and after.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Migrated {
+    pub environment: String,
+    pub path: PathBuf,
+    pub before: u32,
+    pub after: u32,
+}
+
+/// One database `db backup` copied, the copy, and the old copies it deleted.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct BackedUp {
+    pub path: PathBuf,
+    pub copy: PathBuf,
+    pub deleted: Vec<PathBuf>,
+}
+
+/// What the API does to the database files, which a fake database does not have.
 pub trait Maintenance: Send + Sync {
     /// Where the database is.
     fn path(&self) -> PathBuf;
 
-    /// Applies pending migrations; the schema version before and after.
-    fn migrate(&self) -> crate::Result<(u32, u32)>;
+    /// Creates every environment's database if needed and applies pending migrations.
+    fn migrate(&self) -> crate::Result<Vec<Migrated>>;
 
-    /// Copies the database into a `backups` folder beside it as `<name>-<stamp>.db`,
-    /// keeps the newest `keep` copies, and returns the new one and the deleted ones.
-    fn backup(&self, stamp: &str, keep: usize) -> crate::Result<(PathBuf, Vec<PathBuf>)>;
+    /// Copies each database that exists into `to` (default: a `backups` folder beside
+    /// it) as `<name>-<stamp>.db`, and keeps the newest `keep` copies of each.
+    fn backup(&self, stamp: &str, keep: usize, to: Option<&Path>) -> crate::Result<Vec<BackedUp>>;
 }
 
-/// The real database file.
-pub struct SqliteMaintenance(pub PathBuf);
+/// The real database files: the server's own, and every environment's (`(name, path)`).
+pub struct SqliteMaintenance {
+    pub active: PathBuf,
+    pub databases: Vec<(String, PathBuf)>,
+}
 
 impl Maintenance for SqliteMaintenance {
     fn path(&self) -> PathBuf {
-        self.0.clone()
+        self.active.clone()
     }
 
-    fn migrate(&self) -> crate::Result<(u32, u32)> {
-        storage::open(&self.0).map(|(_, version)| version)
+    fn migrate(&self) -> crate::Result<Vec<Migrated>> {
+        self.databases
+            .iter()
+            .map(|(environment, path)| {
+                let (_, (before, after)) = storage::open(path)?;
+                Ok(Migrated {
+                    environment: environment.clone(),
+                    path: path.clone(),
+                    before,
+                    after,
+                })
+            })
+            .collect()
     }
 
-    fn backup(&self, stamp: &str, keep: usize) -> crate::Result<(PathBuf, Vec<PathBuf>)> {
-        storage::backup_into(&self.0, &self.0.with_file_name("backups"), stamp, keep)
+    fn backup(&self, stamp: &str, keep: usize, to: Option<&Path>) -> crate::Result<Vec<BackedUp>> {
+        let found: Vec<&PathBuf> = self
+            .databases
+            .iter()
+            .map(|(_, path)| path)
+            .filter(|path| path.exists())
+            .collect();
+        if found.is_empty() {
+            return Err(crate::Error::Invalid(
+                "No database to back up (run goldman db migrate)".to_owned(),
+            ));
+        }
+        found
+            .into_iter()
+            .map(|path| {
+                let folder = to.map_or_else(|| path.with_file_name("backups"), Path::to_path_buf);
+                let (copy, deleted) = storage::backup_into(path, &folder, stamp, keep)?;
+                Ok(BackedUp {
+                    path: path.clone(),
+                    copy,
+                    deleted,
+                })
+            })
+            .collect()
     }
 }
 
