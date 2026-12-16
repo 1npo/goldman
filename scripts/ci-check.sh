@@ -25,4 +25,9 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --locked --test guard --test unit
 cargo test --locked --test integration
 cargo test --locked --test golden --test sandbox --lib --bins
+# Record the tree that passed, so the push hook needn't run all of this again. Only a
+# clean tree counts: uncommitted changes aren't what gets pushed.
+if [ -z "$(git status --porcelain)" ]; then
+    git rev-parse 'HEAD^{tree}' >target/ci-check-passed
+fi
 echo "== ci-check: all checks passed"

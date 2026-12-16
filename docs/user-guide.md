@@ -1141,7 +1141,7 @@ A webhook reaches the server within a few seconds of Plaid sending it, and the s
 
 The unit starts at boot (with linger on) and restarts 30 seconds after a failure, waiting longer after each failure in a row, up to 15 minutes. On stop it finishes the sync in progress and hands held webhooks back, which can take up to a minute.
 
-The unit lets goldman write only to `~/.local/share/goldman` (the database, certificate, and device tokens), `~/.password-store/goldman` (the token entry), and the runtime directory (the token lock). If your database, `token_entry`, or password store live elsewhere, add them with `ReadWritePaths=` in a drop-in.
+The unit lets goldman write only to `~/.local/share/goldman` (the database, certificate, device tokens, job history, and log), `~/.config/goldman` (`config.toml`, which `goldman schedule set` edits), `~/.password-store/goldman` (the token entry), and the runtime directory (the token lock). If your database, `token_entry`, or password store live elsewhere, add them with `ReadWritePaths=` in a drop-in.
 
 `goldman link` is interactive, so run it yourself, on a client. The server sees a new Item at its next sync; nothing needs restarting.
 

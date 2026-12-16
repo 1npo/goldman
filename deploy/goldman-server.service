@@ -22,8 +22,9 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 # The server also writes the token store when an Item is linked (the pass entry's
-# folder) and takes its lock file in the runtime directory (%t).
-ReadWritePaths=%h/.local/share/goldman %h/.password-store/goldman %t
+# folder), its config.toml when a client changes [schedule] (goldman schedule set),
+# and takes its lock file in the runtime directory (%t).
+ReadWritePaths=%h/.local/share/goldman %h/.config/goldman %h/.password-store/goldman %t
 
 [Install]
 WantedBy=default.target
