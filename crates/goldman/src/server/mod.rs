@@ -231,7 +231,8 @@ fn run_listener(listen: &Listen, clock: &dyn Clock, stop: listener::StopFlag) {
         listen.source.describe(),
         listen.environment
     );
-    let sleep = |d: Duration| std::thread::sleep(d);
+    let flag = stop.clone();
+    let sleep = move |d: Duration| listener::sleep_unless_stopped(&flag, d);
     let mut loop_ = listener::Listener::new(
         listen.source.as_ref(),
         listen.handler.as_ref(),

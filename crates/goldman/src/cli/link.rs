@@ -450,7 +450,9 @@ fn render(linked: &LinkedItems, key: &str) -> std::result::Result<String, miniji
                     "name": a.name.as_deref().filter(|n| !n.is_empty())
                         .or(a.official_name.as_deref().filter(|n| !n.is_empty()))
                         .unwrap_or(&a.account_id),
-                    "mask": a.mask,
+                    "mask": a.mask.as_deref().filter(|m| !m.is_empty()),
+                    "type": a.subtype.as_deref().filter(|s| !s.is_empty())
+                        .or(a.kind.as_deref().filter(|k| !k.is_empty())),
                 })).collect::<Vec<_>>(),
                 "linked": i.linked.map(|d| d.to_string()),
             })

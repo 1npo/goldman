@@ -46,8 +46,22 @@ const PULL_BACKOFF_MAX: Duration = Duration::from_mins(1);
 /// With no webhook for this long, every Item is synced anyway.
 pub const IDLE_SYNC_AFTER: SignedDuration = SignedDuration::from_secs(6 * 3600);
 
-/// Waits between failed pulls. The server passes [`std::thread::sleep`]; tests record.
+/// Waits between failed pulls. The server passes [`sleep_unless_stopped`]; tests record.
 pub type Sleep<'a> = &'a dyn Fn(Duration);
+
+/// Sleeps for `duration`, or until `stop` is set, whichever comes first, so a server
+/// asked to stop doesn't wait out a pull backoff (up to a minute).
+pub fn sleep_unless_stopped(stop: &StopFlag, duration: Duration) {
+    const SLICE: Duration = Duration::from_millis(100);
+    let end = std::time::Instant::now() + duration;
+    while !stop.is_stopped() {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        std::thread::sleep(left.min(SLICE));
+    }
+}
 
 /// How one Item's sync ended.
 #[derive(Clone, Debug, PartialEq)]

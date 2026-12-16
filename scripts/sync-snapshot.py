@@ -3,7 +3,8 @@
 The scenario (crates/goldman/tests/fixtures/sync-parity/scenario.json) is a list of
 steps. Each syncs some Items against canned Plaid answers at a fixed time, then links
 and classifies what changed (rules only), as `goldman sync` does. Plaid's answers go
-through the Python gateway's own parsing. The Rust test
+through the SDK's model (as a real response does, which types floats and datetimes)
+and then the Python gateway's own parsing. The Rust test
 `crates/goldman/tests/sync_parity.rs` runs the same steps through the Rust sync and
 compares its tables with the committed expected.json.
 
@@ -18,6 +19,10 @@ import tempfile
 from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
+
+from plaid.configuration import Configuration
+from plaid.model.transaction import Transaction
+from plaid.model_utils import validate_and_convert_types
 
 from goldman.adapters.plaid_gateway import _account_info, sync_page
 from goldman.adapters.sqlite import open_database
@@ -61,13 +66,44 @@ class _Plaid:
         page = answer['pages'][index]
         if isinstance(page, str):
             page = json.loads((FIXTURES / 'plaid' / page).read_text())
-        return sync_page(page)
+        return sync_page(_as_sdk_model(page))
 
     def get_accounts(self, access_token: Secret):
         accounts = self.answers[access_token.reveal()]['accounts']
         if accounts is None:
             raise PlaidError('Plaid accounts/get failed', code='INTERNAL')
         return [_account_info(a) for a in accounts]
+
+
+def _typed(value, model):
+    """`value` (a dict for `model`) with each field converted by the SDK to the type
+    the model declares, as in a real response: whole numbers in float fields become
+    floats, datetimes become `datetime`s. Field by field, because the scenario's inline
+    records leave out fields the SDK would require."""
+    out = {}
+    for key, item in value.items():
+        types = model.openapi_types.get(key)
+        if types is None or item is None:
+            out[key] = item
+            continue
+        nested = next((t for t in types if hasattr(t, 'openapi_types')), None)
+        if nested is not None and isinstance(item, dict):
+            out[key] = _typed(item, nested)
+        elif isinstance(item, list):
+            out[key] = item  # no list of floats or datetimes in a transaction
+        else:
+            out[key] = validate_and_convert_types(
+                item, types, [key], True, True, Configuration()
+            )
+    return out
+
+
+def _as_sdk_model(page: dict) -> dict:
+    """`page` with its transactions typed as the SDK types a real response."""
+    typed = dict(page)
+    for key in ('added', 'modified'):
+        typed[key] = [_typed(t, Transaction) for t in page.get(key, ())]
+    return typed
 
 
 def _linked(item: dict) -> LinkedItem:

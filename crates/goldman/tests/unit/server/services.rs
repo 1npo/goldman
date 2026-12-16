@@ -1051,6 +1051,8 @@ mod linked_items {
                 name: None,
                 official_name: None,
                 mask: Some("1111".to_owned()),
+                subtype: None,
+                kind: None,
             }]
         );
         assert!(

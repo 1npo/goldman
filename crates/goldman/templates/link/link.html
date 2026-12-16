@@ -10,11 +10,15 @@
       color-scheme: light dark;
       --bg: #f7f7f5; --fg: #1d1d1b; --muted: #66665f; --card: #ffffff;
       --line: #deded8; --accent: #2f5d8a; --danger: #a33a2b; --warn-bg: #fff3cd;
+      --ok-fg: #1e6b3a; --ok-bg: #dcf2e3; --attn-fg: #8a5300; --attn-bg: #fdecc8;
+      --wait-fg: #24578a; --wait-bg: #dde9f6; --bad-fg: #9b2c1f; --bad-bg: #f8dcd7;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #161615; --fg: #ececea; --muted: #a2a29b; --card: #20201e;
         --line: #353532; --accent: #7fb0e0; --danger: #e8806f; --warn-bg: #3b3313;
+        --ok-fg: #8fd6a6; --ok-bg: #1d3526; --attn-fg: #f0c477; --attn-bg: #3d2f12;
+        --wait-fg: #9cc4ee; --wait-bg: #1d2d40; --bad-fg: #f0a093; --bad-bg: #44201a;
       }
     }
     body { background: var(--bg); color: var(--fg); margin: 0;
@@ -30,8 +34,29 @@
     li.item { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
               padding: 14px 16px; margin: 12px 0; }
     .item h2 { margin: 0; font-size: 18px; }
-    .meta, .accounts { color: var(--muted); font-size: 14px; margin: 4px 0; }
-    .status-bad { color: var(--danger); font-weight: 600; }
+    .subtitle { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+    .status { display: inline-block; padding: 0 8px; border-radius: 999px;
+              font-size: 13px; font-weight: 600; line-height: 1.6; }
+    .status.checking { color: var(--muted); background: var(--bg); }
+    .status.ok { color: var(--ok-fg); background: var(--ok-bg); }
+    .status.attention { color: var(--attn-fg); background: var(--attn-bg); }
+    .status.waiting { color: var(--wait-fg); background: var(--wait-bg); }
+    .status.broken { color: var(--bad-fg); background: var(--bad-bg); }
+    .status-hint { font-size: 14px; margin: 8px 0 0; }
+    .meta { color: var(--muted); font-size: 14px; margin: 4px 0; }
+    .accounts-box { border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+                    padding: 10px 14px 4px; margin: 16px 0; }
+    table.accounts { width: 100%; border-collapse: collapse; margin: 0;
+                     font-size: 15px; }
+    table.accounts th { text-align: left; font-size: 12px; font-weight: 600;
+                        text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+                        padding: 0 8px 6px 0; border-bottom: 1px solid var(--line); }
+    table.accounts td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line);
+                        overflow-wrap: anywhere; }
+    table.accounts tr:last-child td { border-bottom: none; }
+    table.accounts .type { color: var(--muted); text-transform: capitalize; }
+    table.accounts .mask { text-align: right; white-space: nowrap; padding-right: 0;
+                           font-variant-numeric: tabular-nums; color: var(--muted); }
     button { font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
              border: 1px solid var(--line); background: var(--card); color: var(--fg); }
     button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
@@ -58,11 +83,23 @@
     {% for item in items %}
     <li class="item" data-item-id="{{ item.item_id }}">
       <h2>{{ item.institution_name }}</h2>
-      <p class="accounts">
-        {% for a in item.accounts %}{{ a.name }}{% if a.mask %} ({{ a.mask }}){% endif %}{% if not loop.last %}, {% endif %}{% else %}No accounts recorded{% endfor %}
-      </p>
-      <p class="meta">Linked {{ item.linked or 'on an unknown date' }} ·
-        <span class="status">checking status…</span></p>
+      <p class="subtitle">Linked {{ item.linked or 'on an unknown date' }} ·
+        <span class="status checking">Checking…</span></p>
+      <p class="status-hint" hidden></p>
+      {% if item.accounts %}
+      <div class="accounts-box">
+      <table class="accounts">
+        <thead><tr><th>Account</th><th>Type</th><th class="mask">Number</th></tr></thead>
+        <tbody>
+          {% for a in item.accounts %}
+          <tr><td>{{ a.name }}</td><td class="type">{{ a.type or '' }}</td><td class="mask">{% if a.mask %}•••• {{ a.mask }}{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="meta">No accounts recorded</p>
+      {% endif %}
       <div class="actions">
         <button type="button" data-action="fix">Fix login</button>
         <button type="button" class="danger" data-action="remove">Remove</button>
@@ -186,16 +223,44 @@
     finish(`Removed ${name}.`);
   }
 
+  // Plaid's Item error codes (and the lookup's own) by what the user can do about them.
+  const NEEDS_LOGIN = ['ITEM_LOGIN_REQUIRED', 'INVALID_CREDENTIALS', 'INSUFFICIENT_CREDENTIALS',
+    'INVALID_MFA', 'INVALID_UPDATED_USERNAME', 'ITEM_LOCKED', 'USER_SETUP_REQUIRED',
+    'USER_INPUT_TIMEOUT', 'ACCESS_NOT_GRANTED', 'PENDING_EXPIRATION'];
+  const TRY_LATER = ['INSTITUTION_DOWN', 'INSTITUTION_NOT_RESPONDING',
+    'INSTITUTION_NOT_AVAILABLE', 'PRODUCT_NOT_READY', 'RATE_LIMIT_EXCEEDED',
+    'INTERNAL_SERVER_ERROR', 'PLANNED_MAINTENANCE'];
+
+  // [tone, label, hint] for a status from /api/status.
+  function describe(status) {
+    if (status === 'ok') return ['ok', 'Connected', ''];
+    if (NEEDS_LOGIN.includes(status)) {
+      return ['attention', 'Needs your login',
+        'The bank wants you to sign in again. Use Fix login.'];
+    }
+    if (TRY_LATER.includes(status)) {
+      return ['waiting', 'Bank unavailable',
+        'The bank or Plaid is not answering right now. goldman keeps trying; check again later.'];
+    }
+    if (status === 'ITEM_NOT_FOUND' || status === 'INVALID_ACCESS_TOKEN') {
+      return ['broken', 'Not at Plaid',
+        'Plaid no longer knows this link. Remove it and link the bank again.'];
+    }
+    return ['broken', 'Problem',
+      `Plaid reported ${status || 'an unknown error'}. Try Fix login; if that fails, remove and relink.`];
+  }
+
   async function loadStatus() {
     const {items} = await api('/api/status');
     const statuses = Object.fromEntries(items.map((i) => [i.item_id, i.status]));
     document.querySelectorAll('li.item').forEach((li) => {
-      const status = statuses[li.dataset.itemId];
-      const span = li.querySelector('.status');
-      if (status === 'ok') { span.textContent = 'working'; return; }
-      span.textContent = status === 'ITEM_LOGIN_REQUIRED' ? 'login needed: use Fix login'
-        : `problem: ${status || 'unknown'}`;
-      span.classList.add('status-bad');
+      const [tone, label, hint] = describe(statuses[li.dataset.itemId]);
+      const badge = li.querySelector('.status');
+      badge.className = `status ${tone}`;
+      badge.textContent = label;
+      const note = li.querySelector('.status-hint');
+      note.textContent = hint;
+      note.hidden = !hint;
     });
   }
 

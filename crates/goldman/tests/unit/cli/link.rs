@@ -473,6 +473,85 @@ mod page {
     }
 
     #[test]
+    fn each_card_lists_its_accounts_with_their_type_and_mask() {
+        let (machine, rig) = machine();
+        rig.linked.lock().unwrap().as_mut().unwrap()[0].accounts = vec![
+            TokenAccount {
+                account_id: "acc-1".to_owned(),
+                name: Some("Plaid Checking".to_owned()),
+                mask: Some("0000".to_owned()),
+                kind: Some("depository".to_owned()),
+                subtype: Some("checking".to_owned()),
+                ..TokenAccount::default()
+            },
+            TokenAccount {
+                account_id: "acc-2".to_owned(),
+                kind: Some("loan".to_owned()),
+                ..TokenAccount::default()
+            },
+        ];
+
+        let reply = get(&machine, &format!("/?k={SESSION_KEY}"), ORIGIN);
+
+        // Whitespace between tags is layout, not content.
+        let body = reply
+            .body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace("> <", "><");
+        assert!(
+            body.contains(concat!(
+                r#"<table class="accounts"><thead><tr><th>Account</th><th>Type</th>"#,
+                r#"<th class="mask">Number</th></tr></thead><tbody>"#,
+                r#"<tr><td>Plaid Checking</td><td class="type">checking</td>"#,
+                r#"<td class="mask">•••• 0000</td></tr>"#,
+                r#"<tr><td>acc-2</td><td class="type">loan</td><td class="mask"></td></tr>"#,
+                r#"</tbody></table>"#,
+            )),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn the_status_is_a_subtitle_under_the_name_until_the_script_fills_it_in() {
+        let (machine, rig) = machine();
+        rig.linked.lock().unwrap().as_mut().unwrap()[0].linked_at = Some(t0());
+
+        let reply = get(&machine, &format!("/?k={SESSION_KEY}"), ORIGIN);
+
+        let body = reply
+            .body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace("> <", "><");
+        assert!(
+            body.contains(concat!(
+                r#"<h2>First Platypus Bank</h2><p class="subtitle">Linked 2026-11-21 · "#,
+                r#"<span class="status checking">Checking…</span></p>"#,
+                r#"<p class="status-hint" hidden></p>"#,
+            )),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_card_without_accounts_says_none_were_recorded() {
+        let (machine, _) = machine();
+
+        let reply = get(&machine, &format!("/?k={SESSION_KEY}"), ORIGIN);
+
+        assert!(
+            reply
+                .body
+                .contains(r#"<p class="meta">No accounts recorded</p>"#),
+            "{}",
+            reply.body
+        );
+    }
+
+    #[test]
     fn the_cookie_opens_the_page_too_and_localhost_is_allowed() {
         let (machine, _) = machine();
 

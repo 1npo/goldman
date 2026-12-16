@@ -916,3 +916,36 @@ fn stopping_during_a_sync_finishes_it_and_starts_no_other() {
     assert_eq!(source.released(), [two_id]);
     assert_eq!(handler.after.borrow().len(), 1);
 }
+
+// --- the server's sleep between failed pulls ---------------------------------------------
+
+#[test]
+fn a_stopped_server_does_not_sleep_through_a_pull_backoff() {
+    use goldman::server::listener::sleep_unless_stopped;
+    let stop = StopFlag::default();
+    stop.stop();
+    let started = std::time::Instant::now();
+
+    sleep_unless_stopped(&stop, Duration::from_mins(1));
+
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn stopping_wakes_a_backoff_sleep_early() {
+    use goldman::server::listener::sleep_unless_stopped;
+    let stop = StopFlag::default();
+    let stopper = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            stop.stop();
+        })
+    };
+    let started = std::time::Instant::now();
+
+    sleep_unless_stopped(&stop, Duration::from_mins(1));
+
+    stopper.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
