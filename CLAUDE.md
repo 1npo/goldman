@@ -21,6 +21,10 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
   and the `guard`, `unit`, `integration`, and `golden` test targets, on the toolchain pinned in
   `rust-toolchain.toml` with `--locked` and `TZ=UTC`; then the relay's ruff and pytest.
   A hook in `.claude/settings.json` blocks `git push` until it passes. Don't work around the hook.
+  A passing run on a clean tree records that tree in `target/ci-check-passed`, and the hook
+  accepts it; otherwise the hook runs the checks itself under a 2000M memory cap. Run it by
+  hand under the same cap before pushing (a fresh build outlasts the hook's 15 minutes):
+  `systemd-run --user --scope -p MemoryMax=2000M -p MemorySwapMax=0 -- nice -n 19 scripts/ci-check.sh`.
 - CI also runs the Rust job on Windows. When a change touches paths, files, locks, processes,
   or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` (and `test`) first.
 - If the repo's CI workflow gains a step (a new test target, for example), add it to
