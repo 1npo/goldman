@@ -1,0 +1,12 @@
+﻿Website,Order ID,Order Date,Purchase Order Number,Currency,Unit Price,Shipping Charge,Total Discounts,Shipment Item Subtotal,Shipment Item Subtotal Tax,ASIN,Order Status,Shipment Status,Ship Date,Shipping Address,Product Name,Original Quantity,Total Amount,Payment Method Type
+Amazon.com,111-0000001-0000001,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111
+Amazon.com,111-0000001-0000001,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111
+Amazon.com,111-0000001-0000001,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST02,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere","  Cable, 2m ""braided"" – naïve café 😀 ",1,"1,234.565",Gift Certificate/Card and Visa - 4242
+Amazon.com,111-0000002-0000002,2026-11-10T08:00:00Z,,,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,Not Available,"1 Example Street, Nowhere",Test Widget,1,'-0.65',Visa - 1111
+Amazon.com,111-0000003-0000003,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Shipped and Shipped,Shipped,2026-11-12T09:00:00Z and 2026-11-14T10:00:00Z,"1 Example Street, Nowhere",,1,$3.5,Visa - 1111
+Amazon.com,111-0000004-0000004,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Cancelled,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111
+Amazon.com,111-0000005-0000005,2026-11-10T08:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,Not Available,Visa - 1111
+Amazon.com,111-0000006-0000006,yesterday,,USD,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111
+Amazon.com,111-0000007-0000007,2026-11-10T08:00:00Z,,pounds,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111
+Amazon.co.uk,026-0000008-0000008,2026-11-10T08:00:00Z,,GBP,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2026-11-11T09:00:00Z,"1 Example Street, Nowhere",Test Widget,1,12.50,
+Amazon.com,111-0000009-0000009,2025-01-02T00:00:00Z,,USD,9.26,0,'-0.65',,,B000TEST01,Closed,Shipped,2025-01-03T00:00:00Z,"1 Example Street, Nowhere",Test Widget,1,10.00,Visa - 1111

@@ -1,0 +1,89 @@
+[package]
+name = "goldman"
+description = "Personal finance: Plaid transactions, budgets, alerts, and reports on a home server"
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage = "https://github.com/1npo/goldman"
+keywords = ["finance", "budget", "plaid", "transactions"]
+categories = ["command-line-utilities", "finance"]
+# The tests and their fixtures stay in the repository; the crate builds without them.
+exclude = ["tests/"]
+
+[lints]
+workspace = true
+
+# Debian packages, built by cargo-deb in .github/workflows/release.yaml. The base is
+# the package with the UI (from phase 8); `headless` is the build without it. Both ship
+# the systemd user unit, not enabled.
+[package.metadata.deb]
+name = "goldman"
+maintainer = "Nick OMalley <nickpeteromalley@gmail.com>"
+copyright = "2026, Nick OMalley <nickpeteromalley@gmail.com>"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+goldman syncs bank transactions from Plaid into a local SQLite database, categorizes \
+them, tracks budgets, and sends alerts and reports by email. One binary is both the \
+server (HTTPS API, scheduled jobs, Plaid webhooks) and the CLI client."""
+section = "utils"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/goldman", "usr/bin/", "755"],
+    ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
+]
+
+[package.metadata.deb.variants.headless]
+name = "goldman-headless"
+conflicts = "goldman"
+provides = "goldman"
+replaces = "goldman"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }
+base64 = "0.22"
+clap = { version = "4.6", features = ["derive", "env"] }
+# The masked token prompt of `goldman connect` (raw terminal input on Linux and Windows).
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+csv = "1"
+google-cloud-auth = { version = "1.19", default-features = false, features = ["default-rustls-provider"] }
+getrandom = "0.4"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["server-graceful", "service", "tokio"] }
+if-addrs = "0.13"
+jiff = { version = "1.1", features = ["serde"] }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "native-tls"] }
+minijinja = { version = "3", features = ["serde"] }
+# aws_lc_rs: the server certificate, and the only backend that can generate the RSA
+# key of a test service account.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
+regex = "1.13"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+rusqlite = { version = "0.43", features = ["backup", "bundled", "limits"] }
+serde = { version = "1.0.229", features = ["derive"] }
+# float_roundtrip: Plaid amounts and the parity test's floats parse exactly.
+# preserve_order: the token document keeps its Items in file order.
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.11"
+thiserror = "2.0"
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+mdns-sd = { version = "0.23.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[target.'cfg(unix)'.dependencies]
+# Vendored, so building needs no libssl-dev. SMTP uses OpenSSL on Linux because
+# rustls refuses Proton Bridge's certificate, a CA certificate used as the server's.
+native-tls = { version = "0.2", features = ["vendored"] }

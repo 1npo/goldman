@@ -217,7 +217,24 @@ The Rust build must work, unmodified, on a machine that ran the Python build:
 
 **Results**
 
-_(filled in by the phase 1 session)_
+Done on 2026-12-06 (branch `feat/rust-foundations`, merged into `rewrite/rust`).
+
+- **Setup**: the plan was merged to `main` and pushed, which also released v0.20.0 (the user chose to). `rewrite/rust` was branched from it with a worktree at `~/goldman-rust`. The workspace version is 0.20.0, the toolchain is pinned to 1.96.0, and lints are clippy pedantic plus `unsafe_code = "forbid"`.
+- **Module layout** of `crates/goldman/src` (recorded in the developer guide's [Rust build](../developer-guide.md#rust-build) section): `cli.rs`; `config/` (`Env`, `Paths`, loading, rendering); `secrets.rs`; `domain/` (pure: `Money`, `Period`, `Clock`); `storage/` (SQLite); `logging.rs`; `error.rs`. Later phases add `services/`, `server/`, `client/`, and `ui/` beside them. `Env` is a snapshot of the environment that every function takes instead of reading the process, so tests build it by hand.
+- **Crates used so far**: clap, jiff 1.x (where `Zoned` is now `ZonedDateTime`), rusqlite (bundled), thiserror, toml (with `preserve_order`, so errors list keys in file order), tracing, tracing-subscriber; tempfile for tests. There is no serde, regex, or anyhow yet. Money is `i64` cents plus `Currency`, not `rust_decimal`.
+- **Decisions**:
+  - One `Error` enum (`Config`, `Secret`, `InvalidAmount`, `Storage`), with messages worded as the Python build words them. Later phases add variants as they need them.
+  - `[secrets]` values must be `"pass:<entry>"`; anything else there is refused as a possible secret, without echoing it. Only the first line of a pass entry is used, except for `gcp-home-key` (multi-line JSON).
+  - `[server]` (`bind`, `port`) and `[client]` (`url`, `fingerprint`, `theme`) are validated, while `[schedule]` is kept as a raw table. Phase 4 sets the server port's default and the schedule keys.
+  - `plaid.redirect_uri` loads with a warning and still renders, so `config show` matches Python; a localhost URI is still refused in production.
+  - `config show` renders `[secrets]` and its status lines only when the file has `[secrets]`. It doesn't render `[server]`, `[client]`, or `[schedule]` yet (phase 5's `config show` split).
+  - On Windows, the home directory is `%USERPROFILE%`, the password store is `%USERPROFILE%\.password-store` (or `PASSWORD_STORE_DIR`), and the time zone comes from jiff's system lookup.
+  - The lock directory is `$XDG_RUNTIME_DIR/goldman` if set, else `~/.local/state/goldman`, as in Python (not `$XDG_STATE_HOME`).
+- **Migrations**: `crates/goldman/migrations/` holds copies of 001–009, listed in `storage::MIGRATIONS`. A test fails if one differs from the Python copy while the Python copy exists. `scripts/make-db-fixtures.py` dumps the databases the Python migrations build at each version 1–9 (rows seeded at v1) to `tests/fixtures/python-db/`. The Rust migration of every one equals Python's v9, schema and rows.
+- **Harness**: a Rust integration test (`tests/diff.rs`), chosen over an `xtask` because it needs no extra crate and `cargo test` already runs it. It runs when `GOLDMAN_DIFF_PY` names the Python CLI; CI and `ci-check.sh` set it to the locked venv's `goldman`. There are 7 cases (`--version` normalized, four `config show` variants with stdout and stderr byte-identical, and two usage errors compared by exit status), all passing.
+- **Cut** (moved to phase 2, as the cut line allows): the fixture database built through the Python repositories, and harness runs against a copy of the real database. No phase 1 command reads the database, so both would have been untested plumbing. The `python-db` dumps are a starting point for the fixture.
+- **Acceptance**: `goldman config show` from the Rust build prints exactly what the Python build prints for the user's real config. 99 Rust tests pass locally and `ci-check.sh` is green. CI on `rewrite/rust` (run 47716447060) passed on Linux and Windows: the Python, relay, and both Rust jobs. The first two runs failed on Windows only. The cause was an import used only by Unix-only tests, and a migration comparison that CRLF checkouts broke. Lint for Windows locally before pushing with `cargo clippy --target x86_64-pc-windows-gnu`, after `rustup target add x86_64-pc-windows-gnu`; rusqlite's C build needs a MinGW compiler or a stand-in `CC_x86_64_pc_windows_gnu`.
+- **Hook gap**: the pre-push hook in `.claude/settings.json` runs `scripts/ci-check.sh` from `$CLAUDE_PROJECT_DIR`, which is the `main` checkout, not the worktree being pushed. Until the user decides otherwise, phases 2–5 run `~/goldman-rust/scripts/ci-check.sh` by hand before every push.
 
 ---
 
@@ -243,7 +260,35 @@ _(filled in by the phase 1 session)_
 
 **Results**
 
-_(filled in by the phase 2 session)_
+Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b**, both done. The checklist from step 1 is [003-phase-2-checklist.md](003-phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or moved to a later phase.
+
+**Session 2a**, done on 2026-12-06 (branch `feat/rust-domain-core`, merged into `rewrite/rust`): the checklist, the storage interface with both backends and every conformance contract, budget categories, transaction categories, budgets, and classification.
+
+- **Storage design**: one trait, `storage::Tx`, an atomic transaction with a method per read or write, each documented with its contract; `Database::begin` starts one, `commit(self)` ends it, and dropping it rolls back. The user chose to keep a fake backend, so there are two implementations: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection per transaction) and `MemoryDb` (a copy of the state under a mutex, swapped in on commit). The analytics queries (`spend_by_category`, `budget_status`, `monthly_trend`) are `Tx` methods too, rather than a separate repository.
+- **Domain operations** are functions over `&mut impl Tx` in `domain::categories`, `domain::budgets`, and `domain::classify`; `classify_transactions` takes `&impl Database` because it calls the classifier between a read transaction and a write transaction. `Classifier` is a trait (Jev arrives in phase 3), synchronous for now: phase 3 decides whether the server calls it from a blocking task or makes it async.
+- **Records** are plain structs in `domain::model`. Local ids are `i64` in an `id` field that `insert_*` assigns (build new ones with `id: 0`). External ids (Items, accounts, transactions) are `String`s, not newtypes. Enums are stored as their Python text values.
+- **Errors**: `Error` gained `NotFound`, `Duplicate`, `Invalid` (a record breaking its own rules, Python's `ValueError`), `Budget`, and `Rule`.
+- **Formats** the SQLite backend writes match the Python build's byte for byte: timestamps (`2026-11-21T12:00:00.000000+00:00`), thresholds JSON (`[0.5, 1.0]`), sent-log thresholds (`repr(float)`). A test reads every kind of row from the Python-built v9 database through `Tx`.
+- **Decisions**:
+  - `set_budget` takes an `Effective` (next period, current period, or a day); the "both a date and `--now`" error is `Effective::from_flags`, for the CLI to call.
+  - Rule regexes use the `regex` crate (no look-around or backreferences). `validate_rule` refuses such patterns, and a stored one is skipped with a warning when classifying rather than failing the run. Text matching uses `to_lowercase` where Python used `casefold`.
+  - `backup_database` moves to phase 4 with `db backup`. Lineage inheritance (sync) and `inherit_refund_categories` with the Amazon import's domain logic move to phase 3, where sync and the export parser are written.
+- **Tests**: 367 Rust tests pass on Linux (`conformance.rs` 160, `budgets.rs` 58, and `classify.rs` 47, counting both backends, plus phase 1's), `ci-check.sh` is green, and clippy is clean for Windows. Three deliberate bugs (case-sensitive name order, exact matching as contains, overwriting `first_seen_at`) each failed tests before being reverted.
+
+**Session 2b**, done on 2026-12-06 (branch `feat/rust-alerts-reports`, merged into `rewrite/rust`): notifications, alerts, report data, reconciliation, recurring streams, and the fixture database with a domain-level parity test. Every checklist item is ticked or recorded as moved.
+
+- **Modules**: `domain::notify` (the `Notifier` trait, `send_once`, `force_send`), `domain::alerts`, `domain::reports`, `domain::reconcile`, and `domain::recurring`, each a set of functions over `Tx` or `Database` as in 2a.
+- **Decisions**:
+  - A failed send is a new error variant, `Error::Notifier(NotifierError)`, so `send_alerts` stops at a mail outage but still returns storage errors.
+  - `evaluate_alerts` reads everything in one transaction (Python used two), and returns `Alert`, an enum of threshold and charge alerts. `AlertSettings` carries the default thresholds, the single-charge limit, per-category limits (keyed by lowercased name), and the week start.
+  - Threshold crossing is exact decimal arithmetic on the threshold's shortest decimal text, as Python's `Decimal(str(t))` did.
+  - `build_report` takes a `Tx`. It adds amounts as cents in dollars, as the analytics do, so a stray currency can't stop a report.
+  - Reconciliation's claim sources are a closed enum (`ClaimSource::Amazon`, `ClaimSource::PayPal`) rather than Python's protocol, and `reconcile` takes the link time rather than a clock. The tests build Amazon details as the import stores them, since the export parser arrives in phase 3.
+  - `RecurringStream` lives in `domain::recurring`, with `Frequency` and `StreamStatus` enums that read unknown Plaid names as `Unknown`. Phase 3's Plaid client fills it.
+- **Cut** (as the cut line allows): insights move to phase 4, with the analytics endpoints. Phase 4 step 10 picks them up, with `backup_database`.
+- **Fixture database and parity** (the user chose a domain-level diff, since no Rust command reads the database before phase 5): `scripts/make-fixture-db.py` builds the fixture through the Python repositories with rows in every table and writes `tests/fixtures/fixture-db/goldman.sql`. It also writes `expected.json`, the output of `scripts/domain-snapshot.py`, which records what the Python domain code computes: the review queue, budgets, analytics, the five reports (due and so far), alerts, and a reconciliation dry run. `tests/parity.rs` computes the same in Rust and compares. With `GOLDMAN_PARITY_DB` it does this on two `VACUUM INTO` copies of a real database. On the user's real database (as of 2026-12-06) both builds gave identical results, and the original was untouched. CLI harness cases that read the database come in phase 5.
+- **Tests**: 635 Rust tests pass on Linux (268 new: `alerts.rs` 89, `reconcile.rs` 110, `reports.rs` 31, `notify.rs` 24, `recurring.rs` 11, `parity.rs` 3). `ci-check.sh` is green and clippy is clean for Windows. A deliberate bug in each new module failed tests before being reverted. The first float bug survived because the Python test's 0.7 × $100 is exact in floating point, so the test now uses 0.07 × $100 and 1.1 × $1. A report bug survived the first parity run, so the snapshot now covers the reports of the current periods too.
+- **Still owed before the cutover**: check the user's stored rules for Python-only regex syntax.
 
 ---
 
@@ -272,7 +317,44 @@ _(filled in by the phase 2 session)_
 
 **Results**
 
-_(filled in by the phase 3 session)_
+Phase 3 is split into two sessions, as [Risks](#risks) allows: **3a** (Plaid client, token store, sync, and this phase's acceptance check) and **3b** (Jev, email, the Amazon import, Pub/Sub and webhook parsing, sandbox tests). 3a does steps 1, 2, 7 and the acceptance; 3b does steps 3–6 and 8.
+
+**Machine limits (every session).** The development machine has 4 cores and 3.7 GiB of RAM, with `/tmp` held in RAM; parallel Rust builds have twice made it unusable. `~/.cargo/config.toml` sets `build.jobs = 1` and `RUST_TEST_THREADS = 1`: don't raise or override them. Run the check under a memory cap, in the background: `systemd-run --user --scope -p MemoryMax=1500M -p MemorySwapMax=256M -p CPUQuota=100% -- timeout 5400 nice -n 19 scripts/ci-check.sh`, and wrap other cargo commands the same way. Don't put a `CARGO_TARGET_DIR` or other large output in `/tmp`. Never loop full rebuilds: to check that tests catch a bug, inject at most one or two, one at a time, each under `timeout`, because a mutation can make a loop infinite. Give subagents the same limits. Test files stay separate, one per area; don't merge them to save linking.
+
+**Session 3a, done** (2026-12-07, branch `feat/rust-plaid-sync`, merged into `rewrite/rust`): steps 1, 2, and 7, and the acceptance check.
+
+- `services::plaid`: the `Plaid` trait (all twelve endpoints) and `PlaidClient` over reqwest's blocking client, with `PlaidError { message, code, transient }`, `is_login_required()`, and messages worded as Python's (`Plaid item/get failed (CODE): detail`, redacted). Credentials go in the `PLAID-CLIENT-ID` / `PLAID-SECRET` headers with `Plaid-Version: 2020-09-14`. `raw_json` is written as Python's `json.dumps(record, sort_keys=True)` wrote it (`python_json`). `tests/plaid.rs` (39 tests) runs the client against `tests/support/mock_http.rs`, a localhost HTTP server; the recorded Plaid responses were copied to `tests/fixtures/plaid/`.
+- `services::gpg`: the `Gpg` trait and `SystemGpg` (no shell, 2-minute timeout); `secrets::GpgPass` now uses it too.
+- `services::tokens`: `TokenStore<B: TokenBackend>` with `PassBackend<G: Gpg>`, the version 1 document (Quickstart shape read), entries kept in document order, Python's error messages, and the lock through std's `File::lock` (no `fs4`). `tests/tokens.rs` (36 tests) includes one against real gpg with a throwaway keyring, skipped where gpg is missing.
+- `sync.rs` (top level, not in `domain`, because it calls services): `LinkedItem` (from `TokenEntry`), `sync_item`, `sync_items`, `ItemOutcome::summary`, `classify_synced` (reconcile, then classify), and `check_alerts` (evaluate, unsent, send; the notifier is built only when something is due). Lineage inheritance, moved here from phase 2, is in `sync_item`. `tests/sync.rs` (104 tests, both backends, including `classify_synced` and `check_alerts`) ports `tests/unit/goldman/core/test_sync.py` and the recorded-sandbox cases of `tests/integration/core/test_sync_sqlite.py`, with `tests/support/fake_plaid.rs`.
+- `Error` gained `Plaid(PlaidError)` and `TokenStore(String)`.
+- Acceptance: `scripts/sync-snapshot.py` runs `tests/fixtures/sync-parity/scenario.json` through the Python sync, and `tests/sync_parity.rs` requires the Rust sync to leave every table the same.
+- CI is green on Linux and Windows (`eafcc8c`). The first run failed on Windows, where the token store couldn't have written (`sync_all` on a read-only handle). To run Windows clippy locally without mingw, point `CC_x86_64_pc_windows_gnu` and `AR_x86_64_pc_windows_gnu` at stub scripts that only create their output files, with a separate `CARGO_TARGET_DIR`: clippy never links.
+
+Decisions:
+
+- Services are blocking (reqwest's blocking client, like the synchronous `Classifier` and `Notifier`); phase 4's server calls them on blocking threads.
+- TLS is rustls with reqwest's default `aws-lc-rs` provider, because rustls 0.23.48 deprecates its `ring` provider. CI builds it on Windows.
+- `serde_json` has `float_roundtrip` (Plaid amounts parse exactly; the separate dev-dependency entry is gone) and `preserve_order` (the token document keeps its Items in file order, as Python's dict did).
+- `PlaidSettings` has no `redirect_uri`: OAuth redirects are dropped.
+- `token.json` is written with Python's key order and `indent=2`, but non-ASCII as UTF-8 rather than `\u` escapes; both builds read either.
+
+**Session 3b, done** (2026-12-07, branch `feat/rust-services-3b`, merged into `rewrite/rust`): steps 3–6 and 8.
+
+- `services::jev`: `JevClient`, the `Classifier`. Retries as the Python SDK did (twice, on connection failures, 408, 429, and 5xx, honouring `Retry-After`, within 30 s).
+- `services::email`: `render_report`, `render_alert`, `render_item_status`, and `SmtpNotifier` (`send` and `check`). `scripts/email-snapshot.py` and `tests/email_parity.rs` require every rendered subject, text, and HTML to equal Python's byte for byte.
+- `services::amazon::read_export` and `domain::orders` (`apply_export`, `inherit_refund_categories`, and `import_orders`, the whole pipeline the server will call). `tests/amazon_parity.rs` requires the same database as the Python importer's.
+- `services::pubsub`: the `MessageSource` trait and `PubSubClient` over REST. `domain::webhooks`: `parse_webhook` and `action_for`.
+- `tests/sandbox.rs`: Plaid (link token; sync of a new Item), Jev, and Pub/Sub, all `#[ignore]`. **They have not been run**: ask the user first.
+- `Error` gained `ExportFormat` and `MessageSource`.
+- CI is green on Linux and Windows (`9750613`, [run](https://github.com/1npo/goldman/actions/runs/48006021206)).
+
+Decisions:
+
+- SMTP uses lettre with `native-tls` and a vendored OpenSSL on Linux, not rustls: rustls refuses a certificate marked as a CA presented as the server's, which is what Proton Bridge serves, and lettre takes no custom verifier. Building needs `perl` and `make`, but no `libssl-dev`. With `ca_file` set, only that certificate is trusted, as in Python.
+- `google-cloud-auth` signs Pub/Sub calls (about 50 crates, async, run on a one-thread tokio runtime inside the client). It gives no project id, so ADC's project is read from `GOOGLE_CLOUD_PROJECT`, the credential file, or gcloud's configuration; the GCE metadata server is not asked.
+- `MessageSource` has no fake yet: phase 4's listener is its first consumer and writes one.
+- The `dev` profile (which `test` inherits) keeps only line tables, to make linking the test binaries cheaper.
 
 ---
 
@@ -291,6 +373,7 @@ _(filled in by the phase 3 session)_
 7. Webhook loop on the scheduler: hold TRANSACTIONS messages per Item, debounce, extend deadlines, ack only after the sync commits, retry with backoff, item-status messages at once; today's constants.
 8. Secrets loaded through the resolver at job time; locked store → retry.
 9. `deploy/goldman-server.service` (one user unit, replacing all of today's units).
+10. The work moved here from phase 2 (see the [checklist](003-phase-2-checklist.md#moved-to-phase-4)): insights, test-first from `test_insights.py`, for the analytics endpoints; `backup_database` with `db backup`. Add insights to `scripts/domain-snapshot.py` and `tests/parity.rs`, so the parity test covers them.
 
 **Deliverables and checks**: integration tests that start the server on an ephemeral port with a temp data dir and exercise auth (missing, wrong, revoked token), version headers, every endpoint, SSE, the scheduler (fake clock), and the webhook loop (fake Pub/Sub).
 
@@ -302,7 +385,68 @@ _(filled in by the phase 3 session)_
 
 **Results**
 
-_(filled in by the phase 4 session)_
+Phase 4 is split into three sessions, as [Risks](#risks) allows: **4a** (steps 1, 2 without mDNS, 3, and 10, plus the server's first endpoint), **4b** (steps 4 and 5: the API and the event stream), and **4c** (steps 6–9: the scheduler, the webhook loop, secrets at job time, the systemd unit; and mDNS, unless it moves to phase 5).
+
+**Session 4a, done** (2026-12-11, branch `feat/rust-server-4a`, merged into `rewrite/rust`): steps 1, 3, 10, and the part of step 2 that doesn't need the API.
+
+- **Port**: `[server] port` defaults to **24443**, below Linux's outgoing-connection range (32768+) and not a registered port. The default bind is `0.0.0.0`.
+- **`server` module** (`crates/goldman/src/server/`): `RunningServer` runs the server on its own thread (tests start it on port 0, and `server::run` waits for SIGTERM or Ctrl-C), `api.rs` has the router, `devices.rs` the tokens, and `tls.rs` the certificate. The accept loop is hyper-util over `tokio-rustls` with axum's `Router` as the service, not `axum-server`, to keep the dependencies few. HTTP/1.1 only, which SSE needs nothing more than.
+- **TLS 1.3 only**, `aws-lc-rs`, no client certificates. The certificate is ECDSA P-256 and self-signed, made on first start (names: `localhost`, the hostname, `127.0.0.1`, `::1`, every interface address), mode 0600, and never regenerated by the server because clients pin its SHA-256 fingerprint. `serve` prints the address and fingerprint on start.
+- **Device tokens** live in `devices.json` in the data directory, not in the database: a new migration would make the Python build, which refuses a newer schema, unusable until phase 6. The file holds each device's SHA-256 token hash and is read on every request, so `token revoke` needs no signal. `server token add|list|revoke` are in the CLI; `listen` is a hidden alias of `server`.
+- **API so far**: a bearer token on every path (an unknown path without one is a 401), `X-Goldman-Version` and `X-Goldman-Api-Version` on every response, JSON errors (`{"error": {"code", "message"}}`), and `GET /api/v1/about`. The convention is in the developer guide's new Server section.
+- **Insights** (`domain::insights`, from `test_insights.py`): every function ported, with `entries()` building the `Entry` list from a `Tx`. `scripts/domain-snapshot.py` and `tests/parity.rs` now cover the insights of four periods and net worth now and over time. The parity test passes on the fixture and on a copy of the user's real database (2026-12-11), which exercises recurring charges and anomalies the fixture lacks (it has no recurring series and no year-ago data).
+- **`storage::backup`** (SQLite's online backup, mode 0600, refuses an existing file, removes a failed copy) is ready for `db backup` in phase 5 and the backup job in 4c.
+- **Cut and moved**: mDNS advertisement has not been started; the cut line allows moving it to phase 5.
+- **Tests**: `insights.rs` 40, `backup.rs` 5, `server.rs` 18, six more in `cli.rs`.
+
+**Session 4b, done** (2026-12-11, branch `feat/rust-server-4b`): steps 4 and 5, for everything that needs only the database. The API is documented in the developer guide's Server section; `tests/api.rs` has 33 tests that call each endpoint over HTTPS on a temporary database and a fixed clock.
+
+- **Layout**: `server/api/` has a file per group: `budgets`, `reference` (categories, accounts, items, status), `transactions`, `links` (links, rule options, re-categorizing), `manage` (category and rule changes), `analytics` (analytics, balances, reports), `admin` (reconcile, `db`, Amazon import, sent alerts), and `events`. Handlers run the synchronous database code through `blocking`, and take bodies and queries through `Body` and `Params`, whose rejections use the API's error shape.
+- **JSON**: the domain records derive `Serialize`, so a response is the record. Money is `{"amount", "currency"}` (exact text), a period is `{"kind", "start", "end"}`, and `Transaction.raw_json` is skipped. The text enums also deserialize. Derived values such as `CashFlow::net` are not sent; the UI computes them from the fields.
+- **Errors**: `Error::NotFound` is 404, `Duplicate` 409, `Invalid`, `Budget`, `Rule`, `InvalidAmount`, and `ExportFormat` 422, and the rest 500 with the cause only in the log. A missing budget category is a `Budget` error, hence 422, as the CLI's exit code was.
+- **Events**: `GET /events` starts with `hello`, then sends `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, or `link_changed` after the matching write commits. They carry no data. The events for a finished sync or job come with the scheduler in 4c.
+- **Decisions**: `ServerOptions` gained `database`, `clock`, and `week_start`. Dependencies added: axum's `query` feature (pulls in `serde_urlencoded`, already locked), `tokio-stream` (`sync` only) for the SSE stream, and jiff's `serde` feature. `storage::backup_into` writes `<name>-YYYYMMDD-HHMMSS.db` and keeps the newest N; the 4c backup job calls it. `POST /import/amazon` takes the zip as the raw body and classifies with rules only until secrets are available (4c).
+- **Cut and moved to 4c**: the endpoints that call Plaid, Jev, or mail: sync, classify, `link`, `items set-webhook|fire-webhook`, `recurring`, `alerts check|test`, `email test`, sending reports, and `doctor`. They need the secrets resolved at job time, which is step 8. Also moved: `rules test`, which the CLI client can do with `rules` and `transactions`, `db backup --download`, and the read-only `db shell` (phase 5, with the client). `config show` is served by the CLI on the server machine; a client-side view comes with phase 5.
+- **Tests**: `tests/api.rs` 33, `tests/backup.rs` 2 more. Clippy is clean.
+
+**Session 4c, part 1, done** (2026-12-12, branch `feat/rust-server-4c`): steps 6, 7, 8, and 9, and some of the endpoints moved here from 4b. Documented in the developer guide's Server section.
+
+- **Webhook loop** (`server::listener`, 26 tests): a port of the Python `Listener`, with a fake `MessageSource` and a fixed clock.
+- **Scheduler** (`server::schedule`, 9 tests, plus API tests): `[schedule]` with today's timers as defaults (keys in the developer guide). Decision: a run missed while the server was down is **not** made up (the timers had `Persistent=true`); a retryable failure retries with backoff until the next regular time. `GET /jobs` and the `job_finished` event.
+- **Services** (`server::services`, 28 tests): `Backend` trait (Plaid, token store, classifier, mailer, pause), `SystemBackend` resolving secrets at job time (locked store means retry), the five jobs, and the webhook handler with Item status mail. `goldman server` runs the scheduler and the webhook loop (`LazyPubSub`). A fake webhook produces a sync, an ack, and an SSE event (`a_fake_webhook_produces_a_sync_and_an_event`).
+- **Endpoints done**: `POST /sync`, `/email/test`, `/reports/send`, `/alerts/check`. A new `Plaid for &P` impl lets one client serve several callers.
+- **`deploy/goldman-server.service`**: one user unit. It needs write access to the token store folder and the runtime directory (the token lock), which the old units did not.
+- `cargo clippy --all-targets --all-features -- -D warnings` is clean. `scripts/ci-check.sh` has **not** been run and nothing is pushed.
+
+**Session 4c, part 2, done** (2026-12-12, same branch): the rest of the endpoints cut from 4b.
+
+- **Endpoints**: `POST /classify`, `/link/token`, `/link/exchange`, `/items/webhook`, `/items/{id}/fire-webhook`, `/alerts/test`; `GET /recurring`, `/doctor`. Documented in the developer guide. New: `doctor.rs` (pure checks, 10 tests), `server/link.rs` (Link metadata, 5 tests), 31 more `services` tests and 12 more API tests (a fake `Operations`).
+- **Decisions**: `Services` is generic over `Database` (a blanket `impl Database for Arc<D>`), and the database backup moved behind `Backend::backup_database`, so the services tests use `MemoryDb` and touch no disk. A failed token-store write after a link is a 503 that names the Item; the Python code printed the access token to the terminal, and the server must not put it in the journal. Not ported: link `remove`, `update-done`, `status`, `reset-login`, and `duplicates` (they come with the client in phase 5, as needed).
+- **mDNS moves to phase 5**, as the plan allows. Nothing in 4c needed it, and the client is its only user.
+- **Tests**: new tests run in the capped runs; clippy `-D warnings` is clean.
+- **Known gap**: older test files (`api`, `server`, `cli`, `storage`, `tokens`, `config`, `backup`, and others) still use real disk, sockets, or subprocesses. The user will separate unit tests from integration tests in a refactor before phase 5.
+
+Still to do before merging 4c: the pre-push hook gap noted in phase 1 (needs the user's decision), `ci-check.sh`, and the push.
+
+---
+
+## Before phase 5: separate unit tests from integration tests
+
+Decided by the user on 2026-12-13. Done before phase 5 starts, on its own branch.
+
+- **Rule**: a unit test reads and writes no disk and no network (loopback sockets and subprocesses included), and fakes every system boundary: filesystem, HTTP, SMTP, clock, randomness, the database (`MemoryDb`), and locks.
+- **Unit tests** move behind traits and fakes; the router is driven in-process (`tower::ServiceExt::oneshot`) instead of over TLS. Conventions from the user's `py-unit-tests` skill apply where they fit Rust: one group per unit, `<scenario>_<result>` names, arrange/act/assert.
+- **Integration tests** (real SQLite files, TLS and SSE, real SMTP, file locking, the CLI binary, the Python differential harness) live in their own test target, run by `ci-check.sh`, and are never counted as unit tests.
+- **Guard**: a check that fails the build when a unit-test file imports `std::fs`, `std::net`, `std::process`, or `tempfile`.
+- **Starting point**: the files that break the rule are listed in the 4c Results ("Known gap"). `tests/services.rs` and the new 4c tests in `tests/api.rs` are the models: `Services` is generic over `Database` and every effect is a `Backend` method.
+
+**Results** (branch `refactor/rust-test-split`)
+
+- **Targets**: `unit` (no disk, no network, no subprocess), `integration`, `parity` (the Python differential harness), `sandbox` (ignored), and `guard` (fails the build if `unit/`, `fakes/`, or `cases/` mention `std::fs`, `std::net`, `std::process`, `tempfile`, `reqwest`, `rusqlite`, `SqliteDb`, and similar). `ci-check.sh` and `integration.yaml` run them as separate steps.
+- **Seams** in `goldman::system`: `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient`, with `Os*`/real implementations and fakes in `tests/fakes/`.
+- **Decisions**: SQLite `:memory:` is not a unit test; shared backend cases run on `MemoryDb` in `unit` and on a SQLite file in `integration`; `Fs` stays narrow (read, write private, create private dir), and backup pruning is a pure function (`copies_to_delete`) instead of a directory seam. The API is generic over `Store` and its file operations go through `Maintenance`, so 48 API tests run in-process; seven stay in `integration` for TLS, tokens, SSE, the scheduler, and the database file.
+- **Behaviour changes**: `POST /import/amazon` reads the upload from memory (no temporary file); a bad upload's message says "The upload" instead of a temp path.
+- **Left as integration on purpose**: `server/tls.rs` and `server/mod.rs` (real certificate files), the CLI binary, storage migrations, backup copying, gpg and file-lock tests.
 
 ---
 
@@ -329,7 +473,76 @@ _(filled in by the phase 4 session)_
 
 **Results**
 
-_(filled in by the phase 5 session)_
+Phase 5 is split into four sessions, as [Risks](#risks) allows (the user agreed on 2026-12-14): **5a** (step 1, step 2, the CLI test seam, and the first commands through the API), **5b** (every read-only command, with its CLI tests and harness cases on the fixture database), **5c** (every write command, `db shell`, `import amazon`, `doctor`, and `link`'s localhost page), and **5d** (the harness on a copy of the real database, and step 6, the side-by-side sync).
+
+**Test seams** (agreed with the user): CLI unit tests run `cli::run_with` in-process with captured output and a transport that hands each request to the real router over `MemoryDb`; the client's pin and version check are unit-tested over a scripted transport, with integration tests over real TLS; `connect` reads its answers from an injected stdin and writes through `Fs`; mDNS has one integration test.
+
+**Session 5a, done** (2026-12-15, branch `feat/rust-client-5a`): steps 1 and 2, the mDNS advertisement moved here from phase 4, and `accounts`, `db path`, and `config show` as clients.
+
+- **`client` module**: `Client` (JSON `get`/`post`/`put`/`delete`/`upload`, `events`), the `Transport` trait, `PinnedTransport` (blocking reqwest over rustls, TLS 1.3, a verifier that accepts only the pinned SHA-256 fingerprint and still checks the handshake signature), `probe` (reads the fingerprint without trusting it), and `EventStream` (SSE frames as `ServerEvent`s). An error answer is `Error::Api { status, code, message }`; no answer, a wrong pin, or an incompatible API is `Error::Client`. A different API version is refused, naming the side to upgrade; a different app version is a one-line note on stderr.
+- **`mdns` module** (crate `mdns-sd`, no default features): `goldman server` advertises `_goldman._tcp.local.` unless bound to loopback (a failure is a warning); `browse` lists servers by address (IPv4 first, never link-local IPv6), because `.local` names often don't resolve.
+- **`connect [URL]`**: takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443); without a URL it browses for 3 s and offers what it finds. It shows the fingerprint, asks to trust it and for a token, checks the token with `GET /about`, then writes `client-token` (0600) and `[client] url` and `fingerprint`. The config file is edited line by line (`config::client::set_server`), keeping comments; a `[client]` written as dotted keys or an inline table is refused with a message.
+- **CLI**: `src/cli.rs` became `src/cli/` (`mod.rs`, `connect.rs`, `output.rs`). `run_with(args, env, &System, &mut Console)` is the seam; `run` passes the real filesystem, network, and unlocked std streams. Every command except `server` needs `[client]` and a token, else "This machine is not connected to a goldman server. Run goldman connect." `config show` prints the local file exactly as before until `[client] url` is set (so the harness's cases still match Python), then `# Server: URL`, the server's rendering (new `GET /config`, rendered at start), and the client's `[client]` and token state.
+- **Bug found and fixed**: holding the stdout and stderr locks for the whole run made `goldman server` ignore SIGTERM, because its other threads blocked on stderr. `the_server_starts_from_the_config_and_stops_on_sigterm` caught it.
+- **Decisions**: human tables are always the plain aligned text Python printed off a terminal (no Rich boxes on a terminal); `Account` and `Item` derive `Deserialize` (later sessions add it to the records they read). The user guide still describes the Python build, as in earlier phases; its client/server sections are owed at the cutover (phase 6).
+- **Tests**: unit `client` 19, `cli` 25, `config::client` 7; integration `client` 7. One deliberate bug (the API version check) failed three tests before being reverted.
+
+**Session 5b, done** (2026-12-15, branch `feat/rust-client-5b`): the read-only commands as clients, their CLI tests, and the harness cases on the fixture database.
+
+- **Commands**: `budget category list`, `budget list|history|status` (`--json`), `rules list|test`, `txn-category list`, `alerts list`, `transactions`, `review --list`, `report KIND --dry-run`, and `recurring`. All in `src/cli/read.rs`. JSON is written by `python_json_indented` (Python's `json.dumps(indent=2)`).
+- **API additions**: `GET /budgets/current`, `/rules/test`, `/review`, `/reports/preview` (subject, text, HTML); `/alerts` entries carry `category_name` and `subject`; `/transactions` takes `hide_superseded`. The domain records the CLI reads (`Money`, `Period`, `Category`, `TransactionCategory`, `Budget`, `BudgetStatus`, `Rule`, `Transaction`, `SentLogKey`, `SentLogEntry`) gained `Deserialize`.
+- **Tests**: unit `cli::read` 37 (cases ported from the Python budget, txn-category, classify, alerts, sync, and report CLI tests; `recurring` runs against a stub `Operations`). The differential harness gained `python_and_rust_print_the_same_from_the_fixture_database`: 46 command lines, each run through Python on a copy of the fixture and through the Rust CLI connected to a real `goldman server` (loopback, TLS, pinned) over another copy. All match byte for byte, stdout and stderr. The existing `version` case fails locally only because `~/goldman/.venv` holds Python 0.18.0 while `main` is 0.20.0.
+- **Not covered by the harness**: `recurring` (it asks Plaid); the real-database run is 5d.
+- **Decisions**: `alerts list` prints times in the client's configured zone (Python used its own config's zone; on one machine they agree). `report --dry-run --out FILE` writes with `write_private` (owner-only, via a temporary file) rather than a plain write.
+- **Owed to 5c**: `review --interactive` (and so the walk Python starts by default on a terminal; `goldman review` lists for now) and sending a report (`report` without `--dry-run`) say "not available yet".
+
+Session 5c is split into two parts (the user agreed on 2026-12-15): **part 1**, the write commands whose server endpoints exist, and **part 2**, `review --interactive`, `doctor`, `db shell`, and `link` with its localhost page.
+
+**Session 5c, part 1, done** (2026-12-15, branch `feat/rust-client-5c`): every write command except those of part 2, with CLI tests.
+
+- **Commands** (`src/cli/write.rs`): `budget init|set|end`, `budget category add|rename|archive`, `txn-category add|rename|assign|describe|archive`, `rules init|add|enable|disable`, `categorize`, `reclassify`, `sync`, `alerts check|test`, `email test`, `report` (sending, with `--force` asking first on a terminal), `items set-webhook|fire-webhook`, `reconcile` (and `link`, `unlink`), `import amazon` (uploads the file), and `db migrate|backup`. Each prints what the Python command printed, with its exit status. Bad amounts, thresholds, and dates, and `--now` with `--effective`, are usage errors (exit 2) through clap's value parsers, as typer's were.
+- **API changes**: the operations answer with structured data the CLI renders, instead of log-style messages: `AlertReport`, `SyncReport`, `ReportSent`, `Reclassified`, per-Item `WebhookOutcome`, and the recipients of a test mail. `POST /sync` takes `item_id`. New `POST /rules/init`. `PUT /transactions/{id}/category` takes a category by name, `suggested_rule`, and `classify` (the ids a new rule runs over). `/transaction-categories/assign` and the category endpoint send the alerts the change caused and include them in the answer, as the Python commands did; so does `/classify`. `PUT /transactions/{id}/link` checks that both transactions exist. `db migrate` and `db backup` cover every environment's database (`ServerOptions::databases`), and `backup` takes `to`. The Amazon import reports rows read and skip reasons, and classifies with Jev when the server has it (it used rules only). The developer guide's Server section lists every change.
+- **Decisions**:
+  - The post-write alert check runs on the server, so the UI's changes alert too. A failure to check is logged; the change stands.
+  - `sync` with `--refresh` no longer waits between refreshing and syncing on request (the scheduled refresh job still waits), as the Python command did.
+  - `items fire-webhook` checks `--code` on the client before asking the server, so with a wrong code and a non-sandbox server the code error comes first (Python checked the environment first).
+  - Unknown Items are "No ENV Item ID (see goldman link list)", for every endpoint.
+  - `import amazon` no longer logs each step on stderr (the server logs them).
+  - `--to` for `db backup` is a folder on the server; `~` is not expanded there.
+- **Console**: `Console` gained `interactive` (stdin is a terminal), which `report --force` uses and the `review` walk will.
+- **Tests**: unit `cli::write` 67 (new), `fakes::ops::ScriptedOps` (a scripted `Operations` shared by the CLI tests), four more `server::services` cases (`sync --item`, unknown Item, nothing linked, failed refresh). `ci-check.sh` is green locally (936 unit, 408 integration, parity, the Python suites), and `scripts/windows-check.sh clippy` and `test` pass under Wine. The write commands are not in the differential harness, which covers read-only commands; the real-database run and the side-by-side sync are 5d.
+- **Owed to part 2**: `review --interactive`, `doctor`, `db shell`, `link` (page, `list`, `import`, `remove`, `reset-login`), and `db backup --download`.
+
+**Session 5c, part 2, done** (2026-12-15, branch `feat/rust-client-5c2`): the rest of step 3. Every CLI command now works through the API.
+
+- **Commands**: `review` (`src/cli/review.rs`), `doctor`, `db shell`, and `db backup --download` (`src/cli/admin.rs`), and `link` with `list`, `import`, `remove`, and `reset-login` (`src/cli/link.rs`). Prompts, tables, and messages are the Python build's.
+- **API additions** (developer guide, Server section): `GET /link/items`, `POST /link/duplicates`, `POST /link/update-done`, `GET /link/status`, `DELETE /link/items/{id}`, `POST /link/items/{id}/reset-login`, `POST /link/import?dry_run=` (the token document as the body), `POST /db/query`, and `GET /db/download`. `Operations` gained the seven link methods, `Backend` gained `all_entries`, and `Maintenance` gained `query` and `snapshot`. `storage::query_read_only` and `storage::snapshot` do the file work; `tokens::parse_document` is public.
+- **New seam**: `cli::Host`, the machine the CLI runs on (`is_file`, `sqlite_shell`, `hostname`, `session_key`, `serve`, `open_browser`). `OsHost` is the real one; the unit tests use `FakeHost`, which keeps the Link page's router so tests can call the page in-process.
+- **Decisions**:
+  - `doctor` prints the server's checks, then the client's: `connection`, `device token`, and `versions` (a warning when the app versions differ). Without a connection, or with a refused token, only the client's checks print. It exits 1 when any check fails.
+  - `review` walks the queue on a terminal and lists it otherwise, as Python did. The server sends the alerts each pick causes (as part 1 decided), and the walk prints them merged after the summary, where Python checked once at the end. A rule the server refuses is reported ("Rule not added: ...") and the pick is sent again without it, as Python kept the pick. After a rule, the walk asks the server for the queue again instead of checking each transaction.
+  - `db shell` opens `sqlite3` when the configured database file is on this machine (migrating both environments' databases first, as Python did), and otherwise is a read-only SQL prompt: statements end with `;`; `.tables`, `.schema [TABLE]`, `.help`, `.quit`. The server opens the database read-only with `query_only`, refuses any statement SQLite does not call read-only, forbids `ATTACH` (rusqlite's `limits` feature; `ATTACH` counts as read-only and would let a client read other files), stops a statement after 30 seconds, and sends at most 10,000 rows.
+  - `db backup --download FILE` runs the server's backup as before, then downloads a fresh copy of the active database (SQLite's online backup into a scratch file beside it, read back and removed) and writes it owner-only. An existing FILE is refused before anything is backed up.
+  - The Link page runs on the client machine and holds no secret: each of its calls goes to the server as this device. It keeps Python's guards (the `Host` check, the per-run session key in the URL or an `HttpOnly` cookie, `X-Goldman-Key` on API calls, the hardening headers). OAuth redirects are gone (the `oauth` mode and `/oauth-return`), as the plan decided. Names are escaped in the HTML and in the embedded JSON (`<`, `>`, `&` as `\u` escapes).
+  - `link import` reads and checks the file on the client (so errors name the file), then asks the server for a dry run (what is new, what is skipped), asks to confirm, and imports. `reset-login`'s sandbox check is the server's.
+  - A linked Item's date is the day in the server's time zone (the token store keeps an instant).
+- **Tests**: unit `cli::review` 12, `cli::link` 34 (subcommands and the page), `cli::doctor` 7, `cli::db` 11 more, `server::services` 14 more (`linked_items`), `server::api` 4 more; integration `query` 7 (real SQLite: reads, refused writes, no `ATTACH`, mistakes, the timeout, the snapshot). A deliberate bug (the page's `Host` check) failed `another_host_is_refused` before being reverted.
+- **Not checked by hand**: the page in a real browser with Plaid's sandbox. That needs the Plaid secrets and a token store; ask the user before doing it (5d, or the user).
+- **Still owed** (5d): the harness on a copy of the real database and the side-by-side sync (step 6). The user guide still describes the Python build; its client/server sections are owed at the cutover.
+
+**Session 5d, done** (2026-12-16, branch `feat/rust-parity-5d`): step 5 on the real database, step 6, and the Link page checked by hand. Phase 5 is complete.
+
+- **Harness on a copy of the real database** (step 5): `python_and_rust_print_the_same_from_a_copy_of_a_real_database` in `tests/parity/diff.rs`, opt-in through `GOLDMAN_PARITY_DB` (developer guide, Differential harness). It builds its command lines from the copy's own data, so no real name is committed, and copies only the output-affecting keys of the real config (`GOLDMAN_PARITY_CONFIG`; `GOLDMAN_PARITY_TZ` when the file leaves the zone to the machine, as the user's does). On the user's database (as of 2026-12-06: 2,459 transactions over two years, 9 accounts, 14 budget categories, 641 order links, no budgets, rules, or sent alerts), 157 command lines, 111 of which print something, gave **0 differences** in both UTC and America/New_York. The fixture cases share the same code.
+- **Side-by-side sync** (step 6; the user chose this machine, production Plaid): two `VACUUM INTO` copies of the real database, the Python `goldman sync` on one and the Rust server's `sync` (through the CLI client, loopback) on the other, back to back from the same Plaid cursors. Jev and mail were off on both (no `TYPESAFE_API_KEY`, no `SMTP_PASSWORD`), and the Rust server named a Pub/Sub subscription that doesn't exist, because it does find Google credentials through gcloud's ADC and would otherwise pull production webhooks. Result: the same output (+73 ~0 −6 over four Items), and every table equal except the columns that record when each run wrote (`first_seen_at`, `updated_at`, `removed_at`, `taken_at`, `last_synced_at`, `created_at`, local ids). The first run found one difference, fixed below. The copies were deleted afterwards.
+- **Link page in a real browser** (Plaid sandbox, from the user's laptop over `ssh -L 8765:127.0.0.1:8765`): linked a bank, synced it (393 transactions), broke its login with `link reset-login`, and removed it. Sandbox sends no one-time codes: the code is `123456`. A throwaway token entry was used, and deleted afterwards.
+- **Bugs found and fixed**:
+  - `raw_json` differed for new transactions: the Python SDK typed some fields before goldman wrote the record, so whole numbers in `float` fields became `5.0` and datetimes went through `isoformat()` (`Z` as `+00:00`). `services::plaid` now writes the six fields the SDK types (`amount`, `running_balance`, `location.lat`/`lon`, `datetime`, `authorized_datetime`) as Python did. The sync-parity check had missed it because `scripts/sync-snapshot.py` gave the Python gateway plain dicts; it now types each transaction field through the SDK as a real response is, and `expected.json` was regenerated (two whole amounts became `7.0` and `-500.0`).
+  - The server ignored `token_entry` (and `GOLDMAN_TOKEN_ENTRY`) and always used `goldman/token.json`. `TokenStore::open` now takes the entry.
+  - `goldman server` took up to a minute to stop on SIGTERM while the webhook loop waited out a pull backoff. The backoff now wakes when the server stops (`listener::sleep_unless_stopped`).
+- **Link page design** (asked for by the user): each card has the status as a subtitle under the bank's name (`Linked DAY · badge`), a coloured badge with a one-line hint (Connected; Needs your login; Bank unavailable; Not at Plaid or Problem, with the code), and the accounts in a bordered table with Account, Type, and Number columns. `GET /link/items` accounts gained `subtype` and `kind` (absent from older servers' answers, read as none).
+- **Tests**: unit `services::plaid` 1, `cli::link` 3, `server::listener` 2; integration `tokens` 1.
+- **Acceptance**: the user has seen these results; the cutover (phase 6) asks for their agreement before merging to `main`.
+
 
 ---
 
@@ -361,7 +574,35 @@ Note for the user: between this phase and phase 7 there is no TUI and no UI yet;
 
 **Results**
 
-_(filled in by the phase 6 session)_
+Phase 6 is split into two sessions (the user agreed on 2026-12-16): **6a** (steps 1–7 on a branch off `rewrite/rust`; nothing reaches `main`) and **6b** (steps 8 and 9: the bump, the merge to `main`, the release, and the deployment). The user chose **0.21.0** for the cutover release, to delete the differential harness, and to have a `rust-projects` skill written.
+
+**Session 6a, done** (2026-12-16, branch `chore/rust-cutover-6a`):
+
+- **Step 1**: `main` was already merged into `rewrite/rust`; nothing to port.
+- **Step 2**: deleted `src/`, `tests/` (Python), `pyproject.toml`, `uv.lock`, `_version.py`, `deploy/systemd/`, and the Python snapshot scripts. `relay/` stays, with its CI job; its ruff config, which extended the root `pyproject.toml`, is now its own, and ruff is in its dev group, so CI lints the relay too.
+- **Harness**: `tests/parity/diff.rs`, its fixtures, the real-database parity test, and the Python-migration comparison are gone. The tests that compare with committed Python output and need no Python to run are kept as the `golden` target (`domain.rs`, `sync.rs`, `email.rs`, `amazon_import.rs`), their `expected.json` files frozen.
+- **Step 3**: `release.yaml` reads the version from `Cargo.toml`, builds the headless `.tar.gz`, `.deb` (cargo-deb, variant `headless` in `crates/goldman/Cargo.toml`, package `goldman-headless`, conflicts with `goldman`), and Windows `.zip`, and only then tags, creates the Release with `scripts/release-notes.sh` notes (components changed, API version), and publishes to crates.io when `CARGO_REGISTRY_TOKEN` is set (skipped with a notice otherwise; the user adds the secret). The crate excludes `tests/` from the package. The `.deb` was built locally from a debug binary and inspected.
+- **Unit**: `deploy/goldman-server.service` runs `/usr/bin/goldman server` (the `.deb` path); other installs override `ExecStart` with a drop-in (user guide).
+- **Step 4**: `integration.yaml` and `ci-check.sh` run the Rust job and the relay job only.
+- **Step 5**: `CLAUDE.md` names the Rust checks and `scripts/windows-check.sh`.
+- **Step 6**: `README.md`, `docs/user-guide.md` (installation, a new Server and clients section, one systemd unit, `[schedule]`, Windows suggestions, every command), and `docs/developer-guide.md` (now Rust only; behaviour sections rewritten against the Rust code) are rewritten. `docs/images/tui.svg` is deleted.
+- **Step 7**: `rust-projects` written and `git-release` points to it (skills repo, merged locally, not pushed: its remote is HTTPS, not the `github-1npo` identity). `cargo-edit` is not installed on this machine yet; 6b installs it for the bump.
+- **Found while documenting** (not fixed; for the user to decide before or after the cutover): the server logs at WARNING by default, where `listen` logged at INFO; scheduled jobs log nothing on success and no command reads `GET /jobs`; the scheduled backup copies only the active environment's database (the old timer ran `db backup`, both); the weekly report runs on Monday whatever `week_start` is; `connect` echoes the device token as it is typed; a permanent Pub/Sub error stops the webhook loop for good while the server keeps running; a login-required email from a webhook-driven sync is not retried when it fails; the notifier (and so `SMTP_PASSWORD`) is resolved on every alert check; a locked token store is logged on every retry. A schema change (migration 010) needs `LATEST` raised in `tests/integration/storage.rs` and a v10 dump made by hand.
+- **Checks**: `ci-check.sh` is green locally (1024 unit, 415 integration, 5 golden, the relay).
+
+**Session 6a, part 2** (2026-12-16, branch `feat/server-ops-6a2`): the user reviewed the list above and asked for fixes before 6b.
+
+- **Log level**: `goldman server` logs at `INFO` by default (other commands `WARNING`); `--log-level` and `GOLDMAN_LOG_LEVEL` still set it.
+- **Job logs and history**: each job is logged as it starts and ends. The history keeps 500 runs in `jobs.json`. A `Capture` layer keeps the log in `logs/server.jsonl`, rotated at 4 MiB. New: `GET /jobs?limit=`, `GET /logs`, `goldman jobs`, `goldman logs`.
+- **Weekly report day**: `report-weekly` takes `"DAY HH:MM"` (a bare time means Monday). The schedule can be changed from a client: `GET`/`PUT /schedule`, `goldman schedule [set|reset]`, and the `schedule_changed` event. The server edits its `config.toml` line by line (`config::edit::set_key`) and applies the change without a restart.
+- **Connect token**: masked on a terminal; Tab shows or hides it (`Host::read_secret`, crossterm). From a pipe it is still read as a line.
+- **Pub/Sub failures**: the loop's state is kept in `runtime::Health` and reported in three places: `GET /status` `webhooks`, the `X-Goldman-Warning` header (after 3 failed pulls in a row, or once stopped), which every client prints, and a `webhook loop` doctor check.
+- **Status email retries**: a failed status email no longer leaves the webhook unacked. It is queued and sent again from the scheduler's tick after 1, 2, 4, 8, 16, and 32 minutes (7 tries), then dropped with an error.
+- **Left as is**, by the user's decision: the backup of the active database only.
+- **Not addressed yet**: the notifier is resolved on every alert check, and a migration 010 needs a v10 dump.
+- **OAuth wording**: the user guide now says that OAuth banks link in a desktop pop-up, and that only redirect-based flows are missing.
+- **cargo-edit**: 0.13.13 is installed; 0.13.14 needs rustc 1.97.
+
 
 ---
 

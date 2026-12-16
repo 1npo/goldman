@@ -14,20 +14,23 @@
 ## Never push to main without a green `scripts/ci-check.sh`
 
 CI has failed repeatedly after pushes that passed local checks, because the local run
-did not match CI (a different Python, a non-UTC clock, an unlocked environment).
+did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies, another OS).
 
 - Before any `git push`, run `scripts/ci-check.sh`. It runs what `.github/workflows/integration.yaml`
-  runs (ruff check, ruff format --check, both pytest suites) on Python 3.14 with `TZ=UTC`
-  and locked dependencies. A hook in `.claude/settings.json` blocks `git push` until it passes.
-  Don't work around the hook.
-- If the repo's CI workflow gains a step (a type checker, for example), add it to
+  runs on Linux: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
+  and the `guard`, `unit`, `integration`, and `golden` test targets, on the toolchain pinned in
+  `rust-toolchain.toml` with `--locked` and `TZ=UTC`; then the relay's ruff and pytest.
+  A hook in `.claude/settings.json` blocks `git push` until it passes. Don't work around the hook.
+- CI also runs the Rust job on Windows. When a change touches paths, files, locks, processes,
+  or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` (and `test`) first.
+- If the repo's CI workflow gains a step (a new test target, for example), add it to
   `scripts/ci-check.sh` in the same change.
 - After the push, watch the run with `scripts/ci-watch.sh` (run it with the Monitor tool,
   or in the background). It polls GitHub's public API with curl and exits 0 only if the
   run succeeded. Report the result. Never say "CI should pass" or "CI will tag" without
   having looked.
 - A test that depends on the machine (time zone, locale, terminal size, installed tools,
-  file ordering) is a bug in the test. Pin the dependency in the test, as
-  `tests/integration/tui/conftest.py` does for the time zone.
+  file ordering) is a bug in the test. Pin the dependency in the test: build an `Env` by
+  hand and use `FixedClock`, as the unit tests do, rather than reading the process.
 - If a test fails only sometimes or only in the full suite, find the cause before pushing.
-  Don't regenerate a snapshot to make it pass.
+  Don't edit a golden `expected.json` (or any fixture) to make it pass.

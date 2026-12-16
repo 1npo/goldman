@@ -1,0 +1,574 @@
+//! Rules, the classification pipeline, and the review queue.
+//!
+//! Everything here chooses a transaction category; the budget category it belongs to
+//! is looked up only when spend is counted. For one transaction: the first enabled
+//! rule that matches wins; otherwise the classifier's answer is kept. Only a
+//! classifier error queues it for review (a classification with no category). A
+//! transaction with a current manual classification is never touched.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+use jiff::Timestamp;
+use regex::{Regex, RegexBuilder};
+
+use super::{
+    AMAZON_ACCOUNT_ID, Account, Classification, ClassificationSource, Clock, MatchKind, Rule,
+    RuleField, RuleOrigin, Transaction, TransactionCategory,
+};
+use crate::error::{Error, Result, quote};
+use crate::storage::{Database, TransactionFilter, Tx};
+
+/// The priority of rules made by hand or from a correction. Seeded PFC rules come
+/// later ([`PfcSeed`]).
+pub const DEFAULT_RULE_PRIORITY: i64 = 100;
+
+// --- The classifier ------------------------------------------------------------------
+
+/// The classifier's pick: a transaction category id, how sure it is (0 to 1), and the
+/// model.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ClassifierAnswer {
+    pub transaction_category_id: i64,
+    pub confidence: f64,
+    pub model: Option<String>,
+}
+
+/// The classifier returned no usable answer. `transient` is true when asking again
+/// later may succeed.
+#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ClassifierError {
+    pub message: String,
+    pub transient: bool,
+}
+
+/// Picks a transaction category for a transaction (Jev, or a fake).
+pub trait Classifier {
+    /// The answer's category is one of `categories`.
+    fn classify(
+        &self,
+        txn: &Transaction,
+        categories: &[TransactionCategory],
+        account: &Account,
+    ) -> Result<ClassifierAnswer, ClassifierError>;
+}
+
+// --- Rules -------------------------------------------------------------------------
+
+fn compile(pattern: &str) -> Result<Regex> {
+    RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .map_err(|e| {
+            Error::Rule(format!(
+                "{} is not a valid regular expression: {e}",
+                quote(pattern)
+            ))
+        })
+}
+
+/// Refuses a blank pattern, a regex that doesn't compile, or bounds that disagree.
+pub fn validate_rule(rule: &Rule) -> Result<()> {
+    if rule.pattern.trim().is_empty() {
+        return Err(Error::Rule("A rule needs a pattern".to_owned()));
+    }
+    if rule.match_kind == MatchKind::Regex {
+        compile(&rule.pattern)?;
+    }
+    if let (Some(low), Some(high)) = (rule.min_spend, rule.max_spend) {
+        if low.currency() != high.currency() {
+            return Err(Error::Rule(
+                "A rule's minimum and maximum must use one currency".to_owned(),
+            ));
+        }
+        if low > high {
+            return Err(Error::Rule(
+                "A rule's minimum spend is above its maximum".to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates and stores `rule`.
+pub fn add_rule(tx: &mut impl Tx, rule: &Rule) -> Result<Rule> {
+    validate_rule(rule)?;
+    tx.insert_rule(rule)
+}
+
+/// A rule ready to match: its regex compiled once.
+struct Matcher<'a> {
+    rule: &'a Rule,
+    regex: Option<Regex>,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(rule: &'a Rule) -> Result<Self> {
+        let regex = match rule.match_kind {
+            MatchKind::Regex => Some(compile(&rule.pattern)?),
+            _ => None,
+        };
+        Ok(Self { rule, regex })
+    }
+
+    fn matches(&self, txn: &Transaction, account_name: &str, check_spend: bool) -> bool {
+        let rule = self.rule;
+        if !rule.enabled {
+            return false;
+        }
+        let texts: Vec<&str> = match rule.field {
+            // Every order line has the merchant "Amazon"; the product name is what
+            // tells them apart, so a merchant rule must not swallow them all.
+            RuleField::Merchant if txn.account_id == AMAZON_ACCOUNT_ID => vec![&txn.name],
+            RuleField::Merchant => vec![txn.merchant_or_name()],
+            RuleField::Name => vec![&txn.name],
+            RuleField::PlaidPfc => [&txn.pfc_primary, &txn.pfc_detailed]
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .filter(|p| !p.is_empty())
+                .collect(),
+            RuleField::Account => vec![account_name],
+        };
+        let pattern = rule.pattern.to_lowercase();
+        let text_matches = |text: &str| match &self.regex {
+            Some(regex) => regex.is_match(text),
+            None if rule.match_kind == MatchKind::Exact => text.to_lowercase() == pattern,
+            None => text.to_lowercase().contains(&pattern),
+        };
+        texts.into_iter().any(text_matches) && (!check_spend || spend_in_bounds(rule, txn))
+    }
+}
+
+fn spend_in_bounds(rule: &Rule, txn: &Transaction) -> bool {
+    let spend = txn.spend();
+    let bounds = [rule.min_spend, rule.max_spend];
+    if bounds
+        .iter()
+        .flatten()
+        .any(|b| b.currency() != spend.currency())
+    {
+        return false;
+    }
+    rule.min_spend.is_none_or(|low| spend >= low) && rule.max_spend.is_none_or(|high| spend <= high)
+}
+
+/// Whether an enabled `rule` applies to `txn`. Text matching ignores case; a regex
+/// may match anywhere in the text; spend bounds are inclusive and need the
+/// transaction's currency. `check_spend: false` ignores the bounds (for `rules test`,
+/// which has only a name).
+pub fn rule_matches(
+    rule: &Rule,
+    txn: &Transaction,
+    account_name: &str,
+    check_spend: bool,
+) -> Result<bool> {
+    Ok(Matcher::new(rule)?.matches(txn, account_name, check_spend))
+}
+
+/// The rule a manual correction suggests: this merchant (or name) belongs to
+/// `transaction_category_id`.
+#[must_use]
+pub fn rule_for_correction(txn: &Transaction, transaction_category_id: i64) -> Rule {
+    let (field, pattern) = match txn.merchant_name.as_deref().filter(|m| !m.is_empty()) {
+        Some(merchant) => (RuleField::Merchant, merchant),
+        None => (RuleField::Name, txn.name.as_str()),
+    };
+    Rule {
+        id: 0,
+        priority: DEFAULT_RULE_PRIORITY,
+        field,
+        pattern: pattern.to_owned(),
+        match_kind: MatchKind::Exact,
+        transaction_category_id,
+        created_from: RuleOrigin::ManualCorrection,
+        min_spend: None,
+        max_spend: None,
+        enabled: true,
+    }
+}
+
+// --- Seeded rules from Plaid's categories ------------------------------------------
+
+/// Maps one Plaid personal-finance category name (primary or detailed) to a
+/// transaction category by name. Detailed names get a lower priority number than
+/// primaries, so they are tried first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PfcSeed {
+    pub pfc: &'static str,
+    pub category: &'static str,
+    pub priority: i64,
+}
+
+pub const DETAILED_PRIORITY: i64 = 900;
+pub const PRIMARY_PRIORITY: i64 = 1000;
+
+const fn detailed(pfc: &'static str, category: &'static str) -> PfcSeed {
+    PfcSeed {
+        pfc,
+        category,
+        priority: DETAILED_PRIORITY,
+    }
+}
+
+const fn primary(pfc: &'static str, category: &'static str) -> PfcSeed {
+    PfcSeed {
+        pfc,
+        category,
+        priority: PRIMARY_PRIORITY,
+    }
+}
+
+/// The seeds `goldman rules init` turns into rules. Names come from Plaid's published
+/// taxonomy. Primaries not listed (bank fees, general services, personal care, loan
+/// payments other than cards, government) are left to the classifier.
+pub const DEFAULT_PFC_SEEDS: [PfcSeed; 14] = [
+    detailed("FOOD_AND_DRINK_GROCERIES", "groceries"),
+    detailed("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "credit-card-payments"),
+    detailed("RENT_AND_UTILITIES_RENT", "housing"),
+    primary("INCOME", "income"),
+    primary("TRANSFER_IN", "transfers"),
+    primary("TRANSFER_OUT", "transfers"),
+    primary("FOOD_AND_DRINK", "dining"),
+    primary("ENTERTAINMENT", "entertainment"),
+    primary("GENERAL_MERCHANDISE", "shopping"),
+    primary("HOME_IMPROVEMENT", "housing"),
+    primary("MEDICAL", "health"),
+    primary("RENT_AND_UTILITIES", "utilities"),
+    primary("TRANSPORTATION", "transport"),
+    primary("TRAVEL", "travel"),
+];
+
+/// Creates a rule per seed whose transaction category exists and that has no rule
+/// yet (disabled ones count). Returns the new rules and the names of transaction
+/// categories that don't exist, once each, in seed order.
+pub fn init_rules(tx: &mut impl Tx, seeds: &[PfcSeed]) -> Result<(Vec<Rule>, Vec<String>)> {
+    let mut existing: HashSet<_> = tx
+        .rules(true)?
+        .into_iter()
+        .map(|r| (r.field, r.pattern.to_lowercase(), r.match_kind))
+        .collect();
+    let mut created = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for seed in seeds {
+        let Some(category) = tx.transaction_category_by_name(seed.category)? else {
+            if !missing.iter().any(|m| m == seed.category) {
+                missing.push(seed.category.to_owned());
+            }
+            continue;
+        };
+        let key = (
+            RuleField::PlaidPfc,
+            seed.pfc.to_lowercase(),
+            MatchKind::Exact,
+        );
+        if !existing.insert(key) {
+            continue;
+        }
+        created.push(tx.insert_rule(&Rule {
+            id: 0,
+            priority: seed.priority,
+            field: RuleField::PlaidPfc,
+            pattern: seed.pfc.to_owned(),
+            match_kind: MatchKind::Exact,
+            transaction_category_id: category.id,
+            created_from: RuleOrigin::User,
+            min_spend: None,
+            max_spend: None,
+            enabled: true,
+        })?);
+    }
+    Ok((created, missing))
+}
+
+// --- Classifying -------------------------------------------------------------------
+
+/// Decides `txn`'s classification, or None if no rule matched and there is no
+/// classifier. `rules` must be in the order they are tried.
+///
+/// The classifier's answer is always kept, however unsure. A classifier error gives
+/// a queued classification (no category), so the transaction isn't asked about again
+/// on every sync.
+pub fn classify(
+    txn: &Transaction,
+    account: &Account,
+    rules: &[Rule],
+    classifier: Option<&dyn Classifier>,
+    categories: &[TransactionCategory],
+    now: Timestamp,
+) -> Result<Option<Classification>> {
+    let matchers = rules.iter().map(Matcher::new).collect::<Result<Vec<_>>>()?;
+    Ok(decide(txn, account, &matchers, classifier, categories, now))
+}
+
+fn decide(
+    txn: &Transaction,
+    account: &Account,
+    rules: &[Matcher],
+    classifier: Option<&dyn Classifier>,
+    categories: &[TransactionCategory],
+    now: Timestamp,
+) -> Option<Classification> {
+    let id = &txn.transaction_id;
+    if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name, true)) {
+        return Some(Classification {
+            confidence: Some(1.0),
+            rule_id: Some(m.rule.id),
+            ..Classification::new(
+                id,
+                Some(m.rule.transaction_category_id),
+                ClassificationSource::Rule,
+                now,
+            )
+        });
+    }
+    let answer = match classifier?.classify(txn, categories, account) {
+        Ok(answer) => answer,
+        Err(e) => {
+            tracing::warn!("Could not classify {id}: {e}");
+            return Some(Classification::new(
+                id,
+                None,
+                ClassificationSource::Jev,
+                now,
+            ));
+        }
+    };
+    Some(Classification {
+        confidence: Some(answer.confidence),
+        model: answer.model,
+        ..Classification::new(
+            id,
+            Some(answer.transaction_category_id),
+            ClassificationSource::Jev,
+            now,
+        )
+    })
+}
+
+/// How many transactions each stage classified.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ClassifySummary {
+    pub rule: usize,
+    pub jev: usize,
+    pub queued: usize,
+    /// Left alone: no rule matched and no classifier is configured.
+    pub unclassified: usize,
+}
+
+impl ClassifySummary {
+    /// Transactions that received a classification (`unclassified` excluded).
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.rule + self.jev + self.queued
+    }
+}
+
+impl fmt::Display for ClassifySummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Classified {}: {} rule, {} jev, {} queued for review",
+            self.total(),
+            self.rule,
+            self.jev,
+            self.queued
+        )?;
+        if self.unclassified > 0 {
+            write!(f, ", {} left for lack of a classifier", self.unclassified)?;
+        }
+        Ok(())
+    }
+}
+
+fn describe_txn(txn: &Transaction) -> String {
+    format!(
+        "{} {} {}",
+        txn.period_date(),
+        txn.merchant_or_name(),
+        txn.amount
+    )
+}
+
+/// Classifies the given transactions that are still current and unclassified.
+/// `redo` names sources whose classifications may be replaced (never manual).
+///
+/// Reads in one transaction, asks the classifier with none open, then writes in a
+/// second one that re-checks for a manual classification made meanwhile.
+pub fn classify_transactions<D: Database>(
+    db: &D,
+    transaction_ids: &[&str],
+    classifier: Option<&dyn Classifier>,
+    clock: &dyn Clock,
+    redo: &[ClassificationSource],
+) -> Result<ClassifySummary> {
+    let (rules, categories, todo) = {
+        let tx = db.begin()?;
+        let rules = tx.rules(false)?;
+        let categories = tx.transaction_categories(false)?;
+        let mut accounts: BTreeMap<String, Option<Account>> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        let mut todo = Vec::new();
+        for &id in transaction_ids {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(txn) = tx.transaction(id)?.filter(|t| t.removed_at.is_none()) else {
+                continue;
+            };
+            // A superseded settlement's details carry the spend; don't ask about it.
+            if tx.is_superseded(id)? {
+                continue;
+            }
+            let eligible = match tx.current_classification(id)? {
+                None => true,
+                Some(c) => c.source != ClassificationSource::Manual && redo.contains(&c.source),
+            };
+            if !eligible {
+                continue;
+            }
+            if !accounts.contains_key(&txn.account_id) {
+                accounts.insert(txn.account_id.clone(), tx.account(&txn.account_id)?);
+            }
+            if let Some(account) = accounts[&txn.account_id].clone() {
+                todo.push((txn, account));
+            }
+        }
+        (rules, categories, todo)
+    };
+    tracing::debug!(
+        "Classifying {} transactions with {} rules",
+        todo.len(),
+        rules.len()
+    );
+    // A stored rule whose regex doesn't compile here (the Python build's `re` allows
+    // look-around and backreferences) is skipped, not allowed to stop every sync.
+    let matchers: Vec<_> = rules
+        .iter()
+        .filter_map(|rule| {
+            Matcher::new(rule)
+                .inspect_err(|e| tracing::warn!("Skipping rule {}: {e}", rule.id))
+                .ok()
+        })
+        .collect();
+    let names: BTreeMap<_, _> = categories.iter().map(|c| (c.id, c.name.as_str())).collect();
+    let mut decided = Vec::new();
+    for (txn, account) in &todo {
+        match decide(
+            txn,
+            account,
+            &matchers,
+            classifier,
+            &categories,
+            clock.now().timestamp(),
+        ) {
+            None => tracing::info!("{} (no rule matched, no classifier)", describe_txn(txn)),
+            Some(c) => {
+                tracing::info!("{} -> {}", describe_txn(txn), describe_outcome(&c, &names));
+                decided.push(c);
+            }
+        }
+    }
+    let mut summary = ClassifySummary {
+        unclassified: todo.len() - decided.len(),
+        ..ClassifySummary::default()
+    };
+    let mut tx = db.begin()?;
+    for c in decided {
+        let current = tx.current_classification(&c.transaction_id)?;
+        if current.is_some_and(|c| c.source == ClassificationSource::Manual) {
+            tracing::debug!("{}: manual classification made meanwhile", c.transaction_id);
+            continue;
+        }
+        tx.insert_classification(&c)?;
+        match (c.transaction_category_id, c.source) {
+            (None, _) => summary.queued += 1,
+            (Some(_), ClassificationSource::Rule) => summary.rule += 1,
+            (Some(_), _) => summary.jev += 1,
+        }
+    }
+    tx.commit()?;
+    Ok(summary)
+}
+
+fn describe_outcome(c: &Classification, names: &BTreeMap<i64, &str>) -> String {
+    let source = c.source;
+    let Some(id) = c.transaction_category_id else {
+        return format!("needs review ({source})");
+    };
+    let detail = match c.rule_id {
+        Some(rule) => format!("rule {rule}"),
+        None => format!("{:.2}", c.confidence.unwrap_or_default()),
+    };
+    let name = names
+        .get(&id)
+        .map_or_else(|| id.to_string(), ToString::to_string);
+    format!("{name} ({source}, {detail})")
+}
+
+/// Records the user's choice. It sticks: the pipeline never replaces it.
+pub fn correct(
+    tx: &mut impl Tx,
+    transaction_id: &str,
+    category: &TransactionCategory,
+    now: Timestamp,
+) -> Result<Classification> {
+    if tx.transaction(transaction_id)?.is_none() {
+        return Err(Error::NotFound(format!("No transaction {transaction_id}")));
+    }
+    tx.insert_classification(&Classification {
+        confidence: Some(1.0),
+        ..Classification::new(
+            transaction_id,
+            Some(category.id),
+            ClassificationSource::Manual,
+            now,
+        )
+    })
+}
+
+// --- Review ------------------------------------------------------------------------
+
+/// A transaction waiting for a transaction category.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ReviewItem {
+    pub transaction: Transaction,
+    pub account_name: String,
+    /// The current classification: a queued one, or None if never classified.
+    pub classification: Option<Classification>,
+}
+
+/// Current (unremoved, unsuperseded) transactions with no transaction category,
+/// oldest first.
+pub fn review_queue(tx: &impl Tx) -> Result<Vec<ReviewItem>> {
+    let accounts: BTreeMap<_, _> = tx
+        .accounts(None, true)?
+        .into_iter()
+        .map(|a| (a.account_id, a.name))
+        .collect();
+    let mut queue = Vec::new();
+    for txn in tx.transactions(&TransactionFilter::default())? {
+        let current = tx.current_classification(&txn.transaction_id)?;
+        if current
+            .as_ref()
+            .is_some_and(|c| c.transaction_category_id.is_some())
+        {
+            continue;
+        }
+        let account_name = accounts
+            .get(&txn.account_id)
+            .cloned()
+            .unwrap_or_else(|| txn.account_id.clone());
+        queue.push(ReviewItem {
+            transaction: txn,
+            account_name,
+            classification: current,
+        });
+    }
+    queue.sort_by(|a, b| {
+        (a.transaction.period_date(), &a.transaction.transaction_id)
+            .cmp(&(b.transaction.period_date(), &b.transaction.transaction_id))
+    });
+    Ok(queue)
+}

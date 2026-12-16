@@ -13,8 +13,22 @@ dependencies = [
 package = false
 
 [tool.ruff]
-extend = "../pyproject.toml"
+line-length = 90
 src = [".", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "F",   # Pyflakes
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+    "I",   # isort
+]
+
+[tool.ruff.format]
+quote-style = "single"
+indent-style = "space"
 
 [tool.ruff.lint.isort]
 known-first-party = ["main", "tests"]
@@ -28,4 +42,5 @@ addopts = "-ra --import-mode=importlib --disable-socket"
 dev = [
     "pytest>=9.2.0",
     "pytest-socket>=0.8.1",
+    "ruff>=0.12.0",
 ]

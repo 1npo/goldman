@@ -1,0 +1,40 @@
+{{ report.name | capitalize }} report
+{{ period_text }}
+{% if report.attention %}
+
+NEEDS ATTENTION: {{ report.attention | join('; ') }}
+{% endif %}
+
+Money in:    {{ report.money_in | money }}
+Spent:       {{ report.spend | money }}
+Vs previous: {{ report.spend_change | signed_money }}
+
+Spending by category
+{% for c in report.categories %}
+{{ c.name | ljust(24) }}{{ c.spend | money | rjust(12) }}{% if c.budget %}  of {{ c.budget.cap | money }} ({{ c.budget.fraction | percent }}), {{ c.budget.remaining | money }} left{% endif %}
+
+{% else %}
+No spending in this period.
+{% endfor %}
+{% if budget_note %}
+
+{{ budget_note }}
+{% endif %}
+{% if report.merchants %}
+
+Top merchants
+{% for m in report.merchants %}
+{{ m.name | ljust(24) }}{{ m.spend | money | rjust(12) }}  ({{ m.count }})
+{% endfor %}
+{% endif %}
+{% if report.largest %}
+
+Largest transactions
+{% for t in report.largest %}
+{{ t.date }}  {{ t.name | ljust(24) }}{{ t.spend | money | rjust(12) }}  {{ t.category }}
+{% endfor %}
+{% endif %}
+{% if report.review_count %}
+
+{{ report.review_count }} transaction{{ '' if report.review_count == 1 else 's' }} waiting for a category. Run: goldman review
+{% endif %}
