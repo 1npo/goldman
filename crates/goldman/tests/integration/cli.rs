@@ -44,6 +44,9 @@ fn version_names_the_app_and_api_versions() {
     );
 }
 
+// Without a display. On Windows there always is one, and bare `goldman` opens the
+// app (tests/unit/cli/ui.rs covers that); here it would wait for its window to close.
+#[cfg(not(windows))]
 #[test]
 fn bare_goldman_prints_help() {
     let h = home();
