@@ -22,9 +22,9 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
   `rust-toolchain.toml` with `--locked` and `TZ=UTC`; then the relay's ruff and pytest.
   A hook in `.claude/settings.json` blocks `git push` until it passes. Don't work around the hook.
   A passing run on a clean tree records that tree in `target/ci-check-passed`, and the hook
-  accepts it; otherwise the hook runs the checks itself under a 2000M memory cap. Run it by
-  hand under the same cap before pushing (a fresh build outlasts the hook's 15 minutes):
-  `systemd-run --user --scope -p MemoryMax=2000M -p MemorySwapMax=0 -- nice -n 19 scripts/ci-check.sh`.
+  accepts it; otherwise the hook runs the checks itself under the machine's build cap
+  (`scripts/capped.sh`). Run it by hand the same way before pushing (a fresh build outlasts
+  the hook's 15 minutes): `scripts/capped.sh scripts/ci-check.sh`.
 - CI also runs the Rust job on Windows. When a change touches paths, files, locks, processes,
   or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` (and `test`) first.
 - If the repo's CI workflow gains a step (a new test target, for example), add it to
@@ -41,13 +41,18 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
 
 ## Size build limits to the machine
 
-The 2000M cap (in `CLAUDE.md`, `scripts/claude-pre-push.sh`, and `WIN_MEM_MAX` in
-`scripts/windows-check.sh`) was set for globule, the server and first development machine:
-an Intel Celeron J3455 (4 cores, 1.5 GHz), 3.7 GiB RAM, 3.8 GiB swap, `/tmp` on a RAM-backed
-tmpfs. Its desktop uses about 1.6 GiB, and uncapped `cargo test` runs froze it, once for an
-hour. So it runs builds with `MemorySwapMax=0`, `nice -n 19`, and `jobs = 1` and
-`RUST_TEST_THREADS = "1"` in its own `~/.cargo/config.toml` (not in the repo).
+Every build and test run goes through `scripts/capped.sh`, which runs it in a systemd user
+scope with `MemoryMax=<cap>`, `MemorySwapMax=0`, and `nice -n 19`. The cap is
+`GOLDMAN_BUILD_MEM_MAX`, else the first line of `.build-mem-max` at the repository root
+(gitignored: one per machine), else 2000M.
 
-On another machine, check `free -h`, `nproc`, and `~/.cargo/config.toml` first, and size the
-cap from what is free: leave the machine room for its own work, and keep `MemorySwapMax=0`.
-Agree a new cap with the user and change it in all three places at once.
+| Machine | Hardware | Cap | Also |
+|---|---|---|---|
+| globule (the server; first dev machine) | Celeron J3455, 4 cores, 3.7 GiB RAM, `/tmp` on tmpfs | 2000M (the default; no `.build-mem-max`) | `jobs = 1` and `RUST_TEST_THREADS = "1"` in its `~/.cargo/config.toml` |
+| stargate | 16 cores, 61 GiB RAM | 16000M in `.build-mem-max` (agreed 2026-12-16) | no `~/.cargo/config.toml` |
+
+globule's desktop uses about 1.6 GiB, and uncapped `cargo test` runs froze it, once for an
+hour; that is why the default is low. On a machine not in the table, check `hostname`,
+`free -h`, `nproc`, and `~/.cargo/config.toml`, size the cap from what is free (leave the
+machine room for its own work; keep `MemorySwapMax=0`), agree it with the user, write it to
+`.build-mem-max`, and add a row here.

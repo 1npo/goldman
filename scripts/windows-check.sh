@@ -7,18 +7,14 @@
 #   scripts/windows-check.sh clippy  the Windows lint job
 #   scripts/windows-check.sh test    guard, unit, and integration tests under Wine
 #
-# Builds run in a systemd scope with a hard memory cap (WIN_MEM_MAX, default 2000M, and
-# a soft limit at 80% of it), one job at a time, at low priority. Raise it only if the
-# machine has the memory: the Windows build (OpenSSL, aws-lc) is as heavy as the Linux one.
+# Builds run under the machine's build cap (scripts/capped.sh): a hard memory limit, no
+# swap, low priority. The Windows build (OpenSSL, aws-lc) is as heavy as the Linux one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 target=x86_64-pc-windows-gnu
-mem_max="${WIN_MEM_MAX:-2000M}"
-
 capped() {
-  systemd-run --user --scope --quiet -p MemoryMax="$mem_max" -p MemorySwapMax=0 \
-    nice -n 19 "$@"
+  scripts/capped.sh "$@"
 }
 
 case "${1:-}" in

@@ -16,11 +16,11 @@ if [ -z "$(git status --porcelain)" ] && [ "$(cat target/ci-check-passed 2>/dev/
     exit 0
 fi
 
-# Otherwise run it, capped: a full Rust build and test run can take all of this
-# machine's memory. A fresh build outlasts the hook's timeout, so run
-# scripts/ci-check.sh by hand first (it records its pass) and then push.
-if output=$(systemd-run --user --scope --quiet -p MemoryMax=2000M -p MemorySwapMax=0 -- \
-    nice -n 19 scripts/ci-check.sh 2>&1); then
+# Otherwise run it under the machine's build cap (scripts/capped.sh): a full Rust build
+# and test run can take all of a small machine's memory. A fresh build outlasts the
+# hook's timeout, so run scripts/ci-check.sh by hand first (it records its pass) and
+# then push.
+if output=$(scripts/capped.sh scripts/ci-check.sh 2>&1); then
     exit 0
 fi
 {
