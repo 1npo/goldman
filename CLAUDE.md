@@ -38,3 +38,16 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
   hand and use `FixedClock`, as the unit tests do, rather than reading the process.
 - If a test fails only sometimes or only in the full suite, find the cause before pushing.
   Don't edit a golden `expected.json` (or any fixture) to make it pass.
+
+## Size build limits to the machine
+
+The 2000M cap (in `CLAUDE.md`, `scripts/claude-pre-push.sh`, and `WIN_MEM_MAX` in
+`scripts/windows-check.sh`) was set for globule, the server and first development machine:
+an Intel Celeron J3455 (4 cores, 1.5 GHz), 3.7 GiB RAM, 3.8 GiB swap, `/tmp` on a RAM-backed
+tmpfs. Its desktop uses about 1.6 GiB, and uncapped `cargo test` runs froze it, once for an
+hour. So it runs builds with `MemorySwapMax=0`, `nice -n 19`, and `jobs = 1` and
+`RUST_TEST_THREADS = "1"` in its own `~/.cargo/config.toml` (not in the repo).
+
+On another machine, check `free -h`, `nproc`, and `~/.cargo/config.toml` first, and size the
+cap from what is free: leave the machine room for its own work, and keep `MemorySwapMax=0`.
+Agree a new cap with the user and change it in all three places at once.
