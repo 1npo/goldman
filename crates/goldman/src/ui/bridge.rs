@@ -32,6 +32,7 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/transaction-categories"),
     (Method::Get, "/budgets"),
     (Method::Get, "/budgets/history"),
+    (Method::Get, "/period"),
     (Method::Put, "/budgets"),
     (Method::Get, "/transactions"),
     (Method::Get, "/transactions/{}/linked"),

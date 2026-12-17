@@ -55,6 +55,25 @@ fn budgets_lists_each_cap_with_what_was_spent_in_the_period() {
 }
 
 #[test]
+fn a_period_is_the_one_holding_the_date_or_today() {
+    let api = Api::start();
+
+    // The server's clock reads Saturday 2026-11-21, and its weeks start on Monday.
+    let (status, body) = api.get("/period?kind=week");
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({"kind": "week", "start": "2026-11-16", "end": "2026-11-23"})
+    );
+    assert_eq!(api.get("/period").1["start"], "2026-11-01");
+    assert_eq!(
+        api.get("/period?kind=quarter&date=2026-02-10").1,
+        json!({"kind": "quarter", "start": "2026-01-01", "end": "2026-04-01"})
+    );
+    assert_eq!(api.get("/period?kind=fortnight").0, 400);
+}
+
+#[test]
 fn a_budget_is_set_from_the_next_period_unless_asked_otherwise() {
     let api = Api::start();
     api.category("Dining");

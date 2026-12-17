@@ -583,3 +583,408 @@ code {
 #palette [data-shortcut] {
   margin-left: auto;
 }
+
+/* Budgets and Transactions */
+
+.page.wide {
+  max-width: 72rem;
+}
+
+.strong {
+  font-weight: 500;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.negative {
+  color: var(--bad);
+}
+
+.view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.period-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.period-name {
+  min-width: 13rem;
+  text-align: center;
+}
+
+.period-name h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.period-name p {
+  font-size: 0.75rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl, 0.75rem);
+  background: var(--card);
+}
+
+.stat > span {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.stat strong {
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.card.table-card {
+  padding-block: 0;
+  gap: 0;
+}
+
+.table-actions {
+  gap: 0.5rem;
+}
+
+.table-actions .spacer {
+  flex: 1;
+}
+
+/* Tables with a selected row */
+
+.data-table th.num, .data-table td.num {
+  text-align: end;
+}
+
+.data-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th:first-child, .data-table td:first-child {
+  padding-inline-start: 1rem;
+}
+
+.data-table th:last-child, .data-table td:last-child {
+  padding-inline-end: 1rem;
+}
+
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--muted-foreground);
+}
+
+.sort-icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.data-table tbody tr {
+  cursor: default;
+  outline: none;
+}
+
+.data-table tbody tr:hover {
+  background: color-mix(in oklab, var(--muted) 50%, transparent);
+}
+
+.data-table tbody tr[aria-selected="true"] {
+  background: var(--gold-soft);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+
+.data-table tbody tr:focus-visible {
+  box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring);
+}
+
+.data-table tr.superseded td {
+  color: var(--muted-foreground);
+}
+
+.data-table tr.superseded .amount {
+  text-decoration: line-through;
+}
+
+.data-table td.wide-cell {
+  width: 100%;
+  max-width: 0;
+  white-space: normal;
+}
+
+.txn-desc {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.txn-desc .strong, .txn-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.txn-desc .badge .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.amount.inflow {
+  color: var(--ok);
+}
+
+.needs-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.source {
+  margin-inline-start: 0.25rem;
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+}
+
+.actions-cell {
+  width: 1%;
+}
+
+.actions-cell .btn {
+  opacity: 0;
+}
+
+tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actions-cell .btn:focus-visible {
+  opacity: 1;
+}
+
+/* Budget bars: the share of the cap spent, a line for how much of the period is gone */
+
+.bar-cell {
+  width: 14rem;
+}
+
+.bar-with-value {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.bar-with-value .num {
+  width: 2.75rem;
+  text-align: end;
+  color: var(--muted-foreground);
+}
+
+.budget-bar {
+  position: relative;
+  flex: 1;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.budget-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+}
+
+.budget-bar[data-level="near"] > span {
+  background: var(--warn);
+}
+
+.budget-bar[data-level="over"] > span {
+  background: var(--bad);
+}
+
+.budget-bar > i {
+  position: absolute;
+  top: -0.2rem;
+  bottom: -0.2rem;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--foreground);
+  opacity: 0.55;
+}
+
+/* The Transactions toolbar and its filters */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 16rem;
+}
+
+.search > .icon {
+  position: absolute;
+  top: 50%;
+  left: 0.65rem;
+  translate: 0 -50%;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+.search .input {
+  padding-inline-start: 2rem;
+}
+
+#review[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: -0.5rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.25rem 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  font-size: 0.8125rem;
+}
+
+.chip .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.count {
+  margin: -0.5rem 0 -0.5rem;
+  min-height: 1rem;
+}
+
+/* The picker (a list to choose from) and form dialogs */
+
+.picker-title {
+  padding: 0.75rem 0.75rem 0;
+  font-weight: 600;
+}
+
+.picker-title:empty {
+  display: none;
+}
+
+#picker [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+#picker [role="option"][aria-selected="true"] .picker-label::after {
+  content: " ✓";
+  color: var(--gold);
+}
+
+.picker-detail {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form-dialog > div {
+  max-width: 28rem;
+}
+
+.form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.form-fields .field {
+  padding-inline: 0;
+}
+
+.field-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.field.choice {
+  gap: 0.4rem;
+  border: none;
+}
+
+.field.choice legend {
+  margin-bottom: 0.4rem;
+  font-weight: 500;
+}
+
+.field.choice label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.form-error {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--bad) 12%, transparent);
+  color: var(--bad);
+}
+
+.dialog-close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.25rem;
+}
+
+.form-fields .select {
+  width: 100%;
+}

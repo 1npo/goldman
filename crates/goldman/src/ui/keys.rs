@@ -70,6 +70,21 @@ const fn global(
     }
 }
 
+/// A command whose keys work only in one view.
+const fn in_view(
+    view: &'static str,
+    id: &'static str,
+    title: &'static str,
+    defaults: &'static [&'static str],
+) -> Command {
+    Command {
+        id,
+        title,
+        scope: Scope::View(view),
+        defaults,
+    }
+}
+
 /// Every command, in the order the palette and the settings screen list them.
 pub const COMMANDS: &[Command] = &[
     global("palette.open", "Open the command palette", &["Ctrl+K"]),
@@ -88,6 +103,122 @@ pub const COMMANDS: &[Command] = &[
     ),
     global("sidebar.toggle", "Show or hide the sidebar", &["Ctrl+B"]),
     global("app.quit", "Quit", &["Ctrl+Q"]),
+    in_view(
+        "budgets",
+        "budgets.period.previous",
+        "Budgets: previous period",
+        &["["],
+    ),
+    in_view(
+        "budgets",
+        "budgets.period.next",
+        "Budgets: next period",
+        &["]"],
+    ),
+    in_view(
+        "budgets",
+        "budgets.period.current",
+        "Budgets: this period",
+        &["."],
+    ),
+    in_view(
+        "budgets",
+        "budgets.period.kind",
+        "Budgets: switch period (week, month, quarter, year)",
+        &["K"],
+    ),
+    in_view(
+        "budgets",
+        "budgets.edit-cap",
+        "Budgets: edit the cap",
+        &["E"],
+    ),
+    in_view("budgets", "budgets.add", "Budgets: add a budget", &["A"]),
+    in_view(
+        "budgets",
+        "budgets.show-transactions",
+        "Budgets: show the category's transactions",
+        &["T"],
+    ),
+    in_view("budgets", "budgets.sort", "Budgets: sort by…", &["S"]),
+    in_view(
+        "budgets",
+        "budgets.sort.reverse",
+        "Budgets: reverse the sort",
+        &["Shift+S"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.search",
+        "Transactions: search",
+        &["/"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.category",
+        "Transactions: filter by budget category",
+        &["C"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.account",
+        "Transactions: filter by account",
+        &["A"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.dates",
+        "Transactions: filter by dates",
+        &["D"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.review",
+        "Transactions: only those without a category",
+        &["R"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.clear",
+        "Transactions: clear the filters",
+        &["X"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.categorize",
+        "Transactions: change the category",
+        &["E"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.link",
+        "Transactions: link to a charge",
+        &["L"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.unlink",
+        "Transactions: unlink",
+        &["U"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.show-linked",
+        "Transactions: show what it is linked with",
+        &["V"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.sort",
+        "Transactions: sort by…",
+        &["S"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.sort.reverse",
+        "Transactions: reverse the sort",
+        &["Shift+S"],
+    ),
 ];
 
 /// The command called `id`.

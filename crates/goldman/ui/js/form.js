@@ -1,0 +1,66 @@
+// A dialog with a small form (a cap, a date range): Basecoat's dialog, built for each
+// use and removed when it closes. The save runs while the dialog stays open, so a
+// refusal from the server is shown in it and the user can correct what they typed.
+
+import { $, element, html, raw, messageOf } from "./dom.js";
+import { icon } from "./icons.js";
+
+let count = 0;
+
+/**
+ * Shows a form. `fields` is markup (from html``) of the form's fields; `save(values)`
+ * gets the form's values by name and may throw to keep the dialog open with the
+ * message. Resolves with what `save` returned, or null when cancelled.
+ */
+export function form({ title, description = "", fields, submit = "Save", save, init = () => {} }) {
+  const id = `form-${++count}`;
+  const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
+    <div>
+      <header>
+        <h2 id="${id}-title">${title}</h2>
+        ${description ? html`<p>${description}</p>` : ""}
+      </header>
+      <form id="${id}" class="form-fields" novalidate>
+        ${fields}
+        <div class="form-error" role="alert" hidden></div>
+      </form>
+      <footer>
+        <button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>
+        <button type="submit" class="btn" form="${id}">${submit}</button>
+      </footer>
+      <button type="button" class="btn dialog-close" data-variant="ghost" data-size="icon-sm" data-cancel aria-label="Close">${raw(icon("x"))}</button>
+    </div>
+  </dialog>`);
+  document.body.append(dialog);
+  const formElement = $("form", dialog);
+  const error = $(".form-error", dialog);
+  const button = $("button[type=submit]", dialog);
+  init(dialog);
+
+  return new Promise((resolve) => {
+    let result = null;
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(result);
+    });
+    for (const cancel of dialog.querySelectorAll("[data-cancel]")) {
+      cancel.addEventListener("click", () => dialog.close());
+    }
+    formElement.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      error.hidden = true;
+      try {
+        result = await save(Object.fromEntries(new FormData(formElement)));
+        dialog.close();
+      } catch (e) {
+        error.textContent = messageOf(e);
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    dialog.showModal();
+    dialog.querySelector("input:not([type=hidden]), select")?.focus();
+  });
+}

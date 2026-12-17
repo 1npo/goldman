@@ -10,7 +10,7 @@ use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
 };
-use crate::domain::{Money, PeriodKind};
+use crate::domain::{Money, Period, PeriodKind};
 use crate::storage::Tx;
 
 #[derive(Deserialize)]
@@ -33,6 +33,18 @@ pub(super) async fn list<D: Store>(
     })
     .await?;
     Ok(Json(json!(statuses)))
+}
+
+/// The period of one kind holding `date` (default: the current month, today), so a
+/// client can name it and step to the next or previous one (`end`, `start` - 1 day)
+/// without knowing the server's `week_start`.
+pub(super) async fn period<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(params): Params<ListParams>,
+) -> Json<Value> {
+    let kind = params.kind.unwrap_or(PeriodKind::Month);
+    let day = params.date.unwrap_or_else(|| state.clock.today());
+    Json(json!(Period::containing(kind, day, state.week_start)))
 }
 
 #[derive(Deserialize)]

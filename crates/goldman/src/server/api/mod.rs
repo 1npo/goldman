@@ -104,6 +104,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             get(budgets::list::<D>).put(budgets::set::<D>),
         )
         .route("/api/v1/budgets/end", post(budgets::end::<D>))
+        .route("/api/v1/period", get(budgets::period::<D>))
         .route("/api/v1/events", get(events::stream::<D>))
         .route("/api/v1/jobs", get(runtime::jobs::<D>))
         .route("/api/v1/logs", get(runtime::logs::<D>))
