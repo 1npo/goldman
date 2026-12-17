@@ -1,15 +1,20 @@
 # goldman: rules for Claude
 
-## Push with git over the `github-1npo` SSH identity. Never use `gh`.
+## Push with git over the `github-1npo` SSH identity; use `gh` for GitHub itself.
 
 - `origin` is `git@github-1npo:1npo/goldman.git`. `git push` goes through the `github-1npo`
-  host in `~/.ssh/config`, whose key is in the SSH agent. That is how this repository is
-  pushed, in every checkout and worktree.
-- Before pushing, check that the key is loaded: `ssh-add -l` lists `github_1npo`. If it
-  doesn't, stop and ask the user to load the key into the agent. Don't try another key,
-  remote, or URL.
-- `gh` is not logged in on this machine and won't be. Don't use it, and don't tell the
-  user you can't push or watch CI because of it. Watch CI with `scripts/ci-watch.sh`.
+  host in `~/.ssh/config`, whose key (`~/.ssh/id_github_1npo`) is in the SSH agent. That is
+  how this repository is pushed, in every checkout and worktree. Push with `git push`, not
+  through `gh`.
+- Before pushing, check that the key is loaded: `ssh-add -l` lists it (its comment is
+  `github-1npo` on stargate). If it doesn't, stop and ask the user to load the key into the
+  agent. Don't try another key, remote, or URL. If `origin` is some other URL, ask before
+  changing it.
+- `gh` is logged in as `1npo` on stargate (since 2026-12-17). Use it for what git can't do:
+  inspect, rerun, or cancel workflow runs (`gh run view`, `gh run cancel`), read job logs.
+  On another machine, check `gh auth status` first; if it isn't logged in there, don't ask
+  for it and don't say you can't push or watch CI because of it.
+- Watch CI after a push with `scripts/ci-watch.sh` (it needs no login), or `gh run watch`.
 
 ## Never push to main without a green `scripts/ci-check.sh`
 
