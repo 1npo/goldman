@@ -172,7 +172,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), is being built: it connects, shows the server's status, and has settings and keyboard shortcuts, but its Budgets and Transactions views and the rest arrive in the next releases (see [The desktop app](#the-desktop-app)). Until then everything is available through the commands in this guide.
+The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), is being built: it shows your budgets and transactions, edits caps, changes categories, and links purchases to charges; analytics, balances, and linking accounts arrive in the next releases (see [The desktop app](#the-desktop-app)). Until then those are available through the commands in this guide.
 
 ## Installation
 
@@ -387,7 +387,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It is being built: today it connects, shows the server's status, and has settings and keyboard shortcuts; Budgets and Transactions say they are coming, and the views for analytics and balances, and linking accounts, follow.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It is being built: today it has Budgets, Transactions, settings, and keyboard shortcuts; the views for analytics and balances, and linking accounts, follow.
 
 ### Open it
 
@@ -418,6 +418,31 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
+Budgets and Transactions are tables. One row is selected: click it, or move with the arrow keys, Home, End, Page Up, and Page Down. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse; empty values sort last.
+
+### Budgets
+
+Each budget of one period kind against what was spent in a period: the cap, what is spent, what is left, and a bar that turns amber at 80% and red at 100%. In the current period a line on each bar marks how much of the period is gone, so a bar that reaches past it is spending faster than time passes. Above the table are the period's totals (budgets in categories that don't count toward spending are left out of them).
+
+- **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`.
+- **Edit cap** (`E`): a new cap for the selected budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
+- **Add a budget** (`A`): a cap for a category that has no budget of the shown kind.
+- **Transactions** (`T`, or Enter): the category's transactions in the period shown.
+
+Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
+
+### Transactions
+
+The newest transactions first, up to 500: the date, the merchant and the bank's description, the account, the category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending. Pending transactions are marked.
+
+- **Search** (`/`): merchant or description, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
+- **Category** (`C`), **Account** (`A`), **Dates** (`D`), **Needs a category** (`R`): filters, shown as chips under the toolbar; **×** on a chip removes it, **Clear all** (`X`) removes every one. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year). The category filter is a budget category.
+- **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
+- **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
+- **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
+- **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
+- **…** at the end of a row lists the actions that apply to it.
+
 ### Keyboard shortcuts
 
 Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. **?** lists every shortcut in Settings.
@@ -436,6 +461,28 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+Shift+L | Switch theme (system, light, dark) | `theme.cycle` |
 | Ctrl+B | Show or hide the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
+
+These work only in their view:
+
+| Keys | Command | Name |
+|---|---|---|
+| [, ] | Budgets: previous, next period | `budgets.period.previous`, `budgets.period.next` |
+| . | Budgets: this period | `budgets.period.current` |
+| K | Budgets: switch period (week, month, quarter, year) | `budgets.period.kind` |
+| E | Budgets: edit the cap | `budgets.edit-cap` |
+| A | Budgets: add a budget | `budgets.add` |
+| T | Budgets: show the category's transactions | `budgets.show-transactions` |
+| / | Transactions: search | `transactions.search` |
+| C, A, D | Transactions: filter by budget category, account, dates | `transactions.filter.category`, `.account`, `.dates` |
+| R | Transactions: only those without a category | `transactions.filter.review` |
+| X | Transactions: clear the filters | `transactions.filter.clear` |
+| E | Transactions: change the category | `transactions.categorize` |
+| L | Transactions: link to a charge | `transactions.link` |
+| U | Transactions: unlink | `transactions.unlink` |
+| V | Transactions: show what it is linked with | `transactions.show-linked` |
+| S, Shift+S | Budgets and Transactions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, and `.reverse` |
+
+The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 
 "G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog.
 

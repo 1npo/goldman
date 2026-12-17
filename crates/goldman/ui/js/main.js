@@ -68,6 +68,7 @@ const app = {
     root.scrollTop = 0;
     try {
       await view.mount(root, this, options);
+      view.focus?.();
     } catch (e) {
       showFailure(root, e);
     }
@@ -98,10 +99,17 @@ const app = {
     loadStatus();
   },
 
-  /** Runs a command by id, if it can run now. */
+  /** Runs a command by id, if it can run now: the app's own, or the view's. */
   run(id) {
     if (!enabled(id)) return;
-    COMMANDS[id]?.();
+    const view = this.view;
+    (async () => (id in COMMANDS ? COMMANDS[id]() : view.commands[id](view)))()
+      .catch((e) => toast("error", "That did not work", messageOf(e)));
+  },
+
+  /** " (keys)" for a tooltip: the first keys of command `id`, if it has any. */
+  keyHint(id) {
+    return keyHint(id);
   },
 };
 
@@ -129,8 +137,11 @@ const COMMANDS = {
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set(["view.budgets", "view.transactions", "app.refresh", "server.sync"]);
 
+/** Whether command `id` can run now; a view's commands run only in that view. */
 function enabled(id) {
-  return id in COMMANDS && (app.state?.server || !NEEDS_SERVER.has(id));
+  if (id in COMMANDS) return Boolean(app.state?.server || !NEEDS_SERVER.has(id));
+  const view = app.view;
+  return Boolean(view?.commands?.[id]) && (view.can?.(id) ?? true);
 }
 
 let syncing = false;
@@ -258,7 +269,7 @@ function drawChrome() {
   if (attention) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon("triangle-alert"))}
       <h3>${attention === 1 ? "A bank needs" : `${attention} banks need`} attention</h3>
-      <section>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: log in again with <code>goldman link</code>.</section></div>`);
+      <section><p>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: log in again with <code>goldman link</code>.</p></section></div>`);
   }
   for (const [kind, text] of app.notices) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}

@@ -28,9 +28,15 @@ export function html(strings, ...values) {
   return raw(out);
 }
 
-/** Replaces the children of `element` with `markup` (from html``). */
+/**
+ * Replaces the children of `element` with `markup` (from html``). The CSP refuses
+ * style attributes, so sizes are written as data-width and data-left (percentages)
+ * and set here through the DOM.
+ */
 export function render(element, markup) {
   element.innerHTML = markup[RAW];
+  for (const e of element.querySelectorAll("[data-width]")) e.style.width = `${e.dataset.width}%`;
+  for (const e of element.querySelectorAll("[data-left]")) e.style.left = `${e.dataset.left}%`;
 }
 
 /** One element from markup. */

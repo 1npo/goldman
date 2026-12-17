@@ -42,6 +42,17 @@
     </div>
   </dialog>
 
+  <dialog id="picker" class="command-dialog" aria-labelledby="picker-title">
+    <div class="command" data-filter="manual">
+      <p id="picker-title" class="picker-title"></p>
+      <header>
+        <input type="text" id="picker-input" autocomplete="off" spellcheck="false"
+               role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="picker-list">
+      </header>
+      <div role="listbox" id="picker-list" data-empty="Nothing matches."></div>
+    </div>
+  </dialog>
+
   <ol id="toaster" class="toaster" role="list" aria-label="Notifications"></ol>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 A personal finance tool for a home server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
 
-> Experimental: under active development. One `goldman` binary is both the server, which holds the database, runs scheduled syncs and reports, and syncs as Plaid webhooks arrive, and the command-line client, which reaches the server over HTTPS from any machine on your network. Linux and Windows. A desktop app (`goldman ui`) is being built; the terminal UI of earlier releases is gone.
+> Experimental: under active development. One `goldman` binary is both the server, which holds the database, runs scheduled syncs and reports, and syncs as Plaid webhooks arrive, and the command-line client, which reaches the server over HTTPS from any machine on your network. Linux and Windows. A desktop app (`goldman ui`) is being built: it has budgets and transactions so far; the terminal UI of earlier releases is gone.
 
 ## Usage
 
