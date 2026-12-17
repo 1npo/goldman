@@ -22,3 +22,6 @@ tokens.json
 
 # Rust
 /target/
+
+# This machine's build memory cap (scripts/capped.sh)
+/.build-mem-max
