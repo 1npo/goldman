@@ -603,6 +603,12 @@ Phase 6 is split into two sessions (the user agreed on 2026-12-16): **6a** (step
 - **OAuth wording**: the user guide now says that OAuth banks link in a desktop pop-up, and that only redirect-based flows are missing.
 - **cargo-edit**: 0.13.13 is installed; 0.13.14 needs rustc 1.97.
 
+**Session 6b, done** (2026-12-16): `rewrite/rust` was bumped to 0.21.0 and merged to `main` (the user approved), which released v0.21.0.
+
+- **0.21.1**: the user unit's `ProtectSystem=strict` blocked the server's writes to `config.toml` (`goldman schedule set`); `ReadWritePaths` now includes `~/.config/goldman`. The push hook now runs `ci-check.sh` under the 2000M memory cap, and skips it when `target/ci-check-passed` records the tree being pushed. Released as v0.21.1 (`.deb`, Linux `.tar.gz`, Windows `.zip`); crates.io publishing stays off until the user has done QA.
+- **Cleanup**: the Python virtualenvs and caches in `~/goldman` were removed (`.venv-ci-relay` kept, for the relay). The `~/goldman-rust` worktree and the `rewrite/rust` branch were deleted, locally and on the remote.
+- **Deployment**: the user runs it on the server machine (not this one): disable the Python units, back up the databases, install the 0.21.1 `.deb`, add `[secrets]`, enable `goldman-server`, then `goldman connect`, `goldman doctor`, `goldman jobs`. Outcome not yet reported.
+
 
 ---
 
