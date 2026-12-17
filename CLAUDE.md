@@ -4,7 +4,7 @@
 
 - `origin` is `git@github-1npo:1npo/goldman.git`. `git push` goes through the `github-1npo`
   host in `~/.ssh/config`, whose key is in the SSH agent. That is how this repository is
-  pushed, in every checkout and worktree (`~/goldman`, `~/goldman-rust`).
+  pushed, in every checkout and worktree.
 - Before pushing, check that the key is loaded: `ssh-add -l` lists `github_1npo`. If it
   doesn't, stop and ask the user to load the key into the agent. Don't try another key,
   remote, or URL.
