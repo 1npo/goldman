@@ -146,6 +146,18 @@ pub enum Theme {
     System,
 }
 
+impl Theme {
+    /// The word `[client] theme` takes.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::System => "system",
+        }
+    }
+}
+
 impl Config {
     /// Loads the configuration. `path` beats `$GOLDMAN_CONFIG`, which beats
     /// `<config dir>/config.toml`. Without a `timezone` key, the system's zone is used.

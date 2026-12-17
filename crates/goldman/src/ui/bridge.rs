@@ -1,0 +1,395 @@
+//! What the webview can ask of the Rust side, without Tauri: finding and connecting
+//! to a server, calling the API, the theme, and the keybindings. `ui::app` exposes
+//! each method as a Tauri command; tests call them directly over fakes.
+//!
+//! The webview never holds the device token or touches the network. It names an API
+//! call (method and path), and [`Bridge::call`] makes it with the pinned client, if
+//! the call is one the UI uses ([`ALLOWED`]).
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::keys::{Bindings, Keymap};
+use crate::cli::Remote;
+use crate::client::{self, Client, EventStream, Method};
+use crate::config::{self, Config, Env, Theme};
+use crate::error::Error;
+use crate::mdns::Found;
+use crate::system::Fs;
+
+/// The API calls the UI makes: a method and a path under `/api/v1`, where `{}` is one
+/// segment (an id). The query string is free.
+pub const ALLOWED: &[(Method, &str)] = &[
+    (Method::Get, "/about"),
+    (Method::Get, "/status"),
+    (Method::Get, "/jobs"),
+    (Method::Get, "/schedule"),
+    (Method::Get, "/accounts"),
+    (Method::Get, "/categories"),
+    (Method::Get, "/transaction-categories"),
+    (Method::Get, "/budgets"),
+    (Method::Get, "/budgets/history"),
+    (Method::Put, "/budgets"),
+    (Method::Get, "/transactions"),
+    (Method::Get, "/transactions/{}/linked"),
+    (Method::Get, "/transactions/{}/link-candidates"),
+    (Method::Get, "/transactions/{}/rule-options"),
+    (Method::Put, "/transactions/{}/category"),
+    (Method::Put, "/transactions/{}/link"),
+    (Method::Delete, "/transactions/{}/link"),
+    (Method::Get, "/analytics"),
+    (Method::Get, "/balances"),
+    (Method::Post, "/sync"),
+];
+
+/// Whether the UI may make this call.
+#[must_use]
+pub fn allowed(method: Method, path: &str) -> bool {
+    let path = path.split_once('?').map_or(path, |(p, _)| p);
+    let segments: Vec<&str> = path.split('/').collect();
+    ALLOWED.iter().any(|(m, pattern)| {
+        let wanted: Vec<&str> = pattern.split('/').collect();
+        *m == method
+            && wanted.len() == segments.len()
+            && wanted.iter().zip(&segments).all(|(w, s)| {
+                if *w == "{}" {
+                    !s.is_empty() && !s.contains(['.', '%'])
+                } else {
+                    w == s
+                }
+            })
+    })
+}
+
+/// An error as the webview sees it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UiError {
+    /// `not_connected`, `api` (the server refused: see `status` and `code`),
+    /// `unreachable` (no answer, a wrong certificate, a version the client refuses),
+    /// `refused` (a call the UI may not make), `invalid` (bad input), or `config`.
+    pub kind: &'static str,
+    pub message: String,
+    pub status: Option<u16>,
+    pub code: Option<String>,
+}
+
+impl UiError {
+    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            status: None,
+            code: None,
+        }
+    }
+
+    fn not_connected() -> Self {
+        Self::new(
+            "not_connected",
+            "This app is not connected to a goldman server.",
+        )
+    }
+}
+
+impl From<Error> for UiError {
+    fn from(e: Error) -> Self {
+        match e {
+            Error::Api {
+                status,
+                code,
+                message,
+            } => Self {
+                kind: "api",
+                message,
+                status: Some(status),
+                code: Some(code),
+            },
+            Error::Client(message) => Self::new("unreachable", message),
+            Error::Config(message) => Self::new("config", message),
+            other => Self::new("invalid", other.to_string()),
+        }
+    }
+}
+
+pub type UiResult<T> = Result<T, UiError>;
+
+/// What the app shows before and around any data.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct State {
+    /// The saved server, if this machine is connected.
+    pub server: Option<Server>,
+    /// `system`, `light`, or `dark`.
+    pub theme: &'static str,
+    pub app_version: &'static str,
+    pub api_version: u32,
+    pub config_file: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Server {
+    pub url: String,
+    pub fingerprint: String,
+}
+
+/// A server's certificate, read without trusting it, for the user to check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Probe {
+    /// The URL as it will be saved (scheme and port filled in).
+    pub url: String,
+    pub fingerprint: String,
+}
+
+/// A server found on the LAN.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Discovered {
+    pub name: String,
+    pub url: String,
+    pub version: Option<String>,
+}
+
+/// An API answer, and what the user should hear about the server along with it: a
+/// different app version, a server warning.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Answer {
+    pub data: Value,
+    pub notice: Option<String>,
+}
+
+/// `GET /about` as `connect` reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct About {
+    pub app_version: String,
+    pub api_version: u32,
+    pub device: String,
+}
+
+/// The Rust side of the app.
+pub struct Bridge {
+    config_path: Option<PathBuf>,
+    env: Env,
+    system_zone: String,
+    fs: Arc<dyn Fs>,
+    remote: Arc<dyn Remote + Send + Sync>,
+    /// The client for the saved connection, made on first use and dropped when the
+    /// connection changes.
+    client: Mutex<Option<Arc<Client>>>,
+}
+
+impl Bridge {
+    #[must_use]
+    pub fn new(
+        config_path: Option<PathBuf>,
+        env: Env,
+        system_zone: String,
+        fs: Arc<dyn Fs>,
+        remote: Arc<dyn Remote + Send + Sync>,
+    ) -> Self {
+        Self {
+            config_path,
+            env,
+            system_zone,
+            fs,
+            remote,
+            client: Mutex::new(None),
+        }
+    }
+
+    fn config(&self) -> UiResult<Config> {
+        Ok(Config::load_with(
+            self.config_path.as_deref(),
+            &self.env,
+            &self.system_zone,
+            self.fs.as_ref(),
+        )?)
+    }
+
+    /// The saved connection and settings.
+    pub fn state(&self) -> UiResult<State> {
+        let config = self.config()?;
+        let server = match (&config.client.url, &config.client.fingerprint) {
+            (Some(url), Some(fingerprint)) if self.token(&config)?.is_some() => Some(Server {
+                url: url.clone(),
+                fingerprint: fingerprint.clone(),
+            }),
+            _ => None,
+        };
+        Ok(State {
+            server,
+            theme: config.client.theme.name(),
+            app_version: env!("CARGO_PKG_VERSION"),
+            api_version: crate::API_VERSION,
+            config_file: config.file.display().to_string(),
+        })
+    }
+
+    /// Servers that answer on the LAN (mDNS, a few seconds).
+    pub fn browse(&self) -> UiResult<Vec<Discovered>> {
+        Ok(self
+            .remote
+            .browse()?
+            .into_iter()
+            .map(|Found { name, url, version }| Discovered { name, url, version })
+            .collect())
+    }
+
+    /// The certificate fingerprint of the server at `url`, as typed.
+    pub fn probe(&self, url: &str) -> UiResult<Probe> {
+        let url = client::server_url(url)?;
+        let fingerprint = self.remote.probe(&url)?;
+        Ok(Probe { url, fingerprint })
+    }
+
+    /// Checks `token` against the server at `url` with the certificate pinned to
+    /// `fingerprint` (what the user confirmed), then saves all three.
+    pub fn connect(&self, url: &str, fingerprint: &str, token: &str) -> UiResult<About> {
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(UiError::new("invalid", "Give the device token."));
+        }
+        let config = self.config()?;
+        let client = Client::new(self.remote.transport(url, fingerprint)?, token.to_owned());
+        let about: About = client.get("/about").map_err(|e| match e {
+            Error::Api { status: 401, .. } => UiError::new(
+                "invalid",
+                "The server refused the token. Make one with goldman server token add \
+                 DEVICE on the server.",
+            ),
+            other => other.into(),
+        })?;
+        config::client::save_connection(self.fs.as_ref(), &config, url, fingerprint, token)?;
+        *self.client.lock().expect("client lock") = None;
+        Ok(about)
+    }
+
+    /// One API call, if the UI may make it.
+    pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> UiResult<Answer> {
+        let method = match method {
+            "GET" => Method::Get,
+            "POST" => Method::Post,
+            "PUT" => Method::Put,
+            "DELETE" => Method::Delete,
+            other => return Err(UiError::new("refused", format!("No such method: {other}"))),
+        };
+        if !allowed(method, path) {
+            return Err(UiError::new(
+                "refused",
+                format!(
+                    "The app does not make this call: {} {path}",
+                    method.as_str()
+                ),
+            ));
+        }
+        let client = self.client()?;
+        let empty = Value::Object(serde_json::Map::new());
+        let body = body.unwrap_or(&empty);
+        let data = match method {
+            Method::Get => client.get(path),
+            Method::Post => client.post(path, body),
+            Method::Put => client.put(path, body),
+            Method::Delete => client.delete(path),
+        };
+        let notice = client.take_notice();
+        Ok(Answer {
+            data: data?,
+            notice,
+        })
+    }
+
+    /// The server's event stream, open until dropped.
+    pub fn events(&self) -> UiResult<EventStream> {
+        Ok(self.client()?.events()?)
+    }
+
+    /// Saves `[client] theme`.
+    pub fn set_theme(&self, theme: &str) -> UiResult<()> {
+        let theme = match theme {
+            "system" => Theme::System,
+            "light" => Theme::Light,
+            "dark" => Theme::Dark,
+            other => return Err(UiError::new("invalid", format!("No such theme: {other}"))),
+        };
+        config::client::save_theme(self.fs.as_ref(), &self.config()?, theme)?;
+        Ok(())
+    }
+
+    /// The keymap: the defaults with `keybindings.toml` on top.
+    pub fn keybindings(&self) -> UiResult<Bindings> {
+        let (map, warnings) = self.keymap()?;
+        Ok(map.bindings(warnings))
+    }
+
+    /// Binds a command to `keys` (none unbinds it) and saves the file.
+    pub fn bind(&self, id: &str, keys: &[String]) -> UiResult<Bindings> {
+        let (mut map, _) = self.keymap()?;
+        map.set(id, keys)
+            .map_err(|why| UiError::new("invalid", why))?;
+        self.save_keymap(&map)
+    }
+
+    /// Back to the default keys for one command, or all of them, and saves the file.
+    pub fn reset_keys(&self, id: Option<&str>) -> UiResult<Bindings> {
+        let (mut map, _) = self.keymap()?;
+        map.reset(id);
+        self.save_keymap(&map)
+    }
+
+    fn keymap(&self) -> UiResult<(Keymap, Vec<String>)> {
+        let path = config::client::keybindings_path(&self.config()?);
+        match self.fs.read_to_string(&path) {
+            Ok(text) => Ok(Keymap::parse(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Ok((
+                Keymap::default(),
+                vec![format!(
+                    "Cannot read {}: {e}; using the defaults",
+                    path.display()
+                )],
+            )),
+        }
+    }
+
+    fn save_keymap(&self, map: &Keymap) -> UiResult<Bindings> {
+        let config = self.config()?;
+        let path = config::client::keybindings_path(&config);
+        let failed = |e: std::io::Error| {
+            UiError::new("config", format!("Cannot write {}: {e}", path.display()))
+        };
+        if let Some(dir) = path.parent() {
+            self.fs.create_private_dir(dir).map_err(failed)?;
+        }
+        self.fs
+            .write_private(&path, map.to_toml().as_bytes())
+            .map_err(failed)?;
+        Ok(map.bindings(Vec::new()))
+    }
+
+    fn token(&self, config: &Config) -> UiResult<Option<String>> {
+        let path = config::client::token_path(config);
+        match self.fs.read_to_string(&path) {
+            Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(UiError::new(
+                "config",
+                format!("Cannot read the device token {}: {e}", path.display()),
+            )),
+        }
+    }
+
+    fn client(&self) -> UiResult<Arc<Client>> {
+        let mut cached = self.client.lock().expect("client lock");
+        if let Some(client) = &*cached {
+            return Ok(client.clone());
+        }
+        let config = self.config()?;
+        let (Some(url), Some(pin)) = (&config.client.url, &config.client.fingerprint) else {
+            return Err(UiError::not_connected());
+        };
+        let token = self.token(&config)?.ok_or_else(UiError::not_connected)?;
+        let client = Arc::new(Client::new(self.remote.transport(url, pin)?, token));
+        *cached = Some(client.clone());
+        Ok(client)
+    }
+}

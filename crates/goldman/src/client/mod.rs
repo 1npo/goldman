@@ -240,6 +240,32 @@ impl Client {
     }
 }
 
+/// `https://host:port` from what the user typed (`HOST`, `HOST:PORT`, or a URL): the
+/// scheme and the port are optional (the port defaults to goldman's), a trailing `/`
+/// is dropped.
+pub fn server_url(input: &str) -> Result<String> {
+    let input = input.trim().trim_end_matches('/');
+    let with_scheme = if input.contains("://") {
+        input.to_owned()
+    } else {
+        format!("https://{input}")
+    };
+    let mut url = reqwest::Url::parse(&with_scheme)
+        .ok()
+        .filter(|u| u.scheme() == "https" && u.host_str().is_some() && u.path() == "/")
+        .ok_or_else(|| {
+            Error::Client(format!(
+                "Not a server URL: {input} (expected https://HOST:PORT)"
+            ))
+        })?;
+    // `Url` hides an explicit :443, the scheme's default; only add the default
+    // goldman port when none was typed.
+    if url.port().is_none() && !with_scheme.ends_with(":443") {
+        let _ = url.set_port(Some(crate::server::DEFAULT_PORT));
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
 fn json_body(body: &impl Serialize) -> (&'static str, Vec<u8>) {
     let bytes = serde_json::to_vec(body).expect("a request body is JSON");
     ("application/json", bytes)

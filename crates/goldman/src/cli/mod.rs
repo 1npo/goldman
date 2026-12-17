@@ -257,6 +257,8 @@ enum Command {
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
         limit: u32,
     },
+    /// Open the desktop app.
+    Ui,
     /// Manage transaction categories.
     #[command(subcommand)]
     TxnCategory(TxnCategoryCommand),
@@ -799,6 +801,9 @@ pub trait Host {
     /// again hides it). `None` when the user gives up (Ctrl-C, or Ctrl-D on an empty
     /// line).
     fn read_secret(&self, prompt: &str) -> Result<Option<String>>;
+    /// Opens the desktop app with this configuration; returns when it closes. Only
+    /// called in a build with the `ui` feature.
+    fn open_ui(&self, config_path: Option<&Path>, env: &Env, system_zone: &str) -> Result<()>;
 }
 
 /// What the CLI uses besides the terminal.
@@ -859,18 +864,27 @@ pub fn run_with(
         LogLevel::Warning
     };
     crate::logging::init(cli.log_level.unwrap_or(default_level).into(), env);
-    let Some(command) = cli.command else {
-        // Bare `goldman`: the UI will open here once the build has one.
-        let help = Cli::command().render_help().to_string();
-        let _ = console.stdout.write_all(help.as_bytes());
-        return 0;
-    };
     let mut ctx = Ctx {
         env,
         system,
         console,
         config_path: cli.config.as_deref(),
         failed: false,
+    };
+    let Some(command) = cli.command else {
+        // Bare `goldman` opens the app where it can show one, and prints help elsewhere.
+        if cfg!(feature = "ui") && has_display(env) {
+            return match open_ui(&mut ctx) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(ctx.console.stderr, "error: {e}");
+                    1
+                }
+            };
+        }
+        let help = Cli::command().render_help().to_string();
+        let _ = ctx.console.stdout.write_all(help.as_bytes());
+        return 0;
     };
     match dispatch(&command, &mut ctx) {
         Ok(()) => u8::from(ctx.failed),
@@ -946,6 +960,29 @@ impl Ctx<'_, '_> {
         }
         result
     }
+}
+
+/// Whether this session can show a window: always on Windows; on Linux and the other
+/// Unixes, when there is an X or Wayland display.
+fn has_display(env: &Env) -> bool {
+    cfg!(windows)
+        || ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|name| env.get(name).is_some_and(|v| !v.is_empty()))
+}
+
+/// `goldman ui`, and bare `goldman` with a display.
+fn open_ui(ctx: &mut Ctx<'_, '_>) -> Result<()> {
+    if !cfg!(feature = "ui") {
+        return Err(Error::Client(
+            "This build of goldman has no UI; install the goldman build with the UI \
+             (the goldman package, not goldman-headless)."
+                .to_owned(),
+        ));
+    }
+    ctx.system
+        .host
+        .open_ui(ctx.config_path, ctx.env, &ctx.system.system_zone)
 }
 
 fn not_connected() -> Error {
@@ -1036,6 +1073,7 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         ),
         Command::Review { interactive, list } => review::review(ctx, *interactive, *list),
         Command::Rules(rules) => rules_command(ctx, rules),
+        Command::Ui => open_ui(ctx),
         Command::Server(args) => {
             let config = ctx.config()?;
             let data_dir = Paths::from_env(ctx.env).data_dir;

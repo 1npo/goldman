@@ -1,0 +1,585 @@
+/* goldman's own styles, on top of Basecoat's Nova style (vendor/basecoat). Basecoat
+   gives the components (.btn, .card, .input, .table, .alert, .badge, .kbd, the
+   sidebar, the command dialog, toasts); this file lays out the app and adds the few
+   pieces Basecoat has no class for. Colours come from Basecoat's tokens, so light and
+   dark both work; --gold is goldman's own accent, used sparingly. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("vendor/geist/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("vendor/geist/geist-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --gold: oklch(0.77 0.16 70);
+  --gold-soft: oklch(0.77 0.16 70 / 14%);
+  --ok: oklch(0.65 0.15 150);
+  --warn: oklch(0.75 0.15 75);
+  --bad: var(--destructive);
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  font-size: 0.875rem;
+  user-select: none;
+}
+
+input, textarea, .selectable, code, .mono, dd {
+  user-select: text;
+}
+
+.icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.mono, code, .fingerprint {
+  font-family: var(--font-mono);
+}
+
+code {
+  font-size: 0.8125rem;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+  background: var(--muted);
+}
+
+.muted {
+  color: var(--muted-foreground);
+}
+
+.small {
+  font-size: 0.75rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation-duration: 3s; }
+  * { transition-duration: 0s !important; }
+}
+
+/* The sidebar */
+
+.sidebar .brand {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1rem 1rem 0.75rem;
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.sidebar a[aria-current="page"] {
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+
+.sidebar a[aria-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.nav-badge {
+  margin-left: auto;
+  background: var(--gold-soft);
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+#nav-footer {
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-md, 0.5rem);
+  text-align: left;
+  cursor: pointer;
+}
+
+.connection:hover {
+  background: var(--sidebar-accent);
+}
+
+.connection > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.connection small {
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection .dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+.connection[data-state="live"] .dot {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px oklch(0.65 0.15 150 / 20%);
+}
+
+.connection[data-state="lost"] .dot {
+  background: var(--warn);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% { opacity: 0.35; }
+}
+
+.palette-hint {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.palette-hint .kbd {
+  margin-left: auto;
+}
+
+/* The main column */
+
+#main {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-width: 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3.25rem;
+  padding: 0 1rem 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.topbar h1 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.topbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+#refresh.busy .icon {
+  animation: spin 0.9s linear infinite;
+}
+
+.chord {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.3rem;
+  background: var(--gold-soft);
+}
+
+#banners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 1.5rem;
+}
+
+#banners:not(:empty) {
+  padding-top: 1rem;
+}
+
+.banner {
+  position: relative;
+}
+
+.banner-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+#view {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.5rem;
+  outline: none;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 4rem 0;
+  color: var(--muted-foreground);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 28rem;
+  margin: 4rem auto;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.empty-state > .icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--gold);
+}
+
+.empty-state h2 {
+  color: var(--foreground);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.empty-state.failure > .icon {
+  color: var(--bad);
+}
+
+/* Facts: a two-column list of labels and values */
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.6rem 1.5rem;
+}
+
+.facts dt {
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* A row of mutually exclusive choices */
+
+.segmented {
+  display: inline-flex;
+  padding: 0.2rem;
+  gap: 0.2rem;
+  border-radius: var(--radius-lg, 0.6rem);
+  background: var(--muted);
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: calc(var(--radius-lg, 0.6rem) - 0.2rem);
+  color: var(--muted-foreground);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px oklch(0 0 0 / 10%);
+}
+
+/* Connect */
+
+.connect {
+  display: flex;
+  justify-content: center;
+  padding-top: 2rem;
+}
+
+.connect-card {
+  width: min(36rem, 100%);
+}
+
+.steps {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.25rem;
+  counter-reset: step;
+}
+
+.steps li {
+  flex: 1;
+  padding-top: 0.5rem;
+  border-top: 3px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step) ". ";
+}
+
+.steps li[data-state="done"] {
+  border-color: var(--gold);
+}
+
+.steps li[data-state="current"] {
+  border-color: var(--gold);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.connect-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.connect-block + .connect-block {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.connect-block h3 {
+  font-weight: 600;
+}
+
+.connect-block footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.actions {
+  gap: 0.5rem;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.searching {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.servers {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.server-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.6rem);
+  text-align: left;
+  cursor: pointer;
+}
+
+.server-choice:hover, .server-choice:focus-visible {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.server-choice > span {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.server-choice small {
+  color: var(--muted-foreground);
+}
+
+.fingerprint {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-lg, 0.6rem);
+  background: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+  word-break: break-all;
+  user-select: all;
+}
+
+.hint {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.input-with-action {
+  display: flex;
+  gap: 0.4rem;
+}
+
+/* About */
+
+.about-head {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 1rem;
+}
+
+.about-head h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+/* Keyboard settings */
+
+#key-filter {
+  margin: 0 0 0.75rem;
+}
+
+#key-notes:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.keys-table td {
+  vertical-align: middle;
+}
+
+.keys-table td:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.key-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.key-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.1rem 0.1rem 0.1rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.key-chip.conflict {
+  border-color: var(--bad);
+  background: color-mix(in oklab, var(--bad) 10%, transparent);
+}
+
+.chip-remove {
+  display: inline-flex;
+  padding: 0.1rem;
+  border-radius: 0.25rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.chip-remove:hover {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+.chip-remove .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.capture {
+  padding: 0.15rem 0.5rem;
+  border: 1px dashed var(--gold);
+  border-radius: 0.4rem;
+  background: var(--gold-soft);
+  font-size: 0.75rem;
+}
+
+.reset-cell {
+  text-align: right;
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The command palette's shortcuts sit at the right of each line */
+
+#palette [role="option"] {
+  display: flex;
+  align-items: center;
+}
+
+#palette [data-shortcut] {
+  margin-left: auto;
+}

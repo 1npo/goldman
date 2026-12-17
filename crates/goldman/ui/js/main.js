@@ -1,0 +1,358 @@
+// The app shell: navigation, the views, the commands and their keys, the theme, the
+// connection state, and the server's live events. Everything the page knows comes
+// from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
+
+import { api, invoke, listen, onNotice } from "./tauri.js";
+import { $, $$, html, raw, render, messageOf, toast } from "./dom.js";
+import { icon } from "./icons.js";
+import { KeyEngine } from "./keys.js";
+import { Palette } from "./palette.js";
+import { setTheme, currentTheme, THEMES } from "./theme.js";
+import about from "./views/about.js";
+import budgets from "./views/budgets.js";
+import connect from "./views/connect.js";
+import settings from "./views/settings.js";
+import transactions from "./views/transactions.js";
+
+const VIEWS = { budgets, transactions, settings, about, connect };
+
+/** The sidebar's groups, in order. */
+const NAV = [
+  { label: "Money", views: ["budgets", "transactions"] },
+  { label: "goldman", views: ["settings", "about"] },
+];
+
+const app = {
+  /** From the bridge: {server, theme, app_version, api_version, config_file}. */
+  state: null,
+  /** From the bridge: {commands, conflicts, warnings}. */
+  bindings: { commands: [], conflicts: [], warnings: [] },
+  /** The view on screen, and the object it was mounted from. */
+  view: null,
+  /** `live`, `lost`, `none`, or `connecting`. */
+  connection: "connecting",
+  connectionMessage: null,
+  /** From GET /status, for the sidebar's badges. */
+  status: null,
+  /** The notes from the server's answers, by kind (`warning`, `note`). */
+  notices: new Map(),
+  keys: null,
+  palette: null,
+
+  theme: currentTheme,
+
+  async setTheme(theme) {
+    setTheme(theme);
+    try {
+      await invoke("set_theme", { theme });
+    } catch (e) {
+      toast("error", "Theme not saved", messageOf(e));
+    }
+  },
+
+  setBindings(bindings) {
+    this.bindings = bindings;
+    this.keys.setBindings(bindings.commands);
+    drawChrome();
+  },
+
+  /** Shows view `id`; a view that needs the server shows Connect when there is none. */
+  async go(id, options = {}) {
+    let view = VIEWS[id];
+    if (view.needsServer && !this.state.server) view = VIEWS.connect;
+    if (this.view?.unmount) this.view.unmount();
+    this.view = view;
+    drawChrome();
+    const root = $("#view");
+    render(root, html`<div class="loading" role="status">${raw(icon("loader-circle", "spin"))} Loading…</div>`);
+    root.scrollTop = 0;
+    try {
+      await view.mount(root, this, options);
+    } catch (e) {
+      showFailure(root, e);
+    }
+  },
+
+  /** Reloads what is on screen, and the sidebar's counts. */
+  async refresh() {
+    const view = this.view;
+    const button = $("#refresh");
+    button?.classList.add("busy");
+    try {
+      await Promise.all([
+        view?.refresh ? view.refresh(this) : view?.mount($("#view"), this),
+        loadStatus(),
+      ]);
+    } catch (e) {
+      showFailure($("#view"), e);
+    } finally {
+      button?.classList.remove("busy");
+    }
+  },
+
+  /** After Connect saved a server: reload the state and show the budgets. */
+  async connected() {
+    this.state = await invoke("state");
+    this.connection = "connecting";
+    await this.go("budgets");
+    loadStatus();
+  },
+
+  /** Runs a command by id, if it can run now. */
+  run(id) {
+    if (!enabled(id)) return;
+    COMMANDS[id]?.();
+  },
+};
+
+/** What each command does. Commands without an entry here are not offered. */
+const COMMANDS = {
+  "palette.open": () => app.palette.toggle(),
+  "view.budgets": () => app.go("budgets"),
+  "view.transactions": () => app.go("transactions"),
+  "view.settings": () => app.go("settings"),
+  "view.keybindings": () => app.go("settings", { section: "keyboard" }),
+  "view.about": () => app.go("about"),
+  "view.connect": () => app.go("connect"),
+  "app.refresh": () => app.refresh(),
+  "server.sync": () => sync(),
+  "theme.cycle": () => {
+    const next = THEMES[(THEMES.indexOf(app.theme()) + 1) % THEMES.length];
+    app.setTheme(next);
+    toast("info", `Theme: ${next}`);
+    if (app.view === settings) settings.draw();
+  },
+  "sidebar.toggle": () => $("#sidebar").toggle?.(),
+  "app.quit": () => invoke("quit"),
+};
+
+/** Commands that need a server can't run without one. */
+const NEEDS_SERVER = new Set(["view.budgets", "view.transactions", "app.refresh", "server.sync"]);
+
+function enabled(id) {
+  return id in COMMANDS && (app.state?.server || !NEEDS_SERVER.has(id));
+}
+
+let syncing = false;
+
+async function sync() {
+  if (syncing) return;
+  syncing = true;
+  drawChrome();
+  const started = toast("loading", "Syncing with the banks…");
+  try {
+    const result = await api("POST", "/sync", { refresh: false });
+    started?.close?.();
+    const lines = [...result.items, ...result.refresh_errors];
+    if (result.classified) lines.push(result.classified);
+    if (!result.ok) {
+      toast("error", "The sync did not finish", [...lines, result.error].filter(Boolean).join("\n"));
+    } else {
+      toast("success", "Synced", lines.length ? lines.join("\n") : "Nothing is linked yet.");
+    }
+  } catch (e) {
+    started?.close?.();
+    toast("error", "The sync failed", messageOf(e));
+  } finally {
+    syncing = false;
+    drawChrome();
+  }
+}
+
+/** The status the sidebar shows (the review queue's size, Items that need a login). */
+async function loadStatus() {
+  if (!app.state.server) {
+    app.status = null;
+    return;
+  }
+  try {
+    app.status = await api("GET", "/status");
+  } catch {
+    app.status = null;
+  }
+  drawChrome();
+}
+
+function showFailure(root, error) {
+  if (error?.kind === "not_connected") {
+    app.go("connect");
+    return;
+  }
+  render(root, html`<div class="empty-state failure" role="alert">
+    ${raw(icon("circle-alert"))}
+    <h2>${error?.kind === "unreachable" ? "Can't reach the server" : "Something went wrong"}</h2>
+    <p>${messageOf(error)}</p>
+    <button type="button" class="btn" data-variant="outline" id="retry">${raw(icon("refresh-cw"))} Try again</button>
+  </div>`);
+  $("#retry", root).addEventListener("click", () => app.refresh());
+}
+
+/** The first keys of a command, as text, for tooltips. */
+function keyHint(id) {
+  const keys = app.bindings.commands.find((c) => c.id === id)?.keys ?? [];
+  return keys.length ? ` (${keys[0]})` : "";
+}
+
+const CONNECTION = {
+  live: ["Live", "live"],
+  lost: ["Reconnecting…", "lost"],
+  none: ["Not connected", "none"],
+  connecting: ["Connecting…", "lost"],
+};
+
+/** The sidebar, the top bar, and the banners: everything around the view. */
+function drawChrome() {
+  const current = app.view?.id;
+  const server = app.state.server;
+  const review = app.status?.review_count ?? 0;
+  const attention = app.status?.attention?.length ?? 0;
+  render($("#nav"), html`${NAV.map((group, g) => html`<div role="group" aria-labelledby="nav-${g}">
+    <h3 id="nav-${g}">${group.label}</h3>
+    <ul>${group.views.map((id) => {
+      const view = VIEWS[id];
+      const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
+      return html`<li><a href="#" data-view="${id}" ${current === id ? raw('aria-current="page"') : ""}
+        ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
+        ${raw(icon(view.icon))}<span>${view.title}</span>${badge}</a></li>`;
+    })}</ul></div>`)}`);
+  for (const link of $$("[data-view]", $("#nav"))) {
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      app.go(link.dataset.view);
+    });
+  }
+
+  const [label, kind] = CONNECTION[server ? app.connection : "none"];
+  const host = server ? new URL(server.url).host : "";
+  render($("#nav-footer"), html`
+    <button type="button" class="connection" data-state="${kind}" id="connection"
+      title="${app.connectionMessage ?? ""}">
+      <span class="dot" aria-hidden="true"></span>
+      <span><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
+    </button>
+    <button type="button" class="btn palette-hint" data-variant="outline" data-size="sm" id="open-palette">
+      ${raw(icon("command"))} Commands <kbd class="kbd">${(app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0]) ?? ""}</kbd>
+    </button>`);
+  $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
+  $("#open-palette").addEventListener("click", () => app.palette.toggle());
+
+  $("#view-title").textContent = app.view?.title ?? "";
+  render($("#toggle-sidebar"), raw(icon("panel-left")));
+  $("#toggle-sidebar").title = `Show or hide the sidebar${keyHint("sidebar.toggle")}`;
+  render($("#topbar-actions"), html`
+    <span class="chord" id="chord" hidden></span>
+    ${server ? html`
+      <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="refresh"
+        aria-label="Refresh" title="Refresh${keyHint("app.refresh")}">${raw(icon("refresh-cw"))}</button>
+      <button type="button" class="btn" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
+        title="Sync with the banks now${keyHint("server.sync")}">${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))} Sync</button>` : ""}`);
+  $("#refresh")?.addEventListener("click", () => app.refresh());
+  $("#sync")?.addEventListener("click", () => sync());
+
+  const banners = [];
+  if (server && app.connection === "lost") {
+    banners.push(html`<div class="alert banner" data-variant="destructive" role="alert">
+      ${raw(icon("wifi-off"))}<h3>The connection to the server dropped</h3>
+      <section>Retrying. What you see may be out of date.${app.connectionMessage ? html` <span class="muted">(${app.connectionMessage})</span>` : ""}</section></div>`);
+  }
+  if (attention) {
+    banners.push(html`<div class="alert banner" role="status">${raw(icon("triangle-alert"))}
+      <h3>${attention === 1 ? "A bank needs" : `${attention} banks need`} attention</h3>
+      <section>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: log in again with <code>goldman link</code>.</section></div>`);
+  }
+  for (const [kind, text] of app.notices) {
+    banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}
+      <h3>${kind === "warning" ? "The server reports a problem" : "Versions differ"}</h3>
+      <section>${text}</section>
+      <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
+  }
+  render($("#banners"), html`${banners}`);
+  for (const close of $$("[data-notice]", $("#banners"))) {
+    close.addEventListener("click", () => {
+      app.notices.delete(close.dataset.notice);
+      dismissed.add(close.dataset.notice);
+      drawChrome();
+    });
+  }
+}
+
+/** Kinds of note the user dismissed; one comes back after it has cleared. */
+const dismissed = new Set();
+
+onNotice((notice) => {
+  const now = new Map();
+  for (const line of notice?.split("\n") ?? []) {
+    // The client writes "warning: …" (from the server) and "note: …" (versions).
+    const [, kind, text] = line.match(/^(warning|note): (.*)$/s) ?? [null, "note", line];
+    now.set(kind, text);
+  }
+  for (const kind of dismissed) if (!now.has(kind)) dismissed.delete(kind);
+  const shown = new Map([...now].filter(([kind]) => !dismissed.has(kind)));
+  if (JSON.stringify([...shown]) !== JSON.stringify([...app.notices])) {
+    app.notices = shown;
+    drawChrome();
+  }
+});
+
+/** Several events in a burst (a sync categorizes, links, and finishes) reload once. */
+let pending = new Set();
+let pendingTimer = null;
+
+function serverEvent(name) {
+  pending.add(name);
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(() => {
+    const names = pending;
+    pending = new Set();
+    const view = app.view;
+    if (!view || !app.state.server) return;
+    for (const n of names) view.onServerEvent?.(n);
+    if (!view.onServerEvent && view.refresh) view.refresh(app);
+    loadStatus();
+  }, 250);
+}
+
+async function start() {
+  app.state = await invoke("state");
+  setTheme(app.state.theme);
+  app.keys = new KeyEngine({
+    run: (id) => app.run(id),
+    scope: () => app.view?.id,
+    enabled,
+    onPending: (stroke) => {
+      const chord = $("#chord");
+      if (!chord) return;
+      chord.hidden = !stroke;
+      chord.textContent = stroke ? `${stroke} …` : "";
+    },
+  });
+  app.palette = new Palette({
+    commands: () => app.bindings.commands.filter((c) => enabled(c.id)),
+    run: (id) => app.run(id),
+  });
+  try {
+    app.setBindings(await invoke("keybindings"));
+  } catch (e) {
+    toast("error", "Keyboard shortcuts not loaded", messageOf(e));
+  }
+  if (app.bindings.warnings.length) {
+    toast("warning", "Parts of keybindings.toml were ignored", app.bindings.warnings.join("\n"));
+  }
+  $("#toggle-sidebar").addEventListener("click", () => $("#sidebar").toggle?.());
+  await listen("server-event", ({ name }) => serverEvent(name));
+  const connection = ({ state, message }) => {
+    app.connection = state;
+    app.connectionMessage = message ?? null;
+    drawChrome();
+  };
+  await listen("connection", connection);
+  connection(await invoke("connection"));
+  await app.go(app.state.server ? "budgets" : "connect");
+  loadStatus();
+  invoke("ready");
+}
+
+start().catch((e) => {
+  document.body.textContent = `goldman could not start: ${messageOf(e)}`;
+  invoke("ready");
+});

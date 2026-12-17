@@ -25,3 +25,4 @@ tokens.json
 
 # This machine's build memory cap (scripts/capped.sh)
 /.build-mem-max
+/crates/goldman/gen/
