@@ -607,7 +607,9 @@ Phase 6 is split into two sessions (the user agreed on 2026-12-16): **6a** (step
 
 - **0.21.1**: the user unit's `ProtectSystem=strict` blocked the server's writes to `config.toml` (`goldman schedule set`); `ReadWritePaths` now includes `~/.config/goldman`. The push hook now runs `ci-check.sh` under the 2000M memory cap, and skips it when `target/ci-check-passed` records the tree being pushed. Released as v0.21.1 (`.deb`, Linux `.tar.gz`, Windows `.zip`); crates.io publishing stays off until the user has done QA.
 - **Cleanup**: the Python virtualenvs and caches in `~/goldman` were removed (`.venv-ci-relay` kept, for the relay). The `~/goldman-rust` worktree and the `rewrite/rust` branch were deleted, locally and on the remote.
-- **Deployment**: the user runs it on the server machine (not this one): disable the Python units, back up the databases, install the 0.21.1 `.deb`, add `[secrets]`, enable `goldman-server`, then `goldman connect`, `goldman doctor`, `goldman jobs`. Outcome not yet reported.
+- **Deployment**: the server is globule, running 0.21.1 from the `.deb` (`/usr/lib/systemd/user/goldman-server.service`, `[server] bind = "0.0.0.0"`, `ufw` lets the LAN reach port 24443). From the client portal, `goldman doctor` passes every check, and `goldman schedule set` and `reset` work through the unit (`~/.config/goldman` is a symlink into the user's dotfiles repo, and `ReadWritePaths` follows it).
+- **crates.io**: by the user's decision, nothing is published until every phase of this plan is complete. Don't ask for `CARGO_REGISTRY_TOKEN` before then.
+- **Email**: reports are off on purpose (no `[email]` in `config.toml`) until much later, so `SKIP smtp` in `goldman doctor` is expected. Don't raise it.
 
 
 ---
