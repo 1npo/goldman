@@ -162,6 +162,10 @@ async fn reset_keys(app: State<'_, App>, id: Option<String>) -> UiResult<Binding
 
 /// The event stream's state: `connecting`, `live`, `lost`, or `none`.
 #[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their state by value"
+)]
 fn connection(app: State<'_, App>) -> Connection {
     app.connection.lock().expect("connection lock").clone()
 }
