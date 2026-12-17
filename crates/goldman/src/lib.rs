@@ -16,6 +16,8 @@ pub mod services;
 pub mod storage;
 pub mod sync;
 pub mod system;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 pub use error::{Error, Result};
 

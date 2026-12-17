@@ -29,6 +29,8 @@ pub struct FakeHost {
     pub secrets: Mutex<Vec<Option<String>>>,
     /// The prompts `read_secret` was given.
     pub secret_prompts: Mutex<Vec<String>>,
+    /// The config file each `open_ui` was given.
+    pub uis: Mutex<Vec<Option<PathBuf>>>,
 }
 
 impl FakeHost {
@@ -91,5 +93,18 @@ impl Host for FakeHost {
         } else {
             secrets.remove(0)
         })
+    }
+
+    fn open_ui(
+        &self,
+        config_path: Option<&Path>,
+        _env: &goldman::config::Env,
+        _system_zone: &str,
+    ) -> goldman::Result<()> {
+        self.uis
+            .lock()
+            .unwrap()
+            .push(config_path.map(Path::to_path_buf));
+        Ok(())
     }
 }

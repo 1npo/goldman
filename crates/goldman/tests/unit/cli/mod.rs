@@ -10,6 +10,8 @@ mod read;
 mod review;
 mod server_info;
 mod show;
+#[cfg(feature = "ui")]
+mod ui;
 mod write;
 
 use std::path::PathBuf;

@@ -22,3 +22,5 @@ mod secrets;
 mod server;
 mod services;
 mod storage;
+#[cfg(feature = "ui")]
+mod ui;

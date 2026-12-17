@@ -1,0 +1,17 @@
+//! The desktop app (`goldman ui`, feature `ui`): a Tauri v2 window over the API.
+//!
+//! The frontend is plain HTML, CSS, and JavaScript in `crates/goldman/ui/`, embedded
+//! in the binary, with Basecoat and Chart.js vendored beside it. It never touches the
+//! network: it calls the Tauri commands in [`app`], which go through [`bridge::Bridge`]
+//! (the pinned API client and the client's files), and hears the server's events,
+//! which [`app`] forwards from the event stream.
+//!
+//! - [`bridge`]: what the webview can ask for, testable without a window.
+//! - [`keys`]: the commands the UI offers, their default keys, `keybindings.toml`.
+//! - [`app`]: the Tauri side: commands, the window, the event stream.
+
+mod app;
+pub mod bridge;
+pub mod keys;
+
+pub use app::run;

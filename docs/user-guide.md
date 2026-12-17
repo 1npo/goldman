@@ -16,6 +16,13 @@
   - [Check the connection](#check-the-connection)
   - [Manage device tokens](#manage-device-tokens)
   - [Commands that work differently from a client](#commands-that-work-differently-from-a-client)
+- [The desktop app](#the-desktop-app)
+  - [Open it](#open-it)
+  - [Connect it](#connect-it)
+  - [Find your way around](#find-your-way-around)
+  - [Keyboard shortcuts](#keyboard-shortcuts)
+  - [Change a shortcut](#change-a-shortcut)
+  - [Theme](#theme)
 - [Linking accounts](#linking-accounts)
   - [Before you start](#before-you-start)
   - [Open the Link page](#open-the-link-page)
@@ -105,6 +112,7 @@
   - [`goldman server token list`](#goldman-server-token-list)
   - [`goldman server token revoke`](#goldman-server-token-revoke)
   - [`goldman connect`](#goldman-connect)
+  - [`goldman ui`](#goldman-ui)
   - [`goldman config show`](#goldman-config-show)
   - [`goldman link`](#goldman-link)
   - [`goldman link list`](#goldman-link-list)
@@ -164,11 +172,11 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. A graphical app comes in a later release; until then everything is available through the commands in this guide.
+The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), is being built: it connects, shows the server's status, and has settings and keyboard shortcuts, but its Budgets and Transactions views and the rest arrive in the next releases (see [The desktop app](#the-desktop-app)). Until then everything is available through the commands in this guide.
 
 ## Installation
 
-Releases are at <https://github.com/1npo/goldman/releases>. Each one has the builds below; the first release of this build is 0.21.0. They have no graphical UI.
+Releases are at <https://github.com/1npo/goldman/releases>. Each one has the builds below; the first release of this build is 0.21.0. They are headless: they have no desktop app yet. To try the app, [build it with cargo](#with-cargo).
 
 ### From the .deb package
 
@@ -198,13 +206,25 @@ On Windows, unzip it and put the folder holding `goldman.exe` on your `PATH`.
 
 ### With cargo
 
-goldman is published on crates.io:
+goldman is not on crates.io yet; build it from the repository:
 
 ```sh
-cargo install goldman
+cargo install --locked --git https://github.com/1npo/goldman goldman
 ```
 
-It installs `~/.cargo/bin/goldman`. Building it needs Rust 1.96 or newer, and on Linux a C compiler, `make`, and `perl` (SQLite and OpenSSL are built from source, so no `-dev` packages are needed). The first build takes several minutes.
+It installs `~/.cargo/bin/goldman`, with the [desktop app](#the-desktop-app). Building it needs Rust 1.96 or newer, and on Linux a C compiler, `make`, `perl`, and the WebKitGTK and xdo development packages, which the app's window needs:
+
+```sh
+sudo apt install build-essential libwebkit2gtk-4.1-dev libxdo-dev
+```
+
+For a machine with no desktop, such as a server, build without the app; this needs none of those packages beyond the compiler, `make`, and `perl` (SQLite and OpenSSL are built from source):
+
+```sh
+cargo install --locked --git https://github.com/1npo/goldman goldman --no-default-features
+```
+
+On Windows, the app uses the WebView2 runtime that comes with Windows 10 and 11. The first build takes several minutes.
 
 ### Upgrade and uninstall
 
@@ -364,6 +384,78 @@ Most commands behave the same wherever you run them. These differ because the da
 | `goldman alerts list` | Times are shown in the client's `timezone`. |
 
 The server's configuration decides the rest: its Plaid environment, database, time zone for budget periods, and email setup. Setting `PLAID_ENV` or `GOLDMAN_DATABASE` on a client doesn't change what the server uses.
+
+## The desktop app
+
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It is being built: today it connects, shows the server's status, and has settings and keyboard shortcuts; Budgets and Transactions say they are coming, and the views for analytics and balances, and linking accounts, follow.
+
+### Open it
+
+```sh
+goldman ui
+```
+
+Plain `goldman` opens it too when there is a desktop to show it on (on Linux, when `DISPLAY` or `WAYLAND_DISPLAY` is set; always on Windows), and prints the help otherwise. `--config PATH` works as for every command. A build without the app (the `goldman-headless` package, or `--no-default-features`) answers `goldman ui` with `error: This build of goldman has no UI; install the goldman build with the UI (the goldman package, not goldman-headless).`
+
+### Connect it
+
+On a machine that isn't connected yet, the app opens on **Connect**, which takes the same three steps as [`goldman connect`](#connect-a-client):
+
+1. **Find the server.** It lists the servers that answer on the LAN; pick one, or type its address (`myserver`, `myserver:24443`, or `https://192.168.1.5:24443`).
+2. **Check its certificate.** Compare the fingerprint with the one `goldman server` printed when it started, and choose **It matches**.
+3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
+
+The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **Settings** and choose **Connect to another server**.
+
+### Find your way around
+
+| Part | What it shows |
+|---|---|
+| Sidebar | The views. Transactions shows how many transactions wait for a category. At the bottom: the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) and the server's address; click it for About. |
+| Top bar | **Refresh** (reload what is on screen) and **Sync** (sync every Item now, as `goldman sync` does). |
+| Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again, a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
+| About | This app's version, the server's, the API version, this device's name, the last sync of each bank, the webhook loop's state, and the latest scheduled jobs. |
+
+The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
+
+### Keyboard shortcuts
+
+Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. **?** lists every shortcut in Settings.
+
+| Keys | Command | Name |
+|---|---|---|
+| Ctrl+K | Open the command palette | `palette.open` |
+| 1, or G then B | Go to Budgets | `view.budgets` |
+| 2, or G then T | Go to Transactions | `view.transactions` |
+| Ctrl+, or G then S | Open settings | `view.settings` |
+| ? | Show keyboard shortcuts | `view.keybindings` |
+| G then A | About goldman | `view.about` |
+| G then C | Connect to a server | `view.connect` |
+| Ctrl+R, F5 | Refresh | `app.refresh` |
+| Ctrl+Shift+R | Sync with the banks now | `server.sync` |
+| Ctrl+Shift+L | Switch theme (system, light, dark) | `theme.cycle` |
+| Ctrl+B | Show or hide the sidebar | `sidebar.toggle` |
+| Ctrl+Q | Quit | `app.quit` |
+
+"G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog.
+
+### Change a shortcut
+
+In **Settings**, under **Keyboard shortcuts**, choose **+** beside a command and press the keys: one stroke, or two in a row for a chord (Escape cancels). **×** removes a shortcut, **Default** puts back a command's own, and **Reset all** puts back every one. Two commands with the same keys, or where one's keys start the other's chord, are flagged in red and listed above the table.
+
+Your changes are saved in `keybindings.toml`, beside `config.toml`, which you can also edit by hand; the app reads it when it starts. Each line names a command and gives a key, a list of keys, or `[]` for none:
+
+```toml
+"palette.open" = "Ctrl+P"
+"view.budgets" = ["1", "G B"]
+"app.quit" = []
+```
+
+Keys are written as modifiers (`Ctrl`, `Alt`, `Shift`, `Meta`) and a key, joined by `+`: a letter (`Ctrl+Shift+R`), a character (`?`, `Ctrl+,`), or a named key (`Enter`, `Escape`, `Space`, `ArrowUp`, `PageDown`, `F5`). Write the character Shift types rather than Shift and the key: `?`, not `Shift+/`. A chord is two strokes separated by a space. Escape, Tab, and Shift+Tab can't start a shortcut. A line the app can't use (an unknown command, a key it doesn't know) is ignored and named in Settings; the rest still applies. Saving from Settings rewrites the file, without your comments.
+
+### Theme
+
+The app follows your desktop's light or dark setting. To fix it to one, choose **Light** or **Dark** under **Settings**, **Appearance** (or press Ctrl+Shift+L to cycle). The choice is saved as `theme` in `[client]` of `config.toml`.
 
 ## Linking accounts
 
@@ -1439,7 +1531,8 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | File | Where (Linux) | Holds |
 |---|---|---|
 | `config.toml` | `~/.config/goldman/` | Settings, on server and clients. |
-| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect`. |
+| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen. |
+| `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
 | `backups/` | beside the database | The server's database backups. |
 | `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. |
@@ -1513,7 +1606,7 @@ backup = "03:30"
 [client]                             # written by goldman connect
 url = "https://myserver:24443"       # default: unset
 fingerprint = "3f9c0a..."            # default: unset
-theme = "system"                     # for the graphical app of a later release
+theme = "system"                     # the desktop app: "system", "light", or "dark"
 ```
 
 ### Config keys
@@ -1549,7 +1642,7 @@ theme = "system"                     # for the graphical app of a later release
 | `server.port` | integer 1-65535 | `24443` | Port `goldman server` listens on. |
 | `client.url` | `https://` URL | unset | The server this machine connects to. Written by `goldman connect`. |
 | `client.fingerprint` | string | unset | The server certificate's SHA-256 fingerprint, pinned. Written by `goldman connect`. |
-| `client.theme` | `"light"`, `"dark"`, or `"system"` | `"system"` | For the graphical app of a later release; nothing uses it yet. |
+| `client.theme` | `"light"`, `"dark"`, or `"system"` | `"system"` | The [desktop app's theme](#theme); `"system"` follows the desktop. |
 
 ### Schedule keys
 
@@ -1656,7 +1749,7 @@ On a connected machine, it prints `# Server: <url>`, the server's configuration 
 goldman [OPTIONS] [COMMAND]
 ```
 
-With no command, goldman prints its help and exits 0.
+With no command, goldman opens the [desktop app](#open-it) where there is a desktop (and the build has the app), and otherwise prints its help and exits 0.
 
 | Option | Default | Description |
 |---|---|---|
@@ -1716,6 +1809,14 @@ goldman connect [URL]
 Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v1).` See [Connect a client](#connect-a-client).
 
 Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
+
+### `goldman ui`
+
+```sh
+goldman ui
+```
+
+Opens the [desktop app](#the-desktop-app) and returns when its window closes. Plain `goldman` does the same where there is a desktop. In a build without the app it exits 1 with `error: This build of goldman has no UI; install the goldman build with the UI (the goldman package, not goldman-headless).`
 
 ### `goldman config show`
 

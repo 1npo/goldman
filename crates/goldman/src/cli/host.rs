@@ -8,6 +8,7 @@ use hyper_util::rt::TokioIo;
 use hyper_util::service::TowerToHyperService;
 
 use super::Host;
+use crate::config::Env;
 use crate::error::{Error, Result};
 use crate::system::{OsRandom, Random as _};
 
@@ -112,6 +113,20 @@ impl Host for OsHost {
             .spawn()
             .map(drop)
             .map_err(|e| Error::Client(e.to_string()))
+    }
+
+    #[cfg(feature = "ui")]
+    fn open_ui(&self, config_path: Option<&Path>, env: &Env, system_zone: &str) -> Result<()> {
+        crate::ui::run(
+            config_path.map(Path::to_path_buf),
+            env.clone(),
+            system_zone.to_owned(),
+        )
+    }
+
+    #[cfg(not(feature = "ui"))]
+    fn open_ui(&self, _: Option<&Path>, _: &Env, _: &str) -> Result<()> {
+        unreachable!("the CLI opens no UI in a build without one")
     }
 
     fn read_secret(&self, prompt: &str) -> Result<Option<String>> {

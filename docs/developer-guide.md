@@ -17,6 +17,7 @@
   - [Server](#server)
   - [Webhook loop](#webhook-loop)
   - [Client](#client)
+  - [Desktop app](#desktop-app)
   - [Webhook relay](#webhook-relay)
 - [How to make changes](#how-to-make-changes)
 - [Testing](#testing)
@@ -29,21 +30,23 @@
 
 ## Overview
 
-goldman is a personal finance tool for a home server. It captures transactions through Plaid, classifies them into transaction categories (which roll up into budget categories), stores them in SQLite, and emails reports and alerts. It is one Rust binary, `goldman`, that is both the server (`goldman server`: an HTTPS API, the scheduled jobs, and the Plaid webhook loop) and the command-line client (every other command). It targets Linux and Windows on x86_64. The webhook relay in `relay/` is a separate Python service on Cloud Run.
+goldman is a personal finance tool for a home server. It captures transactions through Plaid, classifies them into transaction categories (which roll up into budget categories), stores them in SQLite, and emails reports and alerts. It is one Rust binary, `goldman`, that is the server (`goldman server`: an HTTPS API, the scheduled jobs, and the Plaid webhook loop), the command-line client (every other command), and, with the `ui` feature (on by default), the desktop app (`goldman ui`, Tauri v2). It targets Linux and Windows on x86_64. The webhook relay in `relay/` is a separate Python service on Cloud Run.
 
 goldman was a Python application until 0.20.0. The Rust rewrite kept its commands, outputs, config, database schema, and token store (the compatibility contract in [docs/plans/003-rust-rewrite-plan.md](plans/003-rust-rewrite-plan.md)), so a database or `config.toml` from a Python release works unchanged. The plan records the design decisions and their reasons, phase by phase.
 
 ## Getting started
 
-Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `make`, and `perl` (SQLite and OpenSSL are built from source, so no `-dev` packages are needed). The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it. The first build takes several minutes, mostly OpenSSL. For the relay, [uv](https://docs.astral.sh/uv/).
+Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `make`, `perl` (SQLite and OpenSSL are built from source), and for the desktop app (the default `ui` feature) WebKitGTK and xdo: `sudo apt install libwebkit2gtk-4.1-dev libxdo-dev`. `cargo build --no-default-features` builds the headless binary without them. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it. The first build takes several minutes, mostly OpenSSL. For the relay, [uv](https://docs.astral.sh/uv/).
 
 ```sh
 git clone https://github.com/1npo/goldman.git
 cd goldman
 cargo build                         # target/debug/goldman
-cargo run -- --version              # goldman 0.20.0 (api v1)
-scripts/ci-check.sh                 # everything CI runs on Linux
+cargo run -- --version              # goldman 0.21.1 (api v1)
+scripts/capped.sh scripts/ci-check.sh   # everything CI runs on Linux, under the build cap
 ```
+
+`scripts/capped.sh` runs a command under the machine's build memory cap (see `CLAUDE.md`, "Size build limits to the machine").
 
 Debug builds keep line tables only (`[profile.dev]` in [Cargo.toml](../Cargo.toml)); for a debugger session that needs variables, set `CARGO_PROFILE_DEV_DEBUG=full`.
 
@@ -54,7 +57,13 @@ Cargo.toml               workspace: one version for every crate, shared lints
 rust-toolchain.toml      the pinned stable toolchain
 clippy.toml              words clippy accepts in docs (SQLite, PayPal)
 crates/goldman/
-  Cargo.toml             the published crate, and the .deb metadata
+  Cargo.toml             the published crate, its `ui` feature, and the .deb metadata
+  build.rs               with `ui`: Tauri's build step (reads tauri.conf.json, capabilities/)
+  tauri.conf.json        the app's identifier, embedded frontend (ui/), CSP, icons
+  capabilities/          what the window may call (Tauri permissions)
+  icons/                 the app icon: icon.svg (the design), icon.png, icon.ico
+  ui/                    the desktop app's frontend, embedded: index.html, app.css, js/,
+                         vendor/ (Basecoat, Chart.js, Geist; see vendor/README.md)
   migrations/            the numbered SQL files, embedded in the binary
   templates/email/       the five minijinja email templates, embedded
   templates/link/        the Link page, embedded
@@ -64,6 +73,9 @@ crates/goldman/
                          to exit codes
   src/client/            the API client: Client, the Transport seam, PinnedTransport and
                          probe (tls.rs), EventStream (sse.rs)
+  src/ui/                `goldman ui` (feature `ui`): bridge.rs (what the webview may ask,
+                         testable without a window), keys.rs (commands, default keys,
+                         keybindings.toml), app.rs (Tauri: commands, window, event stream)
   src/mdns.rs            multicast DNS: the server's advertisement and the client's browse
   src/config/            Env (environment snapshot), Paths, config.toml loading and rendering,
                          client.rs ([client] and client-token)
@@ -98,6 +110,8 @@ crates/goldman/
 deploy/goldman-server.service   the systemd user unit
 relay/                   the webhook relay, its own uv project (main.py, tests/)
 scripts/ci-check.sh      runs what CI runs on Linux
+scripts/capped.sh        runs a command under the machine's build memory cap
+scripts/draw-icon.py     draws icons/icon.png and icon.ico (Pillow)
 scripts/ci-watch.sh      follows a GitHub Actions run until it ends
 scripts/windows-check.sh lints and tests the Windows build under Wine
 scripts/release-notes.sh writes a release's notes
@@ -105,7 +119,7 @@ docs/                    user guide, developer guide, plans/
 .github/workflows/       integration.yaml and release.yaml
 ```
 
-Each module has a small public interface; the rest stays private. Phase 7 of the plan adds `ui/` beside these.
+Each module has a small public interface; the rest stays private.
 
 ## Architecture
 
@@ -463,6 +477,42 @@ Every command but `server` is a client of the API, even on the server's own mach
 **Testing the CLI.** `cli::run_with` takes a `System` (the `Fs`, a `Remote`, a `Host`, the fallback time zone) and a `Console` (stdin, stdout, stderr). `tests/unit/cli/` runs it with `MemFs`, `FakeHost` (which records the shells, pages, and browsers asked for, and keeps the Link page's router so tests can call it), and `RouterRemote`, whose transport hands each request to the real router over `MemoryDb`, so a command's arguments, output, exit code, and API calls are tested without a socket. `tests/integration/client.rs` covers the real transport: the probe, a right and a wrong pin, the event stream, and mDNS (skipped when the machine has no network interface but loopback).
 
 
+### Desktop app
+
+`goldman ui` (and bare `goldman` with a display: `DISPLAY` or `WAYLAND_DISPLAY`, always on Windows) calls `Host::open_ui`, which runs `ui::run`: one Tauri v2 window (WebKitGTK on Linux, WebView2 on Windows) over the frontend in `crates/goldman/ui/`, embedded at build time by `tauri::generate_context!`. The `ui` Cargo feature pulls in `tauri` and `tauri-build`; without it (`--no-default-features`, the headless release) the `ui` module isn't built and `goldman ui` says so.
+
+**The page never touches the network.** The Content Security Policy in `tauri.conf.json` allows only the app's own files and Tauri's IPC (`connect-src ipc: http://ipc.localhost`), no inline script or style. Plaid Link (phase 8) will need its origins added. The page calls Tauri commands; each is a method of `ui::bridge::Bridge`, run on a blocking thread so a slow server doesn't freeze the window:
+
+| Command | Bridge method | Does |
+|---|---|---|
+| `state` | `state` | The saved server (when there is a token too), the theme, the versions, the config file. |
+| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). |
+| `call` | `call(method, path, body)` | One API call with the pinned client and the token, if `(method, path)` is in `bridge::ALLOWED` (`{}` matches one id segment; the query is free). Answers `{data, notice}`, `notice` being what `Client::take_notice` says (a version difference, `X-Goldman-Warning`). The token never reaches the page. |
+| `set_theme` | `set_theme` | `[client] theme`, edited line by line (`config::client::save_theme`). |
+| `keybindings`, `bind`, `reset_keys` | same | The keymap, and changes saved to `keybindings.toml`. |
+| `connection`, `ready`, `quit`, `log` | (in `app.rs`) | The event stream's state; show the window once the page has its theme (it starts hidden, shown after 4 s anyway); quit; JavaScript errors into the log. |
+
+Errors reach the page as `UiError {kind, message, status, code}`: `not_connected`, `api` (the server's status and code), `unreachable`, `refused` (a call not in `ALLOWED`), `invalid`, `config`.
+
+**Live updates.** `app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection bumps a generation counter, and the old follower stops at its next event. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
+
+**Keybindings** (`ui::keys`). `COMMANDS` lists every command the UI offers (id, title, scope, default keys); the palette and the settings screen list them in that order, and `ui/js/main.js` maps ids to what they do. A command whose scope is a view (phase 7b on) only works there, and only commands whose scopes overlap can conflict: the same keys, or one the first stroke of the other's chord. `parse_keys` writes keys one way (modifiers `Ctrl+Alt+Shift+Meta` in that order, letters in capitals, Shift implied by other characters, named keys such as `ArrowUp`), and `ui/js/keys.js` (`strokeOf`) writes key presses the same way, so the two compare as text. `Keymap::parse` reads `keybindings.toml` (quoted dotted names or tables), keeps what it can use, and reports the rest as warnings.
+
+**The frontend** is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app)`, and optionally `refresh()`, `onServerEvent(name)`, and `unmount()`. `js/dom.js`'s `html` tagged template escapes every interpolated value; markup passes through only as `raw(...)` (icons, fragments built with `html`). Styles are Basecoat's Nova components (`.btn`, `.card`, `.table`, `.alert`, `.badge`, `.kbd`, the sidebar, the command dialog, toasts) plus `app.css`; colours use Basecoat's tokens, and dark mode is `html.dark`. Vendored files are pinned with their hashes in `ui/vendor/README.md`. The icon is `icons/icon.svg`, drawn by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
+
+**Running it against a test server.** Give the server and the app their own directories, so neither touches your real configuration:
+
+```sh
+export XDG_CONFIG_HOME=/tmp/g/server-cfg XDG_DATA_HOME=/tmp/g/server-data
+mkdir -p $XDG_CONFIG_HOME/goldman
+printf '[plaid]\nenvironment = "sandbox"\n[server]\nbind = "127.0.0.1"\nport = 24999\n' > $XDG_CONFIG_HOME/goldman/config.toml
+cargo run -- server token add dev       # prints the token
+cargo run -- server &
+XDG_CONFIG_HOME=/tmp/g/client-cfg cargo run -- ui   # connect to https://127.0.0.1:24999
+```
+
+**Tests.** `tests/unit/ui/` covers the bridge over `RouterRemote` and `MemFs` (state, connect, the allow-list, API errors, the event stream, theme and keybinding files) and `keys` (writing keys, the defaults, the file, conflicts); `tests/unit/cli/ui.rs` covers `goldman ui` and bare `goldman`. The window itself (Tauri, the JavaScript) has no automated tests; check it by hand on Linux and Windows.
+
 ### Webhook relay
 
 `relay/` is a Cloud Run function that receives Plaid's webhooks and publishes each verified one to the Pub/Sub topic `goldman-plaid`, where `goldman listen` pulls it. It is a separate uv project with three dependencies (`functions-framework`, `PyJWT[crypto]`, `google-cloud-pubsub`) and no goldman code, so its image stays small. It reads `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PUBSUB_TOPIC` from the environment; one deployment serves one Plaid environment, because the verification keys come from that environment.
@@ -642,7 +692,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman 0.21.0 (api v1)`).
 - CI (`.github/workflows/`):
-  - `integration.yaml` runs on every branch but `main` and is reusable. The `rust` job runs `cargo fmt --check`, `cargo clippy -- -D warnings`, and the `guard`, `unit`, `integration`, `golden`, and `sandbox` (ignored) targets with `--locked` and `TZ=UTC`, on `ubuntu-latest` and `windows-latest`. The `relay` job runs the relay's ruff and pytest. [scripts/ci-check.sh](../scripts/ci-check.sh) runs the Linux steps locally; keep the two in step.
+  - `integration.yaml` runs on every branch but `main` and is reusable. The `rust` job installs the WebKitGTK and xdo development packages on Linux (the `ui` feature is on), then runs `cargo fmt --check`, `cargo clippy -- -D warnings`, and the `guard`, `unit`, `integration`, `golden`, and `sandbox` (ignored) targets with `--locked` and `TZ=UTC`, on `ubuntu-latest` and `windows-latest`. The `relay` job runs the relay's ruff and pytest. [scripts/ci-check.sh](../scripts/ci-check.sh) runs the Linux steps locally; keep the two in step.
   - `release.yaml` runs on push to `main`: it calls `integration.yaml`, then reads the version from `Cargo.toml`. If `vX.Y.Z` is not tagged yet, it builds the headless artifacts (`cargo build --release --no-default-features`), and only when all of them built does it tag, create the GitHub Release with notes from [scripts/release-notes.sh](../scripts/release-notes.sh) (the components changed since the last tag, whether the API version moved, the commits), and run `cargo publish -p goldman`. Publishing is skipped, with a notice, while the `CARGO_REGISTRY_TOKEN` repository secret is unset.
   - Artifacts: `goldman-headless-X.Y.Z-linux-x86_64.tar.gz`, `goldman-headless_X.Y.Z_amd64.deb` (cargo-deb, the `headless` variant in `crates/goldman/Cargo.toml`: `/usr/bin/goldman` and the user unit, not enabled), and `goldman-headless-X.Y.Z-windows-x86_64.zip`. The builds with the UI (`goldman-…`, without `-headless`) join them in phase 8 of the plan.
 - Never create tags by hand; CI does. A build that fails leaves no tag, so fix it and push again.

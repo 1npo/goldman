@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>goldman</title>
+  <link rel="stylesheet" href="vendor/basecoat/basecoat-nova.cdn.min.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="vendor/basecoat/all.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
+    <nav aria-label="goldman">
+      <header class="brand">
+        <img src="icon.svg" alt="" width="28" height="28">
+        <span>goldman</span>
+      </header>
+      <section id="nav"></section>
+      <footer id="nav-footer"></footer>
+    </nav>
+  </aside>
+
+  <main id="main">
+    <header class="topbar">
+      <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="toggle-sidebar" aria-label="Show or hide the sidebar"></button>
+      <h1 id="view-title"></h1>
+      <div class="topbar-actions" id="topbar-actions"></div>
+    </header>
+    <div id="banners" aria-live="polite"></div>
+    <div id="view" tabindex="-1"></div>
+  </main>
+
+  <dialog id="palette" class="command-dialog" aria-label="Command palette">
+    <div class="command" data-filter="manual">
+      <header>
+        <input type="text" id="palette-input" placeholder="Type a command…" autocomplete="off"
+               role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="palette-list">
+      </header>
+      <div role="listbox" id="palette-list" data-empty="No command matches."></div>
+    </div>
+  </dialog>
+
+  <ol id="toaster" class="toaster" role="list" aria-label="Notifications"></ol>
+</body>
+</html>
