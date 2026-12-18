@@ -7,12 +7,11 @@ import { $, html, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
 import { Table } from "../table.js";
+import { addDays, amountOf, fullDate, money, percent } from "../format.js";
 import {
-  addDays, amountOf, dayOf, fullDate, money, percent, periodDays, periodName, today,
-} from "../format.js";
+  bindPeriodHead, elapsed, nextKind, periodHead, periodQuery, showPeriod, shown, stepPeriod,
+} from "../period.js";
 
-const KINDS = ["week", "month", "quarter", "year"];
-const KIND_LABELS = { week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
 const ADJECTIVE = { week: "weekly", month: "monthly", quarter: "quarterly", year: "yearly" };
 
 /** How full a budget is: under 80% is fine, then a warning, then over. */
@@ -26,14 +25,6 @@ function level(fraction) {
 function nearCap(statuses) {
   const near = statuses.filter((s) => level(s.fraction) === "near").length;
   return `${near || "None"} close to the cap`;
-}
-
-/** How far through the period today is (0–1), or null when today is outside it. */
-function elapsed(period) {
-  const now = today();
-  if (now < period.start || now >= period.end) return null;
-  const span = dayOf(period.end) - dayOf(period.start);
-  return (dayOf(now) - dayOf(period.start) + 86400000 / 2) / span;
 }
 
 function bar(fraction, marker) {
@@ -50,15 +41,16 @@ export default {
   icon: "wallet",
   needsServer: true,
 
-  kind: "month",
-  /** A day in the period shown; null for today's. */
-  date: null,
+  /** The kind of period shown (shared with Analytics: see period.js). */
+  get kind() {
+    return shown.kind;
+  },
 
   commands: {
     "budgets.period.previous": (v) => v.step(-1),
     "budgets.period.next": (v) => v.step(1),
-    "budgets.period.current": (v) => v.show(v.kind, null),
-    "budgets.period.kind": (v) => v.show(KINDS[(KINDS.indexOf(v.kind) + 1) % KINDS.length], null),
+    "budgets.period.current": (v) => v.show(() => showPeriod(shown.kind, null)),
+    "budgets.period.kind": (v) => v.show(nextKind),
     "budgets.edit-cap": (v) => v.editCap(),
     "budgets.add": (v) => v.add(),
     "budgets.show-transactions": (v) => v.showTransactions(),
@@ -110,7 +102,7 @@ export default {
   },
 
   async refresh() {
-    const query = `kind=${this.kind}${this.date ? `&date=${this.date}` : ""}`;
+    const query = periodQuery();
     const [period, statuses] = await Promise.all([
       api("GET", `/period?${query}`),
       api("GET", `/budgets?${query}`),
@@ -122,16 +114,14 @@ export default {
     this.draw();
   },
 
-  /** Shows the period of `kind` holding `date` (null: today's). */
-  async show(kind, date) {
-    this.kind = kind;
-    this.date = date;
+  /** Moves the shown period with `move()` (from period.js), then reloads. */
+  async show(move) {
+    move();
     await this.refresh();
   },
 
   step(direction) {
-    const p = this.period;
-    return this.show(this.kind, direction < 0 ? addDays(p.start, -1) : p.end);
+    return this.show(() => stepPeriod(this.period, direction));
   },
 
   draw() {
@@ -146,23 +136,7 @@ export default {
     const hint = (id) => this.app.keyHint(id);
 
     render(this.root, html`<div class="page wide">
-      <header class="view-head">
-        <div class="period-nav">
-          <button type="button" class="btn" data-variant="outline" data-size="icon-sm" id="prev"
-            aria-label="Previous period" title="Previous period${hint("budgets.period.previous")}">${raw(icon("chevron-left"))}</button>
-          <div class="period-name">
-            <h2>${periodName(p)}</h2>
-            <p class="muted">${periodDays(p)}${isCurrent ? " · now" : ""}</p>
-          </div>
-          <button type="button" class="btn" data-variant="outline" data-size="icon-sm" id="next"
-            aria-label="Next period" title="Next period${hint("budgets.period.next")}">${raw(icon("chevron-right"))}</button>
-          ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="ghost" data-size="sm" id="current"
-            title="Back to this ${this.kind}${hint("budgets.period.current")}">This ${this.kind}</button>`}
-        </div>
-        <div class="segmented" role="radiogroup" aria-label="Budget period" title="Switch period${hint("budgets.period.kind")}">
-          ${KINDS.map((k) => html`<button type="button" role="radio" data-kind="${k}" aria-checked="${String(k === this.kind)}">${KIND_LABELS[k]}</button>`)}
-        </div>
-      </header>
+      <header class="view-head">${periodHead(p, "budgets", hint)}</header>
 
       ${statuses.length ? html`
         <section class="stats" aria-label="Totals">
@@ -196,12 +170,7 @@ export default {
     </div>`);
 
     if (statuses.length) this.table.draw($("#budget-table", this.root));
-    $("#prev", this.root).addEventListener("click", () => this.step(-1));
-    $("#next", this.root).addEventListener("click", () => this.step(1));
-    $("#current", this.root)?.addEventListener("click", () => this.show(this.kind, null));
-    for (const b of this.root.querySelectorAll("[data-kind]")) {
-      b.addEventListener("click", () => this.show(b.dataset.kind, null));
-    }
+    bindPeriodHead(this.root, p, () => this.refresh());
     $("#edit", this.root)?.addEventListener("click", () => this.editCap());
     $("#transactions", this.root)?.addEventListener("click", () => this.showTransactions());
     $("#add", this.root).addEventListener("click", () => this.add());

@@ -988,3 +988,206 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .form-fields .select {
   width: 100%;
 }
+
+/* Analytics and Balances */
+
+.positive {
+  color: var(--ok);
+}
+
+.analytics-tabs > [role="tablist"] {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.analytics-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.analytics-grid > .span-2 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 60rem) {
+  .analytics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card-head h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.card-head p {
+  font-size: 0.8rem;
+}
+
+.card.table-card > .card-head {
+  padding-block: 1rem 0.75rem;
+}
+
+.card > .chart, .card > dl, .card > .split-bar, .card > .budget-bar, .card > p {
+  margin-inline: 1rem;
+}
+
+.card-empty {
+  padding-block: 0.25rem 1rem;
+  font-size: 0.85rem;
+}
+
+/* The helper's charts are 16:9 by default; these are shorter. */
+.chart.chart-medium {
+  aspect-ratio: auto;
+  width: auto;
+  height: 16rem;
+}
+
+.chart.chart-short {
+  aspect-ratio: auto;
+  width: auto;
+  height: 11rem;
+}
+
+.sparkline {
+  display: block;
+  color: var(--chart-3);
+}
+
+.spark-cell {
+  width: 7rem;
+}
+
+/* A sum: labels on the left, amounts on the right, the total under a rule. */
+dl.sum {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 0;
+  font-size: 0.875rem;
+}
+
+dl.sum dt {
+  color: var(--muted-foreground);
+}
+
+dl.sum dd {
+  padding-left: 1rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+dl.sum .total {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+dl.sum .total.negative {
+  color: var(--bad);
+}
+
+dl.yoy dd {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  align-items: baseline;
+}
+
+.change {
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-bar {
+  flex: 1;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.share-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-3);
+}
+
+.split-bar {
+  display: flex;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+  gap: 2px;
+}
+
+.split-bar > span {
+  height: 100%;
+}
+
+[data-bucket="fixed"] {
+  background: var(--chart-5);
+}
+
+[data-bucket="variable"] {
+  background: var(--chart-3);
+}
+
+[data-bucket="discretionary"] {
+  background: var(--chart-1);
+}
+
+dl.split-list {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+dl.split-list dt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+dl.split-list dt i {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+}
+
+dl.split-list dd {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.projection .budget-bar {
+  flex: none;
+}
+
+.data-table tbody tr.flagged td:first-child {
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+
+.data-table .badge .icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+/* With several tables on a page, the strong highlight marks the one the keys act on. */
+.analytics-panel .table-card:not(:focus-within) .data-table tbody tr[aria-selected="true"] {
+  background: var(--muted);
+  box-shadow: none;
+}

@@ -289,6 +289,11 @@ mod the_allow_list {
     fn matches_ids_and_ignores_the_query() {
         assert!(allowed(Method::Get, "/budgets?kind=month&date=2026-12-01"));
         assert!(allowed(Method::Get, "/period?kind=week&date=2026-12-01"));
+        assert!(allowed(
+            Method::Get,
+            "/analytics?kind=quarter&date=2026-12-01"
+        ));
+        assert!(allowed(Method::Get, "/alerts"));
         assert!(allowed(Method::Put, "/transactions/abc123/category"));
         assert!(allowed(Method::Delete, "/transactions/abc123/link"));
         assert!(!allowed(Method::Get, "/transactions//linked"));

@@ -20,6 +20,11 @@
   - [Open it](#open-it)
   - [Connect it](#connect-it)
   - [Find your way around](#find-your-way-around)
+  - [The Budgets view](#the-budgets-view)
+  - [The Transactions view](#the-transactions-view)
+  - [The Analytics view](#the-analytics-view)
+  - [The Balances view](#the-balances-view)
+  - [The Alerts view](#the-alerts-view)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Change a shortcut](#change-a-shortcut)
   - [Theme](#theme)
@@ -172,7 +177,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), is being built: it shows your budgets and transactions, edits caps, changes categories, and links purchases to charges; analytics, balances, and linking accounts arrive in the next releases (see [The desktop app](#the-desktop-app)). Until then those are available through the commands in this guide.
+The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, and alerts, edits caps, changes categories, and links purchases to charges (see [The desktop app](#the-desktop-app)). Linking bank accounts from the app arrives in a later release; until then use [`goldman link`](#linking-accounts).
 
 ## Installation
 
@@ -387,7 +392,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It is being built: today it has Budgets, Transactions, settings, and keyboard shortcuts; the views for analytics and balances, and linking accounts, follow.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Alerts, settings, and keyboard shortcuts; linking bank accounts from the app follows in a later release.
 
 ### Open it
 
@@ -418,20 +423,20 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
-Budgets and Transactions are tables. One row is selected: click it, or move with the arrow keys, Home, End, Page Up, and Page Down. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse; empty values sort last.
+Most views are tables. One row is selected: click it, or move with the arrow keys, Home, End, Page Up, and Page Down. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse; empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
 
-### Budgets
+### The Budgets view
 
 Each budget of one period kind against what was spent in a period: the cap, what is spent, what is left, and a bar that turns amber at 80% and red at 100%. In the current period a line on each bar marks how much of the period is gone, so a bar that reaches past it is spending faster than time passes. Above the table are the period's totals (budgets in categories that don't count toward spending are left out of them).
 
-- **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`.
+- **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`. Budgets and Analytics show the same period: step to October in one and the other shows October too.
 - **Edit cap** (`E`): a new cap for the selected budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
 - **Add a budget** (`A`): a cap for a category that has no budget of the shown kind.
 - **Transactions** (`T`, or Enter): the category's transactions in the period shown.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 
-### Transactions
+### The Transactions view
 
 The newest transactions first, up to 500: the date, the merchant and the bank's description, the account, the category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending. Pending transactions are marked.
 
@@ -443,6 +448,35 @@ The newest transactions first, up to 500: the date, the merchant and the bank's 
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
 - **…** at the end of a row lists the actions that apply to it.
 
+### The Analytics view
+
+Five views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only). The period works as in [Budgets](#the-budgets-view) (`[`, `]`, `.`, `K`). **Overview**, **Trends**, **Spending**, **Recurring**, and **Anomalies** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
+
+| View | Shows |
+|---|---|
+| Overview | Each budget of the period's kind against the calendar: spent, cap, and a bar with a line for how much of the period is gone, and its pace: **On pace**, **A little ahead** (spending faster than time passes), **Ahead of pace** (more than 10 points faster), **Over the cap**. Furthest ahead first. In the current period, **Where the month is heading**: what is spent, plus recurring charges still due, plus the last two weeks' daily rate (without recurring merchants) for the days left, against the total of the budgets. |
+| Trends | Income and spending for the twelve months to the period's month, as a chart (click a month for its transactions) and month by month with the net, the share saved, and the running net. Each category's spending that month against the month before and the average of the three before that, with the change and a six-month line; new categories first, then the biggest change. The period's spending split into fixed (housing, utilities, subscriptions, health), variable (groceries, transport, and any other category), and discretionary (dining, entertainment, shopping, travel). Year over year: the period and the year to date against a year earlier, once there is a year of history. |
+| Spending | Spending by category with each one's share; the top 10 merchants with visits, average, and change from the period before (**new** when there was nothing then); spending by day of the week and day of the month. |
+| Recurring | Merchants that charge on a steady cadence (weekly, every 2 weeks, monthly, quarterly, yearly) at a steady amount, found in the last two years of transactions: the latest amount, the last and next dates, and the cost a year, with how many there are and their yearly total. A charge higher than the one before is marked with the rise. A merchant needs three charges (two for a yearly one), and the latest recent enough to look active. This is worked out from your own transactions, so it can differ from `goldman recurring`, which asks Plaid. |
+| Anomalies | The period's largest purchases. One is flagged when it is at least 2.5 times the usual (median) earlier purchase in its category, with three or more to compare, or when it is $100 or more at a merchant you have not paid before. Flagged smaller purchases are listed too. |
+
+**Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
+
+Income is money in under a category named `income`. Categories that don't count toward spending are left out, as in Budgets.
+
+### The Balances view
+
+Every linked account with its newest balance, and your net worth. Each sync saves the balances the bank last gave Plaid (usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request).
+
+- **Assets**, **Liabilities** (credit cards and loans), and **Net worth** at the top, with how net worth has changed since the first reading.
+- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The line appears after a second day of syncs.
+- The accounts: institution, name and mask, type, **Balance** (what it is worth to you: what you owe on a card or loan is negative, in red), **Available**, **Limit** (cards), and **Updated** (`never` for an account not read yet). Accounts on removed Items are left out, and amounts not in US dollars are left out of the totals.
+- **Transactions** (`T`, or Enter): the selected account's transactions.
+
+### The Alerts view
+
+The budget and large-charge alerts the server has emailed (see [Alerts](#alerts)), newest first, as `goldman alerts list` shows them: when, the kind (**Budget** or **Charge**), what it was about, and whether it was sent or is still being sent. With no `[email]` in the server's `config.toml`, no alerts are sent and the list stays empty.
+
 ### Keyboard shortcuts
 
 Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. **?** lists every shortcut in Settings.
@@ -452,6 +486,9 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+K | Open the command palette | `palette.open` |
 | 1, or G then B | Go to Budgets | `view.budgets` |
 | 2, or G then T | Go to Transactions | `view.transactions` |
+| 3, or G then N | Go to Analytics | `view.analytics` |
+| 4, or G then W | Go to Balances | `view.balances` |
+| 5, or G then L | Go to Alerts | `view.alerts` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then A | About goldman | `view.about` |
@@ -480,7 +517,11 @@ These work only in their view:
 | L | Transactions: link to a charge | `transactions.link` |
 | U | Transactions: unlink | `transactions.unlink` |
 | V | Transactions: show what it is linked with | `transactions.show-linked` |
-| S, Shift+S | Budgets and Transactions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, and `.reverse` |
+| [, ], ., K | Analytics: previous, next, this period; switch period | `analytics.period.previous`, `.next`, `.current`, `.kind` |
+| V, Shift+V | Analytics: next, previous view | `analytics.tab.next`, `analytics.tab.previous` |
+| T | Analytics: show the selected row's transactions | `analytics.show-transactions` |
+| T | Balances: show the account's transactions | `balances.show-transactions` |
+| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, and `.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 

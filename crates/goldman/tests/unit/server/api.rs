@@ -614,6 +614,51 @@ fn analytics_gives_spend_by_category_the_trend_and_the_insights_for_a_period() {
 }
 
 #[test]
+fn analytics_carries_the_figures_derived_from_the_insights() {
+    let api = Api::start();
+    seed_transactions(&api);
+    api.put(
+        "/budgets",
+        &json!({"category": "Groceries", "kind": "month", "cap": "100", "effective": "now"}),
+    );
+
+    let (_, body) = api.get("/analytics?kind=month&date=2026-11-15");
+
+    let insights = &body["insights"];
+    let biggest = &insights["anomalies"][0];
+    assert_eq!(
+        biggest["merchant"], "TRANSFER",
+        "the name, without a merchant"
+    );
+    assert_eq!(biggest["spend"], money("40.00"));
+    assert_eq!(
+        (&biggest["flagged"], &biggest["flag"]),
+        (&json!(false), &json!(""))
+    );
+    let cafe = insights["merchants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["merchant"] == "Cafe")
+        .unwrap();
+    assert_eq!(cafe["average"], money("20.00"));
+    assert_eq!(cafe["change"], Value::Null, "nothing the month before");
+    assert_eq!(body["merchants"], insights["merchants"]);
+    assert!(
+        insights["trends"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["delta"].is_null()),
+        "every category is new"
+    );
+    let pace = &insights["pace"][0];
+    assert_eq!(pace["status"]["category"]["name"], "Groceries");
+    let gap = pace["status"]["fraction"].as_f64().unwrap() - pace["elapsed"].as_f64().unwrap();
+    assert!((pace["gap"].as_f64().unwrap() - gap).abs() < 1e-9);
+}
+
+#[test]
 fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
     let api = Api::start();
     let mut tx = api.db.begin().unwrap();
@@ -648,10 +693,15 @@ fn balances_list_each_account_with_its_newest_balance_and_net_worth() {
     assert_eq!(rows[0]["institution"], "First Platypus Bank");
     assert_eq!(rows[0]["account"]["name"], "Card");
     assert_eq!(rows[0]["worth"], money("-250.00"));
+    assert_eq!(rows[0]["liability"], true);
     assert_eq!(rows[1]["worth"], money("1000.00"));
+    assert_eq!(rows[1]["liability"], false);
     assert_eq!(body["net_worth"]["assets"], money("1000.00"));
     assert_eq!(body["net_worth"]["liabilities"], money("250.00"));
-    assert_eq!(body["series"].as_array().unwrap().len(), 1);
+    assert_eq!(body["net_worth"]["net"], money("750.00"));
+    let series = body["series"].as_array().unwrap();
+    assert_eq!(series.len(), 1);
+    assert_eq!(series[0]["worth"]["net"], money("750.00"));
 }
 
 // --- Managing categories and rules ---------------------------------------------------
