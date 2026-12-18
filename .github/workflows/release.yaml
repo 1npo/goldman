@@ -32,7 +32,8 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The headless build (no `ui` feature). The builds with the UI join in phase 8.
+  # Each OS builds twice: headless (no `ui` feature: the server and the CLI), then with
+  # the desktop app. Each build is packaged before the next overwrites target/release.
   build:
     needs: version
     if: needs.version.outputs.new == 'true'
@@ -47,20 +48,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
+      - name: Webview libraries and packaging tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev desktop-file-utils
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p goldman --no-default-features
+      - name: Install cargo-deb (Linux)
+        if: runner.os == 'Linux'
+        run: cargo install cargo-deb --locked --version 3.8.0
 
-      - name: Package (Linux)
+      - name: Build headless
+        run: cargo build --release --locked -p goldman --no-default-features
+
+      - name: Package headless (Linux)
         if: runner.os == 'Linux'
         run: |
-          cargo install cargo-deb --locked --version 3.8.0
           mkdir -p dist "goldman-headless-$VERSION"
           cp target/release/goldman LICENSE README.md "goldman-headless-$VERSION/"
           tar -czf "dist/goldman-headless-$VERSION-linux-x86_64.tar.gz" "goldman-headless-$VERSION"
           cargo deb -p goldman --variant headless --no-build \
             --output "dist/goldman-headless_${VERSION}_amd64.deb"
 
-      - name: Package (Windows)
+      - name: Package headless (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -68,6 +76,32 @@ jobs:
           Copy-Item target/release/goldman.exe, LICENSE, README.md "goldman-headless-$env:VERSION/"
           Compress-Archive -Path "goldman-headless-$env:VERSION" `
             -DestinationPath "dist/goldman-headless-$env:VERSION-windows-x86_64.zip"
+
+      - name: Build with the desktop app
+        run: cargo build --release --locked -p goldman
+
+      - name: Package with the desktop app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate deploy/goldman.desktop
+          mkdir -p "goldman-$VERSION"
+          cp target/release/goldman LICENSE README.md deploy/goldman.desktop "goldman-$VERSION/"
+          cp crates/goldman/icons/icon.png "goldman-$VERSION/goldman.png"
+          tar -czf "dist/goldman-$VERSION-linux-x86_64.tar.gz" "goldman-$VERSION"
+          cargo deb -p goldman --no-build --output "dist/goldman_${VERSION}_amd64.deb"
+          # The app's package must depend on WebKitGTK, which $auto reads from the binary.
+          depends=$(dpkg-deb -f "dist/goldman_${VERSION}_amd64.deb" Depends)
+          echo "Depends: $depends"
+          [[ $depends == *libwebkit2gtk-4.1* ]]
+
+      - name: Package with the desktop app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "goldman-$env:VERSION" | Out-Null
+          Copy-Item target/release/goldman.exe, LICENSE, README.md "goldman-$env:VERSION/"
+          Compress-Archive -Path "goldman-$env:VERSION" `
+            -DestinationPath "dist/goldman-$env:VERSION-windows-x86_64.zip"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -109,6 +109,7 @@ crates/goldman/
   src/error.rs           the one Error enum
   tests/                 the test targets (see Testing)
 deploy/goldman-server.service   the systemd user unit
+deploy/goldman.desktop   the app's menu entry (the .deb and the Linux archive)
 relay/                   the webhook relay, its own uv project (main.py, tests/)
 scripts/ci-check.sh      runs what CI runs on Linux
 scripts/capped.sh        runs a command under the machine's build memory cap
@@ -715,8 +716,19 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman 0.21.0 (api v1)`).
 - CI (`.github/workflows/`):
   - `integration.yaml` runs on every branch but `main` and is reusable. The `rust` job installs the WebKitGTK and xdo development packages on Linux (the `ui` feature is on), then runs `cargo fmt --check`, `cargo clippy -- -D warnings`, and the `guard`, `unit`, `integration`, `golden`, and `sandbox` (ignored) targets with `--locked` and `TZ=UTC`, on `ubuntu-latest` and `windows-latest`. The `relay` job runs the relay's ruff and pytest. [scripts/ci-check.sh](../scripts/ci-check.sh) runs the Linux steps locally; keep the two in step.
-  - `release.yaml` runs on push to `main`: it calls `integration.yaml`, then reads the version from `Cargo.toml`. If `vX.Y.Z` is not tagged yet, it builds the headless artifacts (`cargo build --release --no-default-features`), and only when all of them built does it tag, create the GitHub Release with notes from [scripts/release-notes.sh](../scripts/release-notes.sh) (the components changed since the last tag, whether the API version moved, the commits), and run `cargo publish -p goldman`. Publishing is skipped, with a notice, while the `CARGO_REGISTRY_TOKEN` repository secret is unset.
-  - Artifacts: `goldman-headless-X.Y.Z-linux-x86_64.tar.gz`, `goldman-headless_X.Y.Z_amd64.deb` (cargo-deb, the `headless` variant in `crates/goldman/Cargo.toml`: `/usr/bin/goldman` and the user unit, not enabled), and `goldman-headless-X.Y.Z-windows-x86_64.zip`. The builds with the UI (`goldman-…`, without `-headless`) join them in phase 8 of the plan.
+  - `release.yaml` runs on push to `main`: it calls `integration.yaml`, then reads the version from `Cargo.toml`. If `vX.Y.Z` is not tagged yet, it builds every artifact, and only when all of them built does it tag, create the GitHub Release with notes from [scripts/release-notes.sh](../scripts/release-notes.sh) (the components changed since the last tag, whether the API version moved, the commits), and run `cargo publish -p goldman`. Publishing is skipped, with a notice, while the `CARGO_REGISTRY_TOKEN` repository secret is unset.
+  - Artifacts: each OS builds headless (`--no-default-features`) and packages it, then builds with the app and packages that, since both builds write `target/release/goldman`.
+
+    | Artifact | Holds |
+    |---|---|
+    | `goldman_X.Y.Z_amd64.deb` | cargo-deb, the default metadata in `crates/goldman/Cargo.toml`: `/usr/bin/goldman`, the user unit (not enabled), `deploy/goldman.desktop`, the icon (PNG and SVG in `hicolor`). `Depends` comes from the binary (`$auto`), so it lists `libwebkit2gtk-4.1-0`; the workflow fails if it doesn't. |
+    | `goldman-headless_X.Y.Z_amd64.deb` | the `headless` variant: the binary and the user unit. The two packages conflict and replace each other. |
+    | `goldman-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md`, `goldman.desktop`, `goldman.png` |
+    | `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md` |
+    | `goldman-X.Y.Z-windows-x86_64.zip`, `goldman-headless-X.Y.Z-windows-x86_64.zip` | `goldman.exe`, `LICENSE`, `README.md` |
+
+    The `.deb`s are built on `ubuntu-latest`, so they need its glibc (2.39) or newer. The desktop entry runs `goldman ui`; its `StartupWMClass` is `goldman`, the window's app id (GTK's program name, since Tauri's `enableGTKAppId` is off). Check a packaging change locally with `cargo deb -p goldman --no-build` after a release build, and `dpkg-deb -f`/`-c` on the result.
+  - `goldman.exe` is a console program, because it is the CLI too. Started from Explorer, Windows gives it a console window; `ui::console` (Windows only) frees it when goldman is the only process attached, which closes it. It is goldman's one `unsafe` code, so the workspace lint is `unsafe_code = "deny"` with an `allow` on that function, not `forbid`.
 - Never create tags by hand; CI does. A build that fails leaves no tag, so fix it and push again.
 - Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](user-guide.md#running-on-a-server). `deploy/goldman-server.service` is the one systemd user unit: `Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`) so a locked store at boot doesn't log every 30 s; `TimeoutStopSec=2min` lets a sync finish on stop; `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`; write access only to the data directory, the token store folder, and the runtime directory (the token lock). Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing it, run `systemd-analyze verify --user deploy/goldman-server.service`.
 

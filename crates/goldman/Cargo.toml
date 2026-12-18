@@ -27,27 +27,43 @@ copyright = "2026, Nick OMalley <nickpeteromalley@gmail.com>"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
 goldman syncs bank transactions from Plaid into a local SQLite database, categorizes \
-them, tracks budgets, and sends alerts and reports by email. One binary is both the \
-server (HTTPS API, scheduled jobs, Plaid webhooks) and the CLI client."""
+them, tracks budgets, and sends alerts and reports by email. One binary is the server \
+(HTTPS API, scheduled jobs, Plaid webhooks), the CLI client, and the desktop app."""
 section = "utils"
 priority = "optional"
+# $auto finds WebKitGTK (libwebkit2gtk-4.1-0) and GTK from the binary's libraries.
 depends = "$auto"
+conflicts = "goldman-headless"
+replaces = "goldman-headless"
+assets = [
+    ["target/release/goldman", "usr/bin/", "755"],
+    ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
+    ["../../deploy/goldman.desktop", "usr/share/applications/", "644"],
+    ["icons/icon.png", "usr/share/icons/hicolor/512x512/apps/goldman.png", "644"],
+    ["icons/icon.svg", "usr/share/icons/hicolor/scalable/apps/goldman.svg", "644"],
+]
+
+# The headless build (`--no-default-features`): the server and the CLI, no desktop app.
+[package.metadata.deb.variants.headless]
+name = "goldman-headless"
+extended-description = """\
+goldman syncs bank transactions from Plaid into a local SQLite database, categorizes \
+them, tracks budgets, and sends alerts and reports by email. This build is the server \
+(HTTPS API, scheduled jobs, Plaid webhooks) and the CLI client, without the desktop \
+app, so it needs no webview libraries."""
+conflicts = "goldman"
+provides = "goldman"
+replaces = "goldman"
 assets = [
     ["target/release/goldman", "usr/bin/", "755"],
     ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
 ]
 
-[package.metadata.deb.variants.headless]
-name = "goldman-headless"
-conflicts = "goldman"
-provides = "goldman"
-replaces = "goldman"
-
 # The UI (`goldman ui`, Tauri v2) is on by default; `--no-default-features` builds the
 # headless binary (server and CLI), which needs no webview libraries.
 [features]
 default = ["ui"]
-ui = ["dep:tauri", "dep:tauri-build"]
+ui = ["dep:tauri", "dep:tauri-build", "dep:windows-sys"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio"] }
@@ -93,6 +109,10 @@ tauri-build = { version = "2.8", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27"
+
+# The app closes the console Windows opens for it when started from Explorer (ui::console).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = ["Win32_System_Console"] }
 
 [target.'cfg(unix)'.dependencies]
 # Vendored, so building needs no libssl-dev. SMTP uses OpenSSL on Linux because

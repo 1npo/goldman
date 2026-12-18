@@ -11,7 +11,8 @@ authors = ["Nick OMalley <nickpeteromalley@gmail.com>"]
 repository = "https://github.com/1npo/goldman"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# deny, not forbid: one Windows call allows it (ui::console), with its reason.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
