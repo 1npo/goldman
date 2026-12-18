@@ -14,10 +14,10 @@ range="${previous:+$previous..}HEAD"
 src=crates/goldman/src
 # Paths that make up each component. A change anywhere else (docs, CI, tests) names none.
 declare -A paths=(
-    [Server]="$src/server $src/services $src/domain $src/storage $src/sync.rs $src/doctor.rs crates/goldman/migrations crates/goldman/templates/email deploy"
+    [Server]="$src/server $src/services $src/domain $src/storage $src/sync.rs $src/doctor.rs crates/goldman/migrations crates/goldman/templates/email deploy/goldman-server.service"
     [Client]="$src/client $src/mdns.rs"
     [CLI]="$src/cli crates/goldman/templates/link"
-    [UI]="crates/goldman/ui $src/ui"
+    [UI]="crates/goldman/ui $src/ui crates/goldman/tauri.conf.json crates/goldman/capabilities crates/goldman/icons deploy/goldman.desktop"
     [Relay]="relay crates/goldman-relay"
 )
 
@@ -52,6 +52,18 @@ else
     echo "**API**: v$api_before → v$api_now. Upgrade the server and every client together."
 fi
 echo
+cat <<NOTES
+### Downloads
+
+| | With the desktop app | Server and CLI only |
+|---|---|---|
+| Debian, Ubuntu (amd64) | \`goldman_${version}_amd64.deb\` | \`goldman-headless_${version}_amd64.deb\` |
+| Linux (x86_64) | \`goldman-${version}-linux-x86_64.tar.gz\` | \`goldman-headless-${version}-linux-x86_64.tar.gz\` |
+| Windows (x86_64) | \`goldman-${version}-windows-x86_64.zip\` | \`goldman-headless-${version}-windows-x86_64.zip\` |
+
+The app's Linux builds need WebKitGTK 4.1 (the .deb installs it); on Windows it uses WebView2, part of Windows 10 and 11. See [Installation](https://github.com/1npo/goldman/blob/main/docs/user-guide.md#installation).
+
+NOTES
 echo "### Commits${previous:+ since $previous}"
 echo
 git log --no-merges --format='- %s' "$range"

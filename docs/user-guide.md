@@ -182,14 +182,27 @@ The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement,
 
 ## Installation
 
-Releases are at <https://github.com/1npo/goldman/releases>. Each one has the builds below; the first release of this build is 0.21.0. They are headless: they have no desktop app yet. To try the app, [build it with cargo](#with-cargo).
+Releases are at <https://github.com/1npo/goldman/releases>. Each comes in two builds:
+
+| Build | Has | Install it on |
+|---|---|---|
+| `goldman` | the server, the CLI, and the [desktop app](#the-desktop-app) | desktops and laptops |
+| `goldman-headless` | the server and the CLI | a server, or any machine with no desktop; it needs no webview libraries |
+
+Both are the same `goldman` command, and either can run the server. The desktop app is in releases from 0.22.0; 0.21.x releases are headless only.
+
+| System | With the app | Headless |
+|---|---|---|
+| Debian, Ubuntu (amd64) | `goldman_X.Y.Z_amd64.deb` | `goldman-headless_X.Y.Z_amd64.deb` |
+| Linux (x86_64) | `goldman-X.Y.Z-linux-x86_64.tar.gz` | `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` |
+| Windows (x86_64) | `goldman-X.Y.Z-windows-x86_64.zip` | `goldman-headless-X.Y.Z-windows-x86_64.zip` |
 
 ### From the .deb package
 
-On Debian, Ubuntu, and other amd64 systems with `apt`, download `goldman-headless_X.Y.Z_amd64.deb` from the release and install it:
+On Debian, Ubuntu, and other amd64 systems with `apt`, download the `.deb` from the release and install it. With the app:
 
 ```sh
-sudo apt install ./goldman-headless_X.Y.Z_amd64.deb
+sudo apt install ./goldman_X.Y.Z_amd64.deb
 goldman --version
 ```
 
@@ -197,18 +210,29 @@ goldman --version
 goldman 0.21.0 (api v1)
 ```
 
-`api v1` is the version of the API the server and its clients speak. The package installs `/usr/bin/goldman` and the systemd user unit `/usr/lib/systemd/user/goldman-server.service`, which is not enabled (see [Running on a server](#running-on-a-server)).
+`api v1` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
+
+Both packages install `/usr/bin/goldman` and the systemd user unit `/usr/lib/systemd/user/goldman-server.service`, which is not enabled (see [Running on a server](#running-on-a-server)). The `goldman` package also installs WebKitGTK (through its dependencies), a menu entry, **goldman**, which opens the app, and its icon. The two packages replace each other: installing one removes the other.
 
 ### From a release archive
 
-Download `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` (Linux) or `goldman-headless-X.Y.Z-windows-x86_64.zip` (Windows) from the release. Each holds one program (`goldman` or `goldman.exe`) with `LICENSE` and `README.md`. Unpack it and put the program on your `PATH`:
+Download the `.tar.gz` (Linux) or `.zip` (Windows) from the release. Each holds one program (`goldman` or `goldman.exe`) with `LICENSE` and `README.md`. Unpack it and put the program on your `PATH`:
 
 ```sh
-tar -xzf goldman-headless-X.Y.Z-linux-x86_64.tar.gz
-install -m 755 goldman-headless-X.Y.Z/goldman ~/.local/bin/goldman
+tar -xzf goldman-X.Y.Z-linux-x86_64.tar.gz
+install -m 755 goldman-X.Y.Z/goldman ~/.local/bin/goldman
 ```
 
-On Windows, unzip it and put the folder holding `goldman.exe` on your `PATH`.
+The Linux archive with the app also holds `goldman.desktop` and `goldman.png`, for a menu entry:
+
+```sh
+install -m 644 goldman-X.Y.Z/goldman.desktop ~/.local/share/applications/
+install -D -m 644 goldman-X.Y.Z/goldman.png ~/.local/share/icons/hicolor/512x512/apps/goldman.png
+```
+
+The app needs WebKitGTK 4.1 (`sudo apt install libwebkit2gtk-4.1-0` on Debian and Ubuntu); the headless archive needs nothing.
+
+On Windows, unzip it and put the folder holding `goldman.exe` on your `PATH`. The app uses the WebView2 runtime that comes with Windows 10 and 11. Double-clicking `goldman.exe`, or a shortcut to it, opens the app; its console window closes once the app starts. In a terminal, `goldman` with a command runs the CLI, and `goldman ui` the app.
 
 ### With cargo
 
@@ -238,7 +262,7 @@ Install the new version the same way, then restart the server so it runs it: `sy
 
 | Installed with | Uninstall |
 |---|---|
-| `.deb` | `sudo apt remove goldman-headless` |
+| `.deb` | `sudo apt remove goldman` (or `goldman-headless`) |
 | archive | delete the `goldman` program |
 | cargo | `cargo uninstall goldman` |
 

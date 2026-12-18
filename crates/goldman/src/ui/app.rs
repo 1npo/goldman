@@ -51,6 +51,8 @@ struct App {
 
 /// Opens the app and returns when its window closes.
 pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Result<()> {
+    #[cfg(windows)]
+    super::console::close_own_console();
     let bridge = Arc::new(Bridge::new(
         config_path,
         env,

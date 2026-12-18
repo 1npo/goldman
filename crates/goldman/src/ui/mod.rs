@@ -10,9 +10,12 @@
 //! - [`link`]: Plaid Link's session, for the Link window.
 //! - [`keys`]: the commands the UI offers, their default keys, `keybindings.toml`.
 //! - [`app`]: the Tauri side: commands, the window, the event stream.
+//! - `console` (Windows): closes the console window Explorer opens for the app.
 
 mod app;
 pub mod bridge;
+#[cfg(windows)]
+mod console;
 pub mod keys;
 pub mod link;
 

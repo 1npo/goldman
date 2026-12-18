@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=goldman
+GenericName=Personal finance
+Comment=Budgets, transactions, and linked banks from your goldman server
+Exec=goldman ui
+Icon=goldman
+Terminal=false
+Categories=Office;Finance;
+Keywords=budget;bank;transactions;Plaid;
+StartupWMClass=goldman

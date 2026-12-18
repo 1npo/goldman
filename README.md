@@ -109,8 +109,9 @@ See the [user guide](docs/user-guide.md) for setup and everything that works tod
 Download the `.deb`, `.tar.gz`, or Windows `.zip` from the [latest release](https://github.com/1npo/goldman/releases/latest), or build it with [Rust](https://rustup.rs):
 
 ```sh
-sudo apt install ./goldman-headless_0.21.0_amd64.deb   # Debian, Ubuntu
-cargo install goldman                                  # anywhere Rust runs
+sudo apt install ./goldman_0.22.0_amd64.deb            # Debian, Ubuntu, with the app
+sudo apt install ./goldman-headless_0.22.0_amd64.deb   # a server: no app, no webview
+cargo install --locked --git https://github.com/1npo/goldman goldman   # anywhere Rust runs
 ```
 
 The [user guide](docs/user-guide.md#installation) covers each, and setting up the server.
