@@ -40,3 +40,7 @@ window.addEventListener("unhandledrejection", (e) => {
   const reason = e.reason?.message ?? JSON.stringify(e.reason);
   tauri.core.invoke("log", { level: "error", message: `unhandled: ${reason}` });
 });
+// What the CSP refused, which the page otherwise never hears about.
+document.addEventListener("securitypolicyviolation", (e) => {
+  tauri.core.invoke("log", { level: "warn", message: `CSP refused ${e.blockedURI || "inline code"} (${e.effectiveDirective})` });
+});

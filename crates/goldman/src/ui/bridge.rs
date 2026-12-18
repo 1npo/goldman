@@ -45,6 +45,9 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/balances"),
     (Method::Get, "/alerts"),
     (Method::Post, "/sync"),
+    (Method::Get, "/link/items"),
+    (Method::Get, "/link/status"),
+    (Method::Delete, "/link/items/{}"),
 ];
 
 /// Whether the UI may make this call.
@@ -79,7 +82,7 @@ pub struct UiError {
 }
 
 impl UiError {
-    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -380,7 +383,8 @@ impl Bridge {
         }
     }
 
-    fn client(&self) -> UiResult<Arc<Client>> {
+    /// The client for the saved connection.
+    pub(crate) fn client(&self) -> UiResult<Arc<Client>> {
         let mut cached = self.client.lock().expect("client lock");
         if let Some(client) = &*cached {
             return Ok(client.clone());

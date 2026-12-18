@@ -239,7 +239,7 @@ code {
   position: relative;
 }
 
-.banner-close {
+.banner-close, .banner-action {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
@@ -1190,4 +1190,30 @@ dl.split-list dd {
 .analytics-panel .table-card:not(:focus-within) .data-table tbody tr[aria-selected="true"] {
   background: var(--muted);
   box-shadow: none;
+}
+
+/* The Link window (link.html): what shows around Plaid Link's own overlay */
+
+.link-page {
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.link-ask {
+  max-width: 26rem;
+}
+
+.link-ask footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Banks */
+
+.bank-accounts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }

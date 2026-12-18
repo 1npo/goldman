@@ -10,9 +10,10 @@ let count = 0;
 /**
  * Shows a form. `fields` is markup (from html``) of the form's fields; `save(values)`
  * gets the form's values by name and may throw to keep the dialog open with the
- * message. Resolves with what `save` returned, or null when cancelled.
+ * message. `danger` styles the submit button as destructive. Resolves with what
+ * `save` returned, or null when cancelled.
  */
-export function form({ title, description = "", fields, submit = "Save", save, init = () => {} }) {
+export function form({ title, description = "", fields, submit = "Save", danger = false, save, init = () => {} }) {
   const id = `form-${++count}`;
   const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
     <div>
@@ -26,7 +27,7 @@ export function form({ title, description = "", fields, submit = "Save", save, i
       </form>
       <footer>
         <button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>
-        <button type="submit" class="btn" form="${id}">${submit}</button>
+        <button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>
       </footer>
       <button type="button" class="btn dialog-close" data-variant="ghost" data-size="icon-sm" data-cancel aria-label="Close">${raw(icon("x"))}</button>
     </div>

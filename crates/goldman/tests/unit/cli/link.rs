@@ -335,7 +335,7 @@ fn reset_login_makes_plaid_break_the_login() {
 
     assert_eq!(
         ok(&run),
-        "item-1 now needs a new login. Use Fix login in goldman link.\n"
+        "item-1 now needs a new login. Use Fix login in goldman link or the app's Banks.\n"
     );
     assert_eq!(
         rig.plaid.called("sandbox_reset_login"),

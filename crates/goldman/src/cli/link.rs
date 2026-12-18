@@ -230,7 +230,7 @@ pub(super) fn reset_login(ctx: &mut Ctx<'_, '_>, item_id: &str) -> Result<()> {
         )
     })?;
     ctx.print(&format!(
-        "{item_id} now needs a new login. Use Fix login in goldman link.\n"
+        "{item_id} now needs a new login. Use Fix login in goldman link or the app's Banks.\n"
     ));
     Ok(())
 }

@@ -251,7 +251,7 @@ pub enum RedoSource {
 }
 
 /// What linking an Item did.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct LinkResult {
     pub item_id: String,
     pub institution_name: Option<String>,

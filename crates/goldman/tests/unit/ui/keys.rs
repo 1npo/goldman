@@ -240,6 +240,10 @@ mod changing_keys {
                 },
                 Conflict {
                     keys: "G".to_owned(),
+                    commands: ["view.banks", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
                     commands: ["view.settings", "app.refresh"],
                 },
                 Conflict {
@@ -284,6 +288,10 @@ mod changing_keys {
                 Conflict {
                     keys: "S".to_owned(),
                     commands: ["app.refresh", "alerts.sort"],
+                },
+                Conflict {
+                    keys: "S".to_owned(),
+                    commands: ["app.refresh", "banks.sort"],
                 },
             ]
         );

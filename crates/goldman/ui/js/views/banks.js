@@ -1,0 +1,172 @@
+// Banks: the Items linked through Plaid in the server's environment, each with its
+// accounts and its state at Plaid (GET /link/items, GET /link/status); linking one,
+// fixing a login, and removing one. Linking and fixing open the Link window
+// (`open_link`, src/ui/link.rs); main.js hears how it went (`link-finished`).
+
+import { api, invoke } from "../tauri.js";
+import { $, html, raw, render, messageOf, toast } from "../dom.js";
+import { icon } from "../icons.js";
+import { Table } from "../table.js";
+import { form } from "../form.js";
+import { fullDate } from "../format.js";
+
+// Plaid's Item error codes (and the lookup's own) by what the user can do about them.
+const NEEDS_LOGIN = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INSUFFICIENT_CREDENTIALS",
+  "INVALID_MFA", "INVALID_UPDATED_USERNAME", "ITEM_LOCKED", "USER_SETUP_REQUIRED",
+  "USER_INPUT_TIMEOUT", "ACCESS_NOT_GRANTED", "PENDING_EXPIRATION"]);
+const TRY_LATER = new Set(["INSTITUTION_DOWN", "INSTITUTION_NOT_RESPONDING",
+  "INSTITUTION_NOT_AVAILABLE", "PRODUCT_NOT_READY", "RATE_LIMIT_EXCEEDED",
+  "INTERNAL_SERVER_ERROR", "PLANNED_MAINTENANCE"]);
+
+/**
+ * [rank, badge variant, label, hint] for a status from /link/status: undefined is
+ * still checking, null is that Plaid could not be asked.
+ */
+function describe(status) {
+  if (status === undefined) return [0, "outline", "Checking…", ""];
+  if (status === null) return [0, "outline", "Unknown", "Plaid could not be asked about this bank; see the message."];
+  if (status === "ok") return [1, "outline", "Connected", ""];
+  if (NEEDS_LOGIN.has(status)) return [4, "destructive", "Needs your login", "The bank wants you to sign in again: Fix login."];
+  if (TRY_LATER.has(status)) return [2, "secondary", "Bank unavailable", "The bank or Plaid is not answering; goldman keeps trying."];
+  if (status === "ITEM_NOT_FOUND" || status === "INVALID_ACCESS_TOKEN") {
+    return [3, "destructive", "Not at Plaid", "Plaid no longer knows this link: remove it and link the bank again."];
+  }
+  return [3, "destructive", "Problem", `Plaid reported ${status ?? "an unknown error"}. Try Fix login; if that fails, remove it and link again.`];
+}
+
+const nameOf = (item) => item.institution_name || "Unknown institution";
+
+function accountName(a) {
+  const name = a.name || a.official_name || a.account_id;
+  return html`<span>${name}</span>${a.mask ? html` <span class="muted mono">··${a.mask}</span>` : ""}`;
+}
+
+export default {
+  id: "banks",
+  title: "Banks",
+  icon: "link",
+  needsServer: true,
+  /** Item id → status, from /link/status. */
+  statuses: new Map(),
+
+  commands: {
+    "banks.link": (v) => v.link(null),
+    "banks.fix": (v) => v.link(v.table.selected()),
+    "banks.remove": (v) => v.remove(v.table.selected()),
+    "banks.sort": (v) => v.table.pickSort(),
+    "banks.sort.reverse": (v) => v.table.reverse(),
+  },
+
+  can(id) {
+    return id === "banks.link" || Boolean(this.table?.selected());
+  },
+
+  focus() {
+    this.table?.focus();
+  },
+
+  mount(root, app) {
+    this.root = root;
+    this.app = app;
+    this.table = new Table({
+      label: "Banks",
+      key: (i) => i.item_id,
+      activate: (i) => this.link(i),
+      select: () => this.drawActions(),
+      columns: [
+        { key: "institution", label: "Bank", sort: nameOf, cell: (i) => html`<span class="strong">${nameOf(i)}</span>` },
+        {
+          key: "accounts", label: "Accounts", className: "wide-cell", sort: (i) => i.accounts.length,
+          cell: (i) => (i.accounts.length
+            ? html`<ul class="bank-accounts">${i.accounts.map((a) => html`<li>${accountName(a)}${a.subtype || a.type ? html` <span class="muted">${a.subtype || a.type}</span>` : ""}</li>`)}</ul>`
+            : html`<span class="muted">None recorded</span>`),
+        },
+        { key: "linked", label: "Linked", sort: (i) => i.linked ?? "", cell: (i) => (i.linked ? html`<span class="nowrap">${fullDate(i.linked)}</span>` : html`<span class="muted">unknown</span>`) },
+        {
+          key: "status", label: "Status", sort: (i) => describe(this.statuses.get(i.item_id))[0],
+          cell: (i) => {
+            const [, variant, label, hint] = describe(this.statuses.get(i.item_id));
+            return html`<span class="badge" data-variant="${variant}" title="${hint}">${label}</span>`;
+          },
+        },
+      ],
+    });
+    return this.refresh();
+  },
+
+  async refresh() {
+    const linked = await api("GET", "/link/items");
+    this.environment = linked.environment;
+    this.table.setRows(linked.items);
+    render(this.root, html`<div class="page wide">
+      <div class="row-between view-head">
+        <p class="muted">The banks and cards the server syncs, linked through Plaid
+          <span class="badge" data-variant="${linked.environment === "production" ? "destructive" : "secondary"}">${linked.environment}</span></p>
+        <button type="button" class="btn" id="link-new" title="Link an account${this.app.keyHint("banks.link")}">${raw(icon("plus"))} Link an account</button>
+      </div>
+      ${linked.items.length
+        ? html`<section class="card table-card"><div id="banks"></div><footer class="table-actions" id="bank-actions"></footer></section>`
+        : html`<div class="empty-state">
+          ${raw(icon("landmark"))}
+          <h2>No ${linked.environment} banks are linked</h2>
+          <p>Link a bank or card to have the server sync its transactions and balances.</p>
+        </div>`}
+    </div>`);
+    $("#link-new", this.root).addEventListener("click", () => this.link(null));
+    if (!linked.items.length) return;
+    this.table.draw($("#banks", this.root));
+    this.drawActions();
+    this.loadStatus(linked.items);
+  },
+
+  /** Asks Plaid about each Item (slow: one call each), then redraws the badges. */
+  async loadStatus(items) {
+    try {
+      const { items: states } = await api("GET", "/link/status");
+      this.statuses = new Map(states.map((s) => [s.item_id, s.status]));
+    } catch (e) {
+      this.statuses = new Map(items.map((i) => [i.item_id, null]));
+      toast("warning", "Could not ask Plaid about the banks", messageOf(e));
+    }
+    if (this.app.view !== this) return;
+    this.table.draw();
+    this.drawActions();
+  },
+
+  drawActions() {
+    const footer = $("#bank-actions", this.root);
+    const item = this.table.selected();
+    if (!footer) return;
+    if (!item) {
+      render(footer, html`<p class="muted small">Select a bank to fix its login or remove it.</p>`);
+      return;
+    }
+    const [, , , hint] = describe(this.statuses.get(item.item_id));
+    render(footer, html`<p class="muted small">${hint || nameOf(item)}</p>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-variant="outline" data-size="sm" id="bank-fix" title="Sign in to the bank again${this.app.keyHint("banks.fix")}">${raw(icon("refresh-cw"))} Fix login</button>
+        <button type="button" class="btn" data-variant="destructive" data-size="sm" id="bank-remove" title="Remove${this.app.keyHint("banks.remove")}">${raw(icon("unlink"))} Remove</button>`);
+    $("#bank-fix", footer).addEventListener("click", () => this.link(item));
+    $("#bank-remove", footer).addEventListener("click", () => this.remove(item));
+  },
+
+  /** Opens the Link window: a new link, or fixing `item`'s login. */
+  async link(item) {
+    await invoke("open_link", { itemId: item?.item_id ?? null });
+  },
+
+  async remove(item) {
+    if (!item) return;
+    const removed = await form({
+      title: `Remove ${nameOf(item)}?`,
+      description: "goldman stops syncing its accounts, and the link is deleted at Plaid. Its transactions stay. This cannot be undone.",
+      fields: html``,
+      submit: "Remove",
+      danger: true,
+      save: () => api("DELETE", `/link/items/${encodeURIComponent(item.item_id)}`),
+    });
+    if (!removed) return;
+    toast("success", `Removed ${nameOf(item)}`);
+    await this.refresh();
+  },
+};

@@ -1,7 +1,24 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The one window: goldman's own commands (allowed by default) and listening for the events the Rust side sends.",
+  "description": "The main window: goldman's own commands, except the Link window's, and listening for the events the Rust side sends.",
   "windows": ["main"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-state",
+    "allow-browse",
+    "allow-probe",
+    "allow-connect",
+    "allow-call",
+    "allow-set-theme",
+    "allow-keybindings",
+    "allow-bind",
+    "allow-reset-keys",
+    "allow-connection",
+    "allow-ready",
+    "allow-quit",
+    "allow-log",
+    "allow-open-link"
+  ]
 }
