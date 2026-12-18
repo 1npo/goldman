@@ -7,11 +7,13 @@
 //! which [`app`] forwards from the event stream.
 //!
 //! - [`bridge`]: what the webview can ask for, testable without a window.
+//! - [`link`]: Plaid Link's session, for the Link window.
 //! - [`keys`]: the commands the UI offers, their default keys, `keybindings.toml`.
 //! - [`app`]: the Tauri side: commands, the window, the event stream.
 
 mod app;
 pub mod bridge;
 pub mod keys;
+pub mod link;
 
 pub use app::run;

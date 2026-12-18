@@ -30,16 +30,20 @@ fn keys_file() -> PathBuf {
     root().join("keybindings.toml")
 }
 
-struct Setup {
-    fs: Arc<MemFs>,
-    remote: Arc<RouterRemote>,
-    bridge: Bridge,
+pub(super) struct Setup {
+    pub(super) fs: Arc<MemFs>,
+    pub(super) remote: Arc<RouterRemote>,
+    pub(super) bridge: Bridge,
 }
 
 impl Setup {
     fn new() -> Self {
+        Self::with_api(Api::start())
+    }
+
+    fn with_api(api: Api) -> Self {
         let fs = Arc::new(MemFs::new());
-        let remote = Arc::new(RouterRemote::new(Api::start()));
+        let remote = Arc::new(RouterRemote::new(api));
         let home = root().join("home");
         let mut env = Env::from_pairs([("TZ", "UTC")]);
         for name in ["HOME", "USERPROFILE"] {
@@ -57,7 +61,12 @@ impl Setup {
     }
 
     fn connected() -> Self {
-        let setup = Self::new();
+        Self::connected_to(Api::start())
+    }
+
+    /// Connected to `api` (a server with real services over fakes, say).
+    pub(super) fn connected_to(api: Api) -> Self {
+        let setup = Self::with_api(api);
         setup.fs.put(
             config_file(),
             &format!("[client]\nurl = \"{URL}\"\nfingerprint = \"{FINGERPRINT}\"\n"),
@@ -231,7 +240,11 @@ mod calling_the_api {
         for (method, path) in [
             ("POST", "/db/query"),
             ("GET", "/db/download"),
-            ("GET", "/link/items"),
+            ("POST", "/link/token"),
+            ("POST", "/link/exchange"),
+            ("POST", "/link/update-done"),
+            ("POST", "/link/items/item-1/reset-login"),
+            ("POST", "/link/import"),
             ("DELETE", "/budgets"),
             ("PATCH", "/about"),
         ] {
@@ -301,6 +314,17 @@ mod the_allow_list {
         assert!(!allowed(Method::Get, "/transactions/%2e%2e/linked"));
         assert!(!allowed(Method::Get, "/transactions/a/b/linked"));
         assert!(!allowed(Method::Post, "/budgets"));
+    }
+
+    #[test]
+    fn lists_and_removes_banks_but_links_only_through_the_link_flow() {
+        assert!(allowed(Method::Get, "/link/items"));
+        assert!(allowed(Method::Get, "/link/status"));
+        assert!(allowed(Method::Delete, "/link/items/item-1"));
+        assert!(!allowed(Method::Post, "/link/token"));
+        assert!(!allowed(Method::Post, "/link/duplicates"));
+        assert!(!allowed(Method::Post, "/link/exchange"));
+        assert!(!allowed(Method::Post, "/link/update-done"));
     }
 }
 

@@ -11,17 +11,17 @@
     "security": {
       "csp": {
         "default-src": "'none'",
-        "script-src": "'self'",
-        "style-src": "'self'",
+        "script-src": "'self' https://cdn.plaid.com/link/v2/stable/link-initialize.js",
+        "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data:",
         "font-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "ipc: http://ipc.localhost https://production.plaid.com https://sandbox.plaid.com",
         "base-uri": "'none'",
         "form-action": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "https://cdn.plaid.com",
         "object-src": "'none'"
       },
-      "freezePrototype": true
+      "freezePrototype": false
     }
   },
   "bundle": {

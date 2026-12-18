@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Link an account – goldman</title>
+  <!-- This window runs Plaid's script, which Plaid requires to come from its CDN
+       (js/link.js loads it; tauri.conf.json allows it; index.html refuses it). It can call only the Link
+       session's commands: see capabilities/link.json and src/ui/link.rs. -->
+  <link rel="stylesheet" href="vendor/basecoat/basecoat-nova.cdn.min.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="js/link.js"></script>
+</head>
+<body class="link-page">
+  <main id="link" aria-live="polite"></main>
+</body>
+</html>

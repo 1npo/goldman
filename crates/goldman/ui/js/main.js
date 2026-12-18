@@ -12,16 +12,18 @@ import about from "./views/about.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
 import balances from "./views/balances.js";
+import banks from "./views/banks.js";
 import budgets from "./views/budgets.js";
 import connect from "./views/connect.js";
 import settings from "./views/settings.js";
 import transactions from "./views/transactions.js";
 
-const VIEWS = { budgets, transactions, analytics, balances, alerts, settings, about, connect };
+const VIEWS = { budgets, transactions, analytics, balances, alerts, banks, settings, about, connect };
 
 /** The sidebar's groups, in order. */
 const NAV = [
   { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts"] },
+  { label: "Plaid", views: ["banks"] },
   { label: "goldman", views: ["settings", "about"] },
 ];
 
@@ -124,6 +126,7 @@ const COMMANDS = {
   "view.analytics": () => app.go("analytics"),
   "view.balances": () => app.go("balances"),
   "view.alerts": () => app.go("alerts"),
+  "view.banks": () => app.go("banks"),
   "view.settings": () => app.go("settings"),
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
   "view.about": () => app.go("about"),
@@ -142,7 +145,7 @@ const COMMANDS = {
 
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
-  "view.budgets", "view.transactions", "view.analytics", "view.balances", "view.alerts", "app.refresh", "server.sync",
+  "view.budgets", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.banks", "app.refresh", "server.sync",
 ]);
 
 /** Whether command `id` can run now; a view's commands run only in that view. */
@@ -277,7 +280,8 @@ function drawChrome() {
   if (attention) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon("triangle-alert"))}
       <h3>${attention === 1 ? "A bank needs" : `${attention} banks need`} attention</h3>
-      <section><p>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: log in again with <code>goldman link</code>.</p></section></div>`);
+      <section><p>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: sign in to the bank again in Banks.</p></section>
+      ${app.view?.id === "banks" ? "" : html`<button type="button" class="btn banner-action" data-variant="outline" data-size="sm" id="go-banks">Fix login</button>`}</div>`);
   }
   for (const [kind, text] of app.notices) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}
@@ -286,6 +290,7 @@ function drawChrome() {
       <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
   }
   render($("#banners"), html`${banners}`);
+  $("#go-banks")?.addEventListener("click", () => app.go("banks"));
   for (const close of $$("[data-notice]", $("#banners"))) {
     close.addEventListener("click", () => {
       app.notices.delete(close.dataset.notice);
@@ -331,6 +336,13 @@ function serverEvent(name) {
   }, 250);
 }
 
+/** The Link window closed: say what it did, and show the banks as they are now. */
+function linkFinished({ kind, message, warnings }) {
+  toast(kind, message, warnings.join("\n"));
+  if (app.view === banks) banks.refresh().catch((e) => showFailure($("#view"), e));
+  loadStatus();
+}
+
 async function start() {
   app.state = await invoke("state");
   setTheme(app.state.theme);
@@ -365,6 +377,7 @@ async function start() {
     drawChrome();
   };
   await listen("connection", connection);
+  await listen("link-finished", linkFinished);
   connection(await invoke("connection"));
   await app.go(app.state.server ? "budgets" : "connect");
   loadStatus();

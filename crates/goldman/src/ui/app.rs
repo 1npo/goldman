@@ -1,5 +1,11 @@
-//! The Tauri side of the app: one window, a command for each [`Bridge`] method, and a
-//! thread that follows the server's event stream and forwards it to the window.
+//! The Tauri side of the app: the main window, a command for each [`Bridge`] method, a
+//! thread that follows the server's event stream and forwards it to the window, and
+//! the Link window ([`LinkFlow`]).
+//!
+//! Each window may call only its own commands (`build.rs` lists them all;
+//! `capabilities/` grants them per window). The Link window runs Plaid's script, so it
+//! gets the Link session's commands and nothing else, and the bank sites Plaid opens
+//! for an OAuth login get a plain pop-up window with no commands at all.
 //!
 //! Events sent to the webview:
 //! - `server-event` `{"name"}`: something changed on the server (`budget_changed`,
@@ -7,25 +13,31 @@
 //! - `connection` `{"state", "message"?}`: `live`, `lost` (retrying), or `none`
 //!   (not connected). The `connection` command answers the latest, for a page that
 //!   loads after it was sent.
+//! - `link-finished` [`Finished`]: the Link window closed; what it did.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::bridge::{About, Answer, Bridge, Discovered, Probe, UiError, UiResult};
 use super::keys::Bindings;
+use super::link::{Finished, LinkFlow, Start, Step};
 use crate::cli::NetworkRemote;
 use crate::config::Env;
 use crate::error::{Error, Result};
 use crate::system::OsFs;
 
-/// The window's label in `capabilities/main.json`.
+/// The main window's label in `capabilities/main.json`.
 const WINDOW: &str = "main";
+
+/// The Link window's label in `capabilities/link.json`.
+const LINK_WINDOW: &str = "link";
 
 /// What the commands share: the bridge, and which event follower is current.
 struct App {
@@ -34,6 +46,7 @@ struct App {
     generation: Arc<AtomicU64>,
     /// The event stream's state as last told, for a page that asks before it hears.
     connection: Arc<Mutex<Connection>>,
+    link: Arc<LinkFlow>,
 }
 
 /// Opens the app and returns when its window closes.
@@ -52,6 +65,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             state: "connecting",
             message: None,
         })),
+        link: Arc::new(LinkFlow::new()),
     };
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -67,7 +81,12 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             connection,
             ready,
             quit,
-            log
+            log,
+            open_link,
+            link_start,
+            link_succeeded,
+            link_choose,
+            link_exited
         ])
         .setup(|tauri_app| {
             let window =
@@ -78,6 +97,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
                     // Shown by `ready` once the page has its theme, so it doesn't flash white;
                     // after a few seconds anyway, should the page fail.
                     .visible(false)
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
                     .build()?;
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(4));
@@ -204,6 +224,150 @@ fn log(level: String, message: String) {
     } else {
         tracing::warn!("ui: {message}");
     }
+}
+
+/// Opens the Link window, for a new Item or to fix `item_id`'s login; the main
+/// window hears how it went as `link-finished`.
+#[tauri::command]
+async fn open_link(
+    handle: AppHandle,
+    app: State<'_, App>,
+    item_id: Option<String>,
+) -> UiResult<()> {
+    if let Some(window) = handle.get_webview_window(LINK_WINDOW) {
+        let _ = window.set_focus();
+        return Err(UiError::new("invalid", "Link is already open."));
+    }
+    let link = Arc::clone(&app.link);
+    let fixing = item_id.is_some();
+    blocking(&app, move |b| link.open(b, item_id.as_deref())).await?;
+    if let Err(e) = link_window(&handle, &app.link, fixing) {
+        app.link.cancel();
+        return Err(UiError::new(
+            "invalid",
+            format!("Cannot open the Link window: {e}"),
+        ));
+    }
+    Ok(())
+}
+
+/// The Link window: `link.html` over the main window, its pop-ups (a bank's OAuth
+/// login) in windows of their own.
+fn link_window(handle: &AppHandle, link: &Arc<LinkFlow>, fixing: bool) -> tauri::Result<()> {
+    static POPUPS: AtomicUsize = AtomicUsize::new(0);
+    let opener = handle.clone();
+    let mut builder =
+        WebviewWindowBuilder::new(handle, LINK_WINDOW, WebviewUrl::App("link.html".into()))
+            .title(if fixing {
+                "Fix a login – goldman"
+            } else {
+                "Link an account – goldman"
+            })
+            .inner_size(520.0, 820.0)
+            .min_inner_size(420.0, 680.0)
+            .center()
+            .on_new_window(move |url, features| {
+                let label = format!("oauth-{}", POPUPS.fetch_add(1, Ordering::SeqCst));
+                tracing::info!("Link opened a pop-up for {}", url.host_str().unwrap_or("?"));
+                match WebviewWindowBuilder::new(
+                    &opener,
+                    label,
+                    WebviewUrl::External("about:blank".parse().expect("about:blank")),
+                )
+                .window_features(features)
+                .title("Bank login – goldman")
+                .on_document_title_changed(|window, title| {
+                    let _ = window.set_title(&title);
+                })
+                .build()
+                {
+                    Ok(window) => NewWindowResponse::Create { window },
+                    Err(e) => {
+                        tracing::error!("Cannot open Link's pop-up: {e}");
+                        NewWindowResponse::Deny
+                    }
+                }
+            });
+    if let Some(main) = handle.get_webview_window(WINDOW) {
+        builder = builder.parent(&main)?;
+    }
+    let window = builder.build()?;
+    let link = Arc::clone(link);
+    let events = handle.clone();
+    window.on_window_event(move |event| {
+        // Closed by the user before Link finished: the session ends with nothing done.
+        if matches!(event, WindowEvent::Destroyed) && link.cancel() {
+            let _ = events.emit_to(WINDOW, "link-finished", Finished::nothing_done());
+        }
+    });
+    Ok(())
+}
+
+/// Ends the Link window's session: tells the main window, and closes the Link window.
+fn finish(handle: &AppHandle, finished: Finished) {
+    let _ = handle.emit_to(WINDOW, "link-finished", finished);
+    if let Some(window) = handle.get_webview_window(LINK_WINDOW) {
+        let _ = window.destroy();
+    }
+    if let Some(main) = handle.get_webview_window(WINDOW) {
+        let _ = main.set_focus();
+    }
+}
+
+/// What the Link window starts with.
+#[derive(Serialize)]
+struct LinkStart {
+    #[serde(flatten)]
+    start: Start,
+    /// The main window's theme setting.
+    theme: &'static str,
+}
+
+/// The Link window's start: the link token, and the theme.
+#[tauri::command]
+async fn link_start(app: State<'_, App>) -> UiResult<LinkStart> {
+    let start = app.link.start()?;
+    let theme = blocking(&app, |b| Ok(b.state().map_or("system", |s| s.theme))).await?;
+    Ok(LinkStart { start, theme })
+}
+
+/// Plaid Link's `onSuccess`.
+#[tauri::command]
+async fn link_succeeded(
+    handle: AppHandle,
+    app: State<'_, App>,
+    public_token: String,
+    metadata: Value,
+) -> UiResult<Step> {
+    let link = Arc::clone(&app.link);
+    let step = blocking(&app, move |b| link.succeeded(b, &public_token, metadata)).await?;
+    Ok(finished(&handle, step))
+}
+
+/// The user's answer about a duplicate: `replace`, `fix`, or `cancel`.
+#[tauri::command]
+async fn link_choose(handle: AppHandle, app: State<'_, App>, choice: String) -> UiResult<Step> {
+    let link = Arc::clone(&app.link);
+    let step = blocking(&app, move |b| link.choose(b, &choice)).await?;
+    Ok(finished(&handle, step))
+}
+
+/// Plaid Link's `onExit`, with its error if it stopped on one.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their arguments by value"
+)]
+fn link_exited(handle: AppHandle, app: State<'_, App>, error: Option<Value>) {
+    finish(&handle, app.link.exited(error.as_ref()));
+}
+
+/// A step that ends the session ends the window too.
+fn finished(handle: &AppHandle, step: Step) -> Step {
+    if let Step::Done(finished) = &step {
+        finish(handle, finished.clone());
+    }
+    step
 }
 
 #[derive(Clone, Serialize)]

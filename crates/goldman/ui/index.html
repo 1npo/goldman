@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <!-- Stricter than tauri.conf.json's policy, which also lets the Link window
+       (link.html) load Plaid's script and frame. Both policies apply here. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
   <title>goldman</title>
+  <script src="js/freeze.js"></script>
   <link rel="stylesheet" href="vendor/basecoat/basecoat-nova.cdn.min.css">
   <link rel="stylesheet" href="app.css">
   <script src="vendor/basecoat/all.min.js" defer></script>

@@ -25,6 +25,7 @@
   - [The Analytics view](#the-analytics-view)
   - [The Balances view](#the-balances-view)
   - [The Alerts view](#the-alerts-view)
+  - [The Banks view](#the-banks-view)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Change a shortcut](#change-a-shortcut)
   - [Theme](#theme)
@@ -177,7 +178,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, and alerts, edits caps, changes categories, and links purchases to charges (see [The desktop app](#the-desktop-app)). Linking bank accounts from the app arrives in a later release; until then use [`goldman link`](#linking-accounts).
+The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, alerts, and linked banks, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
 
 ## Installation
 
@@ -392,7 +393,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Alerts, settings, and keyboard shortcuts; linking bank accounts from the app follows in a later release.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
 
 ### Open it
 
@@ -418,7 +419,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 |---|---|
 | Sidebar | The views. Transactions shows how many transactions wait for a category. At the bottom: the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) and the server's address; click it for About. |
 | Top bar | **Refresh** (reload what is on screen) and **Sync** (sync every Item now, as `goldman sync` does). |
-| Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again, a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
+| Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | This app's version, the server's, the API version, this device's name, the last sync of each bank, the webhook loop's state, and the latest scheduled jobs. |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -477,6 +478,24 @@ Every linked account with its newest balance, and your net worth. Each sync save
 
 The budget and large-charge alerts the server has emailed (see [Alerts](#alerts)), newest first, as `goldman alerts list` shows them: when, the kind (**Budget** or **Charge**), what it was about, and whether it was sent or is still being sent. With no `[email]` in the server's `config.toml`, no alerts are sent and the list stays empty.
 
+### The Banks view
+
+The banks and cards the server syncs (its Items, see [Linking accounts](#linking-accounts)), with the server's Plaid environment (`sandbox` or `production`): each bank's accounts (name, last four digits, kind), the day it was linked, and its status, which the app asks Plaid for each time the view opens:
+
+| Status | Means |
+|---|---|
+| **Connected** | Plaid can read the bank. |
+| **Needs your login** | The bank wants you to sign in again: **Fix login**. |
+| **Bank unavailable** | The bank isn't answering Plaid; try again later. |
+| **Not at Plaid** | Plaid no longer knows this link: remove it and link the bank again. |
+| **Problem** | Another error; the row's footer names it. |
+
+- **Link an account** (`A`): opens Plaid Link in a window of its own. Pick the bank, sign in, and choose the accounts, as in [Link an account](#link-an-account); when it is done the window closes and the app says what happened. A bank that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on. If the bank is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
+- **Fix login** (`F`): Plaid Link for the selected bank, to sign in again or change which accounts it shares.
+- **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](#remove-an-account)). Its transactions stay.
+
+Closing the Link window cancels: nothing is linked or changed. Importing Items stays in [`goldman link import`](#import-items-from-the-plaid-quickstart).
+
 ### Keyboard shortcuts
 
 Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. **?** lists every shortcut in Settings.
@@ -489,6 +508,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | 3, or G then N | Go to Analytics | `view.analytics` |
 | 4, or G then W | Go to Balances | `view.balances` |
 | 5, or G then L | Go to Alerts | `view.alerts` |
+| 6, or G then I | Go to Banks | `view.banks` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then A | About goldman | `view.about` |
@@ -521,7 +541,10 @@ These work only in their view:
 | V, Shift+V | Analytics: next, previous view | `analytics.tab.next`, `analytics.tab.previous` |
 | T | Analytics: show the selected row's transactions | `analytics.show-transactions` |
 | T | Balances: show the account's transactions | `balances.show-transactions` |
-| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, and `.reverse` |
+| A | Banks: link an account | `banks.link` |
+| F | Banks: fix the login | `banks.fix` |
+| Delete | Banks: remove | `banks.remove` |
+| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Banks: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `banks.sort`, and `.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 
@@ -547,7 +570,7 @@ The app follows your desktop's light or dark setting. To fix it to one, choose *
 
 ## Linking accounts
 
-goldman reads your accounts through [Plaid](https://plaid.com). Each bank or card login you link becomes an Item. Linking happens on a small web page that `goldman link` serves on the machine you run it on, at `127.0.0.1`, so nothing is exposed to your network. The page talks to the server, which holds the Plaid secrets and stores the new Item.
+goldman reads your accounts through [Plaid](https://plaid.com). Each bank or card login you link becomes an Item. Link from the desktop app's [Banks view](#the-banks-view), or from a small web page that `goldman link` serves on the machine you run it on, at `127.0.0.1`, so nothing is exposed to your network. The page talks to the server, which holds the Plaid secrets and stores the new Item.
 
 ### Before you start
 
@@ -659,7 +682,7 @@ goldman never prints the tokens. Items already in the token entry are skipped. F
 
 ### Banks that use OAuth
 
-Some banks have you log in on their own site (OAuth). In a desktop browser, Plaid opens that login in a pop-up window and needs no redirect, so these banks link from the `goldman link` page like any other. What goldman lacks is an OAuth redirect page, which Plaid needs when the bank's login can't open in a pop-up (a phone's browser, or a browser that blocks the pop-up). Allow pop-ups for `127.0.0.1` if the bank's login doesn't appear. `plaid.redirect_uri` in `config.toml` is ignored (goldman warns when it is set).
+Some banks have you log in on their own site (OAuth). In a desktop browser, Plaid opens that login in a pop-up window and needs no redirect, so these banks link from the `goldman link` page like any other. The desktop app opens it in a window of its own. What goldman lacks is an OAuth redirect page, which Plaid needs when the bank's login can't open in a pop-up (a phone's browser, or a browser that blocks the pop-up). Allow pop-ups for `127.0.0.1` if the bank's login doesn't appear. `plaid.redirect_uri` in `config.toml` is ignored (goldman warns when it is set).
 
 ### Where tokens are stored
 
