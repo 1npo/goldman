@@ -43,6 +43,7 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Delete, "/transactions/{}/link"),
     (Method::Get, "/analytics"),
     (Method::Get, "/balances"),
+    (Method::Get, "/alerts"),
     (Method::Post, "/sync"),
 ];
 

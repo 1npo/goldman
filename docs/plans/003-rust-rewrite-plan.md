@@ -692,7 +692,18 @@ Phase 7 is split into two sessions (the user agreed on 2026-12-16): **7a** (step
 
 **Results**
 
-_(filled in by the phase 8 session)_
+Phase 8 is split into three sessions, as phase 7 was: **8a** (steps 1–3: Analytics, Balances, and what step 3 adds), **8b** (step 4: Plaid Link in the webview), **8c** (steps 6–7: the UI artifacts, the install docs, the release). Step 5 has nothing to do yet: the user moved their review to after every phase of this plan (2026-12-17, in 7b). Each session merges to `main`; only 8c releases.
+
+**Session 8a, done** (2026-12-17, branch `feat/tauri-ui-8a`, on stargate):
+
+- **Step 1, Analytics**: a headline strip (spent, budget left, savings rate, projected) over five tabs (`V`, `Shift+V`): Overview (each budget's pace against the calendar, the projection in the current period), Trends (twelve months as a Chart.js chart and a table, categories with change and a six-month sparkline, the fixed/variable/discretionary split, year over year), Spending (by category with shares, top merchants, by weekday and day of month as charts), Recurring (cadence, latest, last, next, a year, rises flagged), Anomalies (flagged rows marked). `T` or Enter opens Transactions filtered to the selected row; a month bar in the Trends chart opens that month. Budgets and Analytics share one period (`js/period.js`), as the TUI's tabs did.
+- **Step 2, Balances**: assets, liabilities, net worth and its change, net worth over time on a day-scaled axis (no Chart.js date adapter is vendored, so `chart({timeline})` uses a linear axis of day numbers), the accounts table (`T` for an account's transactions).
+- **Step 3**: nothing was cut from phase 7. The CLI's `goldman alerts list` became an **Alerts** view (`GET /alerts`, now allowed). The review queue needs no screen of its own: it is Transactions' "Needs a category" filter with re-categorize and its rule choice.
+- **API (additive, stays v1)**: `/analytics` carries the figures its Rust methods derive (`pace[].gap`, `projection.total`, `trends[].delta`, `recurring[].annual`/`.increase`, `anomalies[].merchant`/`.flagged`/`.flag`, `merchants[].average`/`.change`, `year_over_year.change`/`.ytd_change`); `/balances` gives `net` in each net worth and `liability` on each row. The JavaScript never redoes money arithmetic beyond adding cents.
+- **Keys**: `view.analytics` (3, `G N`), `view.balances` (4, `G W`), `view.alerts` (5, `G L`), and 14 view-scoped commands.
+- **Frontend**: `js/chart.js` (Basecoat's chart helper over the vendored Chart.js, now loaded by `index.html`; charts destroyed before each redraw so their tooltips don't linger), `js/period.js`, `views/analytics.js`, `views/balances.js`, `views/alerts.js`, the `bell` and `landmark` Lucide icons; negative percents use "−" as money does. User guide: the app's view sections are now "The … view", because `### Budgets` had been taking the `#budgets` anchor from `## Budgets`.
+- **Tests**: the derived fields of `/analytics` and `/balances`, the allow-list, the new keys' conflicts; 1123 unit tests in all.
+- **Checked by hand on Linux** (stargate, headless sway, a throwaway sandbox server over the fixture database plus a few recurring and December transactions added to its copy): every tab in the past and current month, light and dark, Recurring with a rise, drill-down from an anomaly, Balances, Alerts, the palette. No JavaScript errors in the log. Not checked: Windows (no machine here; CI builds and tests the `ui` feature), pointer clicks on charts (headless sway has no pointer).
 
 ---
 

@@ -117,5 +117,41 @@ export function amountOf(value) {
 
 /** A fraction as a whole percent: "53%". */
 export function percent(fraction) {
-  return `${Math.round(fraction * 100)}%`;
+  const n = Math.round(fraction * 100);
+  return n < 0 ? `−${-n}%` : `${n}%`;
+}
+
+/** Whole cents as money: `cents(-1250)` is `{amount: "-12.50", currency: "USD"}`. */
+export function cents(n, currency = "USD") {
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(n));
+  return { amount: `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`, currency };
+}
+
+/** A change as a signed whole percent: "+12%", "−5%", "0%"; "—" for none. */
+export function change(fraction) {
+  if (fraction === null || fraction === undefined || Number.isNaN(fraction)) return "—";
+  const n = Math.round(fraction * 100);
+  return n > 0 ? `+${n}%` : n < 0 ? `−${-n}%` : "0%";
+}
+
+const axisFormats = new Map();
+
+/** A number of dollars for a chart's axis: "$1.2K". Not exact; never for figures. */
+export function axisMoney(value, currency = "USD") {
+  let format = axisFormats.get(currency);
+  if (!format) {
+    format = new Intl.NumberFormat(undefined, {
+      style: "currency", currency, notation: "compact", maximumFractionDigits: 1,
+    });
+    axisFormats.set(currency, format);
+  }
+  return format.format(value);
+}
+
+/** A month (a period of kind month) by its short name: "Nov", with "’25" off this year. */
+export function monthShort(start) {
+  const date = dayOf(start);
+  const name = civil({ month: "short" }).format(date);
+  return start.slice(0, 4) === today().slice(0, 4) ? name : `${name} ’${start.slice(2, 4)}`;
 }

@@ -78,12 +78,12 @@ export default {
     }
   },
 
-  /** options.filters: filters to show (from Budgets), replacing the current ones. */
   /** Puts the keyboard focus on the table, so the arrow keys move through it. */
   focus() {
     this.table?.focus();
   },
 
+  /** options.filters: filters to show (from another view), replacing the current ones. */
   mount(root, app, options = {}) {
     this.root = root;
     this.app = app;

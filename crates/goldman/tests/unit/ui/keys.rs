@@ -228,6 +228,18 @@ mod changing_keys {
                 },
                 Conflict {
                     keys: "G".to_owned(),
+                    commands: ["view.analytics", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
+                    commands: ["view.balances", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
+                    commands: ["view.alerts", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
                     commands: ["view.settings", "app.refresh"],
                 },
                 Conflict {
@@ -260,6 +272,18 @@ mod changing_keys {
                 Conflict {
                     keys: "S".to_owned(),
                     commands: ["app.refresh", "transactions.sort"],
+                },
+                Conflict {
+                    keys: "S".to_owned(),
+                    commands: ["app.refresh", "analytics.sort"],
+                },
+                Conflict {
+                    keys: "S".to_owned(),
+                    commands: ["app.refresh", "balances.sort"],
+                },
+                Conflict {
+                    keys: "S".to_owned(),
+                    commands: ["app.refresh", "alerts.sort"],
                 },
             ]
         );
