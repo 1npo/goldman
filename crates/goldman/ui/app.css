@@ -1307,3 +1307,122 @@ dl.split-list dd {
   margin: 0;
   padding: 0;
 }
+
+/* Result tables: small read-only tables inside toasts, About, and Banks */
+
+.result-table {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+
+.result-table th, .result-table td {
+  padding: 0.3rem 0.75rem 0.3rem 0;
+}
+
+.result-table th:last-child, .result-table td:last-child {
+  padding-right: 0;
+}
+
+.result-table th.num, .result-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-table th {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.delta-add {
+  color: var(--ok);
+}
+
+.delta-remove {
+  color: var(--bad);
+}
+
+.toast-notes {
+  margin-top: 0.5rem;
+  white-space: pre-line;
+}
+
+.toast .result-table {
+  margin-top: 0.5rem;
+  min-width: 18rem;
+}
+
+.jobs-table .detail-row td {
+  padding: 0 0 0.75rem 1rem;
+  border-top: 0;
+}
+
+.facts dd .result-table {
+  max-width: 28rem;
+}
+
+.view-head .spacer {
+  flex: 1;
+}
+
+.account-table {
+  table-layout: fixed;
+}
+
+.account-table th:nth-child(1) { width: 50%; }
+.account-table th:nth-child(2) { width: 30%; }
+.account-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A toast with a table needs more room than Basecoat's 24rem, and its icon at the top. */
+#toaster:has(.result-table) {
+  max-width: min(36rem, calc(100vw - 2rem));
+}
+
+.toast > .toast-content:has(.result-table) {
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.toast .result-table {
+  min-width: 0;
+}
+
+.toast .result-table {
+  table-layout: fixed;
+}
+
+.toast .result-table th:first-child {
+  width: 36%;
+}
+
+.toast .result-table th.num {
+  width: 14%;
+}
+
+.toast .result-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.toast .result-table .badge {
+  white-space: nowrap;
+}
+
+.toast .toast-content > section {
+  padding-right: 0.5rem;
+}
+
+/* Banks: the accounts table takes the width the other columns leave, never less than it needs */
+
+.data-table td.accounts-cell {
+  width: 100%;
+  min-width: 19rem;
+  white-space: normal;
+}
+
+.data-table td.bank-name {
+  max-width: 15rem;
+  white-space: normal;
+}

@@ -6,6 +6,7 @@ import { api } from "../tauri.js";
 import { html, raw, render, messageOf } from "../dom.js";
 import { icon } from "../icons.js";
 import { when } from "../format.js";
+import { resultTable, syncResultTable } from "../results.js";
 
 const WEBHOOKS = {
   off: "Off",
@@ -51,7 +52,7 @@ export default {
         </header>
         <section>
           <dl class="facts">
-            <dt>This app</dt><dd>goldman ${app.state.app_version}</dd>
+            <dt>Client</dt><dd>goldman ${app.state.app_version}</dd>
             <dt>Server</dt><dd>${about ? `goldman ${about.app_version}` : "—"}
               ${about && about.app_version !== app.state.app_version
                 ? html`<span class="badge" data-variant="outline">differs</span>` : ""}</dd>
@@ -67,10 +68,24 @@ export default {
         <section>
           <dl class="facts">
             <dt>Last sync</dt><dd>${status.last_sync.length
-              ? html`<ul class="plain">${status.last_sync.map((s) => html`<li>${s.institution}: ${when(s.last_synced_at)}</li>`)}</ul>`
+              ? resultTable({
+                caption: "When each bank last synced",
+                columns: [
+                  { label: "Institution", cell: (s) => s.institution },
+                  { label: "Last synced", cell: (s) => when(s.last_synced_at) },
+                ],
+                rows: status.last_sync,
+              })
               : "never"}</dd>
             <dt>Needs attention</dt><dd>${status.attention.length
-              ? html`<ul class="plain">${status.attention.map((i) => html`<li>${i.institution_name ?? i.item_id}: ${i.status}</li>`)}</ul>`
+              ? resultTable({
+                caption: "Banks that need attention",
+                columns: [
+                  { label: "Institution", cell: (i) => i.institution_name ?? i.item_id },
+                  { label: "Problem", cell: (i) => i.status },
+                ],
+                rows: status.attention,
+              })
               : "nothing"}</dd>
             <dt>Waiting for a category</dt><dd>${status.review_count}</dd>
             <dt>Webhooks</dt><dd>${WEBHOOKS[hooks?.state] ?? hooks?.state ?? "—"}${hooks?.message ? html` <span class="muted">· ${hooks.message}</span>` : ""}</dd>
@@ -78,12 +93,13 @@ export default {
         </section>
       </section>
       <section class="card">
-        <header><h2>Latest jobs</h2><p>Updates as the server runs them.</p></header>
-        <section>${jobs.runs.length ? html`<div class="table-container"><table class="table">
+        <header><h2>Latest jobs</h2></header>
+        <section>${jobs.runs.length ? html`<div class="table-container"><table class="table jobs-table">
           <thead><tr><th>Job</th><th>Started</th><th>Result</th></tr></thead>
-          <tbody>${jobs.runs.map((r) => html`<tr><td>${r.job}</td><td>${when(r.started_at)}</td>
+          ${jobs.runs.map((r) => html`<tbody><tr><td>${r.job}</td><td>${when(r.started_at)}</td>
             <td><span class="badge" data-variant="${r.status === "ok" ? "secondary" : "destructive"}">${r.status}</span>
-              ${r.message ? html` <span class="muted">${r.message}</span>` : ""}</td></tr>`)}</tbody>
+              ${r.message && !r.detail?.length ? html` <span class="muted">${r.message}</span>` : ""}</td></tr>
+            ${r.detail?.length ? html`<tr class="detail-row"><td colspan="3">${syncResultTable(r.detail)}</td></tr>` : ""}</tbody>`)}
         </table></div>` : html`<p class="muted">No job has run yet.</p>`}</section>
       </section>` : ""}
     </div>`);

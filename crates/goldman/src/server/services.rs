@@ -315,6 +315,9 @@ pub struct SyncReport {
     pub items: Vec<String>,
     /// One line per Item whose refresh failed.
     pub refresh_errors: Vec<String>,
+    /// The same Items as numbers, for a table.
+    #[serde(default)]
+    pub item_results: Vec<crate::sync::ItemResult>,
     /// What classifying did, when it classified anything.
     pub classified: Option<String>,
     /// What checking alerts did; `None` when it was not reached.
@@ -390,6 +393,8 @@ pub struct Services<B, D> {
     events: Bus,
     /// Item status emails that failed, waiting to be sent again.
     mail_retries: std::sync::Mutex<Vec<MailRetry>>,
+    /// What the sync job did, per Item, until the scheduler takes it for the run history.
+    last_sync_detail: std::sync::Mutex<Option<Vec<crate::sync::ItemResult>>>,
 }
 
 /// An email to send again: what it says, and when to try next.
@@ -416,6 +421,7 @@ impl<B: Backend, D: Database> Services<B, D> {
             settings,
             events,
             mail_retries: std::sync::Mutex::new(Vec::new()),
+            last_sync_detail: std::sync::Mutex::new(None),
         }
     }
 
@@ -509,6 +515,15 @@ impl<B: Backend, D: Database> Services<B, D> {
             .filter_map(|o| o.result.as_ref().err())
             .find(|e| !e.is_login_required());
         let message = lines.join("; ");
+        *self
+            .last_sync_detail
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(
+            outcomes
+                .iter()
+                .map(crate::sync::ItemOutcome::detail)
+                .collect(),
+        );
         Ok(match failure {
             Some(e) if e.transient => JobResult::Retry(message),
             Some(_) => JobResult::Failed(message),
@@ -951,6 +966,10 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         report.items = outcomes
             .iter()
             .map(crate::sync::ItemOutcome::summary)
+            .collect();
+        report.item_results = outcomes
+            .iter()
+            .map(crate::sync::ItemOutcome::detail)
             .collect();
         report.ok = report.refresh_errors.is_empty() && outcomes.iter().all(|o| o.result.is_ok());
         self.events.send(Event::JobFinished);
@@ -1439,7 +1458,23 @@ fn item_label(entry: &TokenEntry) -> String {
 
 impl<B: Backend, D: Database + Send + Sync> JobRunner for Services<B, D> {
     fn run(&self, job: Job) -> JobResult {
+        if job == Job::Sync {
+            *self
+                .last_sync_detail
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
         self.run_job(job)
+    }
+
+    fn detail(&self, job: Job) -> Option<Vec<crate::sync::ItemResult>> {
+        if job != Job::Sync {
+            return None;
+        }
+        self.last_sync_detail
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 
     fn poll(&self) {

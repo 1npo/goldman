@@ -242,6 +242,7 @@ fn run(job: &str) -> goldman::server::schedule::JobRun {
         finished_at: ts("2026-12-12T00:00:05Z"),
         status: RunStatus::Ok,
         message: "done".to_owned(),
+        detail: None,
     }
 }
 

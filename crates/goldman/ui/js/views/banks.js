@@ -9,6 +9,7 @@ import { icon } from "../icons.js";
 import { Table } from "../table.js";
 import { form } from "../form.js";
 import { fullDate } from "../format.js";
+import { resultTable } from "../results.js";
 
 // Plaid's Item error codes (and the lookup's own) by what the user can do about them.
 const NEEDS_LOGIN = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INSUFFICIENT_CREDENTIALS",
@@ -36,9 +37,18 @@ function describe(status) {
 
 const nameOf = (item) => item.institution_name || "Unknown institution";
 
-function accountName(a) {
-  const name = a.name || a.official_name || a.account_id;
-  return html`<span>${name}</span>${a.mask ? html` <span class="muted mono">··${a.mask}</span>` : ""}`;
+/** The accounts of an Item as a small table. */
+function accountsTable(item) {
+  return resultTable({
+    caption: `Accounts at ${nameOf(item)}`,
+    className: "account-table",
+    columns: [
+      { label: "Account", cell: (a) => a.name || a.official_name || a.account_id },
+      { label: "Type", cell: (a) => html`<span class="muted">${a.subtype || a.type || ""}</span>` },
+      { label: "Mask", cell: (a) => (a.mask ? html`<span class="muted mono">··${a.mask}</span>` : "") },
+    ],
+    rows: item.accounts,
+  });
 }
 
 export default {
@@ -74,12 +84,10 @@ export default {
       activate: (i) => this.link(i),
       select: () => this.drawActions(),
       columns: [
-        { key: "institution", label: "Bank", sort: nameOf, cell: (i) => html`<span class="strong">${nameOf(i)}</span>` },
+        { key: "institution", label: "Bank", className: "bank-name", sort: nameOf, cell: (i) => html`<span class="strong">${nameOf(i)}</span>` },
         {
-          key: "accounts", label: "Accounts", className: "wide-cell", sort: (i) => i.accounts.length,
-          cell: (i) => (i.accounts.length
-            ? html`<ul class="bank-accounts">${i.accounts.map((a) => html`<li>${accountName(a)}${a.subtype || a.type ? html` <span class="muted">${a.subtype || a.type}</span>` : ""}</li>`)}</ul>`
-            : html`<span class="muted">None recorded</span>`),
+          key: "accounts", label: "Accounts", className: "accounts-cell", sort: (i) => i.accounts.length,
+          cell: (i) => (i.accounts.length ? accountsTable(i) : html`<span class="muted">None recorded</span>`),
         },
         { key: "linked", label: "Linked", sort: (i) => i.linked ?? "", cell: (i) => (i.linked ? html`<span class="nowrap">${fullDate(i.linked)}</span>` : html`<span class="muted">unknown</span>`) },
         {
@@ -100,8 +108,7 @@ export default {
     this.table.setRows(linked.items);
     render(this.root, html`<div class="page wide">
       <div class="row-between view-head">
-        <p class="muted">The banks and cards the server syncs, linked through Plaid
-          <span class="badge" data-variant="${linked.environment === "production" ? "destructive" : "secondary"}">${linked.environment}</span></p>
+        <span class="spacer"></span>
         <button type="button" class="btn" id="link-new" title="Link an account${this.app.keyHint("banks.link")}">${raw(icon("plus"))} Link an account</button>
       </div>
       ${linked.items.length

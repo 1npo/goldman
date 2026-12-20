@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import { KeyEngine } from "./keys.js";
 import { Palette } from "./palette.js";
 import { getPref, setPref } from "./prefs.js";
+import { syncResultTable } from "./results.js";
 import { setTheme, currentTheme, THEMES } from "./theme.js";
 import about from "./views/about.js";
 import alerts from "./views/alerts.js";
@@ -171,13 +172,15 @@ async function sync() {
   try {
     const result = await api("POST", "/sync", { refresh: false });
     started?.close?.();
-    const lines = [...result.items, ...result.refresh_errors];
-    if (result.classified) lines.push(result.classified);
-    if (!result.ok) {
-      toast("error", "The sync did not finish", [...lines, result.error].filter(Boolean).join("\n"));
-    } else {
-      toast("success", "Synced", lines.length ? lines.join("\n") : "Nothing is linked yet.");
-    }
+    const notes = [...result.refresh_errors];
+    if (result.classified) notes.push(result.classified);
+    if (!result.ok && result.error) notes.push(result.error);
+    const results = result.item_results ?? [];
+    // The table when the server sends numbers (older servers send only lines of text).
+    const body = results.length
+      ? html`${syncResultTable(results)}${notes.length ? html`<p class="toast-notes">${notes.join("\n")}</p>` : ""}`
+      : [...result.items, ...notes].join("\n") || "Nothing is linked yet.";
+    toast(result.ok ? "success" : "error", result.ok ? "Synced" : "The sync did not finish", body, 12000);
   } catch (e) {
     started?.close?.();
     toast("error", "The sync failed", messageOf(e));

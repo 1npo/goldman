@@ -441,10 +441,10 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands**, the Plaid environment the server runs in (`production` is red), the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About), and **Sync** (sync every Item now, as `goldman sync` does). |
+| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands**, the Plaid environment the server runs in (`production` is red), the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About), and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed). |
 | Page title | The name of the view. With the sidebar hidden, a button beside it shows the sidebar again. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
-| About | This app's version, the server's, the API version, this device's name, the last sync of each bank, the webhook loop's state, and the latest scheduled jobs. |
+| About | The client's version, the server's, the API version, this device's name, the last sync of each bank (a table), the webhook loop's state, and the latest scheduled jobs. A sync job lists what it did for each bank beneath it. |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
