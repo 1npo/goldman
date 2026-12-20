@@ -9,7 +9,7 @@ import { KeyEngine } from "./keys.js";
 import { Palette } from "./palette.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
-import { setTheme, currentTheme, THEMES } from "./theme.js";
+import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
 import about from "./views/about.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
@@ -31,7 +31,7 @@ const NAV = [
 ];
 
 const app = {
-  /** From the bridge: {server, theme, app_version, api_version, config_file}. */
+  /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
   state: null,
   /** From the bridge: {commands, conflicts, warnings}. */
   bindings: { commands: [], conflicts: [], warnings: [] },
@@ -53,11 +53,18 @@ const app = {
 
   async setTheme(theme) {
     setTheme(theme);
+    this.themeChanged();
     try {
       await invoke("set_theme", { theme });
     } catch (e) {
       toast("error", "Theme not saved", messageOf(e));
     }
+  },
+
+  /** Redraws what shows the theme choice: the sidebar's picker and the view's own control. */
+  themeChanged() {
+    if (this.state && this.keys) drawChrome();
+    this.view?.themeChanged?.();
   },
 
   setBindings(bindings) {
@@ -145,7 +152,8 @@ const COMMANDS = {
   "theme.cycle": () => {
     const next = THEMES[(THEMES.indexOf(app.theme()) + 1) % THEMES.length];
     app.setTheme(next);
-    toast("info", `Theme: ${next}`);
+    const picks = next === "auto" || next === "system"; // a theme, which the toast names too
+    toast("info", `Theme: ${next}${picks ? ` (now ${appliedTheme()})` : ""}`);
     if (app.view === settings) settings.draw();
   },
   "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
@@ -244,6 +252,54 @@ function applySidebar() {
   for (const id of ["open-sidebar", "close-sidebar"]) $(`#${id}`).setAttribute("aria-expanded", String(open));
 }
 
+const THEME_BUTTONS = {
+  day: ["sun", "Day"],
+  dusk: ["sunset", "Dusk"],
+  night: ["moon", "Night"],
+  auto: ["clock", "Auto"],
+  system: ["monitor", "System"],
+};
+
+/** What the theme button `name` says it does; auto and system also say what they give now. */
+function themeTitle(name) {
+  const label = THEME_BUTTONS[name][1];
+  if (name === "system") return `${label}: now ${appliedTheme()}`;
+  if (name === "auto") {
+    const until = nextBoundary(new Date(), app.state.auto_hours);
+    const time = `${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}`;
+    return `${label}: now ${appliedTheme()}, until ${time}`;
+  }
+  return label;
+}
+
+/** The sidebar's theme buttons: one radio group, the checked one is the choice. */
+function themePicker() {
+  const hint = keyHint("theme.cycle");
+  const choice = app.theme();
+  return html`<div class="segmented theme-picker" id="theme-picker" role="radiogroup" aria-label="Theme">
+    ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"
+      aria-checked="${String(choice === t)}" tabindex="${choice === t ? "0" : "-1"}"
+      title="${themeTitle(t)}${hint}" aria-label="${themeTitle(t)}">${raw(icon(THEME_BUTTONS[t][0]))}</button>`)}
+  </div>`;
+}
+
+function wireThemePicker(refocus) {
+  const buttons = $$("#theme-picker [data-theme]");
+  for (const button of buttons) {
+    // A click picks a theme; it does not take the keyboard focus from the view.
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    button.addEventListener("click", () => app.setTheme(button.dataset.theme));
+    button.addEventListener("keydown", (e) => {
+      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      e.stopPropagation();
+      app.setTheme(THEMES[(THEMES.indexOf(button.dataset.theme) + by + THEMES.length) % THEMES.length]);
+    });
+  }
+  if (refocus) $(`#theme-picker [data-theme="${refocus}"]`)?.focus();
+}
+
 /** The sidebar, the top bar, and the banners: everything around the view. */
 function drawChrome() {
   const current = app.view?.id;
@@ -266,6 +322,8 @@ function drawChrome() {
     });
   }
 
+  // A redraw replaces the picker's buttons: keep the keyboard focus on it if it had it.
+  const refocus = document.activeElement?.closest?.("#theme-picker") ? document.activeElement.dataset.theme : null;
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
@@ -284,6 +342,7 @@ function drawChrome() {
         ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span><kbd class="kbd">${keysOf("server.sync")}</kbd>
       </button>` : ""}
     </div>
+    ${themePicker()}
     <button type="button" class="connection" data-state="${kind}" id="connection"
       title="${app.connectionMessage ?? ""}">
       <span class="dot" aria-hidden="true"></span>
@@ -292,6 +351,7 @@ function drawChrome() {
         title="The Plaid environment the server runs in">${environment}</span>` : ""}
     </button>`);
   $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
+  wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
 
@@ -377,6 +437,8 @@ function linkFinished({ kind, message, warnings }) {
 
 async function start() {
   app.state = await invoke("state");
+  setAutoHours(app.state.auto_hours);
+  document.addEventListener("goldman:themechange", () => app.themeChanged());
   setTheme(app.state.theme);
   app.keys = new KeyEngine({
     run: (id) => app.run(id),

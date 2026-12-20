@@ -12,6 +12,7 @@
     "allow-connect",
     "allow-call",
     "allow-set-theme",
+    "allow-set-auto-hours",
     "allow-keybindings",
     "allow-bind",
     "allow-reset-keys",

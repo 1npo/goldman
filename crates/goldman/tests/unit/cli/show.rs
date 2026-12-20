@@ -29,8 +29,8 @@ fn once_connected_it_shows_the_server_then_the_client() {
         run.stdout,
         format!(
             "# Server: {URL}\n# the server's config\n\n# Client: {}\n[client]\n\
-             url = \"{URL}\"\nfingerprint = \"{FINGERPRINT}\"\ntheme = \"system\"\n\
-             # device token: *** ({})\n",
+             url = \"{URL}\"\nfingerprint = \"{FINGERPRINT}\"\ntheme = \"system\"\nauto_day_from = \"07:00\"\n\
+             auto_dusk_from = \"18:00\"\nauto_night_from = \"21:00\"\n# device token: *** ({})\n",
             Machine::config_file().display(),
             Machine::token_file().display()
         )

@@ -93,7 +93,8 @@ mod show {
             render(&config, true),
             format!(
                 "\n# Client: {}\n[client]\nurl = \"https://h:1\"\nfingerprint = \"ab\"\n\
-                 theme = \"system\"\n# device token: *** ({})\n",
+                 theme = \"system\"\nauto_day_from = \"07:00\"\nauto_dusk_from = \"18:00\"\n\
+                 auto_night_from = \"21:00\"\n# device token: *** ({})\n",
                 config.file.display(),
                 token.display()
             )
@@ -106,7 +107,70 @@ mod show {
 
         let text = render(&config, false);
 
-        assert!(text.contains("# url is unset\n# fingerprint is unset\ntheme = \"dark\"\n"));
+        assert!(text.contains("# url is unset\n# fingerprint is unset\ntheme = \"night\"\n"));
         assert!(text.contains("# device token: missing ("), "{text}");
+    }
+}
+
+mod themes {
+    use goldman::config::client::{set_auto_hours, set_theme};
+    use goldman::config::{AutoHours, Theme};
+
+    #[test]
+    fn an_old_theme_word_is_rewritten_as_the_new_one_when_saved() {
+        let text = "[client]\ntheme = \"dark\"\nurl = \"https://h:1\"\n";
+
+        assert_eq!(
+            set_theme(text, Theme::Night).unwrap(),
+            "[client]\ntheme = \"night\"\nurl = \"https://h:1\"\n"
+        );
+    }
+
+    #[test]
+    fn saving_the_hours_leaves_the_theme_the_comments_and_other_keys_alone() {
+        let text = "# mine\n[client] # here\ntheme = \"auto\"\nurl = \"https://h:1\"\n\n\
+                    [server]\nport = 1\n";
+        let hours = AutoHours::parse("06:30", "19:15", "22:45").unwrap();
+
+        let saved = set_auto_hours(text, hours).unwrap();
+
+        assert_eq!(
+            saved,
+            "# mine\n[client] # here\nauto_day_from = \"06:30\"\nauto_dusk_from = \"19:15\"\n\
+             auto_night_from = \"22:45\"\ntheme = \"auto\"\nurl = \"https://h:1\"\n\n\
+             [server]\nport = 1\n"
+        );
+    }
+
+    #[test]
+    fn saving_the_hours_twice_replaces_them() {
+        let first = AutoHours::parse("06:30", "19:15", "22:45").unwrap();
+        let second = AutoHours::default();
+
+        let text = set_auto_hours(&set_auto_hours("", first).unwrap(), second).unwrap();
+
+        assert_eq!(
+            text,
+            "[client]\nauto_day_from = \"07:00\"\nauto_dusk_from = \"18:00\"\n\
+             auto_night_from = \"21:00\"\n"
+        );
+    }
+
+    #[test]
+    fn hours_that_are_malformed_or_out_of_order_are_refused() {
+        for (day, dusk, night) in [
+            ("7am", "18:00", "21:00"),
+            ("07:00", "18:00", "25:00"),
+            ("07:00", "18:60", "21:00"),
+            ("7:00", "18:00", "21:00"),
+            ("18:00", "18:00", "21:00"),
+            ("07:00", "21:00", "18:00"),
+            ("01:00", "00:30", "21:00"),
+        ] {
+            assert!(
+                AutoHours::parse(day, dusk, night).is_err(),
+                "{day} {dusk} {night}"
+            );
+        }
     }
 }

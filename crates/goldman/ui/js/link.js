@@ -5,7 +5,7 @@
 import { invoke } from "./tauri.js";
 import { $, html, raw, render, messageOf } from "./dom.js";
 import { icon } from "./icons.js";
-import { setTheme } from "./theme.js";
+import { setAutoHours, setTheme } from "./theme.js";
 
 /** Plaid's script: Plaid requires it to come from its CDN, never bundled. */
 const PLAID_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
@@ -91,6 +91,7 @@ function ask({ institution_name: name }) {
 
 busy("Loading Plaid…");
 const started = invoke("link_start").then((start) => {
+  setAutoHours(start.auto_hours);
   setTheme(start.theme);
   return start;
 });
