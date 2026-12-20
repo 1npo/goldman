@@ -49,11 +49,21 @@ export function element(markup) {
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-/** A toast: kind is success, info, warning, error, or loading. */
-export function toast(kind, title, description = "") {
+/**
+ * A toast: kind is success, info, warning, error, or loading. `description` is text, or
+ * markup from html`` (then it is shown as markup, and stays up for `duration` ms: the
+ * default of 3 s, or 5 s for an error, is too short to read a table).
+ */
+export function toast(kind, title, description = "", duration) {
   const toaster = document.getElementById("toaster");
-  if (toaster?.toast) return toaster.toast({ category: kind, title, description });
-  return null;
+  if (!toaster?.toast) return null;
+  const options = { category: kind, title, description };
+  if (description && typeof description === "object") {
+    options.description = description[RAW];
+    options.html = true;
+  }
+  if (duration) options.duration = duration;
+  return toaster.toast(options);
 }
 
 /** A message for an error from the bridge, or anything thrown. */

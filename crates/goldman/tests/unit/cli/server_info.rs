@@ -23,6 +23,7 @@ fn jobs_prints_the_newest_runs_first() {
             finished_at: ts(&format!("2026-12-16T07:{minute}:03Z")),
             status,
             message: format!("{job} said so"),
+            detail: None,
         });
     }
 

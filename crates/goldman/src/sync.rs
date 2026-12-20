@@ -468,7 +468,56 @@ pub struct ItemOutcome {
     pub result: Result<SyncResult, PlaidError>,
 }
 
+/// How one Item's sync ended, for clients that show a table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemResultKind {
+    Ok,
+    NeedsLogin,
+    Failed,
+}
+
+/// One Item's sync as numbers, the structured form of [`ItemOutcome::summary`].
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ItemResult {
+    pub item_id: String,
+    pub institution: String,
+    pub added: usize,
+    pub modified: usize,
+    pub removed: usize,
+    pub outcome: ItemResultKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 impl ItemOutcome {
+    /// This sync as numbers and an outcome.
+    #[must_use]
+    pub fn detail(&self) -> ItemResult {
+        let mut out = ItemResult {
+            item_id: self.item.item_id.clone(),
+            institution: self.item.label().to_owned(),
+            added: 0,
+            modified: 0,
+            removed: 0,
+            outcome: ItemResultKind::Ok,
+            error: None,
+        };
+        match &self.result {
+            Ok(r) => {
+                out.added = r.added;
+                out.modified = r.modified;
+                out.removed = r.removed;
+            }
+            Err(e) if e.is_login_required() => out.outcome = ItemResultKind::NeedsLogin,
+            Err(e) => {
+                out.outcome = ItemResultKind::Failed;
+                out.error = Some(e.to_string());
+            }
+        }
+        out
+    }
+
     /// One line for the user: `First Platypus Bank: +3 ~1 -0`.
     #[must_use]
     pub fn summary(&self) -> String {

@@ -1086,6 +1086,7 @@ fn job_run(job: &str, minute: u32) -> goldman::server::schedule::JobRun {
         finished_at: at,
         status: goldman::server::schedule::RunStatus::Ok,
         message: "done".to_owned(),
+        detail: None,
     }
 }
 

@@ -16,6 +16,7 @@ use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services
 use goldman::services::plaid::PlaidError;
 use goldman::services::tokens::TokenEntry;
 use goldman::storage::{Database, Tx};
+use goldman::sync::ItemResultKind;
 use jiff::tz::TimeZone;
 
 // --- Jobs ------------------------------------------------------------------------
@@ -385,6 +386,54 @@ fn a_requested_sync_reports_how_it_went() {
     assert_eq!(report.environment, "sandbox");
     assert_eq!(report.alerts, Some(AlertReport::default()));
     assert_eq!(report.error, None);
+}
+
+#[test]
+fn a_requested_sync_lists_each_item_s_numbers_for_the_page() {
+    let s = setup(false);
+    one_page(&s);
+
+    let report = s.services.sync_now(None, false).unwrap();
+
+    assert_eq!(report.item_results.len(), 1);
+    let r = &report.item_results[0];
+    assert_eq!(r.institution, "First Platypus Bank");
+    assert_eq!((r.added, r.modified, r.removed), (1, 0, 0));
+    assert_eq!(r.outcome, ItemResultKind::Ok);
+    assert_eq!(r.error, None);
+}
+
+#[test]
+fn a_failing_item_is_listed_with_its_error() {
+    let s = setup(false);
+    s.rig
+        .plaid
+        .fail("sync_transactions", PlaidError::new("bad request"));
+
+    let report = s.services.sync_now(None, false).unwrap();
+
+    assert_eq!(report.item_results.len(), 1);
+    assert_eq!(report.item_results[0].outcome, ItemResultKind::Failed);
+    assert!(
+        report.item_results[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("bad request")
+    );
+}
+
+#[test]
+fn the_sync_job_keeps_the_per_item_detail_for_the_run_history() {
+    let s = setup(false);
+    one_page(&s);
+
+    let _ = s.services.run_job(Job::Sync);
+    let detail = goldman::server::schedule::JobRunner::detail(&s.services, Job::Sync);
+
+    let detail = detail.expect("sync has detail");
+    assert_eq!(detail[0].institution, "First Platypus Bank");
+    assert_eq!(detail[0].added, 1);
 }
 
 #[test]

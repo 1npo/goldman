@@ -396,6 +396,11 @@ pub enum JobResult {
 pub trait JobRunner: Send + Sync {
     fn run(&self, job: Job) -> JobResult;
 
+    /// Per-Item numbers of the run of `job` that just finished, if it has any (a sync).
+    fn detail(&self, _job: Job) -> Option<Vec<crate::sync::ItemResult>> {
+        None
+    }
+
     /// Called on every look at the clock, before any job: for small retries that are
     /// not jobs of their own (an email that failed). Must return quickly.
     fn poll(&self) {}
@@ -418,6 +423,9 @@ pub struct JobRun {
     pub finished_at: Timestamp,
     pub status: RunStatus,
     pub message: String,
+    /// What each Item did, for a sync; absent for other jobs and for older runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Vec<crate::sync::ItemResult>>,
 }
 
 const HISTORY: usize = 500;
@@ -554,6 +562,7 @@ impl Scheduler {
             let started_at = now();
             tracing::info!("Job {} started", job.name());
             let result = runner.run(job);
+            let detail = runner.detail(job);
             let finished_at = now();
             let (status, message) = match result {
                 JobResult::Done(m) => {
@@ -593,6 +602,7 @@ impl Scheduler {
                 finished_at,
                 status,
                 message,
+                detail,
             };
             history.record(run.clone());
             runs.push(run);
