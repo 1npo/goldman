@@ -7,6 +7,7 @@
 #
 #   scripts/ui-harness.sh start [sandbox|production]  build vptr, start sway, server, app
 #                                                     (HARNESS_FRESH=1: no saved connection, so Connect shows)
+#                                                     (HARNESS_SQL=FILE: more rows, run after the fixture loads)
 #   scripts/ui-harness.sh shot NAME                   screenshot to $DIR/shots/NAME.png
 #   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
 #   scripts/ui-harness.sh move X Y | click [right] | drag X1 Y1 X2 Y2 | scroll N | hscroll N
@@ -94,9 +95,13 @@ seed() {
     [ "$environment" = production ] && name="goldman.db"
     mkdir -p "$DIR/server/.local/share/goldman"
     rm -f "$DIR/server/.local/share/goldman/$name"
-    python3 -I - "$root/crates/goldman/tests/fixtures/fixture-db/goldman.sql" "$DIR/server/.local/share/goldman/$name" <<'PY'
+    python3 -I - "$root/crates/goldman/tests/fixtures/fixture-db/goldman.sql" "$DIR/server/.local/share/goldman/$name" ${HARNESS_SQL:+"$HARNESS_SQL"} <<'PY'
 import sqlite3, sys
-con = sqlite3.connect(sys.argv[2]); con.executescript(open(sys.argv[1]).read()); con.commit()
+fixture, database, *more = sys.argv[1:]
+con = sqlite3.connect(database)
+for path in [fixture, *more]:
+    con.executescript(open(path).read())
+con.commit()
 PY
 }
 
@@ -191,5 +196,5 @@ stop)
     ;;
 status)
     for n in sway server app vptr; do if alive $n; then echo "$n: running ($(pid_of $n))"; else echo "$n: stopped"; fi; done ;;
-*) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
