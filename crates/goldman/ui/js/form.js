@@ -62,6 +62,8 @@ export function form({ title, description = "", fields, submit = "Save", danger 
       }
     });
     dialog.showModal();
-    dialog.querySelector("input:not([type=hidden]), select")?.focus();
+    const first = dialog.querySelector("input:not([type=hidden]), select");
+    first?.focus();
+    if (first?.value) first.select?.(); // typing replaces what is there
   });
 }

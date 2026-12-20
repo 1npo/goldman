@@ -137,8 +137,15 @@ export function change(fraction) {
 
 const axisFormats = new Map();
 
-/** A number of dollars for a chart's axis: "$1.2K". Not exact; never for figures. */
-export function axisMoney(value, currency = "USD") {
+/**
+ * A number of dollars for a chart's axis: "$1.2K". Not exact; never for figures. `step`
+ * is how far apart the labels are: under $100, "$21.1K" would name several of them, so
+ * they are written out ("$21,140").
+ */
+export function axisMoney(value, step = Infinity, currency = "USD") {
+  if (step < 100 && Math.abs(value) >= 1000) {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: step < 1 ? 2 : 0 }).format(value);
+  }
   let format = axisFormats.get(currency);
   if (!format) {
     format = new Intl.NumberFormat(undefined, {

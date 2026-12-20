@@ -16,15 +16,16 @@ import analytics from "./views/analytics.js";
 import balances from "./views/balances.js";
 import banks from "./views/banks.js";
 import budgets from "./views/budgets.js";
+import categories from "./views/categories.js";
 import connect from "./views/connect.js";
 import settings from "./views/settings.js";
 import transactions from "./views/transactions.js";
 
-const VIEWS = { budgets, transactions, analytics, balances, alerts, banks, settings, about, connect };
+const VIEWS = { budgets, categories, transactions, analytics, balances, alerts, banks, settings, about, connect };
 
 /** The sidebar's groups, in order. */
 const NAV = [
-  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts"] },
+  { label: "Money", views: ["budgets", "categories", "transactions", "analytics", "balances", "alerts"] },
   { label: "Plaid", views: ["banks"] },
   { label: "goldman", views: ["settings", "about"] },
 ];
@@ -129,6 +130,7 @@ const app = {
 const COMMANDS = {
   "palette.open": () => app.palette.toggle(),
   "view.budgets": () => app.go("budgets"),
+  "view.categories": () => app.go("categories"),
   "view.transactions": () => app.go("transactions"),
   "view.analytics": () => app.go("analytics"),
   "view.balances": () => app.go("balances"),
@@ -152,7 +154,7 @@ const COMMANDS = {
 
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
-  "view.budgets", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.banks", "app.refresh", "server.sync",
+  "view.budgets", "view.categories", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.banks", "app.refresh", "server.sync",
 ]);
 
 /** Whether command `id` can run now; a view's commands run only in that view. */
