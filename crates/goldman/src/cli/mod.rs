@@ -1077,21 +1077,7 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         Command::Review { interactive, list } => review::review(ctx, *interactive, *list),
         Command::Rules(rules) => rules_command(ctx, rules),
         Command::Ui => open_ui(ctx),
-        Command::Server(args) => {
-            let config = ctx.config()?;
-            let data_dir = Paths::from_env(ctx.env).data_dir;
-            match &args.command {
-                None => run_server(&config, ctx.env, data_dir),
-                Some(ServerCommand::Fingerprint) => {
-                    let fingerprint = server::Identity::existing_fingerprint(&data_dir)?;
-                    ctx.print(&format!("{}\n", server::fingerprint_line(&fingerprint)));
-                    Ok(())
-                }
-                Some(ServerCommand::Token(token)) => {
-                    token_command(ctx, token, &DeviceStore::new(&data_dir))
-                }
-            }
-        }
+        Command::Server(args) => server_command(ctx, args),
         Command::Sync { item, refresh } => write::sync(ctx, item.as_deref(), *refresh),
         Command::Transactions {
             since,
@@ -1099,6 +1085,22 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             limit,
         } => read::transactions(ctx, *since, account.as_deref(), *limit as usize),
         Command::TxnCategory(command) => txn_category_command(ctx, command),
+    }
+}
+
+fn server_command(ctx: &mut Ctx<'_, '_>, args: &ServerArgs) -> Result<()> {
+    let config = ctx.config()?;
+    let data_dir = Paths::from_env(ctx.env).data_dir;
+    match &args.command {
+        None => run_server(&config, ctx.env, data_dir),
+        Some(ServerCommand::Fingerprint) => {
+            let fingerprint = server::Identity::existing_fingerprint(&data_dir)?;
+            ctx.print(&format!("{}\n", server::fingerprint_line(&fingerprint)));
+            Ok(())
+        }
+        Some(ServerCommand::Token(token)) => {
+            token_command(ctx, token, &DeviceStore::new(&data_dir))
+        }
     }
 }
 
