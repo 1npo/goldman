@@ -5,7 +5,7 @@
 //! (`2026-11-21T12:00:00.000000+00:00`, which sorts as text), days are `YYYY-MM-DD`,
 //! money is integer cents plus a currency column, and flags are 0 or 1.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -871,6 +871,21 @@ impl Tx for SqliteTx {
             [include_archived],
             to_transaction_category,
         )
+    }
+
+    fn transaction_counts(&self) -> Result<BTreeMap<i64, i64>> {
+        let rows = self.all(
+            "Counting transactions by category",
+            "SELECT c.transaction_category_id AS id, count(*) AS n \
+             FROM classifications AS c \
+             JOIN transactions AS t ON t.transaction_id = c.transaction_id \
+             WHERE c.is_current = 1 AND c.transaction_category_id IS NOT NULL \
+             AND t.removed_at IS NULL \
+             GROUP BY c.transaction_category_id",
+            [],
+            |row| Ok((col(row, "id")?, col(row, "n")?)),
+        )?;
+        Ok(rows.into_iter().collect())
     }
 
     fn update_transaction_category(&mut self, c: &TransactionCategory) -> Result<()> {

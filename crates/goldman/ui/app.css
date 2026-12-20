@@ -1855,7 +1855,7 @@ dl.split-list dd {
 }
 
 /* As text in the row: no height or padding of its own. */
-.data-table td [data-budget] {
+.data-table td :is([data-budget], [data-transactions]) {
   height: auto;
   padding: 0;
   font: inherit;

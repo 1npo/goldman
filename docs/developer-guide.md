@@ -373,7 +373,7 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `GET /items` | Every Item, removed ones too. |
 | `GET /accounts?include_retired=` | Accounts by id. |
 | `GET /categories?include_archived=` | Budget categories by name. |
-| `GET /transaction-categories?include_archived=` | Transaction categories by name; each names its `budget_category_id`. |
+| `GET /transaction-categories?include_archived=&counts=` | Transaction categories by name; each names its `budget_category_id`. With `counts=true` each also has `transactions`: how many `/transactions?txn_category_id=` lists without a limit. |
 | `GET /budgets?kind=&date=` | `[{"category", "budget", "spent", "remaining", "fraction"}]` for the budgets of one kind. |
 | `GET /budgets/history?category=` | Every version of the category's budget, oldest first. |
 | `GET /period?kind=&date=` | `{"kind", "start", "end"}`: the period holding the day, so a client can name it and step to the next (`end`) or previous (`start` − 1 day) without knowing `week_start`. |

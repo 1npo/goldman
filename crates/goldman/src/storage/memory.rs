@@ -520,6 +520,21 @@ impl Tx for MemoryTx<'_> {
         ))
     }
 
+    fn transaction_counts(&self) -> Result<BTreeMap<i64, i64>> {
+        let mut counts = BTreeMap::new();
+        for c in self.work.classifications.iter().filter(|c| c.is_current) {
+            let live = self
+                .work
+                .transactions
+                .get(&c.transaction_id)
+                .is_some_and(|t| t.removed_at.is_none());
+            if let Some(id) = c.transaction_category_id.filter(|_| live) {
+                *counts.entry(id).or_insert(0) += 1;
+            }
+        }
+        Ok(counts)
+    }
+
     fn update_transaction_category(&mut self, category: &TransactionCategory) -> Result<()> {
         category.validate()?;
         if !self.work.transaction_categories.contains_key(&category.id) {

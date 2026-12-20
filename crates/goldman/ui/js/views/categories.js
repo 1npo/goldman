@@ -16,6 +16,10 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 /** A budget's cap and its period: "$600.00 a month". */
 const capText = (budget) => `${money(budget.cap)} a ${budget.period_kind}`;
 
+/** How many transactions `members` have together; undefined if the server doesn't say. */
+const total = (members) => (members.some((m) => m.transactions === undefined) ? undefined
+  : members.reduce((sum, m) => sum + m.transactions, 0));
+
 /** Where a row's kind of category is in the API. */
 const pathOf = (row) => (row.isGroup ? "/categories" : "/transaction-categories");
 
@@ -110,6 +114,15 @@ export default {
           },
         },
         {
+          key: "transactions", label: "Transactions", align: "end",
+          cell: (r) => {
+            if (r.transactions === undefined) return html`<span class="muted">—</span>`; // a server before counts
+            if (!r.transactions) return html`<span class="muted">0</span>`;
+            return html`<button type="button" class="btn" data-variant="link" data-size="sm" data-transactions="${r.key}" data-row-stop tabindex="-1"
+              title="Show them in Transactions">${r.transactions.toLocaleString()}</button>`;
+          },
+        },
+        {
           key: "actions", label: html`<span class="sr-only">Actions</span>`, className: "actions-cell",
           cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${r.key}"
             aria-label="Actions for ${r.category.name}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
@@ -122,6 +135,7 @@ export default {
   /** The line under a row's name. */
   note(row) {
     if (!row.isGroup) return row.category.description;
+    if (row.hidden) return `${row.hidden.toLocaleString()} of its transactions ${row.hidden === 1 ? "is" : "are"} in archived categories`;
     return row.members ? "" : "No transaction categories";
   },
 
@@ -129,7 +143,7 @@ export default {
     const { signal } = this.mounted;
     const [categories, members, budgets] = await Promise.all([
       api("GET", "/categories?include_archived=true"),
-      api("GET", "/transaction-categories?include_archived=true"),
+      api("GET", "/transaction-categories?include_archived=true&counts=true"),
       api("GET", "/budgets/current"),
     ]);
     if (signal.aborted) return;
@@ -144,7 +158,7 @@ export default {
   },
 
   onServerEvent(name) {
-    if (!["categories_changed", "budget_changed", "hello"].includes(name)) return;
+    if (!["categories_changed", "categorized", "job_finished", "budget_changed", "hello"].includes(name)) return;
     this.refresh().catch((e) => toast("error", "The categories did not load", messageOf(e)));
   },
 
@@ -155,8 +169,13 @@ export default {
       const members = group.members.filter(shown);
       if (!shown(group.category) && !members.length) return [];
       return [
-        { key: `b${group.category.id}`, isGroup: true, category: group.category, budget: group.budget, members: members.length },
-        ...members.map((m) => ({ key: `t${m.id}`, isGroup: false, category: m, parent: group.category })),
+        {
+          key: `b${group.category.id}`, isGroup: true, category: group.category, budget: group.budget, members: members.length,
+          // Archived ones too, shown or not: their transactions still count toward it.
+          transactions: total(group.members),
+          hidden: total(group.members.filter((m) => !shown(m))),
+        },
+        ...members.map((m) => ({ key: `t${m.id}`, isGroup: false, category: m, parent: group.category, transactions: m.transactions })),
       ];
     });
   },
@@ -198,10 +217,11 @@ export default {
   },
 
   tableClick(event) {
-    const button = event.target.closest("[data-actions], [data-budget]");
+    const button = event.target.closest("[data-actions], [data-budget], [data-transactions]");
     if (!button) return;
-    this.table.selectKey(button.dataset.actions ?? button.dataset.budget);
+    this.table.selectKey(button.dataset.actions ?? button.dataset.budget ?? button.dataset.transactions);
     if (button.dataset.actions) this.actions();
+    else if (button.dataset.transactions) this.showTransactions();
     else this.showBudget();
   },
 
