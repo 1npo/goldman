@@ -103,6 +103,27 @@ mod the_defaults {
     }
 
     #[test]
+    fn the_transactions_filter_and_columns_have_keys_of_their_own() {
+        let map = Keymap::default();
+        for (id, key) in [
+            ("transactions.filter.open", "F"),
+            ("transactions.filter.transaction-category", "T"),
+            ("transactions.columns", "O"),
+        ] {
+            assert_eq!(map.keys(id), [key], "{id}");
+        }
+        let mut map = map;
+        map.set("transactions.columns", &["f".to_owned()]).unwrap();
+        assert_eq!(
+            map.conflicts(),
+            [Conflict {
+                keys: "F".to_owned(),
+                commands: ["transactions.filter.open", "transactions.columns"],
+            }]
+        );
+    }
+
+    #[test]
     fn collide_nowhere() {
         assert_eq!(Keymap::default().conflicts(), Vec::new());
     }

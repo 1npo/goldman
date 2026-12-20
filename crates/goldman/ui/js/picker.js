@@ -70,7 +70,11 @@ export function choose({ title, placeholder = "Type to filter…", items, curren
       const o = event.target.closest("[role=option]");
       if (o) finish(items[Number(o.dataset.index)].value);
     };
-    const closed = () => finish(null);
+    // The close event comes later: one from the pick before this is not about this one,
+    // which is open by then.
+    const closed = () => {
+      if (!dialog.open) finish(null);
+    };
     const backdrop = (event) => {
       if (event.target === dialog) finish(null);
     };

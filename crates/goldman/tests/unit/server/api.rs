@@ -399,6 +399,141 @@ fn a_charge_paid_for_by_details_is_superseded_and_review_skips_it() {
     );
 }
 
+/// Links `details` ([id, category]) of $10 each to the charge `t3`, each in the
+/// transaction category named, if any.
+fn cover_t3(api: &Api, details: &[(&str, Option<&str>)]) {
+    let mut tx = api.db.begin().unwrap();
+    let mut amazon = account("amazon-orders", "item-1");
+    "Amazon".clone_into(&mut amazon.name);
+    tx.upsert_account(&amazon).unwrap();
+    for (id, category) in details {
+        let mut detail = txn(id, "10.00", day(2026, 11, 6));
+        "amazon-orders".clone_into(&mut detail.account_id);
+        format!("Item {id}").clone_into(&mut detail.name);
+        detail.merchant_name = Some("Amazon".to_owned());
+        tx.upsert_transaction(&detail).unwrap();
+        if let Some(name) = category {
+            let category = tx.transaction_category_by_name(name).unwrap().unwrap();
+            tx.insert_classification(&Classification::new(
+                id,
+                Some(category.id),
+                ClassificationSource::Manual,
+                t0(),
+            ))
+            .unwrap();
+        }
+        tx.add_link(&TransactionLink {
+            detail_id: (*id).to_owned(),
+            settlement_id: "t3".to_owned(),
+            method: LinkMethod::Manual,
+            created_at: t0(),
+            confidence: None,
+        })
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+fn only(api: &Api, id: &str) -> Value {
+    api.get(&format!("/transactions?only_ids={id}")).1[0].clone()
+}
+
+#[test]
+fn a_detail_names_the_charge_that_paid_for_it() {
+    let api = Api::start();
+    seed_transactions(&api);
+    cover_t3(&api, &[("d1", None)]);
+
+    assert_eq!(
+        only(&api, "d1")["linked"],
+        json!({
+            "transaction_id": "t3", "name": "MYSTERY", "merchant_name": null,
+            "amount": money("-30.00"), "date": "2026-11-07", "account_name": "Plaid Checking",
+        })
+    );
+    assert_eq!(only(&api, "t3")["linked"], Value::Null);
+}
+
+#[test]
+fn a_charge_lists_its_live_purchases_with_their_categories() {
+    let api = Api::start();
+    seed_transactions(&api);
+    cover_t3(
+        &api,
+        &[("d1", Some("Groceries")), ("d2", None), ("d3", None)],
+    );
+    let mut tx = api.db.begin().unwrap();
+    tx.mark_removed("d3", t0()).unwrap();
+    tx.commit().unwrap();
+
+    let row = only(&api, "t3");
+
+    assert_eq!(row["covers"], 2);
+    assert_eq!(row["covered_more"], 0);
+    let covered = row["covered"].as_array().unwrap();
+    assert_eq!(covered.len(), 2);
+    assert_eq!(covered[0]["transaction_id"], "d1");
+    assert_eq!(covered[0]["name"], "Item d1");
+    assert_eq!(covered[0]["merchant_name"], "Amazon");
+    assert_eq!(covered[0]["amount"], money("-10.00"));
+    assert_eq!(covered[0]["date"], "2026-11-06");
+    assert_eq!(covered[0]["account_name"], "Amazon");
+    assert_eq!(covered[0]["category"]["name"], "Groceries");
+    assert_eq!(covered[0]["budget_category"]["name"], "Groceries");
+    assert_eq!(covered[1]["category"], Value::Null);
+    assert_eq!(covered[1]["budget_category"], Value::Null);
+    assert_eq!(only(&api, "t1")["covered"], json!([]));
+}
+
+#[test]
+fn a_charge_with_many_purchases_lists_twenty_and_counts_the_rest() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let ids: Vec<String> = (10..33).map(|n| format!("d{n}")).collect();
+    let details: Vec<_> = ids.iter().map(|id| (id.as_str(), None)).collect();
+    cover_t3(&api, &details);
+
+    let row = only(&api, "t3");
+
+    assert_eq!(row["covers"], 23);
+    assert_eq!(row["covered"].as_array().unwrap().len(), 20);
+    assert_eq!(row["covered_more"], 3);
+}
+
+#[test]
+fn the_search_also_matches_the_categories_a_row_shows() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let mut tx = api.db.begin().unwrap();
+    let food = tx
+        .insert_category(&goldman::domain::Category::new("Food"))
+        .unwrap();
+    tx.insert_transaction_category(&goldman::domain::TransactionCategory::new(
+        "Snacks", food.id,
+    ))
+    .unwrap();
+    tx.commit().unwrap();
+    cover_t3(&api, &[("d1", Some("Snacks"))]);
+    let ids_of = |query: &str| ids(&api.get(&format!("/transactions?text={query}")).1).join(",");
+
+    assert_eq!(ids_of("GROCER"), "t1");
+    assert_eq!(ids_of("snack"), "t3,d1"); // the purchase, and the charge that shows it
+    assert_eq!(ids_of("food"), "t3,d1"); // by the budget category
+    assert_eq!(ids_of("savings"), ""); // never the account
+}
+
+#[test]
+fn transactions_can_be_filtered_by_transaction_category_and_by_link() {
+    let api = Api::start();
+    let (_, groceries_tc) = seed_transactions(&api);
+    cover_t3(&api, &[("d1", None)]);
+    let ids_of = |query: &str| ids(&api.get(&format!("/transactions?{query}")).1).join(",");
+
+    assert_eq!(ids_of(&format!("txn_category_id={groceries_tc}")), "t1");
+    assert_eq!(ids_of("linked=true"), "t3,d1");
+    assert_eq!(ids_of("linked=false"), "t4,t2,t1");
+}
+
 #[test]
 fn a_bad_filter_is_a_bad_request() {
     let api = Api::start();

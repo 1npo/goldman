@@ -2,22 +2,56 @@
 // commands) sorts on a column, again to flip it; empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
+//
+// A `reorderable` table also lets the user arrange its columns: drag a heading, press
+// Alt+Left or Alt+Right on one, or use pickColumns(). The arrangement is saved under
+// `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
+// Tauri's own file-drop handler swallows on Windows.
 
 import { $, $$, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
 import { choose } from "./picker.js";
+import { getPref, setPref } from "./prefs.js";
 
 const PAGE = 10;
+
+/** How far the pointer moves (px) before a press on a heading is a drag. */
+const DRAG_START = 5;
+
+/** Says `text` to screen readers. */
+function announce(text) {
+  let region = $("#announcer");
+  if (!region) {
+    region = document.createElement("div");
+    region.id = "announcer";
+    region.className = "sr-only";
+    region.setAttribute("aria-live", "polite");
+    document.body.append(region);
+  }
+  region.textContent = text;
+}
 
 export class Table {
   /**
    * columns: [{key, label, cell(row) → markup, sort?(row) → number|string|null,
-   * align?: "end", className?}]; key(row) names a row; activate(row) is the main
-   * action; select(row) hears the selection move.
+   * align?: "end", className?, fixed?: true}]; key(row) names a row; activate(row) is
+   * the main action; controls marked data-row-stop in a cell are tab stops while their
+   * row is selected; select(row) hears the selection move. A `fixed` column stays last
+   * and can't be moved or hidden. `stickyHeader` keeps the headings in view while the
+   * page scrolls, beneath `--table-top`.
    */
-  constructor({ label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "" }) {
+  constructor({
+    label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "",
+    reorderable = false, storageKey = null, stickyHeader = false,
+  }) {
     this.label = label;
-    this.columns = columns;
+    this.allColumns = columns;
+    this.reorderable = reorderable;
+    this.storageKey = storageKey;
+    this.stickyHeader = stickyHeader;
+    this.headingKey = null; // the heading Tab stops at
+    const saved = (reorderable && storageKey && getPref(`table.${storageKey}`, null)) || {};
+    this.layOut(saved.order, saved.hidden);
     this.key = key;
     this.activate = activate;
     this.onSelect = select;
@@ -27,6 +61,107 @@ export class Table {
     this.sort = null; // {key, descending}
     this.selectedKey = null;
     this.root = null;
+  }
+
+  /**
+   * Arranges the columns: `order` and `hidden` are keys. Keys that no longer exist are
+   * dropped, and columns `order` doesn't name follow the ones it does.
+   */
+  layOut(order, hidden) {
+    const movable = this.allColumns.filter((c) => !c.fixed);
+    const known = (keys) => (Array.isArray(keys) ? keys : []).filter((k) => movable.some((c) => c.key === k));
+    const named = [...new Set(known(order))];
+    this.columnOrder = [...named, ...movable.map((c) => c.key).filter((k) => !named.includes(k))];
+    this.hidden = new Set(known(hidden));
+    if (this.hidden.size >= movable.length) this.hidden.clear();
+    this.columns = [
+      ...this.columnOrder.filter((k) => !this.hidden.has(k)).map((k) => movable.find((c) => c.key === k)),
+      ...this.allColumns.filter((c) => c.fixed),
+    ];
+  }
+
+  /** Lays the columns out anew, saves that, and redraws. */
+  rearrange(order, hidden) {
+    this.layOut(order, hidden);
+    if (this.storageKey) setPref(`table.${this.storageKey}`, { order: this.columnOrder, hidden: [...this.hidden] });
+    this.draw();
+  }
+
+  /** The keys of the columns on screen that can move, in order. */
+  movable() {
+    return this.columns.filter((c) => !c.fixed).map((c) => c.key);
+  }
+
+  /** Puts column `key` before column `before` (null: last). */
+  moveColumn(key, before) {
+    if (key === before) return;
+    const order = this.columnOrder.filter((k) => k !== key);
+    order.splice(before === null ? order.length : order.indexOf(before), 0, key);
+    this.rearrange(order, [...this.hidden]);
+    const shown = this.movable();
+    announce(`${this.labelOf(key)} is now column ${shown.indexOf(key) + 1} of ${shown.length}`);
+  }
+
+  /** Moves column `key` one place left (-1) or right (1) among those on screen. */
+  shiftColumn(key, by) {
+    const shown = this.movable();
+    const to = shown.indexOf(key) + by;
+    if (to < 0 || to >= shown.length) return;
+    this.moveColumn(key, by < 0 ? shown[to] : shown[to + 1] ?? null);
+  }
+
+  labelOf(key) {
+    return this.allColumns.find((c) => c.key === key).label;
+  }
+
+  /** Asks for a column, then what to do with it, until closed. */
+  async pickColumns() {
+    let key = null;
+    for (;;) {
+      const shown = this.movable();
+      key = await choose({
+        title: "Columns",
+        placeholder: "Type a column…",
+        items: [
+          ...this.columnOrder.map((k) => ({
+            value: k, label: this.labelOf(k),
+            detail: this.hidden.has(k) ? "hidden" : `column ${shown.indexOf(k) + 1}`,
+          })),
+          { value: "", label: "Reset to the default columns" },
+        ],
+        current: key ?? undefined,
+      });
+      if (key === null) break;
+      if (key === "") {
+        this.rearrange([], []);
+        continue;
+      }
+      await this.pickColumnAction(key);
+    }
+    this.focus();
+  }
+
+  async pickColumnAction(key) {
+    let action;
+    do {
+      const shown = this.movable();
+      const at = shown.indexOf(key);
+      const items = at < 0
+        ? [{ value: "show", label: "Show" }]
+        : [
+          at > 0 && { value: "left", label: "Move left" },
+          at < shown.length - 1 && { value: "right", label: "Move right" },
+          shown.length > 1 && { value: "hide", label: "Hide" },
+        ].filter(Boolean);
+      action = await choose({
+        title: at < 0 ? `${this.labelOf(key)} (hidden)` : `${this.labelOf(key)} (column ${at + 1} of ${shown.length})`,
+        items, current: action,
+      });
+      if (action === "left") this.shiftColumn(key, -1);
+      if (action === "right") this.shiftColumn(key, 1);
+      if (action === "hide") this.rearrange(this.columnOrder, [...this.hidden, key]);
+      if (action === "show") this.rearrange(this.columnOrder, [...this.hidden].filter((k) => k !== key));
+    } while (action === "left" || action === "right");
   }
 
   /** New rows; the sort and the selected row stay when it is still there. */
@@ -39,7 +174,7 @@ export class Table {
   }
 
   arrange() {
-    const column = this.columns.find((c) => c.key === this.sort?.key);
+    const column = this.allColumns.find((c) => c.key === this.sort?.key);
     if (!column?.sort) {
       this.order = [...this.rows];
       return;
@@ -86,7 +221,7 @@ export class Table {
   async pickSort() {
     const items = [
       { value: "", label: "Default order" },
-      ...this.columns.filter((c) => c.sort).map((c) => ({
+      ...this.allColumns.filter((c) => c.sort).map((c) => ({
         value: c.key,
         label: c.label,
         detail: this.sort?.key === c.key ? (this.sort.descending ? "descending; again for ascending" : "ascending; again for descending") : "",
@@ -109,10 +244,14 @@ export class Table {
       return raw(icon(this.sort.descending ? "arrow-down" : "arrow-up", "sort-icon"));
     };
     const ariaSort = (c) => (this.sort?.key === c.key ? (this.sort.descending ? "descending" : "ascending") : "none");
-    render(root, html`<div class="table-container"><table class="table data-table" aria-label="${this.label}">
+    const movable = (c) => this.reorderable && !c.fixed;
+    const shown = this.movable();
+    if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
+    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table" aria-label="${this.label}">
       <thead><tr>${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
-          ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
-        ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}" tabindex="-1">${c.label}${sortIcon(c)}</button>` : c.label}
+          ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
+        ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
+          tabindex="${movable(c) && c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
       </th>`)}</tr></thead>
       <tbody>${this.order.map((row) => {
         const k = this.key(row);
@@ -125,6 +264,10 @@ export class Table {
     for (const button of $$("[data-sort]", root)) {
       button.addEventListener("click", () => this.sortBy(button.dataset.sort));
     }
+    if (this.reorderable) {
+      $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
+      $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
+    }
     const body = $("tbody", root);
     body.addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-key]");
@@ -135,6 +278,7 @@ export class Table {
       if (tr && !e.target.closest("button, a, input")) this.activate(this.selected());
     });
     body.addEventListener("keydown", (e) => this.keydown(e));
+    for (const e of $$('tr[aria-selected="true"] [data-row-stop]', body)) e.tabIndex = 0;
     // A redraw drops the focus (the old rows are gone): give it back to the table.
     const active = document.activeElement;
     if (!active || active === document.body || !active.isConnected) this.focus();
@@ -142,6 +286,7 @@ export class Table {
 
   keydown(event) {
     if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
+    if (event.key === "Enter" && event.target.closest("button, a")) return; // its own click
     const at = this.order.findIndex((r) => this.key(r) === this.selectedKey);
     const last = this.order.length - 1;
     const to = {
@@ -162,6 +307,94 @@ export class Table {
     this.selectKey(this.key(this.order[to]), true);
   }
 
+  /** Left and Right walk the headings; with Alt they move the column. */
+  headingKeydown(event) {
+    const key = event.target.closest("[data-column]")?.dataset.column;
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!key || !by || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    if (event.altKey) {
+      this.shiftColumn(key, by);
+      this.focusHeading(key);
+    } else {
+      const shown = this.movable();
+      const next = shown[shown.indexOf(key) + by];
+      if (next) this.focusHeading(next);
+    }
+  }
+
+  focusHeading(key) {
+    this.headingKey = key;
+    for (const b of $$("[data-column] .th-sort", this.root)) {
+      const on = b.dataset.sort === key;
+      b.tabIndex = on ? 0 : -1;
+      if (on) b.focus({ preventScroll: true });
+    }
+  }
+
+  /** A press on a heading: a drag once it moves far enough, else a click to sort. */
+  headingPress(event) {
+    const key = event.target.closest("[data-column]")?.dataset.column;
+    if (!key || event.button !== 0) return;
+    const startX = event.clientX;
+    const listening = new AbortController();
+    const { signal } = listening;
+    let dragging = false;
+    let before; // the column it would go before; null for last, undefined for no change
+    const headings = () => $$("[data-column]", this.root);
+    const clear = () => {
+      for (const th of headings()) {
+        delete th.dataset.drop;
+        th.classList.remove("dragging");
+      }
+      document.body.classList.remove("dragging-column");
+    };
+    const stop = () => {
+      listening.abort();
+      clear();
+    };
+    const move = (e) => {
+      if (!dragging && Math.abs(e.clientX - startX) < DRAG_START) return;
+      dragging = true;
+      clear();
+      document.body.classList.add("dragging-column");
+      const all = headings();
+      const from = all.findIndex((th) => th.dataset.column === key);
+      all[from]?.classList.add("dragging");
+      let to = all.findIndex((th) => {
+        const box = th.getBoundingClientRect();
+        return e.clientX < box.left + box.width / 2;
+      });
+      if (to < 0) to = all.length;
+      before = to === from || to === from + 1 ? undefined : all[to]?.dataset.column ?? null;
+      if (before === null) all.at(-1).dataset.drop = "after";
+      else if (before) all[to].dataset.drop = "before";
+    };
+    const drop = () => {
+      stop();
+      if (!dragging) return;
+      // The release also clicks the heading; that click must not sort.
+      const swallow = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => {
+        window.removeEventListener("click", swallow, { capture: true });
+        if (before !== undefined) this.moveColumn(key, before);
+      });
+    };
+    window.addEventListener("pointermove", move, { signal });
+    window.addEventListener("pointerup", drop, { signal });
+    window.addEventListener("pointercancel", stop, { signal });
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      stop();
+    }, { signal, capture: true });
+  }
+
   /** Selects the row named `k`; `focus` also moves the keyboard focus to it. */
   selectKey(k, focus = false) {
     this.selectedKey = k;
@@ -170,9 +403,14 @@ export class Table {
       const on = tr.dataset.key === k;
       tr.setAttribute("aria-selected", String(on));
       tr.tabIndex = on ? 0 : -1;
+      for (const e of $$("[data-row-stop]", tr)) e.tabIndex = tr.tabIndex;
       if (on && focus) {
         tr.focus({ preventScroll: true });
+        // Up or down only: a row wider than the view would also scroll it sideways.
+        const view = tr.closest("#view");
+        const left = view?.scrollLeft;
         tr.scrollIntoView({ block: "nearest" });
+        if (view) view.scrollLeft = left;
       }
     }
     this.onSelect(this.selected());

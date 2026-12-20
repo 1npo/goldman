@@ -1,15 +1,18 @@
-// Transactions: newest first, up to the server's 500, with a search and filters (budget
-// category, account, dates, only those waiting for a category). Change a category
-// (and add a rule, as `goldman review` offers), link a detail (an Amazon or PayPal
-// purchase) to the charge that paid for it, unlink, and show what a row is linked with.
+// Transactions: newest first, up to the server's 500, with one search and one filter
+// panel (transaction-filters.js) in a bar that stays in view, as the headings do. Change
+// a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
+// PayPal purchase) to the charge that paid for it, unlink, and show what a row is linked
+// with. The columns can be rearranged (table.js).
 
 import { api } from "../tauri.js";
 import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { choose } from "../picker.js";
-import { form } from "../form.js";
+import { resultTable } from "../results.js";
 import { Table } from "../table.js";
-import { addDays, amountOf, day, fullDate, isDay, money, today } from "../format.js";
+import { hideTooltip, tooltips } from "../tooltip.js";
+import { amountOf, day, fullDate, money } from "../format.js";
+import { FilterPanel } from "./transaction-filters.js";
 
 /** The server's limit, when no `limit` is given. */
 const LIMIT = 500;
@@ -22,7 +25,7 @@ const SOURCES = {
 };
 
 const EMPTY_FILTERS = {
-  text: "", category_id: null, account_id: null, since: null, until: null, review_only: false,
+  text: "", category_id: null, txn_category_id: null, account_id: null, linked: null, since: null, until: null, review_only: false,
   only_ids: null, only_label: null,
 };
 
@@ -38,6 +41,22 @@ const subline = (t) => (t.merchant_name && t.name.toLowerCase() !== t.merchant_n
 /** A transaction in a title: "Amazon: Book", "Nopa". */
 const titleOf = (t) => (subline(t) ? `${t.merchant_name}: ${t.name}` : describe(t));
 
+const purchases = (n) => `${n} ${n === 1 ? "purchase" : "purchases"}`;
+
+/**
+ * The names `rows` have, each once with how many have it, in order: "Groceries ×2".
+ * `nameOf` gives a row's name, or null for none (`none` says what to show then).
+ */
+function stacked(rows, nameOf, more, none) {
+  const counts = new Map();
+  for (const r of rows) counts.set(nameOf(r), (counts.get(nameOf(r)) ?? 0) + 1);
+  return html`<div class="stacked">${[...counts].map(([name, n]) => html`<div>${name ?? none}${
+    n > 1 ? html` <span class="muted">×${n}</span>` : ""}</div>`)}${
+    more ? html`<div class="muted small">and ${more} more</div>` : ""}</div>`;
+}
+
+const NEEDS_CATEGORY = html`<span class="needs-category">${raw(icon("circle-alert"))} Needs a category</span>`;
+
 export default {
   id: "transactions",
   title: "Transactions",
@@ -48,17 +67,20 @@ export default {
 
   commands: {
     "transactions.search": (v) => $("#search", v.root)?.focus(),
-    "transactions.filter.category": (v) => v.pickCategoryFilter(),
-    "transactions.filter.account": (v) => v.pickAccountFilter(),
-    "transactions.filter.dates": (v) => v.pickDates(),
+    "transactions.filter.open": (v) => v.panel.open(),
+    "transactions.filter.category": (v) => v.panel.open("filter-category"),
+    "transactions.filter.transaction-category": (v) => v.panel.open("filter-txn-category"),
+    "transactions.filter.account": (v) => v.panel.open("filter-account"),
+    "transactions.filter.dates": (v) => v.panel.open("filter-since"),
     "transactions.filter.review": (v) => v.setFilters({ review_only: !v.filters.review_only }),
-    "transactions.filter.clear": (v) => v.setFilters({ ...EMPTY_FILTERS }),
+    "transactions.filter.clear": (v) => v.clearFilters(),
     "transactions.categorize": (v) => v.categorize(),
     "transactions.link": (v) => v.link(),
     "transactions.unlink": (v) => v.unlink(),
     "transactions.show-linked": (v) => v.showLinked(),
     "transactions.sort": (v) => v.table.pickSort(),
     "transactions.sort.reverse": (v) => v.table.reverse(),
+    "transactions.columns": (v) => v.table.pickColumns(),
   },
 
   can(id) {
@@ -88,20 +110,49 @@ export default {
     this.root = root;
     this.app = app;
     this.rows = null;
+    this.panel = null;
+    this.mounted?.abort();
+    this.mounted = new AbortController();
+    const { signal } = this.mounted;
+    tooltips(root, "[data-link]", (pill) => this.linkTip(pill.dataset.link), { signal });
+    root.addEventListener("click", (e) => this.tableClick(e), { signal });
+    root.addEventListener("scroll", () => this.markStuck(), { signal });
     if (options.filters) this.filters = { ...EMPTY_FILTERS, ...options.filters };
     this.table = new Table({
       label: "Transactions",
       key: idOf,
+      reorderable: true,
+      storageKey: "transactions",
+      stickyHeader: true,
       activate: () => this.categorize(),
       rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : ""].join(" "),
       columns: [
-        { key: "date", label: "Date", sort: (r) => r.transaction.date, cell: (r) => html`<span class="nowrap">${day(r.transaction.date)}</span>` },
+        { key: "date", label: "Date", sort: (r) => r.transaction.date, cell: (r) => html`<span class="nowrap">${fullDate(r.transaction.date)}</span>` },
         {
-          key: "description", label: "Description", sort: (r) => describe(r.transaction).toLowerCase(), className: "wide-cell",
+          key: "description", label: "Description", sort: (r) => describe(r.transaction).toLowerCase(), className: "wide-cell txn-cell",
           cell: (r) => this.descriptionCell(r),
         },
-        { key: "account", label: "Account", sort: (r) => r.account_name, cell: (r) => html`<span class="muted">${r.account_name}</span>` },
-        { key: "category", label: "Category", sort: (r) => r.category?.name ?? null, cell: (r) => this.categoryCell(r) },
+        {
+          // Purchases first, then charges by how many purchases they cover.
+          key: "link", label: "Link", sort: (r) => (r.covers > 0 ? 1 + r.covers : r.linked_to ? 1 : null),
+          cell: (r) => this.linkCell(r),
+        },
+        {
+          key: "account", label: "Account", sort: (r) => r.account_name, className: "name-cell",
+          cell: (r) => html`<span class="muted" title="${r.account_name}">${r.account_name}</span>`,
+        },
+        {
+          key: "category", label: "Transaction category", className: "name-cell",
+          sort: (r) => (r.covered?.length ? r.covered[0].category?.name : r.category?.name) ?? null,
+          cell: (r) => this.categoryCell(r),
+        },
+        {
+          key: "budget_category", label: "Budget category", className: "name-cell",
+          sort: (r) => (r.covered?.length ? r.covered[0].budget_category?.name : r.budget_category?.name) ?? null,
+          cell: (r) => (r.covered?.length
+            ? stacked(r.covered, (c) => c.budget_category?.name ?? null, r.covered_more, html`<span class="muted">—</span>`)
+            : r.budget_category?.name ?? html`<span class="muted">—</span>`),
+        },
         {
           key: "amount", label: "Amount", align: "end", sort: (r) => amountOf(r.transaction.amount),
           cell: (r) => {
@@ -110,7 +161,9 @@ export default {
           },
         },
         {
-          key: "actions", label: raw('<span class="sr-only">Actions</span>'), className: "actions-cell",
+          key: "actions", fixed: true, className: "actions-cell",
+          label: html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-columns
+            aria-label="Arrange the columns" title="Arrange the columns${app.keyHint("transactions.columns")}">${raw(icon("columns-3"))}</button>`,
           cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${idOf(r)}"
             aria-label="Actions for ${describe(r.transaction)}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
         },
@@ -119,34 +172,68 @@ export default {
     return this.refresh();
   },
 
+  unmount() {
+    this.panel?.close(false);
+    this.mounted.abort();
+    this.sized?.disconnect();
+  },
+
   descriptionCell(r) {
     const t = r.transaction;
-    const badges = [];
-    if (t.pending) badges.push(html`<span class="badge" data-variant="outline">pending</span>`);
-    if (r.linked_to) badges.push(html`<span class="badge" data-variant="secondary" title="Linked to the charge that paid for it">${raw(icon("link"))} linked</span>`);
-    if (r.covers > 0) {
-      badges.push(html`<span class="badge" data-variant="secondary" title="Its linked purchases carry the spending">
-        ${raw(icon("link"))} ${r.covers} ${r.covers === 1 ? "purchase" : "purchases"}</span>`);
-    }
     const sub = subline(t);
-    return html`<div class="txn-desc"><span class="strong">${describe(t)}</span>${badges}</div>
+    return html`<div class="txn-desc"><span class="strong">${describe(t)}</span>${
+      t.pending ? html`<span class="badge" data-variant="outline">pending</span>` : ""}</div>
       ${sub ? html`<div class="muted small txn-sub">${sub}</div>` : ""}`;
   },
 
+  /** A pill for a link; its tooltip (linkTip) says what is at the other end. */
+  linkCell(r) {
+    const [kind, glyph, text] = r.covers > 0 ? ["covers", "receipt-text", `Covers ${r.covers}`]
+      : r.linked_to ? ["detail", "link", "Linked"] : [];
+    if (!kind) return "";
+    const label = r.covers > 0 ? `Covers ${purchases(r.covers)}` : "Linked to the charge that paid for it";
+    return html`<button type="button" class="link-pill" data-kind="${kind}" data-link="${idOf(r)}" data-row-stop tabindex="-1"
+      aria-label="${label}; show them together">${raw(icon(glyph))}${text}</button>`;
+  },
+
+  linkTip(id) {
+    const r = this.rows?.find((row) => idOf(row) === id);
+    if (!r) return null;
+    if (r.covers > 0) {
+      if (!r.covered?.length) return null; // an older server
+      return html`<h3>Covers ${purchases(r.covers)}</h3>
+        ${resultTable({
+          caption: "The purchases this charge paid for",
+          columns: [
+            { label: "Purchase", className: "tip-name", cell: titleOf },
+            { label: "Amount", num: true, cell: (c) => money(c.amount) },
+            { label: "Category", cell: (c) => c.category?.name ?? "Needs a category" },
+          ],
+          rows: r.covered,
+        })}
+        ${r.covered_more ? html`<p class="muted small">and ${r.covered_more} more</p>` : ""}`;
+    }
+    if (!r.linked) return null;
+    return html`<h3>Paid for by</h3>
+      <p class="tip-charge"><strong>${titleOf(r.linked)}</strong><span class="amount">${money(r.linked.amount)}</span></p>
+      <p class="muted small">${fullDate(r.linked.date)} · ${r.linked.account_name}</p>`;
+  },
+
   categoryCell(r) {
-    if (r.covers > 0) return html`<span class="muted">split among its purchases</span>`;
-    if (!r.category) return html`<span class="needs-category">${raw(icon("circle-alert"))} Needs a category</span>`;
-    const parent = r.budget_category && r.budget_category.name !== r.category.name
-      ? html`<small class="muted"> · ${r.budget_category.name}</small>` : "";
-    return html`<span title="${SOURCES[r.source] ?? ""}">${r.category.name}${parent}
-      ${r.source === "manual" ? "" : html` <span class="source">${r.source}</span>`}</span>`;
+    if (r.covered?.length) return stacked(r.covered, (c) => c.category?.name ?? null, r.covered_more, NEEDS_CATEGORY);
+    if (!r.category) return NEEDS_CATEGORY;
+    return html`<span title="${SOURCES[r.source] ?? ""}">${r.category.name}</span>${
+      r.source === "manual" ? "" : html`<div class="source">${r.source}</div>`}`;
   },
 
   async refresh() {
     const f = this.filters;
+    const { signal } = this.mounted;
     const query = new URLSearchParams();
     if (f.text.trim()) query.set("text", f.text.trim());
     if (f.category_id !== null) query.set("category_id", f.category_id);
+    if (f.txn_category_id !== null) query.set("txn_category_id", f.txn_category_id);
+    if (f.linked !== null) query.set("linked", f.linked);
     if (f.account_id) query.set("account_id", f.account_id);
     if (f.since) query.set("since", f.since);
     if (f.until) query.set("until", f.until);
@@ -158,7 +245,8 @@ export default {
       api("GET", "/transaction-categories"),
       api("GET", "/accounts"),
     ]);
-    if (f !== this.filters) return; // the filters changed while this was loading
+    // The filters changed, or another view was opened, while this was loading.
+    if (f !== this.filters || signal.aborted) return;
     this.rows = rows;
     this.categories = categories;
     this.txnCategories = txnCategories;
@@ -172,9 +260,16 @@ export default {
     this.filters = { ...this.filters, ...changes };
     try {
       await this.refresh();
+      this.root.scrollTop = 0; // other rows: start with the first
     } catch (e) {
       toast("error", "The transactions did not load", messageOf(e));
     }
+  },
+
+  clearFilters() {
+    const search = $("#search", this.root);
+    if (search) search.value = "";
+    return this.setFilters({ ...EMPTY_FILTERS });
   },
 
   /** The active filters as removable chips. */
@@ -184,7 +279,11 @@ export default {
     const name = (list, id, key = "id") => list?.find((x) => x[key] === id)?.name ?? id;
     if (f.only_ids) chips.push(["only_ids", "link", f.only_label ?? "Linked transactions"]);
     if (f.review_only) chips.push(["review_only", "circle-alert", "Needs a category"]);
-    if (f.category_id !== null) chips.push(["category_id", "tag", `Category: ${name(this.categories, f.category_id)}`]);
+    if (f.category_id !== null) chips.push(["category_id", "wallet", `Budget category: ${name(this.categories, f.category_id)}`]);
+    if (f.txn_category_id !== null) {
+      chips.push(["txn_category_id", "tag", `Transaction category: ${name(this.txnCategories, f.txn_category_id)}`]);
+    }
+    if (f.linked !== null) chips.push(["linked", f.linked ? "link" : "unlink", f.linked ? "Linked" : "Not linked"]);
     if (f.account_id) chips.push(["account_id", "credit-card", `Account: ${name(this.accounts, f.account_id, "account_id")}`]);
     if (f.since || f.until) {
       const text = f.since && f.until
@@ -195,63 +294,41 @@ export default {
     return chips;
   },
 
-  draw() {
-    const f = this.filters;
+  /** The parts that stay while the rows change: the bar with the search and the filters. */
+  drawShell() {
     const hint = (id) => this.app.keyHint(id);
-    const chips = this.chips();
-    const filtered = chips.length || f.review_only || f.text.trim();
-    const count = this.rows.length;
-    const searchFocused = document.activeElement?.id === "search";
-    const caret = searchFocused ? document.activeElement.selectionStart : null;
-
-    render(this.root, html`<div class="page wide">
-      <div class="toolbar" role="toolbar" aria-label="Filters">
-        <div class="search">
-          ${raw(icon("search"))}
-          <input class="input" type="search" id="search" placeholder="Search merchant or description"
-            aria-label="Search${hint("transactions.search")}" value="${f.text}" autocomplete="off" spellcheck="false">
+    render(this.root, html`<div class="page transactions-page">
+      <div class="sticky-bar">
+        <div class="toolbar" role="toolbar" aria-label="Search and filter">
+          <div class="search">
+            ${raw(icon("search"))}
+            <input class="input" type="search" id="search" placeholder="Search merchant, description, or category"
+              aria-label="Search${hint("transactions.search")}" value="${this.filters.text}" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="filter-anchor">
+            <button type="button" class="btn" data-variant="outline" id="filter" aria-haspopup="dialog" aria-expanded="false"
+              aria-controls="filter-panel" title="Filter${hint("transactions.filter.open")}">${raw(icon("funnel"))} Filter
+              <span class="badge filter-count" id="filter-count" hidden></span></button>
+            <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
+          </div>
+          <p class="muted small count" id="count" aria-live="polite"></p>
         </div>
-        <button type="button" class="btn" data-variant="outline" data-size="sm" id="by-category" title="Filter by budget category${hint("transactions.filter.category")}">
-          ${raw(icon("tag"))} Category</button>
-        <button type="button" class="btn" data-variant="outline" data-size="sm" id="by-account" title="Filter by account${hint("transactions.filter.account")}">
-          ${raw(icon("credit-card"))} Account</button>
-        <button type="button" class="btn" data-variant="outline" data-size="sm" id="by-dates" title="Filter by dates${hint("transactions.filter.dates")}">
-          ${raw(icon("calendar"))} Dates</button>
-        <button type="button" class="btn" data-variant="${f.review_only ? "secondary" : "outline"}" data-size="sm" id="review"
-          aria-pressed="${String(f.review_only)}" title="Only those without a category${hint("transactions.filter.review")}">
-          ${raw(icon("circle-alert"))} Needs a category</button>
+        <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
-
-      ${chips.length ? html`<div class="chips" aria-label="Active filters">
-        ${chips.map(([key, glyph, text]) => html`<span class="chip">${raw(icon(glyph))}${text}
-          <button type="button" class="chip-remove" data-clear="${key}" aria-label="Remove the filter ${text}">${raw(icon("x"))}</button></span>`)}
-        <button type="button" class="btn" data-variant="link" data-size="sm" id="clear" title="Clear the filters${hint("transactions.filter.clear")}">Clear all</button>
-      </div>` : ""}
-
-      <p class="muted small count" aria-live="polite">${count === 0 ? "" : count >= LIMIT
-        ? `The newest ${LIMIT} that match; narrow the filters to see older ones.`
-        : `${count} ${count === 1 ? "transaction" : "transactions"}${filtered ? " match" : ""}`}</p>
-
-      ${count ? html`<section class="card table-card"><div id="txn-table"></div></section>`
-        : html`<div class="empty-state">
-          ${raw(icon(f.review_only && !chips.length && !f.text ? "circle-check" : "receipt-text"))}
-          <h2>${f.review_only && !chips.length && !f.text ? "Everything has a category" : "No transaction matches"}</h2>
-          ${filtered ? html`<button type="button" class="btn" data-variant="outline" id="clear-empty">Clear the filters</button>` : ""}
-        </div>`}
+      <div id="txn-results"></div>
     </div>`);
 
-    if (count) this.table.draw($("#txn-table", this.root));
-    this.wire();
-    if (searchFocused) {
-      const search = $("#search", this.root);
-      search.focus();
-      search.setSelectionRange(caret, caret);
-    }
-  },
+    this.panel = new FilterPanel({
+      panel: $("#filter-panel", this.root),
+      button: $("#filter", this.root),
+      filters: () => this.filters,
+      set: (changes) => this.setFilters(changes),
+      clear: () => this.clearFilters(),
+      lists: () => ({ categories: this.categories, txnCategories: this.txnCategories, accounts: this.accounts }),
+      restore: () => this.table.focus(),
+    });
 
-  wire() {
-    const root = this.root;
-    const search = $("#search", root);
+    const search = $("#search", this.root);
     let timer = null;
     search.addEventListener("input", () => {
       clearTimeout(timer);
@@ -261,18 +338,83 @@ export default {
       if (e.key === "Enter" || e.key === "Escape" || e.key === "ArrowDown") {
         e.preventDefault();
         if (e.key === "Escape" && search.value) {
+          clearTimeout(timer);
           search.value = "";
           this.setFilters({ text: "" });
         }
         this.table.focus();
       }
     });
-    $("#by-category", root).addEventListener("click", () => this.pickCategoryFilter());
-    $("#by-account", root).addEventListener("click", () => this.pickAccountFilter());
-    $("#by-dates", root).addEventListener("click", () => this.pickDates());
-    $("#review", root).addEventListener("click", () => this.setFilters({ review_only: !this.filters.review_only }));
+
+    // The headings stick beneath the bar, whose height follows its chips. The bar is as
+    // wide as the view even when the table is wider and scrolls sideways.
+    const bar = $(".sticky-bar", this.root);
+    const page = $(".transactions-page", this.root);
+    this.sized?.disconnect();
+    this.sized = new ResizeObserver(() => {
+      const { paddingLeft, paddingRight } = getComputedStyle(this.root);
+      page.style.setProperty("--view-width", `${this.root.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)}px`);
+      page.style.setProperty("--table-top", `${bar.offsetHeight}px`);
+    });
+    this.sized.observe(bar);
+    this.sized.observe(this.root);
+    this.markStuck();
+  },
+
+  /** A shadow under the bar and the headings once rows pass beneath them. */
+  markStuck() {
+    const page = $(".transactions-page", this.root);
+    page?.toggleAttribute("data-stuck", this.root.scrollTop > 12);
+  },
+
+  draw() {
+    hideTooltip();
+    if (!$("#txn-results", this.root)) this.drawShell();
+    const root = this.root;
+    const f = this.filters;
+    const chips = this.chips();
+    const filtered = chips.length || f.text.trim();
+    const count = this.rows.length;
+
+    const badge = $("#filter-count", root);
+    badge.hidden = !chips.length;
+    badge.textContent = chips.length;
+    $("#count", root).textContent = count === 0 ? "" : count >= LIMIT
+      ? `The newest ${LIMIT}${filtered ? " that match" : ""}`
+      : `${count} ${count === 1 ? "transaction" : "transactions"}${filtered ? " match" : ""}`;
+    const row = $("#chips", root);
+    row.hidden = !chips.length;
+    render(row, html`${chips.map(([key, glyph, text]) => html`<span class="chip">${raw(icon(glyph))}${text}
+        <button type="button" class="chip-remove" data-clear="${key}" aria-label="Remove the filter ${text}">${raw(icon("x"))}</button></span>`)}
+      <button type="button" class="btn" data-variant="link" data-size="sm" id="clear" title="Clear the filters${this.app.keyHint("transactions.filter.clear")}">Clear all</button>`);
+    this.panel.sync();
+
+    const results = $("#txn-results", root);
+    if (count) {
+      // Kept while there are rows, so a redraw doesn't lose the scroll position.
+      if (!$("#txn-table", results)) {
+        render(results, html`<section class="card table-card"><div id="txn-table"></div></section>
+          <p class="muted small table-end" id="more"></p>`);
+      }
+      this.table.draw($("#txn-table", results));
+      $("#more", results).textContent = count >= LIMIT ? "Narrow the filters to see older transactions." : "";
+    } else {
+      const done = f.review_only && chips.length === 1 && !f.text.trim();
+      this.table.root = null;
+      render(results, html`<div class="empty-state">
+        ${raw(icon(done ? "circle-check" : "receipt-text"))}
+        <h2>${done ? "Everything has a category" : filtered ? "No transaction matches" : "No transactions yet"}</h2>
+        ${filtered ? html`<button type="button" class="btn" data-variant="outline" id="clear-empty">Clear the filters</button>` : ""}
+      </div>`);
+    }
+    this.wire();
+  },
+
+  /** The controls drawn again with the rows. */
+  wire() {
+    const root = this.root;
     for (const id of ["#clear", "#clear-empty"]) {
-      $(id, root)?.addEventListener("click", () => this.setFilters({ ...EMPTY_FILTERS }));
+      $(id, root)?.addEventListener("click", () => this.clearFilters());
     }
     for (const b of $$("[data-clear]", root)) {
       b.addEventListener("click", () => {
@@ -283,77 +425,19 @@ export default {
         else this.setFilters({ [key]: null });
       });
     }
-    for (const b of $$("[data-actions]", root)) {
-      b.addEventListener("click", () => {
-        this.table.selectKey(b.dataset.actions);
-        this.actions();
-      });
+  },
+
+  /** Clicks in the table, which redraws itself (a sort, a moved column). */
+  tableClick(event) {
+    const button = event.target.closest("[data-actions], [data-link], [data-columns]");
+    if (!button) return;
+    if ("columns" in button.dataset) {
+      this.table.pickColumns();
+      return;
     }
-  },
-
-  async pickCategoryFilter() {
-    const items = [
-      { value: "", label: "Any category" },
-      ...this.categories.map((c) => ({ value: c.id, label: c.name, detail: c.counts_toward_spend ? "" : "not counted" })),
-    ];
-    const id = await choose({ title: "Filter by budget category", items, current: this.filters.category_id ?? "" });
-    if (id !== null) this.setFilters({ category_id: id === "" ? null : id });
-  },
-
-  async pickAccountFilter() {
-    const items = [
-      { value: "", label: "Any account" },
-      ...this.accounts.map((a) => ({
-        value: a.account_id, label: a.name,
-        detail: [a.subtype ?? a.kind, a.mask ? `···${a.mask}` : ""].filter(Boolean).join(" "),
-      })),
-    ];
-    const id = await choose({ title: "Filter by account", items, current: this.filters.account_id ?? "" });
-    if (id !== null) this.setFilters({ account_id: id || null });
-  },
-
-  async pickDates() {
-    const f = this.filters;
-    const now = today();
-    const monthStart = `${now.slice(0, 7)}-01`;
-    const lastMonthEnd = addDays(monthStart, -1);
-    const presets = [
-      ["This month", monthStart, now],
-      ["Last month", `${lastMonthEnd.slice(0, 7)}-01`, lastMonthEnd],
-      ["Last 30 days", addDays(now, -29), now],
-      ["This year", `${now.slice(0, 4)}-01-01`, now],
-    ];
-    await form({
-      title: "Filter by dates",
-      description: "Days as YYYY-MM-DD. Either end can be left empty; the same day twice shows that day.",
-      fields: html`<div class="presets">${presets.map(([label, since, until]) => html`<button type="button" class="btn" data-variant="outline" data-size="sm"
-          data-since="${since}" data-until="${until}">${label}</button>`)}</div>
-        <div class="field-row">
-          <div class="field"><label for="since">From</label>
-            <input class="input mono" id="since" name="since" placeholder="YYYY-MM-DD" autocomplete="off" value="${f.since ?? ""}"></div>
-          <div class="field"><label for="until">Until</label>
-            <input class="input mono" id="until" name="until" placeholder="YYYY-MM-DD" autocomplete="off" value="${f.until ?? ""}"></div>
-        </div>`,
-      submit: "Apply",
-      init: (dialog) => {
-        for (const b of $$("[data-since]", dialog)) {
-          b.addEventListener("click", () => {
-            $("#since", dialog).value = b.dataset.since;
-            $("#until", dialog).value = b.dataset.until;
-            $("form", dialog).requestSubmit();
-          });
-        }
-      },
-      save: async (values) => {
-        const [since, until] = [values.since.trim(), values.until.trim()];
-        for (const [name, text] of [["From", since], ["Until", until]]) {
-          if (text && !isDay(text)) throw new Error(`${name}: give a day as YYYY-MM-DD, such as ${now}.`);
-        }
-        if (since && until && since > until) throw new Error("The first day comes after the last.");
-        await this.setFilters({ since: since || null, until: until || null });
-        return true;
-      },
-    });
+    this.table.selectKey(button.dataset.actions ?? button.dataset.link);
+    if (button.dataset.actions) this.actions();
+    else this.showLinked();
   },
 
   /** The actions for the selected row, as a list to pick from. */

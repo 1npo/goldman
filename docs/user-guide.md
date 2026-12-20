@@ -463,10 +463,12 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-The newest transactions first, up to 500: the date, the merchant and the bank's description, the account, the category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending. Pending transactions are marked.
+The newest transactions first, up to 500: the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll.
 
-- **Search** (`/`): merchant or description, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
-- **Category** (`C`), **Account** (`A`), **Dates** (`D`), **Needs a category** (`R`): filters, shown as chips under the toolbar; **×** on a chip removes it, **Clear all** (`X`) removes every one. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year). The category filter is a budget category.
+- **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together.
+- **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
+- **Filter** (`F`): a panel with the budget category (`C`), the transaction category (`T`), the account (`A`), the dates (`D`), linked or not, and only those that need a category (`R` switches this without the panel). Each change applies at once; Escape, **Done**, or a click outside closes the panel. The button counts the filters in use, and each is a chip under the search: **×** removes it, **Clear all** (`X`) removes every one and the search. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
+- **Columns** (`O`, or the button at the right of the headings): move, hide, or show a column, or go back to the default ones. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
 - **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
@@ -554,13 +556,15 @@ These work only in their view:
 | A | Budgets: add a budget | `budgets.add` |
 | T | Budgets: show the category's transactions | `budgets.show-transactions` |
 | / | Transactions: search | `transactions.search` |
-| C, A, D | Transactions: filter by budget category, account, dates | `transactions.filter.category`, `.account`, `.dates` |
+| F | Transactions: open the filter panel | `transactions.filter.open` |
+| C, T, A, D | Transactions: filter by budget category, transaction category, account, dates | `transactions.filter.category`, `.transaction-category`, `.account`, `.dates` |
 | R | Transactions: only those without a category | `transactions.filter.review` |
 | X | Transactions: clear the filters | `transactions.filter.clear` |
 | E | Transactions: change the category | `transactions.categorize` |
 | L | Transactions: link to a charge | `transactions.link` |
 | U | Transactions: unlink | `transactions.unlink` |
 | V | Transactions: show what it is linked with | `transactions.show-linked` |
+| O | Transactions: move, show, or hide columns | `transactions.columns` |
 | [, ], ., K | Analytics: previous, next, this period; switch period | `analytics.period.previous`, `.next`, `.current`, `.kind` |
 | V, Shift+V | Analytics: next, previous view | `analytics.tab.next`, `analytics.tab.previous` |
 | T | Analytics: show the selected row's transactions | `analytics.show-transactions` |
