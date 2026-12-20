@@ -17,11 +17,13 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
+  <aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false" data-breakpoint="0">
     <nav aria-label="goldman">
       <header class="brand">
         <img src="icon.svg" alt="" width="28" height="28">
         <span>goldman</span>
+        <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="close-sidebar"
+          aria-controls="sidebar" aria-label="Hide the sidebar"></button>
       </header>
       <section id="nav"></section>
       <footer id="nav-footer"></footer>
@@ -30,9 +32,10 @@
 
   <main id="main">
     <header class="topbar">
-      <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="toggle-sidebar" aria-label="Show or hide the sidebar"></button>
+      <!-- Shown only while the sidebar is hidden: the way back to it. -->
+      <button type="button" class="btn" data-variant="outline" data-size="icon-sm" id="open-sidebar"
+        aria-controls="sidebar" aria-label="Show the sidebar" hidden></button>
       <h1 id="view-title"></h1>
-      <div class="topbar-actions" id="topbar-actions"></div>
     </header>
     <div id="banners" aria-live="polite"></div>
     <div id="view" tabindex="-1"></div>

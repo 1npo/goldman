@@ -56,8 +56,8 @@ export function periodHead(p, prefix, hint) {
       </div>
       <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="1"
         aria-label="Next period" title="Next period${hint(`${prefix}.period.next`)}">${raw(icon("chevron-right"))}</button>
-      ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-step="0"
-        title="Back to this ${shown.kind}${hint(`${prefix}.period.current`)}">This ${shown.kind}</button>`}
+      ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-step="0"
+        title="Back to this ${shown.kind}${hint(`${prefix}.period.current`)}">${raw(icon("rotate-ccw"))} This ${shown.kind}</button>`}
     </div>
     <div class="segmented" role="radiogroup" aria-label="Period" title="Switch period${hint(`${prefix}.period.kind`)}">
       ${KINDS.map((k) => html`<button type="button" role="radio" data-kind="${k}" aria-checked="${String(k === shown.kind)}">${KIND_LABELS[k]}</button>`)}

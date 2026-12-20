@@ -7,6 +7,7 @@ import { $, $$, html, raw, render, messageOf, toast } from "./dom.js";
 import { icon } from "./icons.js";
 import { KeyEngine } from "./keys.js";
 import { Palette } from "./palette.js";
+import { getPref, setPref } from "./prefs.js";
 import { setTheme, currentTheme, THEMES } from "./theme.js";
 import about from "./views/about.js";
 import alerts from "./views/alerts.js";
@@ -37,8 +38,10 @@ const app = {
   /** `live`, `lost`, `none`, or `connecting`. */
   connection: "connecting",
   connectionMessage: null,
-  /** From GET /status, for the sidebar's badges. */
+  /** From GET /status: the sidebar's badges and the Plaid environment. */
   status: null,
+  /** Whether the sidebar is shown. Only the toggle changes it (never navigation). */
+  sidebarOpen: getPref("sidebar", true) !== false,
   /** The notes from the server's answers, by kind (`warning`, `note`). */
   notices: new Map(),
   keys: null,
@@ -82,8 +85,6 @@ const app = {
   /** Reloads what is on screen, and the sidebar's counts. */
   async refresh() {
     const view = this.view;
-    const button = $("#refresh");
-    button?.classList.add("busy");
     try {
       await Promise.all([
         view?.refresh ? view.refresh(this) : view?.mount($("#view"), this),
@@ -91,9 +92,14 @@ const app = {
       ]);
     } catch (e) {
       showFailure($("#view"), e);
-    } finally {
-      button?.classList.remove("busy");
     }
+  },
+
+  /** Shows or hides the sidebar, and remembers which. */
+  setSidebar(open) {
+    this.sidebarOpen = open;
+    setPref("sidebar", open);
+    applySidebar();
   },
 
   /** After Connect saved a server: reload the state and show the budgets. */
@@ -139,7 +145,7 @@ const COMMANDS = {
     toast("info", `Theme: ${next}`);
     if (app.view === settings) settings.draw();
   },
-  "sidebar.toggle": () => $("#sidebar").toggle?.(),
+  "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
   "app.quit": () => invoke("quit"),
 };
 
@@ -222,6 +228,17 @@ const CONNECTION = {
   connecting: ["Connecting…", "lost"],
 };
 
+/** Puts the sidebar and its two buttons in the state `app.sidebarOpen` says. */
+function applySidebar() {
+  const open = app.sidebarOpen;
+  const sidebar = $("#sidebar");
+  sidebar.setAttribute("aria-hidden", String(!open));
+  sidebar.toggleAttribute("inert", !open);
+  document.body.dataset.sidebar = open ? "open" : "closed";
+  $("#open-sidebar").hidden = open;
+  for (const id of ["open-sidebar", "close-sidebar"]) $(`#${id}`).setAttribute("aria-expanded", String(open));
+}
+
 /** The sidebar, the top bar, and the banners: everything around the view. */
 function drawChrome() {
   const current = app.view?.id;
@@ -246,30 +263,34 @@ function drawChrome() {
 
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
+  const environment = server ? app.status?.environment : null;
+  // From the bottom: Sync, the connection, the environment; Commands above them.
   render($("#nav-footer"), html`
+    <span class="chord" id="chord" hidden></span>
+    <button type="button" class="btn palette-hint" data-variant="outline" data-size="sm" id="open-palette">
+      ${raw(icon("command"))} Commands <kbd class="kbd">${(app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0]) ?? ""}</kbd>
+    </button>
+    ${environment ? html`<span class="badge env-pill" data-variant="${environment === "production" ? "destructive" : "secondary"}"
+      title="The Plaid environment the server runs in">${environment}</span>` : ""}
     <button type="button" class="connection" data-state="${kind}" id="connection"
       title="${app.connectionMessage ?? ""}">
       <span class="dot" aria-hidden="true"></span>
       <span><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
     </button>
-    <button type="button" class="btn palette-hint" data-variant="outline" data-size="sm" id="open-palette">
-      ${raw(icon("command"))} Commands <kbd class="kbd">${(app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0]) ?? ""}</kbd>
-    </button>`);
+    ${server ? html`<button type="button" class="btn sync-button" data-variant="outline" id="sync" ${syncing ? "disabled" : ""}
+      title="Sync with the banks now${keyHint("server.sync")}">${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))} Sync
+      <kbd class="kbd">${app.bindings.commands.find((c) => c.id === "server.sync")?.keys[0] ?? ""}</kbd></button>` : ""}`);
   $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
+  $("#sync")?.addEventListener("click", () => sync());
 
   $("#view-title").textContent = app.view?.title ?? "";
-  render($("#toggle-sidebar"), raw(icon("panel-left")));
-  $("#toggle-sidebar").title = `Show or hide the sidebar${keyHint("sidebar.toggle")}`;
-  render($("#topbar-actions"), html`
-    <span class="chord" id="chord" hidden></span>
-    ${server ? html`
-      <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="refresh"
-        aria-label="Refresh" title="Refresh${keyHint("app.refresh")}">${raw(icon("refresh-cw"))}</button>
-      <button type="button" class="btn" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
-        title="Sync with the banks now${keyHint("server.sync")}">${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))} Sync</button>` : ""}`);
-  $("#refresh")?.addEventListener("click", () => app.refresh());
-  $("#sync")?.addEventListener("click", () => sync());
+  const hint = keyHint("sidebar.toggle");
+  for (const [id, label] of [["close-sidebar", "Hide the sidebar"], ["open-sidebar", "Show the sidebar"]]) {
+    render($(`#${id}`), raw(icon("panel-left")));
+    $(`#${id}`).title = `${label}${hint}`;
+  }
+  applySidebar();
 
   const banners = [];
   if (server && app.connection === "lost") {
@@ -369,7 +390,13 @@ async function start() {
   if (app.bindings.warnings.length) {
     toast("warning", "Parts of keybindings.toml were ignored", app.bindings.warnings.join("\n"));
   }
-  $("#toggle-sidebar").addEventListener("click", () => $("#sidebar").toggle?.());
+  // The sidebar is ours to open and close. Basecoat's own script closes it when a click
+  // lands on something that is no longer inside it, which every nav click does (the
+  // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
+  $("#sidebar")._destroy?.();
+  for (const id of ["open-sidebar", "close-sidebar"]) {
+    $(`#${id}`).addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
+  }
   await listen("server-event", ({ name }) => serverEvent(name));
   const connection = ({ state, message }) => {
     app.connection = state;

@@ -115,6 +115,7 @@ start_server() {
         sleep 0.2
     done
     sed -n 's/.*(SHA-256): //p' "$DIR/server.log" | head -1 > "$DIR/fingerprint"
+    "$BIN" server token revoke harness-app > /dev/null 2>&1 || true
     "$BIN" server token add harness-app 2>/dev/null | grep -Eo '[A-Za-z0-9_-]{20,}' | head -1 > "$DIR/token"
     # The client's own profile: config pins the server like `goldman connect` would.
     profile_env

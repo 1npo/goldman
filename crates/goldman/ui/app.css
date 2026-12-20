@@ -177,6 +177,30 @@ code {
   width: 100%;
 }
 
+.sidebar .brand > .btn {
+  margin-left: auto;
+}
+
+/* The sidebar's foot, from the top: pending chord, Commands, environment, connection,
+   Sync (last, at the very bottom). */
+#nav-footer .chord {
+  align-self: flex-start;
+}
+
+.env-pill {
+  align-self: flex-start;
+  margin-left: 0.6rem;
+}
+
+.sync-button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.sync-button .kbd {
+  margin-left: auto;
+}
+
 .palette-hint .kbd {
   margin-left: auto;
 }
@@ -190,30 +214,25 @@ code {
   min-width: 0;
 }
 
+/* Just the page's title: no rule beneath it, and room before the page starts. */
 .topbar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  height: 3.25rem;
-  padding: 0 1rem 0 0.75rem;
-  border-bottom: 1px solid var(--border);
+  gap: 0.75rem;
+  min-height: 4.25rem;
+  padding: 1.25rem 1.5rem 0.5rem;
   flex-shrink: 0;
 }
 
 .topbar h1 {
-  font-size: 0.95rem;
+  font-size: 1.5rem;
   font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
-.topbar-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-#refresh.busy .icon {
-  animation: spin 0.9s linear infinite;
+.topbar [hidden] {
+  display: none;
 }
 
 .chord {
@@ -248,7 +267,7 @@ code {
 #view {
   flex: 1;
   overflow-y: auto;
-  padding: 1.5rem;
+  padding: 0.75rem 1.5rem 1.5rem;
   outline: none;
 }
 
@@ -358,6 +377,10 @@ code {
   width: min(36rem, 100%);
 }
 
+.connect-card .alert {
+  margin-bottom: 1rem;
+}
+
 .steps {
   display: flex;
   gap: 0.5rem;
@@ -463,13 +486,25 @@ code {
   color: var(--muted-foreground);
 }
 
+.fingerprint-block {
+  position: relative;
+}
+
+.fingerprint-label {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.5rem;
+  font-size: 0.625rem;
+  letter-spacing: 0.05em;
+}
+
 .fingerprint {
-  padding: 0.75rem 0.9rem;
+  padding: 1.75rem 0.9rem 0.75rem;
   border-radius: var(--radius-lg, 0.6rem);
   background: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   line-height: 1.6;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.01em;
   word-break: break-all;
   user-select: all;
 }
@@ -482,6 +517,17 @@ code {
 .input-with-action {
   display: flex;
   gap: 0.4rem;
+}
+
+.input-with-action > .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Wide enough for "Hide", so the field doesn't change size when the label does. */
+.show-token {
+  flex: none;
+  min-width: 4.5rem;
 }
 
 /* About */
@@ -901,8 +947,52 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 /* The picker (a list to choose from) and form dialogs */
 
+/* Every popup (the palette and the picker): the input sits inside the card with equal
+   space on each side and a rule under it; the list has room before the card's edge. */
+.command-dialog > .command {
+  padding: 0;
+}
+
+.command-dialog > .command > header {
+  height: auto;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.command-dialog > .command > header input {
+  height: 2.25rem;
+  padding-inline-start: 0;
+  font-size: 0.9375rem;
+}
+
+.command-dialog .command [role="listbox"] {
+  max-height: min(26rem, calc(67vh - 8rem));
+  padding: 0.5rem;
+}
+
+.command-dialog .command [role="option"] {
+  padding: 0.5rem 0.75rem;
+}
+
+.command-dialog .command [role="group"] {
+  padding: 0;
+}
+
+.command-dialog .command [role="group"] + [role="group"],
+.command-dialog .command [role="option"] + [role="group"] {
+  margin-top: 0.25rem;
+}
+
+.command-dialog .command [role="heading"] {
+  padding: 0.5rem 0.75rem 0.25rem;
+}
+
 .picker-title {
-  padding: 0.75rem 0.75rem 0;
+  padding: 1rem 1rem 0;
   font-weight: 600;
 }
 
