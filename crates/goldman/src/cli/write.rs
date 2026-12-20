@@ -159,6 +159,12 @@ pub(super) fn category_archive(ctx: &mut Ctx<'_, '_>, name: &str, force: bool) -
     Ok(())
 }
 
+pub(super) fn category_restore(ctx: &mut Ctx<'_, '_>, name: &str) -> Result<()> {
+    let restored: Category = ctx.call(|c| c.post("/categories/restore", &json!({"name": name})))?;
+    ctx.print(&format!("Restored {}\n", restored.name));
+    Ok(())
+}
+
 /// When a new budget starts: the next period (the default), now, or a day.
 pub(super) enum Starting {
     Next,
@@ -296,6 +302,13 @@ pub(super) fn txn_category_archive(ctx: &mut Ctx<'_, '_>, name: &str) -> Result<
     let _: Value =
         ctx.call(|c| c.post("/transaction-categories/archive", &json!({"name": name})))?;
     ctx.print(&format!("Archived {}\n", name.trim()));
+    Ok(())
+}
+
+pub(super) fn txn_category_restore(ctx: &mut Ctx<'_, '_>, name: &str) -> Result<()> {
+    let restored: TransactionCategory =
+        ctx.call(|c| c.post("/transaction-categories/restore", &json!({"name": name})))?;
+    ctx.print(&format!("Restored {}\n", restored.name));
     Ok(())
 }
 

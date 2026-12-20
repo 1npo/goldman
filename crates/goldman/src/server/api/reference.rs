@@ -25,13 +25,37 @@ pub(super) async fn categories<D: Store>(
     Ok(Json(json!(list)))
 }
 
+#[derive(Deserialize)]
+pub(super) struct TransactionCategoryParams {
+    #[serde(default)]
+    include_archived: bool,
+    /// Give each one `transactions`, how many it has.
+    #[serde(default)]
+    counts: bool,
+}
+
 pub(super) async fn transaction_categories<D: Store>(
     State(state): State<AppState<D>>,
-    Params(p): Params<Archived>,
+    Params(p): Params<TransactionCategoryParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let list =
-        blocking(move || state.db.begin()?.transaction_categories(p.include_archived)).await?;
-    Ok(Json(json!(list)))
+    let list = blocking(move || {
+        let tx = state.db.begin()?;
+        let categories = tx.transaction_categories(p.include_archived)?;
+        if !p.counts {
+            return Ok(json!(categories));
+        }
+        let counts = tx.transaction_counts()?;
+        Ok(categories
+            .iter()
+            .map(|c| {
+                let mut row = json!(c);
+                row["transactions"] = json!(counts.get(&c.id).copied().unwrap_or(0));
+                row
+            })
+            .collect())
+    })
+    .await?;
+    Ok(Json(list))
 }
 
 #[derive(Deserialize)]

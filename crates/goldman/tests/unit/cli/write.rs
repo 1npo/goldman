@@ -89,6 +89,28 @@ mod budget_categories {
     }
 
     #[test]
+    fn restoring_brings_back_an_archived_category_under_its_stored_name() {
+        let machine = Machine::connected();
+        machine.run(&["budget", "category", "add", "Pets", "--with-txn-category"]);
+        machine.run(&["txn-category", "archive", "Pets"]);
+        machine.run(&["budget", "category", "archive", "Pets"]);
+
+        let too_soon = machine.run(&["txn-category", "restore", "Pets"]);
+        let category = machine.run(&["budget", "category", "restore", "pets"]);
+        let member = machine.run(&["txn-category", "restore", "pets"]);
+        let unknown = machine.run(&["budget", "category", "restore", "Fish"]);
+
+        assert!(failed(&too_soon).starts_with("error: "), "{too_soon:?}");
+        assert_eq!(ok(&category), "Restored Pets\n");
+        assert_eq!(ok(&member), "Restored Pets\n");
+        assert!(failed(&unknown).starts_with("error: "), "{unknown:?}");
+        let listed = machine.run(&["budget", "category", "list"]);
+        assert!(listed.stdout.contains("Pets"), "{listed:?}");
+        let listed = machine.run(&["txn-category", "list"]);
+        assert!(listed.stdout.contains("Pets"), "{listed:?}");
+    }
+
+    #[test]
     fn archiving_is_refused_with_a_budget_unless_forced() {
         let machine = Machine::connected();
         machine.run(&["budget", "category", "add", "Pets"]);

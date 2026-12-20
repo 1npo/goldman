@@ -823,6 +823,27 @@ backend_cases! {
         assert_eq!(tx.current_classification("txn-1").unwrap(), Some(second));
     }
 
+    fn transactions_are_counted_by_their_current_category(db) {
+        let mut tx = db.begin().unwrap();
+        seed_linkable(&mut tx);
+        let (_, a) = seed_category(&mut tx, "a");
+        let (_, b) = seed_category(&mut tx, "b");
+        seed_category(&mut tx, "unused");
+        assert!(tx.transaction_counts().unwrap().is_empty());
+        classify(&mut tx, "d1", Some(a.id));
+        classify(&mut tx, "d1", Some(b.id)); // only the current one counts
+        classify(&mut tx, "d2", Some(b.id));
+        classify(&mut tx, "s", Some(a.id));
+        classify(&mut tx, "s2", None);
+        tx.add_link(&link("d1", "s", LinkMethod::Auto)).unwrap(); // superseded, still listed
+        assert_eq!(
+            tx.transaction_counts().unwrap().into_iter().collect::<Vec<_>>(),
+            [(a.id, 1), (b.id, 2)]
+        );
+        tx.mark_removed("d2", t(1)).unwrap();
+        assert_eq!(tx.transaction_counts().unwrap().get(&b.id), Some(&1));
+    }
+
     fn a_classification_round_trips_its_rule_and_a_queued_one_its_model(db) {
         let mut tx = db.begin().unwrap();
         seed_account(&mut tx);

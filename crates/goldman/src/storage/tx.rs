@@ -15,7 +15,7 @@
 //! - Names (of categories and transaction categories) are unique and compared
 //!   ignoring ASCII case, and listed in that order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -173,6 +173,10 @@ pub trait Tx {
     /// Transaction categories by name, without archived ones unless
     /// `include_archived`.
     fn transaction_categories(&self, include_archived: bool) -> Result<Vec<TransactionCategory>>;
+    /// How many transactions each transaction category has now, by its id, leaving out
+    /// categories with none. Superseded settlements count, as they do in the transaction
+    /// list; removed transactions don't.
+    fn transaction_counts(&self) -> Result<BTreeMap<i64, i64>>;
     /// Replaces the stored fields of the one with `category.id`.
     fn update_transaction_category(&mut self, category: &TransactionCategory) -> Result<()>;
 

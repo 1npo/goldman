@@ -959,6 +959,8 @@ goldman budget category archive Pets
 
 `end` stops the budget from the start of the next period (or `--effective DATE`). Archiving hides a category from `goldman budget category list` and from status; it is refused while the category has a budget, unless you pass `--force`, which ends the budget first. It is also refused while transaction categories still belong to it: move them with `goldman txn-category assign` or archive them first.
 
+`goldman budget category restore Pets` brings an archived category back, without the budget it had. Restore its transaction categories after it, with `goldman txn-category restore NAME`.
+
 ## Categorizing transactions
 
 Every new transaction gets a transaction category, and through it a budget category, so budgets and reports have something to add up. Every sync does this right after it downloads, and `goldman sync` prints one more line:
@@ -2123,9 +2125,10 @@ goldman txn-category rename OLD NEW
 goldman txn-category assign NAME BUDGET_CATEGORY
 goldman txn-category describe NAME [TEXT]
 goldman txn-category archive NAME
+goldman txn-category restore NAME
 ```
 
-Manage transaction categories; see [Two levels](#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint Jev reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
+Manage transaction categories; see [Two levels](#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint Jev reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. `restore` undoes that, and is refused while its budget category is archived. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
 
 ### `goldman review`
 
@@ -2159,6 +2162,7 @@ Creates the default budget categories that don't exist yet. `--with-txn-categori
 | `category add NAME [--no-spend] [--with-txn-category]` | Adds a budget category. `--no-spend` leaves it out of spending (like income). `--with-txn-category` also adds a transaction category of the same name under it. Exits 1 if the name exists. |
 | `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
 | `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first, or if transaction categories still belong to it. |
+| `category restore NAME` | Restores an archived category. A budget that archiving ended stays ended; set a new one. Its archived transaction categories stay archived. |
 
 ### `goldman budget set`
 

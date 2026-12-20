@@ -189,6 +189,35 @@ fn categories_come_by_name_and_archived_ones_only_on_request() {
 }
 
 #[test]
+fn transaction_categories_say_how_many_transactions_they_have_on_request() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    let (_, rent) = seed_category(&mut tx, "Rent");
+    seed_category(&mut tx, "Unused");
+    tx.upsert_transaction(&txn("t1", "10", day(2026, 11, 1)))
+        .unwrap();
+    tx.insert_classification(&Classification::new(
+        "t1",
+        Some(rent.id),
+        ClassificationSource::Manual,
+        t0(),
+    ))
+    .unwrap();
+    tx.commit().unwrap();
+
+    let (_, plain) = api.get("/transaction-categories");
+    let (_, counted) = api.get("/transaction-categories?counts=true");
+    let (_, listed) = api.get(&format!("/transactions?txn_category_id={}", rent.id));
+
+    assert_eq!(plain[0].get("transactions"), None);
+    assert_eq!(names(&counted), ["Rent", "Unused"]);
+    assert_eq!(counted[0]["transactions"], 1);
+    assert_eq!(counted[1]["transactions"], 0);
+    assert_eq!(listed.as_array().unwrap().len(), 1, "the list it counts");
+}
+
+#[test]
 fn accounts_leave_out_retired_ones_unless_asked() {
     let api = Api::start();
     let mut tx = api.db.begin().unwrap();

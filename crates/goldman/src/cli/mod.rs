@@ -370,6 +370,11 @@ enum BudgetCategoryCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Restore an archived category. A budget that archiving ended stays ended.
+    Restore {
+        /// Category name.
+        name: String,
+    },
     /// List budget categories.
     List {
         /// Include archived categories.
@@ -506,6 +511,12 @@ enum TxnCategoryCommand {
     /// Archive a transaction category: no new transactions go to it. Refused while a
     /// rule uses it.
     Archive {
+        /// Transaction category name.
+        name: String,
+    },
+    /// Restore an archived transaction category. Refused while its budget category is
+    /// archived.
+    Restore {
         /// Transaction category name.
         name: String,
     },
@@ -1133,6 +1144,7 @@ fn budget_command(ctx: &mut Ctx<'_, '_>, command: &BudgetCommand) -> Result<()> 
             BudgetCategoryCommand::Archive { name, force } => {
                 write::category_archive(ctx, name, *force)
             }
+            BudgetCategoryCommand::Restore { name } => write::category_restore(ctx, name),
             BudgetCategoryCommand::List { all } => read::category_list(ctx, *all),
             BudgetCategoryCommand::Rename { old, new } => write::category_rename(ctx, old, new),
         },
@@ -1217,6 +1229,7 @@ fn txn_category_command(ctx: &mut Ctx<'_, '_>, command: &TxnCategoryCommand) -> 
             description,
         } => write::txn_category_add(ctx, name, budget, description.as_deref()),
         TxnCategoryCommand::Archive { name } => write::txn_category_archive(ctx, name),
+        TxnCategoryCommand::Restore { name } => write::txn_category_restore(ctx, name),
         TxnCategoryCommand::Assign { name, budget } => {
             write::txn_category_assign(ctx, name, budget)
         }
