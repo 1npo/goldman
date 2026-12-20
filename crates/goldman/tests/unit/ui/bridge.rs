@@ -324,6 +324,22 @@ mod the_allow_list {
     }
 
     #[test]
+    fn manages_categories_but_does_not_create_the_default_ones() {
+        assert!(allowed(Method::Get, "/budgets/current"));
+        assert!(allowed(Method::Post, "/categories"));
+        for action in ["rename", "archive", "restore"] {
+            assert!(allowed(Method::Post, &format!("/categories/{action}")));
+        }
+        assert!(allowed(Method::Post, "/transaction-categories"));
+        for action in ["assign", "describe", "rename", "archive", "restore"] {
+            let path = format!("/transaction-categories/{action}");
+            assert!(allowed(Method::Post, &path));
+        }
+        assert!(!allowed(Method::Post, "/categories/init"));
+        assert!(!allowed(Method::Post, "/budgets/end"));
+    }
+
+    #[test]
     fn lists_and_removes_banks_but_links_only_through_the_link_flow() {
         assert!(allowed(Method::Get, "/link/items"));
         assert!(allowed(Method::Get, "/link/status"));

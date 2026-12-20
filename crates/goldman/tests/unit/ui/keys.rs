@@ -124,6 +124,42 @@ mod the_defaults {
     }
 
     #[test]
+    fn the_categories_view_and_the_balances_chart_have_keys() {
+        let mut map = Keymap::default();
+        for (id, keys) in [
+            ("view.categories", &["G Y"][..]),
+            ("categories.add", &["A"]),
+            ("categories.rename", &["R"]),
+            ("categories.describe", &["D"]),
+            ("categories.assign", &["M"]),
+            ("categories.archive", &["Delete"]),
+            ("categories.show-archived", &["V"]),
+            ("categories.show-transactions", &["T"]),
+            ("balances.range", &["R"]),
+            ("balances.zoom-in", &["+", "="]),
+            ("balances.zoom-out", &["-"]),
+            ("balances.zoom-reset", &["0"]),
+        ] {
+            assert_eq!(map.keys(id), keys, "{id}");
+        }
+        map.set("balances.zoom-reset", &["r".to_owned()]).unwrap();
+        map.set("categories.rename", &["m".to_owned()]).unwrap();
+        assert_eq!(
+            map.conflicts(),
+            [
+                Conflict {
+                    keys: "M".to_owned(),
+                    commands: ["categories.rename", "categories.assign"],
+                },
+                Conflict {
+                    keys: "R".to_owned(),
+                    commands: ["balances.range", "balances.zoom-reset"],
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn collide_nowhere() {
         assert_eq!(Keymap::default().conflicts(), Vec::new());
     }
@@ -242,6 +278,10 @@ mod changing_keys {
                 Conflict {
                     keys: "G".to_owned(),
                     commands: ["view.budgets", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
+                    commands: ["view.categories", "app.refresh"],
                 },
                 Conflict {
                     keys: "G".to_owned(),

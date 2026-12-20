@@ -1,0 +1,398 @@
+// Categories: each budget category with the transaction categories that count toward it.
+// Add, rename, describe, move, archive, and restore them: what `goldman budget category`
+// and `goldman txn-category` do. Nothing is ever deleted, only archived.
+
+import { api } from "../tauri.js";
+import { $, html, raw, render, messageOf, toast } from "../dom.js";
+import { icon } from "../icons.js";
+import { form } from "../form.js";
+import { choose } from "../picker.js";
+import { showPeriod } from "../period.js";
+import { Table } from "../table.js";
+import { money } from "../format.js";
+
+const byName = (a, b) => a.name.localeCompare(b.name);
+
+/** A budget's cap and its period: "$600.00 a month". */
+const capText = (budget) => `${money(budget.cap)} a ${budget.period_kind}`;
+
+/** Where a row's kind of category is in the API. */
+const pathOf = (row) => (row.isGroup ? "/categories" : "/transaction-categories");
+
+const nameField = (value = "") => html`<div class="field">
+    <label for="name">Name</label>
+    <input class="input" id="name" name="name" autocomplete="off" spellcheck="false" required value="${value}">
+  </div>`;
+
+const hintField = (value = "") => html`<div class="field">
+    <label for="hint">Description</label>
+    <input class="input" id="hint" name="hint" autocomplete="off" value="${value}">
+    <p class="hint">What belongs here. Jev reads it when it chooses a category.</p>
+  </div>`;
+
+function nameOf(values) {
+  const name = values.name.trim();
+  if (!name) throw new Error("Give it a name.");
+  return name;
+}
+
+export default {
+  id: "categories",
+  title: "Categories",
+  icon: "tags",
+  needsServer: true,
+
+  showArchived: false,
+
+  commands: {
+    "categories.add": (v) => v.add(),
+    "categories.rename": (v) => v.rename(),
+    "categories.describe": (v) => v.describe(),
+    "categories.assign": (v) => v.assign(),
+    "categories.archive": (v) => (v.table.selected().category.archived_at ? v.restore() : v.archive()),
+    "categories.show-archived": (v) => v.toggleArchived(),
+    "categories.show-transactions": (v) => v.showTransactions(),
+  },
+
+  can(id) {
+    if (!this.groups) return false;
+    const row = this.table.selected();
+    switch (id) {
+      case "categories.add":
+      case "categories.show-archived":
+        return true;
+      case "categories.describe":
+      case "categories.assign":
+        return Boolean(row && !row.isGroup);
+      default:
+        return Boolean(row);
+    }
+  },
+
+  focus() {
+    this.table?.focus();
+  },
+
+  unmount() {
+    this.mounted.abort();
+  },
+
+  mount(root, app) {
+    this.root = root;
+    this.app = app;
+    this.groups = null;
+    this.mounted?.abort();
+    this.mounted = new AbortController();
+    root.addEventListener("click", (e) => this.tableClick(e), { signal: this.mounted.signal });
+    this.table = new Table({
+      label: "Categories",
+      key: (r) => r.key,
+      activate: () => this.actions(),
+      rowClass: (r) => `${r.isGroup ? "group-row" : "member-row"}${r.category.archived_at ? " archived" : ""}`,
+      columns: [
+        {
+          key: "name", label: "Category", className: "category-name",
+          cell: (r) => html`<span class="${r.isGroup ? "strong" : ""}">${r.category.name}</span>${
+            r.category.archived_at ? html` <span class="badge" data-variant="outline">archived</span>` : ""}${
+            this.note(r) ? html`<div class="muted small">${this.note(r)}</div>` : ""}`,
+        },
+        {
+          key: "counts", label: "Counts as spending",
+          cell: (r) => (r.isGroup ? (r.category.counts_toward_spend ? "Yes" : html`<span class="muted">No</span>`) : ""),
+        },
+        {
+          key: "budget", label: "Budget", align: "end",
+          cell: (r) => {
+            if (!r.isGroup) return "";
+            if (!r.budget) return html`<span class="muted">—</span>`;
+            return html`<button type="button" class="btn" data-variant="link" data-size="sm" data-budget="${r.key}" data-row-stop tabindex="-1"
+              title="Show it in Budgets">${capText(r.budget)}</button>`;
+          },
+        },
+        {
+          key: "actions", label: html`<span class="sr-only">Actions</span>`, className: "actions-cell",
+          cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${r.key}"
+            aria-label="Actions for ${r.category.name}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
+        },
+      ],
+    });
+    return this.refresh();
+  },
+
+  /** The line under a row's name. */
+  note(row) {
+    if (!row.isGroup) return row.category.description;
+    return row.members ? "" : "No transaction categories";
+  },
+
+  async refresh() {
+    const { signal } = this.mounted;
+    const [categories, members, budgets] = await Promise.all([
+      api("GET", "/categories?include_archived=true"),
+      api("GET", "/transaction-categories?include_archived=true"),
+      api("GET", "/budgets/current"),
+    ]);
+    if (signal.aborted) return;
+    const caps = new Map(budgets.map((b) => [b.category.id, b.budget]));
+    const archivedLast = (a, b) => Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) || byName(a, b);
+    this.groups = categories.sort(archivedLast).map((category) => ({
+      category,
+      budget: caps.get(category.id) ?? null,
+      members: members.filter((m) => m.budget_category_id === category.id).sort(archivedLast),
+    }));
+    this.draw();
+  },
+
+  onServerEvent(name) {
+    if (!["categories_changed", "budget_changed", "hello"].includes(name)) return;
+    this.refresh().catch((e) => toast("error", "The categories did not load", messageOf(e)));
+  },
+
+  /** The table's rows: each group's own, then its members'. */
+  rows() {
+    const shown = (c) => this.showArchived || !c.archived_at;
+    return this.groups.flatMap((group) => {
+      const members = group.members.filter(shown);
+      if (!shown(group.category) && !members.length) return [];
+      return [
+        { key: `b${group.category.id}`, isGroup: true, category: group.category, budget: group.budget, members: members.length },
+        ...members.map((m) => ({ key: `t${m.id}`, isGroup: false, category: m, parent: group.category })),
+      ];
+    });
+  },
+
+  draw() {
+    const rows = this.rows();
+    const archived = this.groups.flatMap((g) => [g.category, ...g.members]).filter((c) => c.archived_at).length;
+    const hint = (id) => this.app.keyHint(id);
+    this.table.setRows(rows);
+    render(this.root, html`<div class="page wide">
+      <header class="view-head">
+        <p class="muted view-note">Each transaction gets a transaction category. Its spending counts toward the budget category above it.</p>
+        <div class="view-actions">
+          <label class="show-archived" title="Show archived categories${hint("categories.show-archived")}">
+            <input type="checkbox" class="input" id="show-archived" ${this.showArchived ? "checked" : ""}> Show archived${archived ? ` (${archived})` : ""}</label>
+          <button type="button" class="btn" data-size="sm" id="add" title="Add a category${hint("categories.add")}">${raw(icon("plus"))} Add a category</button>
+        </div>
+      </header>
+      ${rows.length ? html`<section class="card table-card"><div id="category-table"></div></section>`
+        : html`<div class="empty-state">
+          ${raw(icon("tags"))}
+          <h2>${archived ? "Every category is archived" : "No categories yet"}</h2>
+          ${archived ? html`<p>Show the archived ones to restore them, or add another.</p>`
+            : html`<p>Add one here, or make a starting set with</p><code>goldman budget init --with-txn-categories</code>`}
+        </div>`}
+    </div>`);
+    if (rows.length) this.table.draw($("#category-table", this.root));
+    else this.table.root = null;
+    $("#add", this.root).addEventListener("click", () => this.app.run("categories.add"));
+    $("#show-archived", this.root).addEventListener("change", () => this.toggleArchived());
+  },
+
+  toggleArchived() {
+    const focused = document.activeElement?.id;
+    this.showArchived = !this.showArchived;
+    this.draw();
+    if (focused === "show-archived") $("#show-archived", this.root).focus();
+    else this.table.focus();
+  },
+
+  tableClick(event) {
+    const button = event.target.closest("[data-actions], [data-budget]");
+    if (!button) return;
+    this.table.selectKey(button.dataset.actions ?? button.dataset.budget);
+    if (button.dataset.actions) this.actions();
+    else this.showBudget();
+  },
+
+  /** What can be done with the selected row, as a list to pick from. */
+  async actions() {
+    const row = this.table.selected();
+    if (!row) return;
+    const archived = Boolean(row.category.archived_at);
+    const offer = [
+      row.isGroup && !archived && ["add-member", "Add a transaction category to it…"],
+      ["categories.rename", "Rename…"],
+      !row.isGroup && ["categories.describe", "Edit the description…"],
+      !row.isGroup && ["categories.assign", "Move to another budget category…"],
+      ["categories.show-transactions", "Show its transactions"],
+      row.isGroup && !archived && ["budget", row.budget ? "Show its budget" : "Go to Budgets to set a cap"],
+      ["categories.archive", archived ? "Restore" : "Archive…"],
+    ].filter(Boolean);
+    const id = await choose({
+      title: row.isGroup ? `${row.category.name} (budget category)` : `${row.category.name} (in ${row.parent.name})`,
+      items: offer.map(([value, label]) => ({ value, label, detail: this.app.keyHint(value).replace(/[()]/g, "").trim() })),
+    });
+    if (id === "add-member") await this.addMember();
+    else if (id === "budget") this.showBudget();
+    else if (id) this.app.run(id);
+    else this.table.focus();
+  },
+
+  /** After a change: says so, reloads, and selects the row `key`. */
+  async changed(key, title, description = "") {
+    toast("success", title, description);
+    await this.refresh();
+    this.table.selectKey(key, true);
+  },
+
+  async add() {
+    const open = this.groups.filter((g) => !g.category.archived_at);
+    if (!open.length) {
+      await this.addGroup();
+      return;
+    }
+    const kind = await choose({
+      title: "Add a category",
+      items: [
+        { value: "member", label: "Transaction category", detail: "what a transaction is" },
+        { value: "group", label: "Budget category", detail: "what budgets and reports add up" },
+      ],
+    });
+    if (kind === "member") await this.addMember();
+    if (kind === "group") await this.addGroup();
+  },
+
+  /** Adds a transaction category, under the selected group unless the user picks another. */
+  async addMember() {
+    const row = this.table.selected();
+    const under = row?.isGroup ? row.category.id : row?.parent.id;
+    const added = await form({
+      title: "Add a transaction category",
+      fields: html`${nameField()}
+        <div class="field">
+          <label for="budget_category">Budget category</label>
+          <select class="select" id="budget_category" name="budget_category">
+            ${this.groups.filter((g) => !g.category.archived_at).map(({ category: c }) => html`<option value="${c.name}"
+              ${c.id === under ? "selected" : ""}>${c.name}</option>`)}
+          </select>
+        </div>
+        ${hintField()}`,
+      submit: "Add",
+      save: (values) => api("POST", "/transaction-categories", {
+        name: nameOf(values), budget_category: values.budget_category, hint: values.hint,
+      }),
+    });
+    if (added) await this.changed(`t${added.id}`, `Added ${added.name}`);
+  },
+
+  async addGroup() {
+    const added = await form({
+      title: "Add a budget category",
+      fields: html`${nameField()}
+        <fieldset class="field choice">
+          <label><input class="input" type="checkbox" name="counts" checked> Counts as spending (not for income or transfers)</label>
+          <label><input class="input" type="checkbox" name="member" checked> Also add a transaction category of this name</label>
+        </fieldset>`,
+      submit: "Add",
+      save: (values) => api("POST", "/categories", {
+        name: nameOf(values), counts_toward_spend: "counts" in values, with_transaction_category: "member" in values,
+      }),
+    });
+    if (added) await this.changed(`b${added.id}`, `Added ${added.name}`);
+  },
+
+  async rename() {
+    const row = this.table.selected();
+    const old = row.category.name;
+    const renamed = await form({
+      title: `Rename ${old}`,
+      description: "Its past transactions show the new name too.",
+      fields: nameField(old),
+      submit: "Rename",
+      save: (values) => api("POST", `${pathOf(row)}/rename`, { old, new: nameOf(values) }),
+    });
+    if (renamed) await this.changed(row.key, `${old} is now ${renamed.name}`);
+  },
+
+  async describe() {
+    const row = this.table.selected();
+    const { name, description } = row.category;
+    const saved = await form({
+      title: `Describe ${name}`,
+      fields: hintField(description ?? ""),
+      save: (values) => api("POST", "/transaction-categories/describe", { name, hint: values.hint }),
+    });
+    if (saved) await this.changed(row.key, `${name}: ${saved.description ? "description saved" : "no description"}`);
+  },
+
+  async assign() {
+    const row = this.table.selected();
+    const { name } = row.category;
+    const to = await choose({
+      title: `Move ${name} and its past transactions to`,
+      placeholder: "Type a budget category…",
+      items: this.groups.filter((g) => !g.category.archived_at).map(({ category: c }) => ({
+        value: c.name, label: c.name, detail: c.counts_toward_spend ? "" : "not spending",
+      })),
+      current: row.parent.name,
+    });
+    if (to === null || to === row.parent.name) {
+      this.table.focus();
+      return;
+    }
+    try {
+      const { alerts } = await api("POST", "/transaction-categories/assign", { name, budget_category: to });
+      const sent = alerts?.subjects?.length ?? 0;
+      await this.changed(row.key, `${name} is now in ${to}`, sent ? `${sent} budget ${sent === 1 ? "alert" : "alerts"} sent.` : "");
+    } catch (e) {
+      toast("error", `${name} was not moved`, messageOf(e));
+    }
+  },
+
+  async archive() {
+    const row = this.table.selected();
+    const { name } = row.category;
+    let description = "No new transaction goes to it. The ones it has keep it, and their spending still counts. "
+      + "Nothing is deleted: you can restore it.";
+    let budget = null;
+    if (row.isGroup) {
+      const members = this.groups.find((g) => g.category.id === row.category.id).members.filter((m) => !m.archived_at);
+      if (members.length) {
+        toast("info", `${name} still has transaction categories`,
+          `Move or archive these first: ${members.map((m) => m.name).join(", ")}.`);
+        return;
+      }
+      // The newest version, which may start later than today.
+      budget = (await api("GET", `/budgets/history?category=${encodeURIComponent(name)}`)).at(-1);
+      if (!budget?.cap) budget = null;
+      description = `It leaves the lists and Budgets.${
+        budget ? ` Its budget of ${capText(budget)} ends now, this ${budget.period_kind} included, and restoring the category doesn't bring it back.` : ""
+      } Past spending stays in reports. Nothing is deleted: you can restore it.`;
+    }
+    const archived = await form({
+      title: `Archive ${name}?`,
+      description,
+      fields: "",
+      submit: budget ? "End the budget and archive" : "Archive",
+      danger: true,
+      save: () => api("POST", `${pathOf(row)}/archive`, row.isGroup ? { name, force: Boolean(budget) } : { name }),
+    });
+    if (archived) await this.changed(row.key, `Archived ${name}`, this.showArchived ? "" : "Show archived lists it, to restore it.");
+  },
+
+  async restore() {
+    const row = this.table.selected();
+    const { name } = row.category;
+    try {
+      await api("POST", `${pathOf(row)}/restore`, { name });
+      await this.changed(row.key, `Restored ${name}`);
+    } catch (e) {
+      toast("error", `${name} was not restored`, messageOf(e));
+    }
+  },
+
+  showTransactions() {
+    const row = this.table.selected();
+    this.app.go("transactions", {
+      filters: { [row.isGroup ? "category_id" : "txn_category_id"]: row.category.id },
+    });
+  },
+
+  /** Budgets, at the kind of period this category's budget has. */
+  showBudget() {
+    const { budget } = this.table.selected();
+    if (budget) showPeriod(budget.period_kind, null);
+    this.app.go("budgets");
+  },
+};

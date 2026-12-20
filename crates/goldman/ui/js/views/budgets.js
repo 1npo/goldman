@@ -222,7 +222,7 @@ export default {
       .filter((c) => !budgeted.has(c.id))
       .sort((a, b) => Number(b.counts_toward_spend) - Number(a.counts_toward_spend));
     if (!open.length) {
-      toast("info", `Every category has a ${ADJECTIVE[this.kind]} budget`, "Add categories with goldman categories add.");
+      toast("info", `Every category has a ${ADJECTIVE[this.kind]} budget`, "Add more in Categories.");
       return;
     }
     await form({

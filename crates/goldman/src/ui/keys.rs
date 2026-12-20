@@ -89,6 +89,7 @@ const fn in_view(
 pub const COMMANDS: &[Command] = &[
     global("palette.open", "Open the command palette", &["Ctrl+K"]),
     global("view.budgets", "Go to Budgets", &["1", "G B"]),
+    global("view.categories", "Go to Categories", &["G Y"]),
     global("view.transactions", "Go to Transactions", &["2", "G T"]),
     global("view.analytics", "Go to Analytics", &["3", "G N"]),
     global("view.balances", "Go to Balances", &["4", "G W"]),
@@ -150,6 +151,48 @@ pub const COMMANDS: &[Command] = &[
         "budgets.sort.reverse",
         "Budgets: reverse the sort",
         &["Shift+S"],
+    ),
+    in_view(
+        "categories",
+        "categories.add",
+        "Categories: add a category…",
+        &["A"],
+    ),
+    in_view(
+        "categories",
+        "categories.rename",
+        "Categories: rename",
+        &["R"],
+    ),
+    in_view(
+        "categories",
+        "categories.describe",
+        "Categories: edit the description",
+        &["D"],
+    ),
+    in_view(
+        "categories",
+        "categories.assign",
+        "Categories: move to another budget category…",
+        &["M"],
+    ),
+    in_view(
+        "categories",
+        "categories.archive",
+        "Categories: archive or restore",
+        &["Delete"],
+    ),
+    in_view(
+        "categories",
+        "categories.show-archived",
+        "Categories: show or hide archived ones",
+        &["V"],
+    ),
+    in_view(
+        "categories",
+        "categories.show-transactions",
+        "Categories: show the category's transactions",
+        &["T"],
     ),
     in_view(
         "transactions",
@@ -302,6 +345,30 @@ pub const COMMANDS: &[Command] = &[
         "balances.sort.reverse",
         "Balances: reverse the sort",
         &["Shift+S"],
+    ),
+    in_view(
+        "balances",
+        "balances.range",
+        "Balances: choose the chart's range…",
+        &["R"],
+    ),
+    in_view(
+        "balances",
+        "balances.zoom-in",
+        "Balances: zoom the chart in",
+        &["+", "="],
+    ),
+    in_view(
+        "balances",
+        "balances.zoom-out",
+        "Balances: zoom the chart out",
+        &["-"],
+    ),
+    in_view(
+        "balances",
+        "balances.zoom-reset",
+        "Balances: show the whole chart",
+        &["0"],
     ),
     in_view("alerts", "alerts.sort", "Alerts: sort by…", &["S"]),
     in_view(

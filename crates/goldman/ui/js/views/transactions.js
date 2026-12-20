@@ -29,6 +29,9 @@ const EMPTY_FILTERS = {
   only_ids: null, only_label: null,
 };
 
+/** The category picker's last line: not a category, but the way to change them. */
+const MANAGE = "manage";
+
 const idOf = (row) => row.transaction.transaction_id;
 
 /** A transaction id as a path segment. Amazon ids hold colons, which paths allow. */
@@ -465,13 +468,18 @@ export default {
     const categoryId = await choose({
       title: `Category for ${titleOf(t)} (${money(t.amount)}, ${fullDate(t.date)})`,
       placeholder: "Type a category…",
-      items: this.txnCategories.map((c) => ({
+      items: [...this.txnCategories.map((c) => ({
         value: c.id, label: c.name, group: parents.get(c.budget_category_id) ?? "", keywords: c.description ?? "",
         detail: c.description ?? "",
       })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)),
+      { value: MANAGE, label: "Manage categories…", detail: "add, rename, move, archive" }],
       current: row.category?.id,
     });
     if (categoryId === null) return;
+    if (categoryId === MANAGE) {
+      this.app.go("categories");
+      return;
+    }
     let rule = null;
     try {
       const options = await api("GET", `/transactions/${segment(idOf(row))}/rule-options?category_id=${categoryId}`);

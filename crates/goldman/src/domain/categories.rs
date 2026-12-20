@@ -133,6 +133,24 @@ pub fn archive_category(
     Ok(archived)
 }
 
+/// Undoes [`archive_category`]. A budget the archive ended stays ended, and the
+/// category's transaction categories stay as they are.
+pub fn restore_category(tx: &mut impl Tx, name: &str) -> Result<Category> {
+    let category = find_category(tx, name)?;
+    if category.archived_at.is_none() {
+        return Err(Error::Budget(format!(
+            "Category \"{}\" is not archived",
+            category.name
+        )));
+    }
+    let restored = Category {
+        archived_at: None,
+        ..category
+    };
+    tx.update_category(&restored)?;
+    Ok(restored)
+}
+
 // --- Transaction categories --------------------------------------------------------
 
 fn find_transaction_category(tx: &impl Tx, name: &str) -> Result<TransactionCategory> {
@@ -275,6 +293,34 @@ pub fn archive_transaction_category(
     };
     tx.update_transaction_category(&archived)?;
     Ok(archived)
+}
+
+/// Undoes [`archive_transaction_category`]. Refused while its budget category is
+/// archived, since an archived one takes no transaction categories.
+pub fn restore_transaction_category(tx: &mut impl Tx, name: &str) -> Result<TransactionCategory> {
+    let category = find_transaction_category(tx, name)?;
+    if category.archived_at.is_none() {
+        return Err(Error::Budget(format!(
+            "Transaction category \"{}\" is not archived",
+            category.name
+        )));
+    }
+    if let Some(parent) = tx
+        .category(category.budget_category_id)?
+        .filter(|c| c.archived_at.is_some())
+    {
+        return Err(Error::Budget(format!(
+            "Transaction category \"{}\" belongs to \"{}\", which is archived; restore that \
+             first, or move it to another category",
+            category.name, parent.name
+        )));
+    }
+    let restored = TransactionCategory {
+        archived_at: None,
+        ..category
+    };
+    tx.update_transaction_category(&restored)?;
+    Ok(restored)
 }
 
 /// Each transaction category's id (archived ones too) to its budget category, for
