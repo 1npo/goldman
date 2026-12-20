@@ -25,11 +25,11 @@ use serde_json::Value;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use super::bridge::{About, Answer, Bridge, Discovered, Probe, UiError, UiResult};
+use super::bridge::{About, Answer, AutoHoursState, Bridge, Discovered, Probe, UiError, UiResult};
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
 use crate::cli::NetworkRemote;
-use crate::config::Env;
+use crate::config::{AutoHours, Env, Theme};
 use crate::error::{Error, Result};
 use crate::system::OsFs;
 
@@ -332,16 +332,28 @@ fn finish(handle: &AppHandle, finished: Finished) {
 struct LinkStart {
     #[serde(flatten)]
     start: Start,
-    /// The main window's theme setting.
+    /// The main window's theme setting, and when its `auto` switches.
     theme: &'static str,
+    auto_hours: AutoHoursState,
 }
 
-/// The Link window's start: the link token, and the theme.
+/// The Link window's start: the link token, and the theme (the defaults if the config can't
+/// be read: that is no reason to refuse a link).
 #[tauri::command]
 async fn link_start(app: State<'_, App>) -> UiResult<LinkStart> {
     let start = app.link.start()?;
-    let theme = blocking(&app, |b| Ok(b.state().map_or("system", |s| s.theme))).await?;
-    Ok(LinkStart { start, theme })
+    let (theme, auto_hours) = blocking(&app, |b| {
+        Ok(b.state().map_or_else(
+            |_| (Theme::default().name(), AutoHours::default().into()),
+            |s| (s.theme, s.auto_hours),
+        ))
+    })
+    .await?;
+    Ok(LinkStart {
+        start,
+        theme,
+        auto_hours,
+    })
 }
 
 /// Plaid Link's `onSuccess`.

@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "connect",
     "call",
     "set_theme",
+    "set_auto_hours",
     "keybindings",
     "bind",
     "reset_keys",

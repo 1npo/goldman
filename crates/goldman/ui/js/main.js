@@ -9,7 +9,7 @@ import { KeyEngine } from "./keys.js";
 import { Palette } from "./palette.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
-import { setTheme, currentTheme, THEMES } from "./theme.js";
+import { appliedTheme, currentTheme, setAutoHours, setTheme, THEMES } from "./theme.js";
 import about from "./views/about.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
@@ -31,7 +31,7 @@ const NAV = [
 ];
 
 const app = {
-  /** From the bridge: {server, theme, app_version, api_version, config_file}. */
+  /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
   state: null,
   /** From the bridge: {commands, conflicts, warnings}. */
   bindings: { commands: [], conflicts: [], warnings: [] },
@@ -145,7 +145,8 @@ const COMMANDS = {
   "theme.cycle": () => {
     const next = THEMES[(THEMES.indexOf(app.theme()) + 1) % THEMES.length];
     app.setTheme(next);
-    toast("info", `Theme: ${next}`);
+    const picks = next === "auto" || next === "system"; // a theme, which the toast names too
+    toast("info", `Theme: ${next}${picks ? ` (now ${appliedTheme()})` : ""}`);
     if (app.view === settings) settings.draw();
   },
   "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
@@ -377,6 +378,7 @@ function linkFinished({ kind, message, warnings }) {
 
 async function start() {
   app.state = await invoke("state");
+  setAutoHours(app.state.auto_hours);
   setTheme(app.state.theme);
   app.keys = new KeyEngine({
     run: (id) => app.run(id),

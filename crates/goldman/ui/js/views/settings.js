@@ -8,7 +8,13 @@ import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
 import { THEMES } from "../theme.js";
 
-const THEME_LABELS = { system: ["monitor", "System"], light: ["sun", "Light"], dark: ["moon", "Dark"] };
+const THEME_LABELS = {
+  day: ["sun", "Day"],
+  dusk: ["sunset", "Dusk"],
+  night: ["moon", "Night"],
+  auto: ["clock", "Auto"],
+  system: ["monitor", "System"],
+};
 
 export default {
   id: "settings",
@@ -34,11 +40,12 @@ export default {
 
   draw() {
     const app = this.app;
-    const server = app.state.server;
+    const { server, auto_hours: hours } = app.state;
     render(this.root, html`<div class="page">
       <section class="card" aria-labelledby="appearance-title">
         <header><h2 id="appearance-title">Appearance</h2>
-          <p>System follows your desktop's light or dark setting.</p></header>
+          <p>Auto goes by the time of day: day from ${hours.day}, dusk from ${hours.dusk}, night from ${hours.night}.
+            System follows your desktop: day when it is light, night when it is dark.</p></header>
         <section>
           <div class="segmented" role="radiogroup" aria-label="Theme">
             ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"

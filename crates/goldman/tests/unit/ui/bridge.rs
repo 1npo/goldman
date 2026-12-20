@@ -109,8 +109,7 @@ mod state {
         );
         let state = setup.bridge.state().unwrap();
         assert_eq!(state.server.unwrap().url, URL);
-        // Until the page knows the new themes, `night` reaches it as `dark`.
-        assert_eq!(state.theme, "dark");
+        assert_eq!(state.theme, "night"); // what the old word `dark` means now
     }
 
     #[test]
@@ -366,7 +365,7 @@ mod settings {
                 .unwrap()
                 .starts_with("[client]\ntheme = \"day\"\nurl = ")
         );
-        assert_eq!(setup.bridge.state().unwrap().theme, "light"); // the page's old word for day
+        assert_eq!(setup.bridge.state().unwrap().theme, "day");
         assert_eq!(setup.bridge.set_theme("sepia").unwrap_err().kind, "invalid");
     }
 
@@ -388,6 +387,7 @@ mod settings {
                 text.contains(&format!("theme = \"{saved}\"")),
                 "{word}: {text}"
             );
+            assert_eq!(setup.bridge.state().unwrap().theme, saved);
         }
     }
 

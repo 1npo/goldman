@@ -140,13 +140,10 @@ pub struct AutoHoursState {
     pub night: String,
 }
 
-/// The old theme word the page understands for `theme` (phase 1's shim, removed with the
-/// new frontend).
-const fn legacy_theme(theme: Theme) -> &'static str {
-    match theme {
-        Theme::Day => "light",
-        Theme::Dusk | Theme::Night => "dark",
-        Theme::System | Theme::Auto => "system",
+impl From<AutoHours> for AutoHoursState {
+    fn from(hours: AutoHours) -> Self {
+        let [day, dusk, night] = hours.to_strings();
+        Self { day, dusk, night }
     }
 }
 
@@ -155,8 +152,7 @@ const fn legacy_theme(theme: Theme) -> &'static str {
 pub struct State {
     /// The saved server, if this machine is connected.
     pub server: Option<Server>,
-    /// `system`, `light`, or `dark`: until the page knows the new themes, `day` and `dusk`
-    /// and `night` and `auto` are handed over as the nearest of these.
+    /// The choice: `system`, `day`, `dusk`, `night`, or `auto`.
     pub theme: &'static str,
     /// When `auto` switches: `"HH:MM"` for day, dusk, and night.
     pub auto_hours: AutoHoursState,
@@ -257,11 +253,8 @@ impl Bridge {
         };
         Ok(State {
             server,
-            theme: legacy_theme(config.client.theme),
-            auto_hours: {
-                let [day, dusk, night] = config.client.auto_hours.to_strings();
-                AutoHoursState { day, dusk, night }
-            },
+            theme: config.client.theme.name(),
+            auto_hours: config.client.auto_hours.into(),
             app_version: env!("CARGO_PKG_VERSION"),
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),

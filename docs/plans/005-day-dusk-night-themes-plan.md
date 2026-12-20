@@ -288,6 +288,38 @@ passes the contrast check and record the rest as a follow-up under this phase.
 **Acceptance:** day, dusk, and night each render fully in their own palette; no rule in
 `app.css` depends on a theme class; the guard test passes; old config values still load.
 
+**Results (done 2026-12-20, branch `feat/themes`)**
+
+- `ui/themes.css` holds the three palettes. Dusk took one pass plus a lighter `--destructive`.
+  By calculation, body text is 10.9:1 or better and muted text 6.3:1 or better on the background
+  and on cards; link pills 5.5:1, error text 4.5:1 or better on its tint. Dusk's `--chart-1…5` are
+  one softened blue ramp, not amber, so that a chart reads as neither the gold accent nor a warning.
+  The user hasn't judged the palette yet.
+- `theme.js` is as planned, with two differences. The `auto` timer waits a minute at most, then
+  looks at the clock again: a timer stands still while the computer sleeps, and
+  `visibilitychange` need not fire on waking. And `apply()` touches `<html>`, and sends
+  `goldman:themechange`, only when the theme on screen changes (any write to `class` redraws
+  the charts). So phase 3's picker must redraw on a change of *choice* itself, not only on the event.
+- **Fixed from phase 1:** the `set_auto_hours` command was missing from `build.rs` and
+  `capabilities/main.json`, so Tauri would have refused it. No page calls it yet; phase 3 will.
+- The shim is gone. `link_start` hands the Link window `auto_hours` too. Settings' help names the
+  saved hours, from `app.state.auto_hours`: phase 3 must update that when it saves new ones.
+- The live dot's ring (`app.css`) had `--ok`'s value written out; it uses the token now.
+- The guards are in `tests/guard.rs`: `every_theme_sets_every_token` (goldman's own tokens are
+  whatever any theme sets that Basecoat doesn't, so a new one needs no list) and
+  `no_rule_outside_the_palettes_names_a_theme`. Both were seen to fail on a broken file.
+- Checked in the harness in day, dusk, and night: Budgets, Transactions (sticky header, both link
+  pills), Balances and its chart (redrawn by the cycle key), Analytics' Overview, Settings, the
+  palette, a dialog with a refusal (dusk only), toasts. The boundaries were checked in Node, with
+  both sets of hours, and in the app `auto` went from day to dusk when a boundary passed.
+  Dusk's colours were confirmed from the screenshots' pixels instead of a logged line.
+- **Left for phase 3's QA:** `system` following a live change of the desktop (it showed night on this
+  dark desktop; flipping the setting would have changed the user's own); the Link window; Analytics'
+  other tabs and their charts; `aria-invalid` fields (goldman sets that attribute nowhere today).
+- **Found:** a `<select>`'s open list is drawn by GTK in the desktop's colours, so it is dark grey
+  in day on a dark desktop, and not brown in dusk. CSS can't reach it.
+- Docs and the CHANGELOG are untouched: phase 3 does them.
+
 ---
 
 ## Phase 3: Sidebar picker, Settings, docs, QA, and release 0.25.0
