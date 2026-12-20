@@ -129,7 +129,8 @@ mod the_defaults {
         assert_eq!(map.keys("view.next"), ["Ctrl+PageDown"]);
         assert_eq!(map.keys("view.previous"), ["Ctrl+PageUp"]);
         assert_eq!(map.conflicts(), []);
-        map.set("view.next", &["Ctrl+Alt+ArrowRight".to_owned()]).unwrap();
+        map.set("view.next", &["Ctrl+Alt+ArrowRight".to_owned()])
+            .unwrap();
         let (back, warnings) = Keymap::parse(&map.to_toml());
         assert_eq!(warnings, Vec::<String>::new());
         assert_eq!(back.keys("view.next"), ["Ctrl+Alt+ArrowRight"]);
