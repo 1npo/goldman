@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook for Bash: blocks `git push` until scripts/ci-check.sh
-# passes. Reads the hook JSON on stdin; exit 2 blocks the call and shows stderr to
+# Claude Code PreToolUse hook for Bash: blocks `git push` of a version bump until
+# scripts/ci-check.sh passes. Reads the hook JSON on stdin; exit 2 blocks the call and shows stderr to
 # Claude. Any other command passes straight through.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 command=$(jq -r '.tool_input.command // empty')
 if ! grep -Eq '(^|[;&|[:space:]])git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*push([[:space:]]|$)' <<<"$command"; then
+    exit 0
+fi
+
+# CI only runs for a version bump (see .github/workflows/release.yaml), so only a push
+# that carries one needs the checks. Documentation and other pushes go straight through.
+if ! scripts/version-is-new.sh; then
     exit 0
 fi
 

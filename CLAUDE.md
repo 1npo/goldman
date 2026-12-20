@@ -15,13 +15,20 @@
   On another machine, check `gh auth status` first; if it isn't logged in there, don't ask
   for it and don't say you can't push or watch CI because of it.
 - Watch CI after a push with `scripts/ci-watch.sh` (it needs no login), or `gh run watch`.
+  CI only does work for a version bump (below); for any other push the run is a few seconds long.
 
-## Never push to main without a green `scripts/ci-check.sh`
+## Never push a version bump without a green `scripts/ci-check.sh`
+
+CI (the tests, the builds, the release) runs only when a push to main carries a version with
+no tag yet. Other pushes, documentation above all, run nothing and need no checks: the hook
+skips them (`scripts/version-is-new.sh` asks the remote whether the version is tagged). Code
+changes pushed without a bump are therefore untested by CI until the next bump, so run
+`scripts/ci-check.sh` before a bump push, and by hand whenever the code change is risky.
 
 CI has failed repeatedly after pushes that passed local checks, because the local run
 did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies, another OS).
 
-- Before any `git push`, run `scripts/ci-check.sh`. It runs what `.github/workflows/integration.yaml`
+- Before a `git push` that carries a version bump, run `scripts/ci-check.sh`. It runs what `.github/workflows/integration.yaml`
   runs on Linux: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
   and the `guard`, `unit`, `integration`, and `golden` test targets, on the toolchain pinned in
   `rust-toolchain.toml` with `--locked` and `TZ=UTC`; then the relay's ruff and pytest.
