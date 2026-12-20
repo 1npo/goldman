@@ -6,7 +6,10 @@ import { invoke } from "../tauri.js";
 import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
-import { THEMES } from "../theme.js";
+import { setAutoHours, THEMES } from "../theme.js";
+
+const HOURS = [["day", "Day from"], ["dusk", "Dusk from"], ["night", "Night from"]];
+const DEFAULT_HOURS = { day: "07:00", dusk: "18:00", night: "21:00" };
 
 const THEME_LABELS = {
   day: ["sun", "Day"],
@@ -35,6 +38,7 @@ export default {
   },
 
   unmount() {
+    clearTimeout(this.hoursTimer);
     this.stopCapture();
   },
 
@@ -52,6 +56,12 @@ export default {
                 aria-checked="${String(app.theme() === t)}">
                 ${raw(icon(THEME_LABELS[t][0]))} ${THEME_LABELS[t][1]}</button>`)}
           </div>
+          <div class="auto-hours" role="group" aria-label="Auto hours">
+            ${HOURS.map(([key, label]) => html`<label>${label}
+              <input class="input" type="time" data-hour="${key}" value="${hours[key]}" required></label>`)}
+            <button type="button" class="btn" data-variant="outline" data-size="sm" id="reset-hours">Reset to defaults</button>
+          </div>
+          <p class="auto-hours-note muted" id="hours-note" role="status">These apply when Auto is chosen.</p>
         </section>
       </section>
 
@@ -91,6 +101,18 @@ export default {
     for (const button of $$("[data-theme]", this.root)) {
       button.addEventListener("click", () => this.setTheme(button.dataset.theme));
     }
+    for (const input of $$("[data-hour]", this.root)) {
+      // A time field fires `change` as each part is typed: save once the typing pauses.
+      input.addEventListener("change", () => {
+        clearTimeout(this.hoursTimer);
+        this.hoursTimer = setTimeout(() => this.saveHours(this.readHours()), 800);
+      });
+    }
+    $("#reset-hours", this.root).addEventListener("click", async () => {
+      clearTimeout(this.hoursTimer);
+      this.fillHours(DEFAULT_HOURS);
+      await this.saveHours({ ...DEFAULT_HOURS });
+    });
     $("#reconnect", this.root).addEventListener("click", () => app.go("connect"));
     $("#reset-all", this.root).addEventListener("click", () => this.reset(null));
     $("#key-filter", this.root).addEventListener("input", (e) => {
@@ -211,8 +233,57 @@ export default {
 
   async setTheme(theme) {
     await this.app.setTheme(theme);
+  },
+
+  /** The choice changed (here, in the sidebar, or by the cycle key): show it. */
+  themeChanged() {
+    const choice = this.app.theme();
     for (const button of $$("[data-theme]", this.root)) {
-      button.setAttribute("aria-checked", String(button.dataset.theme === theme));
+      button.setAttribute("aria-checked", String(button.dataset.theme === choice));
     }
+  },
+
+  readHours() {
+    return Object.fromEntries($$("[data-hour]", this.root).map((i) => [i.dataset.hour, i.value]));
+  },
+
+  /** Saves the auto hours if day < dusk < night; else says why, in the row, and keeps the stored ones. */
+  async saveHours(hours) {
+    const note = $("#hours-note", this.root);
+    const stored = this.app.state.auto_hours;
+    const show = (text, bad) => {
+      note.textContent = text;
+      note.classList.toggle("form-error", bad);
+    };
+    const valid = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (![hours.day, hours.dusk, hours.night].every((t) => valid.test(t))) {
+      show("Each time needs a value, like 07:00. The saved hours are unchanged.", true);
+      this.fillHours(stored);
+      return;
+    }
+    if (!(hours.day < hours.dusk && hours.dusk < hours.night)) {
+      show("Day, dusk, and night must come in that order within one day (day < dusk < night). The saved hours are unchanged.", true);
+      this.fillHours(stored);
+      return;
+    }
+    try {
+      await invoke("set_auto_hours", hours);
+    } catch (e) {
+      toast("error", "Theme not saved", messageOf(e));
+      show(messageOf(e), true);
+      this.fillHours(stored);
+      return;
+    }
+    this.app.state.auto_hours = hours;
+    setAutoHours(hours);
+    this.app.themeChanged();
+    show("These apply when Auto is chosen.", false);
+    $("#appearance-title", this.root).closest("section").querySelector("header p").textContent =
+      `Auto goes by the time of day: day from ${hours.day}, dusk from ${hours.dusk}, night from ${hours.night}. `
+      + "System follows your desktop: day when it is light, night when it is dark.";
+  },
+
+  fillHours(hours) {
+    for (const input of $$("[data-hour]", this.root)) input.value = hours[input.dataset.hour];
   },
 };

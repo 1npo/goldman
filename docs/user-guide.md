@@ -561,7 +561,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | G then C | Connect to a server | `view.connect` |
 | Ctrl+R, F5 | Refresh | `app.refresh` |
 | Ctrl+Shift+R | Sync with the banks now | `server.sync` |
-| Ctrl+Shift+L | Switch theme (system, light, dark) | `theme.cycle` |
+| Ctrl+Shift+L | Switch theme (day, dusk, night, auto, system) | `theme.cycle` |
 | Ctrl+B | Show or hide the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
 
@@ -623,7 +623,17 @@ Keys are written as modifiers (`Ctrl`, `Alt`, `Shift`, `Meta`) and a key, joined
 
 ### Theme
 
-The app follows your desktop's light or dark setting. To fix it to one, choose **Light** or **Dark** under **Settings**, **Appearance** (or press Ctrl+Shift+L to cycle). The choice is saved as `theme` in `[client]` of `config.toml`.
+The app has three themes: **day** (light), **dusk** (dimmed and warm), and **night** (dark). There are five choices:
+
+- **Day**, **Dusk**, and **Night** fix the theme.
+- **Auto** goes by the time of day: day from 07:00, dusk from 18:00, and night from 21:00 until 07:00 the next morning.
+- **System** follows your desktop: night when it is dark, day when it is light. It changes when the desktop does.
+
+Pick one with the five buttons above the connection status in the sidebar (hover over **Auto** or **System** to see the theme they give now), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
+
+To change when Auto switches, set **Day from**, **Dusk from**, and **Night from** under **Settings**, **Appearance** (or **Reset to defaults**). The times are local time and must come in that order within one day: a dusk that runs past midnight isn't possible. A change that breaks the order is refused under the fields and the saved times stay as they were. They are saved as `auto_day_from`, `auto_dusk_from`, and `auto_night_from` in `[client]`. Your system may show the time fields in 12-hour form; they are saved as 24-hour `HH:MM`.
+
+Old files with `theme = "light"` or `"dark"` still work: they read as day and night, and are rewritten as such the next time you choose a theme.
 
 ## Linking accounts
 
@@ -1776,7 +1786,10 @@ backup = "03:30"
 [client]                             # written by goldman connect
 url = "https://myserver:24443"       # default: unset
 fingerprint = "3f9c0a..."            # default: unset
-theme = "system"                     # the desktop app: "system", "light", or "dark"
+theme = "system"                     # the desktop app: "system", "day", "dusk", "night", or "auto"
+auto_day_from = "07:00"              # with theme = "auto": day from here (local time, HH:MM)
+auto_dusk_from = "18:00"             # dusk from here
+auto_night_from = "21:00"            # night from here, until auto_day_from
 ```
 
 ### Config keys
@@ -1812,7 +1825,10 @@ theme = "system"                     # the desktop app: "system", "light", or "d
 | `server.port` | integer 1-65535 | `24443` | Port `goldman server` listens on. |
 | `client.url` | `https://` URL | unset | The server this machine connects to. Written by `goldman connect`. |
 | `client.fingerprint` | string | unset | The server certificate's SHA-256 fingerprint, pinned. Written by `goldman connect`. |
-| `client.theme` | `"light"`, `"dark"`, or `"system"` | `"system"` | The [desktop app's theme](#theme); `"system"` follows the desktop. |
+| `client.theme` | `"system"`, `"day"`, `"dusk"`, `"night"`, or `"auto"` | `"system"` | The [desktop app's theme](#theme); `"system"` follows the desktop, `"auto"` the time of day. `"light"` and `"dark"` are still read, as `"day"` and `"night"`. |
+| `client.auto_day_from` | `"HH:MM"` | `"07:00"` | When `"auto"` switches to day. Local time, 24-hour. |
+| `client.auto_dusk_from` | `"HH:MM"` | `"18:00"` | When `"auto"` switches to dusk. Must be later than `auto_day_from`. |
+| `client.auto_night_from` | `"HH:MM"` | `"21:00"` | When `"auto"` switches to night, which lasts until `auto_day_from` the next day. Must be later than `auto_dusk_from`. A file that breaks the order is refused at load. |
 
 ### Schedule keys
 

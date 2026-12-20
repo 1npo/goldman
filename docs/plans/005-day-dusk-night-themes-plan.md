@@ -390,6 +390,13 @@ picker's titles first.
 
 **Acceptance:** requirements 1 to 6 hold, QA is done, and 0.25.0 is released.
 
+**Results (done 2026-12-20, branch `feat/themes`)**
+
+- The picker is `themePicker`/`wireThemePicker` in `main.js` (roving tabindex, arrow keys, no focus taken on click; focus is restored after the footer redraws). `app.setTheme` calls `app.themeChanged()`, which redraws the footer and calls the view's `themeChanged()` (Settings keeps its buttons in step); it also runs on `goldman:themechange`.
+- Auto hours in Settings save 800 ms after the last `change`, because WebKit's time field fires `change` as each part is typed; a refusal shows under the row and puts the stored times back. The field shows 12-hour time on this machine (locale); the value is 24-hour.
+- Checked in the harness: picker clicks, Ctrl+Shift+L, persistence across restart, a refused order, Reset, a boundary passing under `auto` (day to dusk, no restart), day/night, a 900x700 window. Not done: `system` against a live desktop change, the Link window, Analytics' other tabs (as phase 2 listed).
+- No CHANGELOG file exists in the repo; the release is the version bump.
+
 ---
 
 ## Risks and open questions
