@@ -30,8 +30,8 @@ pub use api::{
 };
 
 pub use devices::{Device, DeviceStore};
-pub use tls::{Identity, fingerprint_line, fingerprint_of_pem};
 pub(crate) use tls::hostname;
+pub use tls::{Identity, fingerprint_line, fingerprint_of_pem};
 
 use crate::domain::Clock;
 use crate::error::{Error, Result};

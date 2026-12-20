@@ -45,7 +45,10 @@ impl Identity {
                  goldman server, then run this again.",
                 path.display()
             ))),
-            Err(e) => Err(Error::Server(format!("Cannot read {}: {e}", path.display()))),
+            Err(e) => Err(Error::Server(format!(
+                "Cannot read {}: {e}",
+                path.display()
+            ))),
         }
     }
 
