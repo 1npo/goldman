@@ -443,7 +443,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
+| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, which shows its keys, or **Ctrl+B**), and the app remembers that. Each page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
 | Page title | The name of the view. With the sidebar hidden, a button beside it shows the sidebar again. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | The client's version, the server's, the API version, this device's name, the last sync of each bank (a table), the webhook loop's state, and the latest scheduled jobs. A sync job lists what it did for each bank beneath it. |
@@ -559,6 +559,8 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then A | About goldman | `view.about` |
 | G then C | Connect to a server | `view.connect` |
+| Ctrl+PageDown | Go to the next page | `view.next` |
+| Ctrl+PageUp | Go to the previous page | `view.previous` |
 | Ctrl+R, F5 | Refresh | `app.refresh` |
 | Ctrl+Shift+R | Sync with the banks now | `server.sync` |
 | Ctrl+Shift+L | Switch theme (day, dusk, night, auto, system) | `theme.cycle` |
@@ -609,7 +611,7 @@ The palette lists a view's commands while you're in it, and only those that appl
 
 ### Change a shortcut
 
-In **Settings**, under **Keyboard shortcuts**, choose **+** beside a command and press the keys: one stroke, or two in a row for a chord (Escape cancels). **×** removes a shortcut, **Default** puts back a command's own, and **Reset all** puts back every one. Two commands with the same keys, or where one's keys start the other's chord, are flagged in red and listed above the table.
+In **Settings**, under **Keyboard shortcuts**, choose **+** (in the **Actions** column) beside a command and press the keys: one stroke, or two in a row for a chord (Escape cancels). **×** removes a shortcut, **Default** (also in **Actions**, shown once a command is changed) puts back a command's own, and **Reset all** puts back every one. Two commands with the same keys, or where one's keys start the other's chord, are flagged in red and listed above the table.
 
 Your changes are saved in `keybindings.toml`, beside `config.toml`, which you can also edit by hand; the app reads it when it starts. Each line names a command and gives a key, a list of keys, or `[]` for none:
 

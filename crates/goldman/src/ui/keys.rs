@@ -99,6 +99,8 @@ pub const COMMANDS: &[Command] = &[
     global("view.keybindings", "Show keyboard shortcuts", &["?"]),
     global("view.about", "About goldman", &["G A"]),
     global("view.connect", "Connect to a server", &["G C"]),
+    global("view.next", "Go to the next page", &["Ctrl+PageDown"]),
+    global("view.previous", "Go to the previous page", &["Ctrl+PageUp"]),
     global("app.refresh", "Refresh", &["Ctrl+R", "F5"]),
     global("server.sync", "Sync with the banks now", &["Ctrl+Shift+R"]),
     global(
