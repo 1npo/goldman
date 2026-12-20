@@ -269,22 +269,28 @@ function drawChrome() {
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
-  // From the bottom: Sync, the connection, the environment; Commands above them.
+  // From the top: the pending chord, the two actions (Commands, Sync) as matching rows,
+  // then the status of the connection with the environment at its end.
+  const keysOf = (id) => app.bindings.commands.find((c) => c.id === id)?.keys[0] ?? "";
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
-    <button type="button" class="btn palette-hint" data-variant="outline" data-size="sm" id="open-palette">
-      ${raw(icon("command"))} Commands <kbd class="kbd">${(app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0]) ?? ""}</kbd>
-    </button>
-    ${environment ? html`<span class="badge env-pill" data-variant="${environment === "production" ? "destructive" : "secondary"}"
-      title="The Plaid environment the server runs in">${environment}</span>` : ""}
+    <div class="foot-actions">
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="open-palette"
+        title="Open the command palette${keyHint("palette.open")}">
+        ${raw(icon("command"))}<span>Commands</span><kbd class="kbd">${keysOf("palette.open")}</kbd>
+      </button>
+      ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
+        title="Sync with the banks now${keyHint("server.sync")}">
+        ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span><kbd class="kbd">${keysOf("server.sync")}</kbd>
+      </button>` : ""}
+    </div>
     <button type="button" class="connection" data-state="${kind}" id="connection"
       title="${app.connectionMessage ?? ""}">
       <span class="dot" aria-hidden="true"></span>
-      <span><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
-    </button>
-    ${server ? html`<button type="button" class="btn sync-button" data-variant="outline" id="sync" ${syncing ? "disabled" : ""}
-      title="Sync with the banks now${keyHint("server.sync")}">${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))} Sync
-      <kbd class="kbd">${app.bindings.commands.find((c) => c.id === "server.sync")?.keys[0] ?? ""}</kbd></button>` : ""}`);
+      <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
+      ${environment ? html`<span class="badge env-pill" data-variant="${environment === "production" ? "destructive" : "secondary"}"
+        title="The Plaid environment the server runs in">${environment}</span>` : ""}
+    </button>`);
   $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());

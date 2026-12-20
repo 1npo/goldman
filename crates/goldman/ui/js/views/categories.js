@@ -79,6 +79,7 @@ export default {
 
   unmount() {
     this.mounted.abort();
+    this.sized?.disconnect();
   },
 
   mount(root, app) {
@@ -88,8 +89,10 @@ export default {
     this.mounted?.abort();
     this.mounted = new AbortController();
     root.addEventListener("click", (e) => this.tableClick(e), { signal: this.mounted.signal });
+    root.addEventListener("scroll", () => this.markStuck(), { signal: this.mounted.signal });
     this.table = new Table({
       label: "Categories",
+      stickyHeader: true,
       key: (r) => r.key,
       activate: () => this.actions(),
       rowClass: (r) => `${r.isGroup ? "group-row" : "member-row"}${r.category.archived_at ? " archived" : ""}`,
@@ -185,15 +188,15 @@ export default {
     const archived = this.groups.flatMap((g) => [g.category, ...g.members]).filter((c) => c.archived_at).length;
     const hint = (id) => this.app.keyHint(id);
     this.table.setRows(rows);
-    render(this.root, html`<div class="page wide">
-      <header class="view-head">
+    render(this.root, html`<div class="page wide sticky-page">
+      <div class="sticky-bar"><header class="view-head">
         <p class="muted view-note">Each transaction gets a transaction category. Its spending counts toward the budget category above it.</p>
         <div class="view-actions">
           <label class="show-archived" title="Show archived categories${hint("categories.show-archived")}">
             <input type="checkbox" class="input" id="show-archived" ${this.showArchived ? "checked" : ""}> Show archived${archived ? ` (${archived})` : ""}</label>
           <button type="button" class="btn" data-size="sm" id="add" title="Add a category${hint("categories.add")}">${raw(icon("plus"))} Add a category</button>
         </div>
-      </header>
+      </header></div>
       ${rows.length ? html`<section class="card table-card"><div id="category-table"></div></section>`
         : html`<div class="empty-state">
           ${raw(icon("tags"))}
@@ -204,8 +207,23 @@ export default {
     </div>`);
     if (rows.length) this.table.draw($("#category-table", this.root));
     else this.table.root = null;
+    this.stick();
     $("#add", this.root).addEventListener("click", () => this.app.run("categories.add"));
     $("#show-archived", this.root).addEventListener("change", () => this.toggleArchived());
+  },
+
+  /** The headings stick beneath the bar, whose height is that of its row. */
+  stick() {
+    const bar = $(".sticky-bar", this.root);
+    const page = $(".sticky-page", this.root);
+    this.sized?.disconnect();
+    this.sized = new ResizeObserver(() => page.style.setProperty("--table-top", `${bar.offsetHeight}px`));
+    this.sized.observe(bar);
+    this.markStuck();
+  },
+
+  markStuck() {
+    $(".sticky-page", this.root)?.toggleAttribute("data-stuck", this.root.scrollTop > 12);
   },
 
   toggleArchived() {

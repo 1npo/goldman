@@ -1458,7 +1458,7 @@ fn item_label(entry: &TokenEntry) -> String {
 
 impl<B: Backend, D: Database + Send + Sync> JobRunner for Services<B, D> {
     fn run(&self, job: Job) -> JobResult {
-        if job == Job::Sync {
+        if matches!(job, Job::Sync | Job::Refresh) {
             *self
                 .last_sync_detail
                 .lock()
@@ -1468,7 +1468,8 @@ impl<B: Backend, D: Database + Send + Sync> JobRunner for Services<B, D> {
     }
 
     fn detail(&self, job: Job) -> Option<Vec<crate::sync::ItemResult>> {
-        if job != Job::Sync {
+        // A refresh ends in a sync, so it has the same numbers.
+        if !matches!(job, Job::Sync | Job::Refresh) {
             return None;
         }
         self.last_sync_detail

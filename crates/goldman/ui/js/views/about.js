@@ -6,7 +6,7 @@ import { api } from "../tauri.js";
 import { html, raw, render, messageOf } from "../dom.js";
 import { icon } from "../icons.js";
 import { when } from "../format.js";
-import { resultTable, syncResultTable } from "../results.js";
+import { parseSyncSummary, resultTable, syncResultTable } from "../results.js";
 
 const WEBHOOKS = {
   off: "Off",
@@ -96,10 +96,14 @@ export default {
         <header><h2>Latest jobs</h2></header>
         <section>${jobs.runs.length ? html`<div class="table-container"><table class="table jobs-table">
           <thead><tr><th>Job</th><th>Started</th><th>Result</th></tr></thead>
-          ${jobs.runs.map((r) => html`<tbody><tr><td>${r.job}</td><td>${when(r.started_at)}</td>
-            <td><span class="badge" data-variant="${r.status === "ok" ? "secondary" : "destructive"}">${r.status}</span>
-              ${r.message && !r.detail?.length ? html` <span class="muted">${r.message}</span>` : ""}</td></tr>
-            ${r.detail?.length ? html`<tr class="detail-row"><td colspan="3">${syncResultTable(r.detail)}</td></tr>` : ""}</tbody>`)}
+          ${jobs.runs.map((r) => {
+            // The numbers per bank, as a table; older runs only have them as text.
+            const detail = r.detail?.length ? r.detail : parseSyncSummary(r.message);
+            return html`<tbody><tr><td>${r.job}</td><td>${when(r.started_at)}</td>
+              <td><span class="badge" data-variant="${r.status === "ok" ? "secondary" : "destructive"}">${r.status}</span>
+                ${r.message && !detail ? html` <span class="muted">${r.message}</span>` : ""}</td></tr>
+              ${detail ? html`<tr class="detail-row"><td colspan="3">${syncResultTable(detail)}</td></tr>` : ""}</tbody>`;
+          })}
         </table></div>` : html`<p class="muted">No job has run yet.</p>`}</section>
       </section>` : ""}
     </div>`);

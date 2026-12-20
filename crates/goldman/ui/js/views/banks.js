@@ -42,6 +42,7 @@ function accountsTable(item) {
   return resultTable({
     caption: `Accounts at ${nameOf(item)}`,
     className: "account-table",
+    header: false,
     columns: [
       { label: "Account", cell: (a) => a.name || a.official_name || a.account_id },
       { label: "Type", cell: (a) => html`<span class="muted">${a.subtype || a.type || ""}</span>` },
@@ -80,6 +81,7 @@ export default {
     this.app = app;
     this.table = new Table({
       label: "Banks",
+      className: "banks-table",
       key: (i) => i.item_id,
       activate: (i) => this.link(i),
       select: () => this.drawActions(),
