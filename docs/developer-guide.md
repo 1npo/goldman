@@ -399,8 +399,9 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `POST /categories/init` | `{"with_transaction_categories"?}`; answers with the categories it created, none when run again. |
 | `POST /categories/rename` | `{"old", "new"}` |
 | `POST /categories/archive` | `{"name", "force"?}`; `force` ends its budget first. |
+| `POST /categories/restore` | `{"name"}`; undoes the archive. A budget the archive ended stays ended. |
 | `POST /transaction-categories` | `{"name", "budget_category", "hint"?}` |
-| `POST /transaction-categories/rename`, `/assign`, `/describe`, `/archive` | `{"old", "new"}`, `{"name", "budget_category"}`, `{"name", "hint"?}`, `{"name"}`. `/assign` answers `{"category", "alerts"}`: moving a category moves its spending, so the server sends the alerts that came due (`alerts` as `/alerts/check` answers; `null` on a server without mail). |
+| `POST /transaction-categories/rename`, `/assign`, `/describe`, `/archive`, `/restore` | `{"old", "new"}`, `{"name", "budget_category"}`, `{"name", "hint"?}`, `{"name"}`, `{"name"}`. `/restore` is refused while its budget category is archived. `/assign` answers `{"category", "alerts"}`: moving a category moves its spending, so the server sends the alerts that came due (`alerts` as `/alerts/check` answers; `null` on a server without mail). |
 | `POST /rules` | `{"field", "match_kind", "pattern", "category", "priority"?, "min_spend"?, "max_spend"?}` |
 | `POST /rules/{id}/enable`, `/disable` | none |
 | `PUT /schedule` | `{"key", "value"}`, `value` text as `goldman schedule set` takes it, or `null` for the default. Checked as at start (422 `invalid` for a bad key or value), saved in the server's `config.toml` by `config::edit::set_key` (line by line, so comments stay), and handed to the scheduler, which uses it at its next tick. Answers as `GET /schedule`, and sends `schedule_changed`. |

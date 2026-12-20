@@ -11,6 +11,7 @@ use goldman::domain::categories::{
     archive_transaction_category, assign_transaction_category,
     budget_categories_by_transaction_category, describe_transaction_category, find_active,
     init_categories, init_transaction_categories, rename_category, rename_transaction_category,
+    restore_category, restore_transaction_category,
 };
 use goldman::domain::{
     Budget, Category, Classification, ClassificationSource, MatchKind, Money, Period, PeriodKind,
@@ -458,6 +459,49 @@ backend_cases! {
         );
         let err = find_active(&tx, "gas").unwrap_err();
         assert!(matches!(&err, Error::NotFound(m) if m == "No transaction category named \"gas\""));
+    }
+
+    fn restoring_a_category_undoes_its_archive_but_not_the_end_of_its_budget(db) {
+        let mut tx = db.begin().unwrap();
+        categories(&mut tx, &["pets"]);
+        set(&mut tx, "pets", NewBudget { when: Effective::CurrentPeriod, ..monthly("50") }).unwrap();
+        assert_eq!(
+            budget_err(restore_category(&mut tx, "pets")),
+            "Category \"pets\" is not archived"
+        );
+        archive_category(&mut tx, "pets", t0(), today(), true, MONDAY).unwrap();
+        let restored = restore_category(&mut tx, " PETS ").unwrap();
+        assert_eq!(restored.archived_at, None);
+        assert_eq!(tx.categories(false).unwrap(), [restored]);
+        assert!(current_budgets(&tx, today()).unwrap().is_empty());
+        assert_eq!(
+            budget_err(restore_category(&mut tx, "nope")),
+            "No category named \"nope\""
+        );
+    }
+
+    fn restoring_a_transaction_category_needs_its_budget_category(db) {
+        let mut tx = db.begin().unwrap();
+        categories(&mut tx, &["utilities"]);
+        add_transaction_category(&mut tx, "gas", "utilities", Some("the gas bill")).unwrap();
+        assert_eq!(
+            budget_err(restore_transaction_category(&mut tx, "gas")),
+            "Transaction category \"gas\" is not archived"
+        );
+        archive_transaction_category(&mut tx, "gas", t0()).unwrap();
+        archive_category(&mut tx, "utilities", t0(), today(), false, MONDAY).unwrap();
+        assert_eq!(
+            budget_err(restore_transaction_category(&mut tx, "gas")),
+            "Transaction category \"gas\" belongs to \"utilities\", which is archived; \
+             restore that first, or move it to another category"
+        );
+        restore_category(&mut tx, "utilities").unwrap();
+        assert!(tx.transaction_categories(false).unwrap().is_empty());
+        let gas = restore_transaction_category(&mut tx, "Gas").unwrap();
+        assert_eq!((gas.archived_at, gas.description.as_deref()), (None, Some("the gas bill")));
+        assert_eq!(find_active(&tx, "gas").unwrap(), gas);
+        let err = restore_transaction_category(&mut tx, "nope").unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)), "{err:?}");
     }
 
     fn every_transaction_category_maps_to_its_budget_category(db) {

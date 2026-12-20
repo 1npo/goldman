@@ -889,6 +889,39 @@ fn budget_categories_can_be_added_renamed_and_archived() {
 }
 
 #[test]
+fn archived_categories_can_be_restored() {
+    let api = Api::start();
+    api.post(
+        "/categories",
+        &json!({"name": "Pets", "with_transaction_category": true}),
+    );
+    api.post("/transaction-categories/archive", &json!({"name": "Pets"}));
+    api.post("/categories/archive", &json!({"name": "Pets"}));
+    let mut events = api.events();
+    events.next();
+
+    let (status, body) = api.post("/transaction-categories/restore", &json!({"name": "Pets"}));
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (422, Some("invalid")),
+        "its budget category is archived"
+    );
+    let (status, body) = api.post("/categories/restore", &json!({"name": "Pets"}));
+    assert_eq!((status, &body["archived_at"]), (200, &Value::Null));
+    assert_eq!(events.next().0, "categories_changed");
+    let (status, body) = api.post("/transaction-categories/restore", &json!({"name": "Pets"}));
+    assert_eq!((status, &body["archived_at"]), (200, &Value::Null));
+    assert_eq!(events.next().0, "categories_changed");
+    assert_eq!(names(&api.get("/categories").1), ["Pets"]);
+    assert_eq!(names(&api.get("/transaction-categories").1), ["Pets"]);
+    assert_eq!(
+        api.post("/transaction-categories/restore", &json!({"name": "nope"}))
+            .0,
+        404
+    );
+}
+
+#[test]
 fn the_default_categories_can_be_created_and_the_command_is_safe_to_repeat() {
     let api = Api::start();
 

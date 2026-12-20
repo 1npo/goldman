@@ -169,6 +169,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             post(manage::archive_category::<D>),
         )
         .route(
+            "/api/v1/categories/restore",
+            post(manage::restore_category::<D>),
+        )
+        .route(
             "/api/v1/transaction-categories",
             get(reference::transaction_categories::<D>).post(manage::add_transaction_category::<D>),
         )
@@ -187,6 +191,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route(
             "/api/v1/transaction-categories/archive",
             post(manage::archive_transaction_category::<D>),
+        )
+        .route(
+            "/api/v1/transaction-categories/restore",
+            post(manage::restore_transaction_category::<D>),
         )
         .route(
             "/api/v1/rules",
