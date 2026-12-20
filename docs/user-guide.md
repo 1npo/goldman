@@ -347,7 +347,7 @@ Looking for goldman servers on the LAN...
 Found myserver at https://192.168.1.10:24443
 The server at https://192.168.1.10:24443 presents a certificate with this SHA-256 fingerprint:
   3f9c0a…
-Check that it matches the fingerprint goldman server printed when it started.
+Check that it matches the one `goldman server fingerprint` prints on the server.
 Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
@@ -432,7 +432,7 @@ Plain `goldman` opens it too when there is a desktop to show it on (on Linux, wh
 On a machine that isn't connected yet, the app opens on **Connect**, which takes the same three steps as [`goldman connect`](#connect-a-client):
 
 1. **Find the server.** It lists the servers that answer on the LAN; pick one, or type its address (`myserver`, `myserver:24443`, or `https://192.168.1.5:24443`).
-2. **Check its certificate.** Compare the fingerprint with the one `goldman server` printed when it started, and choose **It matches**.
+2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
 The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **Settings** and choose **Connect to another server**.

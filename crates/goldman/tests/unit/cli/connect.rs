@@ -70,7 +70,7 @@ mod with_a_url {
             format!(
                 "The server at {URL} presents a certificate with this SHA-256 fingerprint:\n  \
                  {FINGERPRINT}\n\
-                 Check that it matches the fingerprint goldman server printed when it started.\n\
+                 Check that it matches the one `goldman server fingerprint` prints on the server.\n\
                  Trust this server? [y/N]: \
                  Device token (from goldman server token add DEVICE on the server): \
                  Connected to {URL} as 'test' (server goldman {}, API v1).\n",

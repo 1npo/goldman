@@ -24,7 +24,7 @@ pub(super) fn run(ctx: &mut Ctx<'_, '_>, url: Option<&str>) -> Result<()> {
     ctx.print(&format!(
         "The server at {url} presents a certificate with this SHA-256 fingerprint:\n  \
          {fingerprint}\n\
-         Check that it matches the fingerprint goldman server printed when it started.\n"
+         Check that it matches the one `goldman server fingerprint` prints on the server.\n"
     ));
     if !confirm(ctx, "Trust this server? [y/N]: ")? {
         return Err(Error::Client("Not connected.".to_owned()));

@@ -240,6 +240,34 @@ fn token_add_prints_only_the_token() {
 }
 
 #[test]
+fn server_fingerprint_prints_the_start_up_line_for_the_certificate_on_disk() {
+    let h = home();
+    fs::create_dir_all(data_dir(h.path())).unwrap();
+    let made = goldman::server::Identity::load_or_create(&data_dir(h.path())).unwrap();
+
+    let out = goldman(h.path(), &["server", "fingerprint"], &[]);
+
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout),
+        format!("Certificate fingerprint (SHA-256): {}\n", made.fingerprint)
+    );
+}
+
+#[test]
+fn server_fingerprint_does_not_make_a_certificate() {
+    let h = home();
+
+    let out = goldman(h.path(), &["server", "fingerprint"], &[]);
+
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(stderr.starts_with("error: "), "{stderr}");
+    assert!(stderr.contains("goldman server"), "{stderr}");
+    assert!(!data_dir(h.path()).join("server-cert.pem").exists());
+}
+
+#[test]
 fn token_list_and_revoke_manage_the_devices() {
     let h = home();
     goldman(h.path(), &["server", "token", "add", "laptop"], &[]);

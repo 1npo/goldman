@@ -68,12 +68,13 @@ pub(super) async fn review<D: Store>(
     Ok(Json(json!(list)))
 }
 
-/// When each bank last synced, which connections need attention, and how many
-/// transactions wait for a category.
+/// When each bank last synced, which connections need attention, how many
+/// transactions wait for a category, and the Plaid environment (null when unknown).
 pub(super) async fn status<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
     let webhooks = super::runtime::webhooks(&state);
+    let environment = state.ops.as_ref().and_then(|ops| ops.environment());
     let mut body = blocking(move || {
         let tx = state.db.begin()?;
         let mut last_sync = Vec::new();
@@ -99,5 +100,6 @@ pub(super) async fn status<D: Store>(
     })
     .await?;
     body["webhooks"] = webhooks;
+    body["environment"] = json!(environment);
     Ok(Json(body))
 }

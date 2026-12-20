@@ -669,6 +669,9 @@ struct ServerArgs {
 
 #[derive(Subcommand)]
 enum ServerCommand {
+    /// Print the SHA-256 fingerprint of the server's certificate, the one a client
+    /// confirms when it connects. Start the server once first, so it has a certificate.
+    Fingerprint,
     /// Manage the device tokens that let a client call the server.
     #[command(subcommand)]
     Token(TokenCommand),
@@ -1079,6 +1082,11 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             let data_dir = Paths::from_env(ctx.env).data_dir;
             match &args.command {
                 None => run_server(&config, ctx.env, data_dir),
+                Some(ServerCommand::Fingerprint) => {
+                    let fingerprint = server::Identity::existing_fingerprint(&data_dir)?;
+                    ctx.print(&format!("{}\n", server::fingerprint_line(&fingerprint)));
+                    Ok(())
+                }
                 Some(ServerCommand::Token(token)) => {
                     token_command(ctx, token, &DeviceStore::new(&data_dir))
                 }

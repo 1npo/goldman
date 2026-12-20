@@ -253,6 +253,16 @@ fn status_gives_the_last_sync_per_bank_what_needs_attention_and_the_review_count
     assert_eq!(body["review_count"], 1);
 }
 
+#[test]
+fn status_names_the_plaid_environment_when_the_server_knows_it() {
+    let (api, _ops) = with_ops();
+    let (_, with) = api.get("/status");
+    let (_, without) = Api::start().get("/status");
+
+    assert_eq!(with["environment"], "sandbox");
+    assert!(without["environment"].is_null());
+}
+
 // --- Transactions --------------------------------------------------------------------
 
 /// Two accounts, two categories, and four transactions:
@@ -1432,6 +1442,9 @@ impl FakeOps {
 }
 
 impl goldman::server::services::Operations for FakeOps {
+    fn environment(&self) -> Option<String> {
+        Some("sandbox".to_owned())
+    }
     fn sync_now(
         &self,
         item_id: Option<&str>,

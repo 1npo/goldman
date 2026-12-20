@@ -131,6 +131,8 @@ pub struct State {
     pub app_version: &'static str,
     pub api_version: u32,
     pub config_file: String,
+    /// This machine's name, for `goldman server token add <name>` on the Connect card.
+    pub hostname: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -227,6 +229,7 @@ impl Bridge {
             app_version: env!("CARGO_PKG_VERSION"),
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
+            hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
         })
     }
 

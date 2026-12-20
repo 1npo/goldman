@@ -26,7 +26,29 @@ pub struct Identity {
     pub fingerprint: String,
 }
 
+/// The line the server prints at start-up and `goldman server fingerprint` prints:
+/// the one a client compares with what the Connect step shows.
+#[must_use]
+pub fn fingerprint_line(fingerprint: &str) -> String {
+    format!("Certificate fingerprint (SHA-256): {fingerprint}")
+}
+
 impl Identity {
+    /// The fingerprint of the certificate already in `dir`. It never makes one: with
+    /// no certificate there is nothing to confirm yet.
+    pub fn existing_fingerprint(dir: &Path) -> Result<String> {
+        let path = dir.join(CERT);
+        match std::fs::read_to_string(&path) {
+            Ok(pem) => fingerprint_of_pem(&pem),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::Server(format!(
+                "The server has no certificate yet ({} is missing). Start it once with \
+                 goldman server, then run this again.",
+                path.display()
+            ))),
+            Err(e) => Err(Error::Server(format!("Cannot read {}: {e}", path.display()))),
+        }
+    }
+
     /// Reads the certificate and key in `dir`, or makes and stores them first.
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let (cert_path, key_path) = (dir.join(CERT), dir.join(KEY));
