@@ -103,6 +103,48 @@ code {
   pointer-events: none;
 }
 
+.sidebar nav a .nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A page's keys sit at the end of its row, quiet until the row is hovered or current. */
+.nav-keys {
+  display: inline-flex;
+  gap: 0.15rem;
+  margin-left: auto;
+  flex: none;
+  opacity: 0.55;
+}
+
+.nav-badge ~ .nav-keys {
+  margin-left: 0.4rem;
+}
+
+.sidebar a:hover .nav-keys,
+.sidebar a:focus-visible .nav-keys,
+.sidebar a[aria-current="page"] .nav-keys {
+  opacity: 1;
+}
+
+/* The sidebar button's keys, beside its icon. */
+.toggle-keys {
+  margin-left: 0.35rem;
+}
+
+#close-sidebar {
+  width: auto;
+  margin-left: auto;
+  padding-inline: 0.5rem;
+}
+
+#open-sidebar {
+  width: auto;
+  padding-inline: 0.5rem;
+}
+
 .nav-badge {
   margin-left: auto;
   background: var(--gold-soft);
@@ -619,10 +661,33 @@ code {
   font-size: 0.75rem;
 }
 
-.reset-cell {
-  text-align: right;
+/* The Actions column: the add and reset buttons, the same slots in every row. */
+.key-actions-head,
+.key-actions-cell {
   width: 1%;
   white-space: nowrap;
+}
+
+.key-actions-head {
+  text-align: left;
+}
+
+.key-actions {
+  display: grid;
+  grid-template-columns: 1.5rem 6.5rem;
+  align-items: center;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+/* A reset button that isn't shown keeps its slot. */
+.key-actions [data-reset][hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.key-chips {
+  min-height: 1.5rem;
 }
 
 /* The command palette's shortcuts sit at the right of each line */

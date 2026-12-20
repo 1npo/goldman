@@ -124,6 +124,20 @@ mod the_defaults {
     }
 
     #[test]
+    fn the_next_and_previous_page_have_keys_that_can_be_rebound() {
+        let mut map = Keymap::default();
+        assert_eq!(map.keys("view.next"), ["Ctrl+PageDown"]);
+        assert_eq!(map.keys("view.previous"), ["Ctrl+PageUp"]);
+        assert_eq!(map.conflicts(), []);
+        map.set("view.next", &["Ctrl+Alt+ArrowRight".to_owned()])
+            .unwrap();
+        let (back, warnings) = Keymap::parse(&map.to_toml());
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(back.keys("view.next"), ["Ctrl+Alt+ArrowRight"]);
+        assert_eq!(back.keys("view.previous"), ["Ctrl+PageUp"]);
+    }
+
+    #[test]
     fn the_categories_view_and_the_balances_chart_have_keys() {
         let mut map = Keymap::default();
         for (id, keys) in [

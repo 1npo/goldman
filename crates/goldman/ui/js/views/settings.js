@@ -91,7 +91,7 @@ export default {
           <div id="key-notes"></div>
           <input class="input" id="key-filter" type="search" placeholder="Filter commands" aria-label="Filter commands" value="${this.filter}">
           <div class="table-container"><table class="table keys-table">
-            <thead><tr><th scope="col">Command</th><th scope="col">Keys</th><th scope="col"><span class="sr-only">Reset</span></th></tr></thead>
+            <thead><tr><th scope="col">Command</th><th scope="col">Keys</th><th scope="col" class="key-actions-head">Actions</th></tr></thead>
             <tbody id="key-rows"></tbody>
           </table></div>
         </section>
@@ -149,10 +149,14 @@ export default {
         ${this.capturing?.id === c.id
           ? html`<span class="capture" aria-live="assertive">${this.capturing.first
               ? html`${raw(keysMarkup(this.capturing.first, escape))} then…` : "Press keys…"}</span>`
-          : html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-add aria-label="Add a shortcut for ${c.title}">${raw(icon("plus"))}</button>`}
+          : ""}
       </div></td>
-      <td class="reset-cell">${c.customized ? html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-reset
-          title="Back to ${c.defaults.join(", ") || "no keys"}">${raw(icon("undo-2"))} Default</button>` : ""}</td>
+      <td class="key-actions-cell"><div class="key-actions">
+        <button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-add ${this.capturing?.id === c.id ? "disabled" : ""}
+          aria-label="Add a shortcut for ${c.title}" title="Add a shortcut">${raw(icon("plus"))}</button>
+        <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reset ${c.customized ? "" : raw('hidden aria-hidden="true" tabindex="-1"')}
+          title="Back to ${c.defaults.join(", ") || "no keys"}">${raw(icon("undo-2"))} Default</button>
+      </div></td>
     </tr>`)}`);
     for (const row of $$("#key-rows tr", this.root)) {
       const id = row.dataset.id;

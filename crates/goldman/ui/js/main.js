@@ -3,9 +3,9 @@
 // from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
-import { $, $$, html, raw, render, messageOf, toast } from "./dom.js";
+import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from "./dom.js";
 import { icon } from "./icons.js";
-import { KeyEngine } from "./keys.js";
+import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
@@ -147,6 +147,8 @@ const COMMANDS = {
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
   "view.about": () => app.go("about"),
   "view.connect": () => app.go("connect"),
+  "view.next": () => stepPage(1),
+  "view.previous": () => stepPage(-1),
   "app.refresh": () => app.refresh(),
   "server.sync": () => sync(),
   "theme.cycle": () => {
@@ -159,6 +161,18 @@ const COMMANDS = {
   "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
   "app.quit": () => invoke("quit"),
 };
+
+/** The sidebar's pages in the order it shows them: the one order next and previous walk. */
+const PAGES = NAV.flatMap((group) => group.views);
+
+/** Goes `by` pages on (negative: back) in the sidebar's order, wrapping, skipping pages that can't open now. */
+function stepPage(by) {
+  const at = PAGES.indexOf(app.view?.id);
+  for (let i = 1; i <= PAGES.length; i++) {
+    const id = PAGES[(((at < 0 ? (by > 0 ? -1 : 0) : at) + by * i) % PAGES.length + PAGES.length) % PAGES.length];
+    if (enabled(`view.${id}`) || !VIEWS[id].needsServer) return app.go(id);
+  }
+}
 
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
@@ -302,6 +316,7 @@ function wireThemePicker(refocus) {
 
 /** The sidebar, the top bar, and the banners: everything around the view. */
 function drawChrome() {
+  const keysOf = (id) => app.bindings.commands.find((c) => c.id === id)?.keys[0] ?? "";
   const current = app.view?.id;
   const server = app.state.server;
   const review = app.status?.review_count ?? 0;
@@ -311,9 +326,10 @@ function drawChrome() {
     <ul>${group.views.map((id) => {
       const view = VIEWS[id];
       const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
+      const keys = keysOf(`view.${id}`);
       return html`<li><a href="#" data-view="${id}" ${current === id ? raw('aria-current="page"') : ""}
         ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
-        ${raw(icon(view.icon))}<span>${view.title}</span>${badge}</a></li>`;
+        ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keys ? html`<span class="nav-keys">${raw(keysMarkup(keys, escapeHtml))}</span>` : ""}</a></li>`;
     })}</ul></div>`)}`);
   for (const link of $$("[data-view]", $("#nav"))) {
     link.addEventListener("click", (e) => {
@@ -329,7 +345,6 @@ function drawChrome() {
   const environment = server ? app.status?.environment : null;
   // From the top: the pending chord, the two actions (Commands, Sync) as matching rows,
   // then the status of the connection with the environment at its end.
-  const keysOf = (id) => app.bindings.commands.find((c) => c.id === id)?.keys[0] ?? "";
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
@@ -358,7 +373,8 @@ function drawChrome() {
   $("#view-title").textContent = app.view?.title ?? "";
   const hint = keyHint("sidebar.toggle");
   for (const [id, label] of [["close-sidebar", "Hide the sidebar"], ["open-sidebar", "Show the sidebar"]]) {
-    render($(`#${id}`), raw(icon("panel-left")));
+    const toggleKeys = keysOf("sidebar.toggle");
+    render($(`#${id}`), html`${raw(icon("panel-left"))}${toggleKeys ? html`<kbd class="kbd toggle-keys">${toggleKeys}</kbd>` : ""}`);
     $(`#${id}`).title = `${label}${hint}`;
   }
   applySidebar();
