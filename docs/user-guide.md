@@ -24,6 +24,7 @@
   - [The Transactions view](#the-transactions-view)
   - [The Analytics view](#the-analytics-view)
   - [The Balances view](#the-balances-view)
+  - [The Categories view](#the-categories-view)
   - [The Alerts view](#the-alerts-view)
   - [The Banks view](#the-banks-view)
   - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -114,6 +115,7 @@
 - [Reference](#reference)
   - [`goldman`](#goldman)
   - [`goldman server`](#goldman-server)
+  - [`goldman server fingerprint`](#goldman-server-fingerprint)
   - [`goldman server token add`](#goldman-server-token-add)
   - [`goldman server token list`](#goldman-server-token-list)
   - [`goldman server token revoke`](#goldman-server-token-revoke)
@@ -417,7 +419,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
 
 ### Open it
 
@@ -496,9 +498,26 @@ Income is money in under a category named `income`. Categories that don't count 
 Every linked account with its newest balance, and your net worth. Each sync saves the balances the bank last gave Plaid (usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request).
 
 - **Assets**, **Liabilities** (credit cards and loans), and **Net worth** at the top, with how net worth has changed since the first reading.
-- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The line appears after a second day of syncs.
+- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The line appears after a second day of syncs. The tile beside it says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
+- **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
+  - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.
+  - Drag to move the chart. Drag along the time axis, or along the dollar axis, to select a span to zoom to; **Escape** cancels a drag.
+  - **Time** (earlier, out, in, later) and **Dollars** (out, in, **Fit**) buttons do the same without a mouse. With the chart focused, the arrow keys move it; **+** and **-** zoom in and out, and **0** (or **Reset**) shows the whole chart again.
+  - The chart doesn't zoom past three days or five dollars, or beyond the readings. A zoom you made by hand lasts while you change theme or visit another view, but not a restart; the range does.
 - The accounts: institution, name and mask, type, **Balance** (what it is worth to you: what you owe on a card or loan is negative, in red), **Available**, **Limit** (cards), and **Updated** (`never` for an account not read yet). Accounts on removed Items are left out, and amounts not in US dollars are left out of the totals.
 - **Transactions** (`T`, or Enter): the selected account's transactions.
+
+### The Categories view
+
+Your budget categories, each followed by its transaction categories (see [Two levels](#two-levels-transaction-categories-and-budget-categories)), with the same changes `goldman budget category` and `goldman txn-category` make. A line under each name gives its description. A budget category shows its current cap (change it in [Budgets](#the-budgets-view)) and whether it counts toward spending; each row shows how many transactions it has (a budget category's count includes its archived transaction categories). Click the count, or press **T**, to see those transactions in Transactions. Transactions' category picker ends with **Manage categories…**, which opens this view.
+
+- **Add** (`A`): a budget category, or a transaction category under one. Whether a budget category counts toward spending is chosen here and can't be changed afterwards, as in the command line.
+- **Rename** (`R`) and **Edit description** (`D`).
+- **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
+- **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
+- When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
+
+Changes made from the command line show up in the open page.
 
 ### The Alerts view
 
@@ -535,6 +554,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | 4, or G then W | Go to Balances | `view.balances` |
 | 5, or G then L | Go to Alerts | `view.alerts` |
 | 6, or G then I | Go to Banks | `view.banks` |
+| G then Y | Go to Categories | `view.categories` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then A | About goldman | `view.about` |
@@ -569,6 +589,15 @@ These work only in their view:
 | V, Shift+V | Analytics: next, previous view | `analytics.tab.next`, `analytics.tab.previous` |
 | T | Analytics: show the selected row's transactions | `analytics.show-transactions` |
 | T | Balances: show the account's transactions | `balances.show-transactions` |
+| R | Balances: choose the chart's range | `balances.range` |
+| + or =, - | Balances: zoom the chart in, out | `balances.zoom-in`, `balances.zoom-out` |
+| 0 | Balances: show the whole chart | `balances.zoom-reset` |
+| A | Categories: add a category | `categories.add` |
+| R, D | Categories: rename, edit the description | `categories.rename`, `categories.describe` |
+| M | Categories: move to another budget category | `categories.assign` |
+| Delete | Categories: archive or restore | `categories.archive` |
+| V | Categories: show or hide archived | `categories.show-archived` |
+| T | Categories: show the category's transactions | `categories.show-transactions` |
 | A | Banks: link an account | `banks.link` |
 | F | Banks: fix the login | `banks.fix` |
 | Delete | Banks: remove | `banks.remove` |
@@ -1916,6 +1945,14 @@ Runs the server until stopped with Ctrl-C or SIGTERM (then exits 0): the HTTPS A
 On stop it lets requests in flight finish, finishes a sync in progress, and hands held webhooks back to the queue.
 
 Exits 1 at start if the configuration or `[schedule]` is invalid, the database is from a newer goldman, or the port can't be used.
+
+### `goldman server fingerprint`
+
+```sh
+goldman server fingerprint
+```
+
+Prints the SHA-256 fingerprint of the server's certificate, in the line the server prints at start-up (`Certificate fingerprint (SHA-256): 3f9c0a…`). It is the value a client confirms when it connects. It never makes a certificate: when the server has not run yet it exits 1 and says to start the server once. See [Connect a client](#connect-a-client).
 
 ### `goldman server token add`
 
