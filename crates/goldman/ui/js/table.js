@@ -1,5 +1,7 @@
-// A table of rows to sort and walk through: a header click (or the view's sort
-// commands) sorts on a column, again to flip it; empty values sort last either way.
+// A table of rows to sort and walk through: a header click sorts on a column, again
+// to flip it, and a third time to go back to the default order (the server's); the
+// view's sort commands do the same, and "Default order" in the sort list does it at
+// once. Empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
 //
@@ -37,13 +39,14 @@ export class Table {
    * align?: "end", className?, fixed?: true}]; key(row) names a row; activate(row) is
    * the main action; controls marked data-row-stop in a cell are tab stops while their
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
-   * and can't be moved or hidden. `stickyHeader` keeps the headings in view while the
+   * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
    * page scrolls, beneath `--table-top`.
    */
   constructor({
     label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "",
-    reorderable = false, storageKey = null, stickyHeader = false,
+    reorderable = false, storageKey = null, stickyHeader = false, className = "",
   }) {
+    this.className = className;
     this.label = label;
     this.allColumns = columns;
     this.reorderable = reorderable;
@@ -59,6 +62,7 @@ export class Table {
     this.rows = [];
     this.order = [];
     this.sort = null; // {key, descending}
+    this.reversed = false; // the default order, backwards
     this.selectedKey = null;
     this.root = null;
   }
@@ -176,7 +180,7 @@ export class Table {
   arrange() {
     const column = this.allColumns.find((c) => c.key === this.sort?.key);
     if (!column?.sort) {
-      this.order = [...this.rows];
+      this.order = this.reversed ? [...this.rows].reverse() : [...this.rows];
       return;
     }
     const sign = this.sort.descending ? -1 : 1;
@@ -195,37 +199,43 @@ export class Table {
       .map((e) => e.row);
   }
 
-  /** Sorts on column `key` (again to flip it); null for the server's order. */
+  /**
+   * Sorts on column `key`: ascending, then descending, then back to the default order.
+   * Null goes to the default order at once.
+   */
   sortBy(key) {
-    if (key === null) this.sort = null;
-    else if (this.sort?.key === key) this.sort = { key, descending: !this.sort.descending };
-    else this.sort = { key, descending: false };
+    if (key === null) {
+      this.sort = null;
+    } else if (this.sort?.key !== key) {
+      this.sort = { key, descending: false };
+    } else if (!this.sort.descending) {
+      this.sort = { key, descending: true };
+    } else {
+      this.sort = null;
+    }
+    this.reversed = false;
     this.arrange();
     this.draw();
+    const label = this.sort ? `${this.labelOf(this.sort.key)}, ${this.sort.descending ? "descending" : "ascending"}` : "the default order";
+    announce(`Sorted by ${label}`);
   }
 
   reverse() {
-    if (!this.sort) {
-      // The server's order is newest first or by name; reversing it needs a key.
-      this.order.reverse();
-      this.rows = [...this.order];
-      this.draw();
-      return;
-    }
-    this.sort = { ...this.sort, descending: !this.sort.descending };
+    if (this.sort) this.sort = { ...this.sort, descending: !this.sort.descending };
+    else this.reversed = !this.reversed;
     this.arrange();
     this.draw();
   }
 
   /** Asks which column to sort on. */
   async pickSort() {
+    const next = (c) => {
+      if (this.sort?.key !== c.key) return "";
+      return this.sort.descending ? "descending; again for the default order" : "ascending; again for descending";
+    };
     const items = [
-      { value: "", label: "Default order" },
-      ...this.allColumns.filter((c) => c.sort).map((c) => ({
-        value: c.key,
-        label: c.label,
-        detail: this.sort?.key === c.key ? (this.sort.descending ? "descending; again for ascending" : "ascending; again for descending") : "",
-      })),
+      { value: "", label: "Default order", detail: !this.sort ? (this.reversed ? "reversed" : "now") : "" },
+      ...this.allColumns.filter((c) => c.sort).map((c) => ({ value: c.key, label: c.label, detail: next(c) })),
     ];
     const key = await choose({ title: "Sort by", items, current: this.sort?.key ?? "" });
     if (key !== null) this.sortBy(key || null);
@@ -247,7 +257,7 @@ export class Table {
     const movable = (c) => this.reorderable && !c.fixed;
     const shown = this.movable();
     if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
-    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table" aria-label="${this.label}">
+    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}" aria-label="${this.label}">
       <thead><tr>${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
         ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"

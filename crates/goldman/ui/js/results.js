@@ -6,12 +6,15 @@
 
 import { html } from "./dom.js";
 
-/** A compact table of `rows`; `caption` names it for screen readers. */
-export function resultTable({ columns, rows, caption = "", className = "" }) {
+/**
+ * A compact table of `rows`; `caption` names it for screen readers. `header: false` leaves
+ * out the headings, for a table inside a cell that a heading above already names.
+ */
+export function resultTable({ columns, rows, caption = "", className = "", header = true }) {
   const cls = (c) => [c.num ? "num" : "", c.className ?? ""].filter(Boolean).join(" ");
   return html`<table class="table result-table ${className}">
     ${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
-    <thead><tr>${columns.map((c) => html`<th class="${cls(c)}">${c.label}</th>`)}</tr></thead>
+    ${header ? html`<thead><tr>${columns.map((c) => html`<th class="${cls(c)}">${c.label}</th>`)}</tr></thead>` : ""}
     <tbody>${rows.map((r) => html`<tr>${columns.map((c) => html`<td class="${cls(c)}">${c.cell(r)}</td>`)}</tr>`)}</tbody>
   </table>`;
 }
@@ -49,4 +52,29 @@ export function syncResultTable(results) {
     ],
     rows: results,
   });
+}
+
+/**
+ * A sync's one-line summary (`Bank A: +3 ~1 -0; Bank B: needs a new login; ...`) as the
+ * rows of syncResultTable, for runs the server recorded before it kept the numbers. Null
+ * when any part is not in that form, so the text is shown as it is.
+ */
+export function parseSyncSummary(message) {
+  const rows = [];
+  for (const part of String(message ?? "").split(/; (?!run goldman link)/)) {
+    let m = part.match(/^(.+): \+(\d+) ~(\d+) -(\d+)$/);
+    if (m) {
+      rows.push({ institution: m[1], added: +m[2], modified: +m[3], removed: +m[4], outcome: "ok" });
+      continue;
+    }
+    m = part.match(/^(.+): needs a new login\b/);
+    if (m) {
+      rows.push({ institution: m[1], added: 0, modified: 0, removed: 0, outcome: "needs_login" });
+      continue;
+    }
+    m = part.match(/^(.+?): failed: (.*)$/);
+    if (!m) return null;
+    rows.push({ institution: m[1], added: 0, modified: 0, removed: 0, outcome: "failed", error: m[2] });
+  }
+  return rows.length ? rows : null;
 }

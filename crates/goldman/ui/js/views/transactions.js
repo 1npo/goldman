@@ -314,7 +314,6 @@ export default {
               <span class="badge filter-count" id="filter-count" hidden></span></button>
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
-          <p class="muted small count" id="count" aria-live="polite"></p>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -382,9 +381,6 @@ export default {
     const badge = $("#filter-count", root);
     badge.hidden = !chips.length;
     badge.textContent = chips.length;
-    $("#count", root).textContent = count === 0 ? "" : count >= LIMIT
-      ? `The newest ${LIMIT}${filtered ? " that match" : ""}`
-      : `${count} ${count === 1 ? "transaction" : "transactions"}${filtered ? " match" : ""}`;
     const row = $("#chips", root);
     row.hidden = !chips.length;
     render(row, html`${chips.map(([key, glyph, text]) => html`<span class="chip">${raw(icon(glyph))}${text}

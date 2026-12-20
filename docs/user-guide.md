@@ -443,14 +443,14 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands**, the Plaid environment the server runs in (`production` is red), the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About), and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed). |
+| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
 | Page title | The name of the view. With the sidebar hidden, a button beside it shows the sidebar again. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | The client's version, the server's, the API version, this device's name, the last sync of each bank (a table), the webhook loop's state, and the latest scheduled jobs. A sync job lists what it did for each bank beneath it. |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
-Most views are tables. One row is selected: click it, or move with the arrow keys, Home, End, Page Up, and Page Down. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse; empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
+Most views are tables. One row is selected: click it, or move with the arrow keys, Home, End, Page Up, and Page Down. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order; **Default order** in the sort list (`S`) does the same at once, and `Shift+S` reverses the default order itself. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
 
 ### The Budgets view
 
@@ -465,7 +465,7 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-The newest transactions first, up to 500: the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll.
+The newest transactions first, up to 500 (narrow the filters to see older ones): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
@@ -509,7 +509,7 @@ Every linked account with its newest balance, and your net worth. Each sync save
 
 ### The Categories view
 
-Your budget categories, each followed by its transaction categories (see [Two levels](#two-levels-transaction-categories-and-budget-categories)), with the same changes `goldman budget category` and `goldman txn-category` make. A line under each name gives its description. A budget category shows its current cap (change it in [Budgets](#the-budgets-view)) and whether it counts toward spending; each row shows how many transactions it has (a budget category's count includes its archived transaction categories). Click the count, or press **T**, to see those transactions in Transactions. Transactions' category picker ends with **Manage categories…**, which opens this view.
+Your budget categories, each followed by its transaction categories (see [Two levels](#two-levels-transaction-categories-and-budget-categories)), with the same changes `goldman budget category` and `goldman txn-category` make. A line under each name gives its description. A budget category shows its current cap (change it in [Budgets](#the-budgets-view)) and whether it counts toward spending; each row shows how many transactions it has (a budget category's count includes its archived transaction categories). Click the count, or press **T**, to see those transactions in Transactions. Transactions' category picker ends with **Manage categories…**, which opens this view. The heading row and the buttons above the table stay in view as you scroll.
 
 - **Add** (`A`): a budget category, or a transaction category under one. Whether a budget category counts toward spending is chosen here and can't be changed afterwards, as in the command line.
 - **Rename** (`R`) and **Edit description** (`D`).

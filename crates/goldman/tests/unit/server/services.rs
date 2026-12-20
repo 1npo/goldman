@@ -11,7 +11,7 @@ use goldman::domain::{FixedClock, ItemStatus, Money};
 use goldman::error::{Error, Result};
 use goldman::secrets::SecretName;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
-use goldman::server::schedule::{Job, JobResult, ReportKind};
+use goldman::server::schedule::{Job, JobResult, JobRunner, ReportKind};
 use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services, Settings};
 use goldman::services::plaid::PlaidError;
 use goldman::services::tokens::TokenEntry;
@@ -110,6 +110,22 @@ fn the_refresh_job_asks_plaid_waits_and_syncs() {
     assert_eq!(s.rig.plaid.called("refresh_transactions").len(), 1);
     assert_eq!(*s.rig.pauses.lock().unwrap(), [Duration::from_mins(2)]);
     assert_eq!(s.rig.plaid.called("sync_transactions").len(), 1);
+}
+
+#[test]
+fn a_refresh_reports_what_each_item_changed_like_a_sync() {
+    let s = setup(true);
+    one_page(&s);
+
+    let result = JobRunner::run(&s.services, Job::Refresh);
+    let detail = JobRunner::detail(&s.services, Job::Refresh).expect("a refresh ends in a sync");
+
+    assert!(matches!(result, JobResult::Done(_)), "{result:?}");
+    assert_eq!(detail.len(), 1);
+    assert_eq!(detail[0].institution, "First Platypus Bank");
+    assert_eq!(detail[0].added, 1);
+    // Taken once: the next job does not inherit it.
+    assert!(JobRunner::detail(&s.services, Job::Refresh).is_none());
 }
 
 #[test]

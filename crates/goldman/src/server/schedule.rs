@@ -396,7 +396,8 @@ pub enum JobResult {
 pub trait JobRunner: Send + Sync {
     fn run(&self, job: Job) -> JobResult;
 
-    /// Per-Item numbers of the run of `job` that just finished, if it has any (a sync).
+    /// Per-Item numbers of the run of `job` that just finished, if it has any (a sync, or a
+    /// refresh, which ends in one).
     fn detail(&self, _job: Job) -> Option<Vec<crate::sync::ItemResult>> {
         None
     }
@@ -423,7 +424,7 @@ pub struct JobRun {
     pub finished_at: Timestamp,
     pub status: RunStatus,
     pub message: String,
-    /// What each Item did, for a sync; absent for other jobs and for older runs.
+    /// What each Item did, for a sync or refresh; absent for other jobs and for older runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Vec<crate::sync::ItemResult>>,
 }
