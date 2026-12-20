@@ -159,9 +159,21 @@ pub const COMMANDS: &[Command] = &[
     ),
     in_view(
         "transactions",
+        "transactions.filter.open",
+        "Transactions: filter…",
+        &["F"],
+    ),
+    in_view(
+        "transactions",
         "transactions.filter.category",
         "Transactions: filter by budget category",
         &["C"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.filter.transaction-category",
+        "Transactions: filter by transaction category",
+        &["T"],
     ),
     in_view(
         "transactions",
@@ -222,6 +234,12 @@ pub const COMMANDS: &[Command] = &[
         "transactions.sort.reverse",
         "Transactions: reverse the sort",
         &["Shift+S"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.columns",
+        "Transactions: move, show, or hide columns…",
+        &["O"],
     ),
     in_view(
         "analytics",

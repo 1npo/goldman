@@ -11,18 +11,24 @@ use serde_json::{Value, json};
 use super::{ApiError, AppState, Params, Store, blocking};
 use crate::domain::categories::budget_categories_by_transaction_category;
 use crate::domain::reconcile::is_detail_account;
-use crate::domain::{Account, Transaction};
+use crate::domain::{Account, Category, Classification, Transaction, TransactionCategory};
 use crate::error::Result;
 use crate::storage::{TransactionFilter, Tx};
 
 const DEFAULT_LIMIT: usize = 500;
 
+/// The most purchases listed for one charge; `covered_more` counts the rest.
+const COVERED_LIMIT: usize = 20;
+
 #[derive(Deserialize)]
 pub(super) struct ListParams {
-    /// Text in the merchant or the bank's description, ignoring case.
+    /// Text in the merchant, the bank's description, or the name of a category the row
+    /// shows (a charge with live details shows theirs), ignoring case.
     text: Option<String>,
     /// A budget category's id.
     category_id: Option<i64>,
+    /// A transaction category's id.
+    txn_category_id: Option<i64>,
     account_id: Option<String>,
     /// First day, inclusive.
     since: Option<Date>,
@@ -31,6 +37,9 @@ pub(super) struct ListParams {
     /// Only transactions that still need a category.
     #[serde(default)]
     review_only: bool,
+    /// Only transactions with a link (a detail of a charge, or a charge with live
+    /// details), or only those without.
+    linked: Option<bool>,
     /// Comma-separated transaction ids: show just these.
     only_ids: Option<String>,
     limit: Option<usize>,
@@ -49,18 +58,62 @@ pub(super) async fn list<D: Store>(
     Ok(Json(Value::Array(rows)))
 }
 
+/// The accounts and categories rows are described with.
+struct Names {
+    accounts: BTreeMap<String, Account>,
+    categories: BTreeMap<i64, TransactionCategory>,
+    budget_of: BTreeMap<i64, Category>,
+}
+
+impl Names {
+    fn load(tx: &impl Tx) -> Result<Self> {
+        Ok(Self {
+            accounts: tx
+                .accounts(None, true)?
+                .into_iter()
+                .map(|a| (a.account_id.clone(), a))
+                .collect(),
+            categories: tx
+                .transaction_categories(true)?
+                .into_iter()
+                .map(|c| (c.id, c))
+                .collect(),
+            budget_of: budget_categories_by_transaction_category(tx)?,
+        })
+    }
+
+    fn account<'a>(&'a self, txn: &'a Transaction) -> &'a str {
+        self.accounts
+            .get(&txn.account_id)
+            .map_or(&txn.account_id, |a| &a.name)
+    }
+
+    /// The transaction category a classification names, and its budget category.
+    fn of(
+        &self,
+        current: Option<&Classification>,
+    ) -> (Option<&TransactionCategory>, Option<&Category>) {
+        let category = current
+            .and_then(|c| c.transaction_category_id)
+            .and_then(|id| self.categories.get(&id));
+        (category, category.and_then(|c| self.budget_of.get(&c.id)))
+    }
+
+    /// The other end of a link, in short.
+    fn brief(&self, txn: &Transaction) -> Value {
+        json!({
+            "transaction_id": &txn.transaction_id,
+            "name": &txn.name,
+            "merchant_name": &txn.merchant_name,
+            "amount": &txn.amount,
+            "date": txn.date,
+            "account_name": self.account(txn),
+        })
+    }
+}
+
 fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
-    let accounts: BTreeMap<_, _> = tx
-        .accounts(None, true)?
-        .into_iter()
-        .map(|a| (a.account_id.clone(), a))
-        .collect();
-    let categories: BTreeMap<_, _> = tx
-        .transaction_categories(true)?
-        .into_iter()
-        .map(|c| (c.id, c))
-        .collect();
-    let budget_of = budget_categories_by_transaction_category(tx)?;
+    let names = Names::load(tx)?;
     let found = tx.transactions(&TransactionFilter {
         since: params.since,
         until: params.until.and_then(|d| d.tomorrow().ok()),
@@ -79,19 +132,19 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
         {
             continue;
         }
-        let covers = live_details(tx, &txn.transaction_id)?;
-        if params.review_only && covers > 0 {
+        let details = live_details(tx, &txn.transaction_id)?;
+        if params.review_only && !details.is_empty() {
             continue; // its details carry the spend
         }
-        if !needle.is_empty() && !haystack(&txn).contains(&needle) {
+        let link = tx.link_for_detail(&txn.transaction_id)?;
+        if params
+            .linked
+            .is_some_and(|wanted| wanted != (link.is_some() || !details.is_empty()))
+        {
             continue;
         }
         let current = tx.current_classification(&txn.transaction_id)?;
-        let category = current
-            .as_ref()
-            .and_then(|c| c.transaction_category_id)
-            .and_then(|id| categories.get(&id));
-        let budget = category.and_then(|c| budget_of.get(&c.id));
+        let (category, budget) = names.of(current.as_ref());
         if params.review_only && category.is_some() {
             continue;
         }
@@ -100,15 +153,47 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
         {
             continue;
         }
+        if let Some(wanted) = params.txn_category_id
+            && category.is_none_or(|c| c.id != wanted)
+        {
+            continue;
+        }
+        let covered = details
+            .iter()
+            .map(|d| Ok((d, tx.current_classification(&d.transaction_id)?)))
+            .collect::<Result<Vec<_>>>()?;
+        if !needle.is_empty() {
+            let shown = if covered.is_empty() {
+                vec![(category, budget)]
+            } else {
+                covered.iter().map(|(_, c)| names.of(c.as_ref())).collect()
+            };
+            if !matches(&needle, &txn, &shown) {
+                continue;
+            }
+        }
+        let linked = match &link {
+            Some(l) => tx.transaction(&l.settlement_id)?.map(|t| names.brief(&t)),
+            None => None,
+        };
         rows.push(json!({
             "transaction": &txn,
-            "account_name": accounts.get(&txn.account_id).map_or(&txn.account_id, |a| &a.name),
+            "account_name": names.account(&txn),
             "category": category,
             "source": current.as_ref().map(|c| c.source),
             "budget_category": budget,
-            "is_detail": accounts.get(&txn.account_id).is_some_and(is_detail),
-            "linked_to": tx.link_for_detail(&txn.transaction_id)?.map(|l| l.settlement_id),
-            "covers": covers,
+            "is_detail": names.accounts.get(&txn.account_id).is_some_and(is_detail_account),
+            "linked_to": link.map(|l| l.settlement_id),
+            "linked": linked,
+            "covers": covered.len(),
+            "covered": covered.iter().take(COVERED_LIMIT).map(|(detail, current)| {
+                let (category, budget) = names.of(current.as_ref());
+                let mut row = names.brief(detail);
+                row["category"] = json!(category);
+                row["budget_category"] = json!(budget);
+                row
+            }).collect::<Vec<_>>(),
+            "covered_more": covered.len().saturating_sub(COVERED_LIMIT),
         }));
         if rows.len() >= limit {
             break;
@@ -117,29 +202,37 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
     Ok(rows)
 }
 
-fn is_detail(account: &Account) -> bool {
-    is_detail_account(account)
-}
-
-fn haystack(txn: &Transaction) -> String {
-    format!(
+/// Whether `needle` (in lower case) is in the merchant, the description, or the name of
+/// one of the categories `shown`.
+fn matches(
+    needle: &str,
+    txn: &Transaction,
+    shown: &[(Option<&TransactionCategory>, Option<&Category>)],
+) -> bool {
+    let text = format!(
         "{} {}",
         txn.merchant_name.as_deref().unwrap_or(""),
         txn.name
-    )
-    .to_lowercase()
+    );
+    let categories = shown.iter().flat_map(|(category, budget)| {
+        [
+            category.map(|c| c.name.as_str()),
+            budget.map(|b| b.name.as_str()),
+        ]
+    });
+    std::iter::once(text.as_str())
+        .chain(categories.flatten())
+        .any(|part| part.to_lowercase().contains(needle))
 }
 
-/// How many of the charge's linked details are still live (not removed).
-fn live_details(tx: &impl Tx, settlement_id: &str) -> Result<usize> {
-    let mut live = 0;
+/// The charge's linked details that are still live (not removed).
+fn live_details(tx: &impl Tx, settlement_id: &str) -> Result<Vec<Transaction>> {
+    let mut live = Vec::new();
     for link in tx.links_for_settlement(settlement_id)? {
-        if tx
-            .transaction(&link.detail_id)?
-            .is_some_and(|d| d.removed_at.is_none())
-        {
-            live += 1;
-        }
+        live.extend(
+            tx.transaction(&link.detail_id)?
+                .filter(|d| d.removed_at.is_none()),
+        );
     }
     Ok(live)
 }
