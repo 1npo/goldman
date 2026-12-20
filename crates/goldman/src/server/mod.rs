@@ -30,8 +30,8 @@ pub use api::{
 };
 
 pub use devices::{Device, DeviceStore};
-pub use tls::fingerprint_of_pem;
 pub(crate) use tls::hostname;
+pub use tls::{Identity, fingerprint_line, fingerprint_of_pem};
 
 use crate::domain::Clock;
 use crate::error::{Error, Result};
@@ -317,10 +317,8 @@ pub fn run(options: &ServerOptions) -> Result<()> {
     };
     let server = RunningServer::start(options)?;
     println!("goldman server listening on https://{}", server.addr());
-    println!(
-        "Certificate fingerprint (SHA-256): {}",
-        server.fingerprint()
-    );
+    println!("{}", tls::fingerprint_line(server.fingerprint()));
+    println!("(goldman server fingerprint prints it again.)");
     // Clients on the LAN find the server by this; without it they type the URL.
     let _advertisement = (!options.bind.is_loopback())
         .then(|| {

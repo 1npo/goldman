@@ -36,7 +36,6 @@ export default {
       <section class="card connect-card">
         <header>
           <h2>Connect to your goldman server</h2>
-          <p>Everything goldman shows comes from the server, over an encrypted connection this app pins to the server's certificate.</p>
         </header>
         <section>
           ${progress}
@@ -58,7 +57,7 @@ export default {
       list = html`<p class="muted">No server answered on the LAN. Give its address below.</p>`;
     } else {
       list = html`<ul class="servers">${found.map((f) => html`<li>
-        <button type="button" class="server-choice" data-url="${f.url}">
+        <button type="button" class="server-choice" data-url="${f.url}" data-name="${f.name}">
           ${raw(icon("server"))}
           <span><strong>${f.name}</strong><small>${f.url}${f.version ? ` · goldman ${f.version}` : ""}</small></span>
           ${raw(icon("chevron-right"))}
@@ -78,7 +77,6 @@ export default {
           <label for="url">Or give its address</label>
           <input class="input" id="url" name="url" placeholder="myserver:24443" autocomplete="off"
                  spellcheck="false" value="${this.app.state.server?.url ?? ""}">
-          <p class="hint">A host name or address. The port defaults to 24443.</p>
         </div>
         <footer><button type="submit" class="btn">Continue</button></footer>
       </form>`;
@@ -88,15 +86,28 @@ export default {
     const p = this.step.probe;
     return html`
       <div class="connect-block">
-        <p>The server at <strong>${p.url}</strong> presents a certificate with this SHA-256 fingerprint:</p>
-        <p class="fingerprint" aria-label="Certificate fingerprint">${p.fingerprint}</p>
-        <p class="muted">Check that it matches the fingerprint <code>goldman server</code> printed when it started.
-          If it doesn't, someone may be between you and the server: don't continue.</p>
+        <p>The server at <strong>${this.serverName()}</strong> is presenting a certificate with this
+          fingerprint. Run <code>goldman server fingerprint</code> on your server to confirm it's yours.</p>
+        <div class="fingerprint-block">
+          <span class="badge fingerprint-label" data-variant="secondary">SHA-256</span>
+          <p class="fingerprint" aria-label="Certificate fingerprint (SHA-256)">${p.fingerprint}</p>
+        </div>
         <footer class="actions">
           <button type="button" class="btn" data-variant="outline" id="back">Back</button>
-          <button type="button" class="btn" id="trust">It matches</button>
+          <button type="button" class="btn" id="trust">Continue</button>
         </footer>
       </div>`;
+  },
+
+  /** The server's name as the user chose it: the name it advertised, else the host they typed. */
+  serverName() {
+    const { probe, serverName } = this.step;
+    if (serverName) return serverName;
+    try {
+      return new URL(probe.url).hostname;
+    } catch {
+      return probe.url;
+    }
   },
 
   tokenStep() {
@@ -106,10 +117,11 @@ export default {
           <label for="token">Device token</label>
           <div class="input-with-action">
             <input class="input mono" id="token" type="password" autocomplete="off" spellcheck="false" required>
-            <button type="button" class="btn" data-variant="ghost" data-size="sm" id="show-token" aria-pressed="false">Show</button>
+            <button type="button" class="btn show-token" data-variant="outline" data-size="sm" id="show-token" aria-pressed="false">Show</button>
           </div>
-          <p class="hint">Make one on the server with <code>goldman server token add DEVICE</code>, naming this device.</p>
         </div>
+        <p>To authorize this device to access your goldman server, run
+          <code>goldman server token add ${this.app.state.hostname}</code> on <code>${this.serverName()}</code>.</p>
         <footer class="actions">
           <button type="button" class="btn" data-variant="outline" id="back">Back</button>
           <button type="submit" class="btn" id="connect" ${this.step.busy ? "disabled" : ""}>
@@ -122,7 +134,7 @@ export default {
     const root = this.root;
     $("#search", root)?.addEventListener("click", () => this.search());
     for (const button of root.querySelectorAll(".server-choice")) {
-      button.addEventListener("click", () => this.probe(button.dataset.url));
+      button.addEventListener("click", () => this.probe(button.dataset.url, button.dataset.name));
     }
     $("#by-url", root)?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -165,10 +177,10 @@ export default {
     if (this.step.name === "find") this.draw();
   },
 
-  async probe(url) {
+  async probe(url, name = null) {
     try {
       const probe = await invoke("probe", { url });
-      this.step = { ...this.step, name: "check", probe, error: null };
+      this.step = { ...this.step, name: "check", probe, serverName: name, error: null };
     } catch (e) {
       this.step = { ...this.step, error: messageOf(e) };
     }

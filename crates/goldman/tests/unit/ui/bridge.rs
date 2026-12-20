@@ -92,6 +92,13 @@ mod state {
     }
 
     #[test]
+    fn names_this_machine_for_the_connect_instructions() {
+        let state = Setup::new().bridge.state().unwrap();
+        assert!(!state.hostname.trim().is_empty());
+        assert!(!state.hostname.contains(char::is_whitespace));
+    }
+
+    #[test]
     fn names_the_saved_server_and_theme() {
         let setup = Setup::connected();
         setup.fs.put(

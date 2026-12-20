@@ -125,6 +125,11 @@ impl Settings {
 /// What the API asks of the server beyond the database. Each call resolves its own
 /// secrets, so a locked password store is an error for that request only.
 pub trait Operations: Send + Sync {
+    /// The Plaid environment this server runs in (`sandbox` or `production`), if it
+    /// knows; `GET /status` reports it.
+    fn environment(&self) -> Option<String> {
+        None
+    }
     /// Syncs every Item, or only `item_id`, then classifies and checks alerts;
     /// `refresh` asks Plaid to fetch new data first.
     fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport>;
@@ -905,6 +910,10 @@ impl<B: Backend, D: Database> Services<B, D> {
 }
 
 impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
+    fn environment(&self) -> Option<String> {
+        Some(self.settings.environment.to_string())
+    }
+
     fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport> {
         if refresh && !self.settings.refresh_enabled {
             return Err(Error::Config(REFRESH_REFUSED.to_owned()));

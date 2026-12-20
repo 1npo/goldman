@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Drives the desktop app (`goldman ui`) in a headless sway, against a throwaway server
+# over a copy of the fixture database, so a change can be looked at without touching the
+# desktop session or the real config. Everything it starts is recorded by PID in $DIR and
+# stopped by PID (never pkill -f). Every command targets the headless sway's own Wayland
+# display and IPC socket, never $WAYLAND_DISPLAY or $SWAYSOCK of the caller.
+#
+#   scripts/ui-harness.sh start [sandbox|production]  build vptr, start sway, server, app
+#                                                     (HARNESS_FRESH=1: no saved connection, so Connect shows)
+#   scripts/ui-harness.sh shot NAME                   screenshot to $DIR/shots/NAME.png
+#   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
+#   scripts/ui-harness.sh move X Y | click [right] | drag X1 Y1 X2 Y2 | scroll N | hscroll N
+#   scripts/ui-harness.sh resize W H                  output size
+#   scripts/ui-harness.sh theme light|dark            write the theme preference and restart the app
+#   scripts/ui-harness.sh restart-app                 restart the app (same profile)
+#   scripts/ui-harness.sh swaymsg ARGS...             sway IPC on the headless sway
+#   scripts/ui-harness.sh cli ARGS...                 the goldman CLI as the throwaway client
+#   scripts/ui-harness.sh server-cli ARGS...          the goldman CLI as the server (token, fingerprint)
+#   scripts/ui-harness.sh stop                        stop everything it started
+#   scripts/ui-harness.sh status
+#
+# $GOLDMAN_HARNESS_DIR is the state directory (default /tmp/goldman-harness-$UID);
+# $GOLDMAN_BIN the binary (default target/debug/goldman, built by `cargo build`).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+DIR="${GOLDMAN_HARNESS_DIR:-/tmp/goldman-harness-$(id -u)}"
+BIN="${GOLDMAN_BIN:-$root/target/debug/goldman}"
+W0=1400 H0=900
+
+pid_of() { [ -f "$DIR/$1.pid" ] && cat "$DIR/$1.pid" || true; }
+alive() { local p; p="$(pid_of "$1")"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+need() { alive "$1" || { echo "harness: $1 is not running (start it first)" >&2; exit 1; }; }
+display() { cat "$DIR/display"; }
+sock() { cat "$DIR/ipc"; }
+kill_pid() { local p; p="$(pid_of "$1")"; [ -n "$p" ] && kill "$p" 2>/dev/null || true; rm -f "$DIR/$1.pid"; }
+
+# The environment of everything that belongs to the throwaway profile.
+profile_env() {
+    export HOME="$DIR/home" XDG_CONFIG_HOME="$DIR/home/.config" XDG_DATA_HOME="$DIR/home/.local/share"
+    export XDG_CACHE_HOME="$DIR/home/.cache" GOLDMAN_CONFIG="$DIR/home/.config/goldman/config.toml"
+}
+server_env() {
+    export HOME="$DIR/server" XDG_CONFIG_HOME="$DIR/server/.config" XDG_DATA_HOME="$DIR/server/.local/share"
+    export XDG_CACHE_HOME="$DIR/server/.cache" GOLDMAN_CONFIG="$DIR/server/.config/goldman/config.toml"
+}
+
+start_sway() {
+    alive sway && return
+    printf 'output HEADLESS-1 resolution %sx%s\n' "$W0" "$H0" > "$DIR/sway.conf"
+    local before; before="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' || true)"
+    (
+        unset SWAYSOCK I3SOCK
+        export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman WAYLAND_DISPLAY=
+        exec sway -c "$DIR/sway.conf" > "$DIR/sway.log" 2>&1
+    ) < /dev/null > /dev/null 2>&1 &
+    echo $! > "$DIR/sway.pid"
+    local n=0 found=""
+    while [ -z "$found" ]; do
+        # The display is the new wayland-N socket; sway does not log which it took.
+        found="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' | grep -vxF "$before" | head -1 || true)"
+        n=$((n+1)); [ $n -gt 50 ] && { echo "harness: sway did not start; see $DIR/sway.log" >&2; exit 1; }
+        sleep 0.2
+    done
+    echo "$found" > "$DIR/display"
+    echo "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$(pid_of sway).sock" > "$DIR/ipc"
+}
+
+build_vptr() {
+    local out="$DIR/vptr-build"; mkdir -p "$out"
+    [ -x "$DIR/vptr" ] && [ "$DIR/vptr" -nt "$root/scripts/vptr.c" ] && return
+    local x="$root/scripts/wlr-virtual-pointer-unstable-v1.xml"
+    wayland-scanner client-header "$x" "$out/vptr-protocol.h"
+    wayland-scanner private-code "$x" "$out/vptr-protocol.c"
+    gcc -Wall -I"$out" -o "$DIR/vptr" "$root/scripts/vptr.c" "$out/vptr-protocol.c" $(pkg-config --cflags --libs wayland-client)
+}
+
+start_pointer() {
+    alive vptr && return
+    build_vptr
+    rm -f "$DIR/vptr.fifo"; mkfifo "$DIR/vptr.fifo"
+    # A writer held open so the daemon never sees EOF between commands.
+    (WAYLAND_DISPLAY="$(display)" exec "$DIR/vptr" < "$DIR/vptr.fifo" > "$DIR/vptr.log" 2>&1) &
+    echo $! > "$DIR/vptr.pid"
+    (exec 3> "$DIR/vptr.fifo"; while kill -0 "$(pid_of vptr)" 2>/dev/null; do sleep 1; done) > /dev/null 2>&1 &
+    echo $! > "$DIR/vptr-holder.pid"
+    sleep 0.5
+    ptr "extent $(cat "$DIR/w" 2>/dev/null || echo $W0) $(cat "$DIR/h" 2>/dev/null || echo $H0)"
+}
+ptr() { echo "$1" > "$DIR/vptr.fifo"; }
+
+seed() {
+    # The fixture database as the server's sandbox (or production) database.
+    local environment="$1" name="goldman-sandbox.db"
+    [ "$environment" = production ] && name="goldman.db"
+    mkdir -p "$DIR/server/.local/share/goldman"
+    rm -f "$DIR/server/.local/share/goldman/$name"
+    python3 -I - "$root/crates/goldman/tests/fixtures/fixture-db/goldman.sql" "$DIR/server/.local/share/goldman/$name" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[2]); con.executescript(open(sys.argv[1]).read()); con.commit()
+PY
+}
+
+start_server() {
+    alive server && return
+    local environment="$1" port=18765
+    server_env
+    mkdir -p "$DIR/server/.config/goldman"
+    printf '[plaid]\nenvironment = "%s"\n[server]\nbind = "127.0.0.1"\nport = %s\n' "$environment" "$port" > "$GOLDMAN_CONFIG"
+    seed "$environment"
+    ( exec "$BIN" server > "$DIR/server.log" 2>&1 ) &
+    echo $! > "$DIR/server.pid"
+    local n=0
+    until grep -q 'Certificate fingerprint' "$DIR/server.log" 2>/dev/null; do
+        n=$((n+1)); [ $n -gt 100 ] && { echo "harness: server did not start; see $DIR/server.log" >&2; exit 1; }
+        sleep 0.2
+    done
+    sed -n 's/.*(SHA-256): //p' "$DIR/server.log" | head -1 > "$DIR/fingerprint"
+    "$BIN" server token revoke harness-app > /dev/null 2>&1 || true
+    "$BIN" server token add harness-app 2>/dev/null | grep -Eo '[A-Za-z0-9_-]{20,}' | head -1 > "$DIR/token"
+    # The client's own profile: config pins the server like `goldman connect` would.
+    profile_env
+    mkdir -p "$(dirname "$GOLDMAN_CONFIG")"
+    if [ "${HARNESS_FRESH:-}" = 1 ]; then rm -f "$GOLDMAN_CONFIG" "$(dirname "$GOLDMAN_CONFIG")/client-token"; return; fi
+    printf '[client]\nurl = "https://127.0.0.1:%s"\nfingerprint = "%s"\ntheme = "%s"\n' "$port" "$(cat "$DIR/fingerprint")" "$(cat "$DIR/theme" 2>/dev/null || echo light)" > "$GOLDMAN_CONFIG"
+    ( umask 077; cp "$DIR/token" "$(dirname "$GOLDMAN_CONFIG")/client-token" )
+}
+
+start_app() {
+    alive app && return
+    profile_env
+    ( cd "$DIR"; exec env WAYLAND_DISPLAY="$(display)" GDK_BACKEND=wayland \
+        "$BIN" ui > "$DIR/app.log" 2>&1 ) &
+    echo $! > "$DIR/app.pid"
+    sleep 3
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+start)
+    environment="${1:-sandbox}"
+    mkdir -p "$DIR/shots" "$DIR/home" "$DIR/server"
+    start_sway
+    start_server "$environment"
+    start_app
+    start_pointer
+    echo "harness up: display $(display), dir $DIR"
+    ;;
+shot)
+    name="${1:?name}"; mkdir -p "$DIR/shots"
+    WAYLAND_DISPLAY="$(display)" grim "$DIR/shots/$name.png"
+    echo "$DIR/shots/$name.png"
+    ;;
+keys)
+    # wtype needs a pause first so the app sees its virtual keyboard before the strokes.
+    WAYLAND_DISPLAY="$(display)" wtype -s 1200 "$@" -s 300
+    ;;
+move) need vptr; ptr "move $1 $2" ;;
+click) need vptr; ptr "click ${1:-left}" ;;
+drag) need vptr; ptr "move $1 $2"; sleep 0.2; ptr "down left"; sleep 0.2
+      for i in 1 2 3 4 5 6 7 8; do ptr "move $(( $1 + ($3-$1)*i/8 )) $(( $2 + ($4-$2)*i/8 ))"; sleep 0.05; done
+      ptr "up left" ;;
+scroll) need vptr; ptr "scroll $1" ;;
+hscroll) need vptr; ptr "hscroll $1" ;;
+resize)
+    need sway
+    "$0" swaymsg output HEADLESS-1 resolution "${1}x${2}" > /dev/null
+    echo "$1" > "$DIR/w"; echo "$2" > "$DIR/h"
+    alive vptr && ptr "extent $1 $2"
+    ;;
+swaymsg) swaymsg -s "$(sock)" "$@" ;;
+theme)
+    case "${1:-}" in light|dark|system) ;; *) echo "usage: theme light|dark|system" >&2; exit 2;; esac
+    echo "$1" > "$DIR/theme"; profile_env
+    python3 -I - "$GOLDMAN_CONFIG" "$1" <<'PY'
+import re, sys
+p, t = sys.argv[1:]
+s = open(p).read()
+s = re.sub(r'(?m)^theme = .*\n', '', s)
+s = s.replace('[client]\n', '[client]\ntheme = "%s"\n' % t, 1)
+open(p, 'w').write(s)
+PY
+    "$0" restart-app ;;
+restart-app) kill_pid app; sleep 1; start_app ;;
+cli) profile_env; exec "$BIN" "$@" ;;
+server-cli) server_env; exec "$BIN" "$@" ;;
+stop)
+    for n in app vptr-holder vptr server sway; do kill_pid "$n"; done
+    sleep 1
+    rm -f "$DIR/vptr.fifo"
+    echo stopped
+    ;;
+status)
+    for n in sway server app vptr; do if alive $n; then echo "$n: running ($(pid_of $n))"; else echo "$n: stopped"; fi; done ;;
+*) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

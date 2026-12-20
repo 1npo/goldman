@@ -347,7 +347,7 @@ Looking for goldman servers on the LAN...
 Found myserver at https://192.168.1.10:24443
 The server at https://192.168.1.10:24443 presents a certificate with this SHA-256 fingerprint:
   3f9c0a…
-Check that it matches the fingerprint goldman server printed when it started.
+Check that it matches the one `goldman server fingerprint` prints on the server.
 Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
@@ -432,7 +432,7 @@ Plain `goldman` opens it too when there is a desktop to show it on (on Linux, wh
 On a machine that isn't connected yet, the app opens on **Connect**, which takes the same three steps as [`goldman connect`](#connect-a-client):
 
 1. **Find the server.** It lists the servers that answer on the LAN; pick one, or type its address (`myserver`, `myserver:24443`, or `https://192.168.1.5:24443`).
-2. **Check its certificate.** Compare the fingerprint with the one `goldman server` printed when it started, and choose **It matches**.
+2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
 The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **Settings** and choose **Connect to another server**.
@@ -441,8 +441,8 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The views. Transactions shows how many transactions wait for a category. At the bottom: the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) and the server's address; click it for About. |
-| Top bar | **Refresh** (reload what is on screen) and **Sync** (sync every Item now, as `goldman sync` does). |
+| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, or **Ctrl+B**), and the app remembers that. Transactions shows how many transactions wait for a category. At the bottom: **Commands**, the Plaid environment the server runs in (`production` is red), the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About), and **Sync** (sync every Item now, as `goldman sync` does). |
+| Page title | The name of the view. With the sidebar hidden, a button beside it shows the sidebar again. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | This app's version, the server's, the API version, this device's name, the last sync of each bank, the webhook loop's state, and the latest scheduled jobs. |
 
