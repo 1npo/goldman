@@ -1,19 +1,17 @@
 name: Release
 
-# A release happens when a push to main carries a version with no tag yet, i.e. a
-# version bump (`cargo set-version --workspace --bump <part>`). Any other push to main
-# only runs the tests. The tag is made only after every artifact builds, so a failed
-# build can be fixed and pushed again.
+# Everything runs only when a push to main carries a version with no tag yet, i.e. a
+# version bump (`cargo set-version --workspace --bump <part>`): the tests first
+# (integration.yaml), then the builds, then the tag. Any other push to main only reads
+# the version and stops, so documentation changes don't wait for a Rust build. The tag
+# is made only after every artifact builds, so a failed build can be fixed and pushed
+# again.
 on:
   push:
     branches: [main]
 
 jobs:
-  integration:
-    uses: ./.github/workflows/integration.yaml
-
   version:
-    needs: integration
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -32,10 +30,15 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
+  integration:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/integration.yaml
+
   # Each OS builds twice: headless (no `ui` feature: the server and the CLI), then with
   # the desktop app. Each build is packaged before the next overwrites target/release.
   build:
-    needs: version
+    needs: [version, integration]
     if: needs.version.outputs.new == 'true'
     strategy:
       fail-fast: false

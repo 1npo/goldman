@@ -1,11 +1,9 @@
 name: Integration
 
-# Runs on every branch except main, and on PRs. Pushes to main are covered by
-# release.yaml, which calls this workflow before tagging.
+# Runs only when release.yaml calls it for a version bump on main, or by hand (Actions >
+# Integration > Run workflow, for a branch). Pushes of other changes don't run it.
 on:
-  push:
-    branches-ignore: [main]
-  pull_request:
+  workflow_dispatch:
   workflow_call:
 
 jobs:
