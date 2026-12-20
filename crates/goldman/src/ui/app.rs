@@ -77,6 +77,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             connect,
             call,
             set_theme,
+            set_auto_hours,
             keybindings,
             bind,
             reset_keys,
@@ -160,6 +161,16 @@ async fn call(
     body: Option<Value>,
 ) -> UiResult<Answer> {
     blocking(&app, move |b| b.call(&method, &path, body.as_ref())).await
+}
+
+#[tauri::command]
+async fn set_auto_hours(
+    app: State<'_, App>,
+    day: String,
+    dusk: String,
+    night: String,
+) -> UiResult<()> {
+    blocking(&app, move |b| b.set_auto_hours(&day, &dusk, &night)).await
 }
 
 #[tauri::command]

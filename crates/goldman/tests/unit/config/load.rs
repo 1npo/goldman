@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use goldman::Error;
-use goldman::config::{Config, Env, PlaidEnvironment, Theme};
+use goldman::config::{AutoHours, Config, Env, PlaidEnvironment, Theme};
 use goldman::domain::Money;
 use jiff::civil::Weekday;
 
@@ -132,6 +132,7 @@ fn a_missing_default_file_gives_defaults() {
     assert_eq!(config.server.port, None);
     assert_eq!(config.client.url, None);
     assert_eq!(config.client.theme, Theme::System);
+    assert_eq!(config.client.auto_hours, AutoHours::default());
     assert!(config.warnings.is_empty());
 }
 
@@ -303,7 +304,7 @@ fn a_full_file_is_loaded() {
     assert_eq!(config.server.port, Some(8443));
     assert_eq!(config.client.url.as_deref(), Some("https://nas.local:8443"));
     assert_eq!(config.client.fingerprint.as_deref(), Some("AB:CD"));
-    assert_eq!(config.client.theme, Theme::Dark);
+    assert_eq!(config.client.theme, Theme::Night);
 }
 
 #[test]
@@ -540,7 +541,23 @@ fn invalid_values_are_refused_naming_the_key_and_file() {
         ),
         (
             "[client]\ntheme = \"blue\"\n",
-            "client.theme must be one of light, dark, system",
+            "client.theme must be one of system, day, dusk, night, auto",
+        ),
+        (
+            "[client]\nauto_day_from = \"7am\"\n",
+            "client.auto_day_from must be a time of day as HH:MM",
+        ),
+        (
+            "[client]\nauto_night_from = \"25:00\"\n",
+            "client.auto_night_from must be a time of day as HH:MM",
+        ),
+        (
+            "[client]\nauto_dusk_from = \"07:00\"\n",
+            "client.auto_day_from, client.auto_dusk_from, and client.auto_night_from must be strictly increasing",
+        ),
+        (
+            "[client]\nauto_day_from = \"08:00\"\nauto_dusk_from = \"20:00\"\nauto_night_from = \"20:00\"\n",
+            "client.auto_day_from, client.auto_dusk_from, and client.auto_night_from must be strictly increasing",
         ),
         ("schedule = 5\n", "schedule must be a table ([schedule])"),
     ];
@@ -821,4 +838,46 @@ fn rendered_config_loads_back_to_the_same_settings() {
     reloaded.file.clone_from(&config.file);
     reloaded.file_found = config.file_found;
     assert_eq!(reloaded, config);
+}
+
+#[test]
+fn every_theme_word_loads_and_the_old_words_still_do() {
+    for (word, expected) in [
+        ("system", Theme::System),
+        ("day", Theme::Day),
+        ("dusk", Theme::Dusk),
+        ("night", Theme::Night),
+        ("auto", Theme::Auto),
+        ("light", Theme::Day),
+        ("dark", Theme::Night),
+        ("Dusk", Theme::Dusk),
+    ] {
+        let h = Home::new();
+        h.write(&format!("[client]\ntheme = \"{word}\"\n"));
+
+        assert_eq!(h.load().unwrap().client.theme, expected, "{word}");
+    }
+}
+
+#[test]
+fn the_auto_hours_load_from_the_client_table() {
+    let h = Home::new();
+    h.write(
+        "[client]\nauto_day_from = \"06:30\"\nauto_dusk_from = \"19:15\"\n\
+         auto_night_from = \"22:45\"\n",
+    );
+
+    let hours = h.load().unwrap().client.auto_hours;
+
+    assert_eq!(hours.to_strings(), ["06:30", "19:15", "22:45"]);
+}
+
+#[test]
+fn a_missing_auto_hour_takes_its_default() {
+    let h = Home::new();
+    h.write("[client]\nauto_dusk_from = \"17:00\"\n");
+
+    let hours = h.load().unwrap().client.auto_hours;
+
+    assert_eq!(hours.to_strings(), ["07:00", "17:00", "21:00"]);
 }

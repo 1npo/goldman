@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::keys::{Bindings, Keymap};
 use crate::cli::Remote;
 use crate::client::{self, Client, EventStream, Method};
-use crate::config::{self, Config, Env, Theme};
+use crate::config::{self, AutoHours, Config, Env, Theme};
 use crate::error::Error;
 use crate::mdns::Found;
 use crate::system::Fs;
@@ -132,13 +132,34 @@ impl From<Error> for UiError {
 
 pub type UiResult<T> = Result<T, UiError>;
 
+/// The auto hours as the page gets them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AutoHoursState {
+    pub day: String,
+    pub dusk: String,
+    pub night: String,
+}
+
+/// The old theme word the page understands for `theme` (phase 1's shim, removed with the
+/// new frontend).
+const fn legacy_theme(theme: Theme) -> &'static str {
+    match theme {
+        Theme::Day => "light",
+        Theme::Dusk | Theme::Night => "dark",
+        Theme::System | Theme::Auto => "system",
+    }
+}
+
 /// What the app shows before and around any data.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct State {
     /// The saved server, if this machine is connected.
     pub server: Option<Server>,
-    /// `system`, `light`, or `dark`.
+    /// `system`, `light`, or `dark`: until the page knows the new themes, `day` and `dusk`
+    /// and `night` and `auto` are handed over as the nearest of these.
     pub theme: &'static str,
+    /// When `auto` switches: `"HH:MM"` for day, dusk, and night.
+    pub auto_hours: AutoHoursState,
     pub app_version: &'static str,
     pub api_version: u32,
     pub config_file: String,
@@ -236,7 +257,11 @@ impl Bridge {
         };
         Ok(State {
             server,
-            theme: config.client.theme.name(),
+            theme: legacy_theme(config.client.theme),
+            auto_hours: {
+                let [day, dusk, night] = config.client.auto_hours.to_strings();
+                AutoHoursState { day, dusk, night }
+            },
             app_version: env!("CARGO_PKG_VERSION"),
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
@@ -324,13 +349,24 @@ impl Bridge {
 
     /// Saves `[client] theme`.
     pub fn set_theme(&self, theme: &str) -> UiResult<()> {
-        let theme = match theme {
-            "system" => Theme::System,
-            "light" => Theme::Light,
-            "dark" => Theme::Dark,
-            other => return Err(UiError::new("invalid", format!("No such theme: {other}"))),
+        let Some(theme) = Theme::parse(theme) else {
+            return Err(UiError::new(
+                "invalid",
+                format!(
+                    "No such theme: {theme} (use one of {})",
+                    Theme::NAMES.join(", ")
+                ),
+            ));
         };
         config::client::save_theme(self.fs.as_ref(), &self.config()?, theme)?;
+        Ok(())
+    }
+
+    /// Saves `[client] auto_day_from`, `auto_dusk_from`, and `auto_night_from`, refusing
+    /// times that are malformed or not strictly increasing, as the config loader does.
+    pub fn set_auto_hours(&self, day: &str, dusk: &str, night: &str) -> UiResult<()> {
+        let hours = AutoHours::parse(day, dusk, night).map_err(|m| UiError::new("invalid", m))?;
+        config::client::save_auto_hours(self.fs.as_ref(), &self.config()?, hours)?;
         Ok(())
     }
 

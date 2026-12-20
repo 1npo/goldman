@@ -103,7 +103,7 @@ pub const COMMANDS: &[Command] = &[
     global("server.sync", "Sync with the banks now", &["Ctrl+Shift+R"]),
     global(
         "theme.cycle",
-        "Switch theme (system, light, dark)",
+        "Switch theme (day, dusk, night, auto, system)",
         &["Ctrl+Shift+L"],
     ),
     global("sidebar.toggle", "Show or hide the sidebar", &["Ctrl+B"]),

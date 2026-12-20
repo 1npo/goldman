@@ -10,8 +10,8 @@ use jiff::tz::TimeZone;
 use toml::{Table, Value};
 
 use super::{
-    AlertsConfig, ClientConfig, Config, DEFAULT_TOKEN_ENTRY, EmailConfig, Env, LinkConfig, Paths,
-    PlaidConfig, PlaidEnvironment, PubSubConfig, ServerConfig, Theme,
+    AlertsConfig, AutoHours, ClientConfig, Config, DEFAULT_TOKEN_ENTRY, EmailConfig, Env,
+    LinkConfig, Paths, PlaidConfig, PlaidEnvironment, PubSubConfig, ServerConfig, Theme,
 };
 use crate::domain::Money;
 use crate::error::{Error, Result, quote};
@@ -268,13 +268,27 @@ fn server(p: &mut Parser<'_>, data: &Table) -> ServerConfig {
 /// `[client]`.
 fn client(p: &mut Parser<'_>, data: &Table) -> ClientConfig {
     let mut t = p.section(data, "client");
-    let value = ClientConfig {
+    let mut value = ClientConfig {
         url: t.get(p, "url", None, |_, v| {
             https_url(v).map(|u| Some(u).filter(|u| !u.is_empty()))
         }),
         fingerprint: t.get(p, "fingerprint", None, |_, v| string(v).map(Some)),
         theme: t.get(p, "theme", Theme::System, |_, v| theme(v)),
+        auto_hours: AutoHours::default(),
     };
+    let default = AutoHours::default();
+    let before = p.errors.len();
+    let [day, dusk, night] = AutoHours::KEYS;
+    let day = t.get(p, day, default.day, |_, v| time_of_day(v));
+    let dusk = t.get(p, dusk, default.dusk, |_, v| time_of_day(v));
+    let night = t.get(p, night, default.night, |_, v| time_of_day(v));
+    // Only judge the order when every time parsed: a bad time is already reported.
+    if p.errors.len() == before {
+        match AutoHours::new(day, dusk, night) {
+            Ok(hours) => value.auto_hours = hours,
+            Err(message) => p.errors.push(format!("{}: {message}", p.place)),
+        }
+    }
     t.finish(p);
     value
 }
@@ -548,11 +562,14 @@ fn plaid_environment(value: &Value) -> Result<PlaidEnvironment, String> {
 }
 
 fn theme(value: &Value) -> Result<Theme, String> {
-    Ok(match choice(value, &["light", "dark", "system"])? {
-        "light" => Theme::Light,
-        "dark" => Theme::Dark,
-        _ => Theme::System,
-    })
+    value
+        .as_str()
+        .and_then(Theme::parse)
+        .ok_or_else(|| format!("must be one of {}", Theme::NAMES.join(", ")))
+}
+
+fn time_of_day(value: &Value) -> Result<jiff::civil::Time, String> {
+    super::parse_time(&string(value)?)
 }
 
 fn week_start(value: &Value) -> Result<Weekday, String> {

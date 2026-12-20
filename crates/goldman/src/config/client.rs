@@ -13,7 +13,7 @@ macro_rules! put {
 
 use super::edit::{is_header, key_of};
 use super::render::json_string;
-use super::{Config, Theme};
+use super::{AutoHours, Config, Theme};
 use crate::error::{Error, Result};
 use crate::system::Fs;
 
@@ -37,6 +37,13 @@ pub fn set_server(text: &str, url: &str, fingerprint: &str) -> Result<String> {
 /// `text` with `[client] theme` set.
 pub fn set_theme(text: &str, theme: Theme) -> Result<String> {
     set_keys(text, &[("theme", theme.name())])
+}
+
+/// `text` with `[client] auto_day_from`, `auto_dusk_from`, and `auto_night_from` set.
+pub fn set_auto_hours(text: &str, hours: AutoHours) -> Result<String> {
+    let [day, dusk, night] = hours.to_strings();
+    let [kd, ku, kn] = AutoHours::KEYS;
+    set_keys(text, &[(kd, &day), (ku, &dusk), (kn, &night)])
 }
 
 /// `text` with the string keys `wanted` set in `[client]`. Everything else, comments
@@ -118,6 +125,17 @@ pub fn save_theme(fs: &dyn Fs, config: &Config, theme: Theme) -> Result<()> {
         .map_err(|e| cannot_write(&config.file, &e))
 }
 
+/// Saves the three `[client] auto_*_from` keys in the config file.
+pub fn save_auto_hours(fs: &dyn Fs, config: &Config, hours: AutoHours) -> Result<()> {
+    let updated = set_auto_hours(&read_config(fs, config)?, hours)?;
+    if let Some(dir) = config.file.parent() {
+        fs.create_private_dir(dir)
+            .map_err(|e| cannot_write(dir, &e))?;
+    }
+    fs.write_private(&config.file, updated.as_bytes())
+        .map_err(|e| cannot_write(&config.file, &e))
+}
+
 /// The config file's text; empty when there is none yet.
 fn read_config(fs: &dyn Fs, config: &Config) -> Result<String> {
     match fs.read_to_string(&config.file) {
@@ -154,6 +172,9 @@ pub fn render(config: &Config, token_found: bool) -> String {
         }
     }
     put!(out, "theme = {}", json_string(c.theme.name()));
+    for (key, time) in AutoHours::KEYS.iter().zip(c.auto_hours.to_strings()) {
+        put!(out, "{key} = {}", json_string(&time));
+    }
     let token = token_path(config);
     let state = if token_found { "***" } else { "missing" };
     put!(out, "# device token: {state} ({})", token.display());

@@ -136,26 +136,125 @@ pub struct ClientConfig {
     pub url: Option<String>,
     pub fingerprint: Option<String>,
     pub theme: Theme,
+    pub auto_hours: AutoHours,
 }
 
+/// What the UI is themed as. `System` follows the desktop (day or night); `Auto` follows
+/// the time of day ([`AutoHours`]). The config also reads `light` as `Day` and `dark` as
+/// `Night`, the words from before the themes were renamed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Theme {
-    Light,
-    Dark,
     #[default]
     System,
+    Day,
+    Dusk,
+    Night,
+    Auto,
 }
 
 impl Theme {
+    /// Every word `[client] theme` is written as, in the order the UI lists them.
+    pub const NAMES: [&'static str; 5] = ["system", "day", "dusk", "night", "auto"];
+
     /// The word `[client] theme` takes.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
             Self::System => "system",
+            Self::Day => "day",
+            Self::Dusk => "dusk",
+            Self::Night => "night",
+            Self::Auto => "auto",
         }
     }
+
+    /// The theme a word names: the five current words, and the old `light` and `dark`.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        let word = word.to_ascii_lowercase();
+        Some(match word.as_str() {
+            "system" => Self::System,
+            "day" | "light" => Self::Day,
+            "dusk" => Self::Dusk,
+            "night" | "dark" => Self::Night,
+            "auto" => Self::Auto,
+            _ => return None,
+        })
+    }
+}
+
+/// When `auto` switches theme: day from `day`, dusk from `dusk`, night from `night`, and
+/// back to day at `day` (night wraps midnight). Strictly increasing within one day.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AutoHours {
+    pub day: jiff::civil::Time,
+    pub dusk: jiff::civil::Time,
+    pub night: jiff::civil::Time,
+}
+
+impl Default for AutoHours {
+    fn default() -> Self {
+        Self {
+            day: jiff::civil::time(7, 0, 0, 0),
+            dusk: jiff::civil::time(18, 0, 0, 0),
+            night: jiff::civil::time(21, 0, 0, 0),
+        }
+    }
+}
+
+impl AutoHours {
+    /// The `[client]` keys, in day, dusk, night order.
+    pub const KEYS: [&'static str; 3] = ["auto_day_from", "auto_dusk_from", "auto_night_from"];
+
+    /// The three times, refused unless `day < dusk < night`. The message names the keys.
+    pub fn new(
+        day: jiff::civil::Time,
+        dusk: jiff::civil::Time,
+        night: jiff::civil::Time,
+    ) -> Result<Self, String> {
+        if day < dusk && dusk < night {
+            Ok(Self { day, dusk, night })
+        } else {
+            Err(format!(
+                "client.{}, client.{}, and client.{} must be strictly increasing (day, then \
+                 dusk, then night, within one day)",
+                Self::KEYS[0],
+                Self::KEYS[1],
+                Self::KEYS[2]
+            ))
+        }
+    }
+
+    /// The three times as `"HH:MM"` strings, in day, dusk, night order.
+    #[must_use]
+    pub fn to_strings(self) -> [String; 3] {
+        [self.day, self.dusk, self.night].map(format_time)
+    }
+
+    /// Parses three `"HH:MM"` strings and checks their order.
+    pub fn parse(day: &str, dusk: &str, night: &str) -> Result<Self, String> {
+        let time = |t: &str| parse_time(t).map_err(|m| format!("A time {m}"));
+        Self::new(time(day)?, time(dusk)?, time(night)?)
+    }
+}
+
+/// `"HH:MM"`, 24-hour: two digits, a colon, two digits.
+pub fn parse_time(text: &str) -> Result<jiff::civil::Time, String> {
+    let bad = || format!("must be a time of day as HH:MM, 00:00 to 23:59 (got {text:?})");
+    let b = text.as_bytes();
+    if b.len() != 5 || b[2] != b':' || ![0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit()) {
+        return Err(bad());
+    }
+    let hour: i8 = text[..2].parse().map_err(|_| bad())?;
+    let minute: i8 = text[3..].parse().map_err(|_| bad())?;
+    if hour > 23 || minute > 59 {
+        return Err(bad());
+    }
+    Ok(jiff::civil::time(hour, minute, 0, 0))
+}
+
+fn format_time(t: jiff::civil::Time) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
 impl Config {

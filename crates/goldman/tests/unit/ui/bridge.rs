@@ -109,6 +109,7 @@ mod state {
         );
         let state = setup.bridge.state().unwrap();
         assert_eq!(state.server.unwrap().url, URL);
+        // Until the page knows the new themes, `night` reaches it as `dark`.
         assert_eq!(state.theme, "dark");
     }
 
@@ -357,16 +358,80 @@ mod settings {
     #[test]
     fn the_theme_is_saved_in_client() {
         let setup = Setup::connected();
-        setup.bridge.set_theme("light").unwrap();
+        setup.bridge.set_theme("day").unwrap();
         assert!(
             setup
                 .fs
                 .text(config_file())
                 .unwrap()
-                .starts_with("[client]\ntheme = \"light\"\nurl = ")
+                .starts_with("[client]\ntheme = \"day\"\nurl = ")
         );
-        assert_eq!(setup.bridge.state().unwrap().theme, "light");
+        assert_eq!(setup.bridge.state().unwrap().theme, "light"); // the page's old word for day
         assert_eq!(setup.bridge.set_theme("sepia").unwrap_err().kind, "invalid");
+    }
+
+    #[test]
+    fn every_theme_word_is_saved_and_the_old_words_still_are() {
+        let setup = Setup::connected();
+        for (word, saved) in [
+            ("system", "system"),
+            ("day", "day"),
+            ("dusk", "dusk"),
+            ("night", "night"),
+            ("auto", "auto"),
+            ("light", "day"),
+            ("dark", "night"),
+        ] {
+            setup.bridge.set_theme(word).unwrap();
+            let text = setup.fs.text(config_file()).unwrap();
+            assert!(
+                text.contains(&format!("theme = \"{saved}\"")),
+                "{word}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_auto_hours_are_saved_and_handed_to_the_page() {
+        let setup = Setup::connected();
+        assert_eq!(setup.bridge.state().unwrap().auto_hours.dusk, "18:00");
+
+        setup.bridge.set_theme("auto").unwrap();
+        setup
+            .bridge
+            .set_auto_hours("06:30", "19:15", "22:45")
+            .unwrap();
+
+        let text = setup.fs.text(config_file()).unwrap();
+        assert!(text.contains("theme = \"auto\""), "{text}");
+        assert!(text.contains("auto_night_from = \"22:45\""), "{text}");
+        let hours = setup.bridge.state().unwrap().auto_hours;
+        assert_eq!(
+            (hours.day.as_str(), hours.dusk.as_str()),
+            ("06:30", "19:15")
+        );
+    }
+
+    #[test]
+    fn bad_auto_hours_are_refused_and_the_saved_ones_stay() {
+        let setup = Setup::connected();
+        setup
+            .bridge
+            .set_auto_hours("06:30", "19:15", "22:45")
+            .unwrap();
+        let before = setup.fs.text(config_file()).unwrap();
+
+        for (day, dusk, night) in [
+            ("7am", "18:00", "21:00"),
+            ("25:00", "26:00", "27:00"),
+            ("07:00", "07:00", "21:00"),
+            ("08:00", "07:00", "21:00"),
+        ] {
+            let err = setup.bridge.set_auto_hours(day, dusk, night).unwrap_err();
+            assert_eq!(err.kind, "invalid", "{day} {dusk} {night}");
+        }
+
+        assert_eq!(setup.fs.text(config_file()).unwrap(), before);
     }
 
     #[test]

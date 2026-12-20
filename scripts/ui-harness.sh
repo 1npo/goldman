@@ -12,7 +12,8 @@
 #   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
 #   scripts/ui-harness.sh move X Y | click [right] | drag X1 Y1 X2 Y2 | scroll N | hscroll N
 #   scripts/ui-harness.sh resize W H                  output size
-#   scripts/ui-harness.sh theme light|dark            write the theme preference and restart the app
+#   scripts/ui-harness.sh theme system|day|dusk|night|auto  write the theme preference and restart the app
+#                                                     (light and dark still work: day and night)
 #   scripts/ui-harness.sh restart-app                 restart the app (same profile)
 #   scripts/ui-harness.sh swaymsg ARGS...             sway IPC on the headless sway
 #   scripts/ui-harness.sh cli ARGS...                 the goldman CLI as the throwaway client
@@ -126,7 +127,7 @@ start_server() {
     profile_env
     mkdir -p "$(dirname "$GOLDMAN_CONFIG")"
     if [ "${HARNESS_FRESH:-}" = 1 ]; then rm -f "$GOLDMAN_CONFIG" "$(dirname "$GOLDMAN_CONFIG")/client-token"; return; fi
-    printf '[client]\nurl = "https://127.0.0.1:%s"\nfingerprint = "%s"\ntheme = "%s"\n' "$port" "$(cat "$DIR/fingerprint")" "$(cat "$DIR/theme" 2>/dev/null || echo light)" > "$GOLDMAN_CONFIG"
+    printf '[client]\nurl = "https://127.0.0.1:%s"\nfingerprint = "%s"\ntheme = "%s"\n' "$port" "$(cat "$DIR/fingerprint")" "$(cat "$DIR/theme" 2>/dev/null || echo day)" > "$GOLDMAN_CONFIG"
     ( umask 077; cp "$DIR/token" "$(dirname "$GOLDMAN_CONFIG")/client-token" )
 }
 
@@ -174,7 +175,12 @@ resize)
     ;;
 swaymsg) swaymsg -s "$(sock)" "$@" ;;
 theme)
-    case "${1:-}" in light|dark|system) ;; *) echo "usage: theme light|dark|system" >&2; exit 2;; esac
+    case "${1:-}" in
+        light) set -- day ;;
+        dark) set -- night ;;
+        system|day|dusk|night|auto) ;;
+        *) echo "usage: theme system|day|dusk|night|auto" >&2; exit 2 ;;
+    esac
     echo "$1" > "$DIR/theme"; profile_env
     python3 -I - "$GOLDMAN_CONFIG" "$1" <<'PY'
 import re, sys
