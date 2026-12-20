@@ -340,6 +340,9 @@ pub fn run(options: &ServerOptions) -> Result<()> {
 
 /// Starts listening for Ctrl-C and SIGTERM now (it needs a runtime context); the
 /// future finishes when one arrives.
+// Off Unix the body is a bare `async` block, which this lint would have be an `async fn`;
+// on Unix the handlers must be registered before the future is first polled.
+#[cfg_attr(not(unix), allow(clippy::manual_async_fn))]
 fn stop_signal() -> impl std::future::Future<Output = ()> {
     #[cfg(unix)]
     let signals = {
