@@ -305,6 +305,16 @@ fn run_listener(
 
 /// Runs the server until the process is asked to stop (Ctrl-C or SIGTERM).
 pub fn run(options: &ServerOptions) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Error::Server(format!("Cannot wait for a stop signal: {e}")))?;
+    // Handle the stop signals before saying the server is up: whoever reads that
+    // line may signal at once, and an unhandled SIGTERM would kill the process.
+    let stop = {
+        let _enter = runtime.enter();
+        stop_signal()
+    };
     let server = RunningServer::start(options)?;
     println!("goldman server listening on https://{}", server.addr());
     println!(
@@ -322,29 +332,33 @@ pub fn run(options: &ServerOptions) -> Result<()> {
             tracing::warn!("{e}; clients must be given the server's URL");
             None
         });
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| Error::Server(format!("Cannot wait for a stop signal: {e}")))?;
-    runtime.block_on(stop_signal());
+    runtime.block_on(stop);
     tracing::info!("Stopping the server");
     server.stop();
     Ok(())
 }
 
-async fn stop_signal() {
+/// Starts listening for Ctrl-C and SIGTERM now (it needs a runtime context); the
+/// future finishes when one arrives.
+fn stop_signal() -> impl std::future::Future<Output = ()> {
     #[cfg(unix)]
-    {
+    let signals = {
         use tokio::signal::unix::{SignalKind, signal};
-        if let Ok(mut term) = signal(SignalKind::terminate()) {
+        signal(SignalKind::terminate())
+            .ok()
+            .zip(signal(SignalKind::interrupt()).ok())
+    };
+    async move {
+        #[cfg(unix)]
+        if let Some((mut term, mut int)) = signals {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
                 _ = term.recv() => {}
+                _ = int.recv() => {}
             }
             return;
         }
+        let _ = tokio::signal::ctrl_c().await;
     }
-    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Polls the clock every `every` and runs what is due, one job at a time, on a
