@@ -283,6 +283,12 @@ pub const COMMANDS: &[Command] = &[
     ),
     in_view(
         "transactions",
+        "transactions.bulk-recategorize",
+        "Transactions: re-categorize the selected rows",
+        &["Shift+C"],
+    ),
+    in_view(
+        "transactions",
         "transactions.make-rule",
         "Transactions: make a rule from this…",
         &["M"],

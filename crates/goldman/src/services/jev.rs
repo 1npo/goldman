@@ -5,9 +5,10 @@
 //! (merchant, name, direction, amount in whole dollars, Plaid's category, account
 //! type), never ids, account numbers, or dates.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -30,6 +31,24 @@ const FIRST_BACKOFF: Duration = Duration::from_millis(500);
 /// No retry starts after this long has passed since the first attempt.
 const RETRY_BUDGET: Duration = Duration::from_secs(30);
 
+// TypeSafe limits requests and tokens per second for each organization
+// (console.typesafe.ai shows them). goldman starts at most 4,000 requests a minute,
+// which also stays under 5,000,000 tokens a minute while a request averages under
+// 1,250 tokens, and slows down when told to. A throttled request (429, or 529 overloaded) is worth more
+// patience than a failing one.
+const CONCURRENCY: usize = 64;
+/// The least time between the starts of two requests: 4,000 a minute.
+const REQUEST_SPACING: Duration = Duration::from_millis(15);
+const MAX_THROTTLE_RETRIES: u32 = 6;
+const THROTTLE_BUDGET: Duration = Duration::from_mins(2);
+/// The longest backoff goldman picks itself (the server may ask for more).
+const MAX_BACKOFF: Duration = Duration::from_secs(10);
+/// The space left between requests after a throttle: doubled by each one, up to the
+/// most, and shrunk by every success.
+const FIRST_SPACING: Duration = Duration::from_millis(250);
+const MAX_SPACING: Duration = Duration::from_secs(4);
+const MIN_SPACING: Duration = Duration::from_millis(50);
+
 /// [`Classifier`] over HTTPS. Blocking.
 pub struct JevClient {
     http: Arc<dyn HttpTransport>,
@@ -38,6 +57,19 @@ pub struct JevClient {
     base_url: String,
     api_key: Secret,
     backoff: Duration,
+    spacing: Duration,
+    throttle: Mutex<Throttle>,
+}
+
+/// What being throttled has taught, shared by every request.
+#[derive(Default)]
+struct Throttle {
+    /// Nothing is sent before this.
+    until: Option<Timestamp>,
+    /// The space between the starts of requests; zero until throttled.
+    spacing: Duration,
+    /// The earliest the next request may start, while spaced.
+    next: Option<Timestamp>,
 }
 
 /// One failed attempt: the error, and whether (and when) to try again.
@@ -45,6 +77,7 @@ struct Failure {
     error: ClassifierError,
     retry: bool,
     retry_after: Option<Duration>,
+    throttled: bool,
 }
 
 impl JevClient {
@@ -56,6 +89,14 @@ impl JevClient {
             Arc::new(SystemClock::new(TimeZone::UTC)),
             Arc::new(OsSleeper),
         )
+        .with_spacing(REQUEST_SPACING)
+    }
+
+    /// Leaves at least `spacing` between the starts of requests.
+    #[must_use]
+    pub fn with_spacing(mut self, spacing: Duration) -> Self {
+        self.spacing = spacing;
+        self
     }
 
     /// A client that sends through `http`, tells the time by `clock`, and waits with
@@ -74,6 +115,8 @@ impl JevClient {
             base_url: BASE_URL.to_owned(),
             api_key,
             backoff: FIRST_BACKOFF,
+            spacing: Duration::ZERO,
+            throttle: Mutex::default(),
         }
     }
 
@@ -91,31 +134,115 @@ impl JevClient {
         self
     }
 
+    fn throttle(&self) -> MutexGuard<'_, Throttle> {
+        self.throttle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How much of a pause the server asked for is left.
+    fn paused(&self, throttle: &Throttle) -> Duration {
+        let now = self.clock.now().timestamp();
+        throttle
+            .until
+            .filter(|until| *until > now)
+            .map_or(Duration::ZERO, |until| {
+                until.duration_since(now).unsigned_abs()
+            })
+    }
+
+    /// Waits for this request's turn: after any pause, and spaced from the others.
+    fn wait_turn(&self) {
+        let wait = {
+            let mut throttle = self.throttle();
+            let now = self.clock.now().timestamp();
+            let start = [throttle.until, throttle.next]
+                .into_iter()
+                .flatten()
+                .fold(now, Timestamp::max);
+            let spacing = throttle.spacing.max(self.spacing);
+            if !spacing.is_zero() {
+                throttle.next = start.checked_add(spacing).ok();
+            }
+            start.duration_since(now).unsigned_abs()
+        };
+        if !wait.is_zero() {
+            self.sleeper.sleep(wait);
+        }
+    }
+
+    /// Holds every request back for `wait`, and spaces them out from then on. Several
+    /// refusals during one pause count once.
+    fn slow_down(&self, wait: Duration) {
+        let mut throttle = self.throttle();
+        if self.paused(&throttle).is_zero() {
+            throttle.spacing = (throttle.spacing * 2).clamp(FIRST_SPACING, MAX_SPACING);
+        }
+        let until = self
+            .clock
+            .now()
+            .timestamp()
+            .checked_add(wait.min(THROTTLE_BUDGET))
+            .ok();
+        throttle.until = throttle.until.max(until);
+    }
+
+    fn speed_up(&self) {
+        let mut throttle = self.throttle();
+        throttle.spacing = throttle.spacing * 9 / 10;
+        if throttle.spacing < MIN_SPACING {
+            throttle.spacing = Duration::ZERO;
+        }
+    }
+
+    /// Up to a quarter less than `backoff`, so that requests refused together don't
+    /// all come back together.
+    fn jittered(&self, backoff: Duration) -> Duration {
+        // The clock's microseconds are random enough for this.
+        let nanos = self
+            .clock
+            .now()
+            .timestamp()
+            .subsec_nanosecond()
+            .unsigned_abs();
+        let fraction = f64::from(nanos % 1_000_000) / 1e6;
+        backoff.mul_f64(1.0 - fraction / 4.0)
+    }
+
     /// The response body, after retrying what may succeed on a second attempt.
     fn ask(&self, body: &Value) -> Result<String, ClassifierError> {
+        self.wait_turn();
         let started = self.clock.now().timestamp();
         let mut backoff = self.backoff;
         let mut retries = 0;
         loop {
             let failure = match self.attempt(body) {
-                Ok(text) => return Ok(text),
+                Ok(text) => {
+                    self.speed_up();
+                    return Ok(text);
+                }
                 Err(failure) => failure,
             };
-            let wait = failure.retry_after.unwrap_or(backoff);
+            let wait = failure
+                .retry_after
+                .unwrap_or_else(|| self.jittered(backoff));
+            let (most, budget) = if failure.throttled {
+                self.slow_down(wait);
+                (MAX_THROTTLE_RETRIES, THROTTLE_BUDGET)
+            } else {
+                (MAX_RETRIES, RETRY_BUDGET)
+            };
             let elapsed = self
                 .clock
                 .now()
                 .timestamp()
                 .duration_since(started)
                 .unsigned_abs();
-            if !failure.retry
-                || retries == MAX_RETRIES
-                || elapsed.saturating_add(wait) >= RETRY_BUDGET
-            {
+            if !failure.retry || retries == most || elapsed.saturating_add(wait) >= budget {
                 return Err(failure.error);
             }
             self.sleeper.sleep(wait);
-            backoff *= 2;
+            // Retries take turns too: another request may have been told to wait longer.
+            self.wait_turn();
+            backoff = (backoff * 2).min(MAX_BACKOFF.max(self.backoff));
             retries += 1;
         }
     }
@@ -133,6 +260,7 @@ impl JevClient {
                 error: transient(format!("Jev request failed: network error ({kind})")),
                 retry: true,
                 retry_after: None,
+                throttled: false,
             }
         };
         let request = HttpRequest::post_json(format!("{}/v1/systemone", self.base_url), body)
@@ -160,11 +288,26 @@ impl JevClient {
             error,
             retry,
             retry_after,
+            throttled: matches!(status, 429 | 529),
         })
     }
 }
 
 impl Classifier for JevClient {
+    fn concurrency(&self) -> usize {
+        CONCURRENCY
+    }
+
+    fn notice(&self) -> Option<String> {
+        let wait = self.paused(&self.throttle());
+        (!wait.is_zero()).then(|| {
+            format!(
+                "TypeSafe is limiting requests; pausing for {} s",
+                wait.as_millis().div_ceil(1000)
+            )
+        })
+    }
+
     fn classify(
         &self,
         txn: &Transaction,
@@ -264,10 +407,12 @@ fn state(txn: &Transaction, account: &Account) -> Map<String, Value> {
 
 /// The wait the server asked for, from `retry-after-ms` or `retry-after` (seconds).
 fn retry_after(response: &HttpResponse) -> Option<Duration> {
-    let number = |name: &str| response.header(name)?.trim().parse::<u64>().ok();
-    number("retry-after-ms")
-        .map(Duration::from_millis)
-        .or_else(|| number("retry-after").map(Duration::from_secs))
+    // A date in `retry-after` is not read: the backoff stands in for it.
+    let number = |name: &str, unit: f64| {
+        let value: f64 = response.header(name)?.trim().parse().ok()?;
+        Duration::try_from_secs_f64(value * unit).ok()
+    };
+    number("retry-after-ms", 0.001).or_else(|| number("retry-after", 1.0))
 }
 
 /// The server's explanation of an error response.

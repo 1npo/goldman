@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Barrier, Mutex};
 
 use crate::backends::{backend_cases, unit_only};
 use crate::support::*;
@@ -10,8 +10,8 @@ use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    PreviewOutcome, Undo, add_rule, apply_rule, classify, classify_transactions, correct,
-    correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
+    PreviewOutcome, RedoStage, Undo, add_rule, apply_rule, classify, classify_transactions,
+    correct, correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
     review_queue, rule_for_correction, rule_matches, undo_corrections, update_rule, validate_rule,
 };
 use goldman::domain::{
@@ -28,7 +28,7 @@ struct FakeClassifier {
     answers: BTreeMap<String, Result<ClassifierAnswer, ClassifierError>>,
     default: Result<ClassifierAnswer, ClassifierError>,
     asked: Mutex<Vec<String>>,
-    offered: RefCell<Vec<String>>,
+    offered: Mutex<Vec<String>>,
 }
 
 impl FakeClassifier {
@@ -37,7 +37,7 @@ impl FakeClassifier {
             answers: BTreeMap::new(),
             default: Ok(answer(id, confidence)),
             asked: Mutex::new(Vec::new()),
-            offered: RefCell::new(Vec::new()),
+            offered: Mutex::new(Vec::new()),
         }
     }
 
@@ -61,6 +61,24 @@ impl FakeClassifier {
     }
 }
 
+struct Together(Barrier, i64);
+
+impl Classifier for Together {
+    fn concurrency(&self) -> usize {
+        3
+    }
+
+    fn classify(
+        &self,
+        _: &Transaction,
+        _: &[TransactionCategory],
+        _: &Account,
+    ) -> Result<ClassifierAnswer, ClassifierError> {
+        self.0.wait();
+        Ok(answer(self.1, 0.9))
+    }
+}
+
 fn answer(id: i64, confidence: f64) -> ClassifierAnswer {
     ClassifierAnswer {
         transaction_category_id: id,
@@ -78,7 +96,7 @@ impl Classifier for FakeClassifier {
     ) -> Result<ClassifierAnswer, ClassifierError> {
         let key = txn.merchant_or_name().to_owned();
         self.asked.lock().unwrap().push(key.clone());
-        *self.offered.borrow_mut() = categories.iter().map(|c| c.name.clone()).collect();
+        *self.offered.lock().unwrap() = categories.iter().map(|c| c.name.clone()).collect();
         self.answers.get(&key).unwrap_or(&self.default).clone()
     }
 }
@@ -726,7 +744,7 @@ backend_cases! {
         assert_eq!(current(&db, "t3"), None);
         assert_eq!(preview_redo(&db.begin().unwrap(), &ids, &all, false, t0()).unwrap().left, 2);
 
-        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all).unwrap();
+        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all, &|_| {}).unwrap();
         assert_eq!((done.examined, done.changed, done.waiting), (3, 2, 0));
         let moves: Vec<_> = done
             .moves
@@ -744,6 +762,7 @@ backend_cases! {
         let (_, dining) = seed(&db, &["Blue Bottle"]);
         let fake = FakeClassifier::answering(dining, 0.8);
         classify_transactions(&db, &["t1"], Some(&fake), &clock(), &[]).unwrap();
+        let seen = RefCell::new(Vec::new());
 
         let done = redo_transactions(
             &db,
@@ -751,11 +770,33 @@ backend_cases! {
             Some(&FakeClassifier::failing()),
             &clock(),
             &[ClassificationSource::Jev],
+            &|p| seen.borrow_mut().push(p.clone()),
         )
         .unwrap();
 
+        let seen = seen.into_inner();
+        let steps: Vec<_> = seen.iter().map(|p| (p.stage, p.done, p.failed)).collect();
+        assert_eq!(
+            steps,
+            [
+                (RedoStage::Classifying, 0, 0),
+                (RedoStage::Classifying, 1, 1),
+                (RedoStage::Saving, 1, 1),
+            ]
+        );
+        assert_eq!(seen[1].last_error.as_deref(), Some("Jev is down"));
         assert_eq!((done.examined, done.changed, done.summary.queued), (1, 0, 0));
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
+    }
+
+    fn a_classifier_that_allows_it_is_asked_several_at_once(db) {
+        let (_, dining) = seed(&db, &["One", "Two", "Three"]);
+        // Each answer waits for all three to have been asked: one at a time would hang.
+        let together = Together(Barrier::new(3), dining);
+        let summary =
+            classify_transactions(&db, &["t1", "t2", "t3"], Some(&together), &clock(), &[]).unwrap();
+        assert_eq!(summary.jev, 3);
+        assert_eq!(current(&db, "t3").unwrap().transaction_category_id, Some(dining));
     }
 
     fn the_classifier_is_offered_unarchived_transaction_categories_by_name(db) {
@@ -771,7 +812,7 @@ backend_cases! {
         tx.commit().unwrap();
         let fake = FakeClassifier::failing();
         classify_transactions(&db, &["t1"], Some(&fake), &clock(), &[]).unwrap();
-        assert_eq!(*fake.offered.borrow(), ["dining", "Electric", "groceries"]);
+        assert_eq!(*fake.offered.lock().unwrap(), ["dining", "Electric", "groceries"]);
     }
 
     fn fine_categories_roll_up_into_one_budget_category(db) {

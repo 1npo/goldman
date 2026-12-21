@@ -2004,25 +2004,33 @@ impl goldman::server::services::Operations for FakeOps {
     }
     fn reclassify(
         &self,
-        since: Option<jiff::civil::Date>,
+        which: goldman::server::services::Redo,
         source: Option<goldman::server::services::RedoSource>,
     ) -> goldman::Result<goldman::server::services::Reclassified> {
-        self.note(format!("reclassify {since:?} {source:?}"))?;
+        self.note(format!("reclassify {} {source:?}", named(&which)))?;
         Ok(goldman::server::services::Reclassified {
             summary: "Classified 0".to_owned(),
             alerts: None,
             examined: 0,
             changed: 0,
             waiting: 0,
+            failed: 0,
             moves: Vec::new(),
+        })
+    }
+    fn reclassify_progress(&self) -> Option<goldman::domain::classify::RedoProgress> {
+        Some(goldman::domain::classify::RedoProgress {
+            total: 9,
+            done: 4,
+            ..Default::default()
         })
     }
     fn preview_reclassify(
         &self,
-        since: Option<jiff::civil::Date>,
+        which: goldman::server::services::Redo,
         source: Option<goldman::server::services::RedoSource>,
     ) -> goldman::Result<goldman::domain::classify::RedoPreview> {
-        self.note(format!("preview {since:?} {source:?}"))?;
+        self.note(format!("preview {} {source:?}", named(&which)))?;
         Ok(goldman::domain::classify::RedoPreview {
             examined: 3,
             ..Default::default()
@@ -2125,6 +2133,13 @@ impl goldman::server::services::Operations for FakeOps {
     }
 }
 
+fn named(which: &goldman::server::services::Redo) -> String {
+    match which {
+        goldman::server::services::Redo::Since(since) => format!("{since:?}"),
+        goldman::server::services::Redo::Ids(ids) => ids.join(","),
+    }
+}
+
 fn with_ops() -> (Api, Arc<FakeOps>) {
     let ops = Arc::new(FakeOps::default());
     (Api::start_with(Some(ops.clone())), ops)
@@ -2153,6 +2168,42 @@ fn classify_without_a_body_redoes_everything() {
     assert_eq!(api.post("/classify", &json!({})).0, 200);
 
     assert_eq!(ops.calls.lock().unwrap()[0], "reclassify None None");
+}
+
+#[test]
+fn classify_progress_says_how_far_the_run_has_got() {
+    let (api, _) = with_ops();
+
+    let (status, body) = api.get("/classify/progress");
+
+    assert_eq!(status, 200);
+    assert_eq!(body["progress"]["stage"], "collecting");
+    assert_eq!(
+        (&body["progress"]["done"], &body["progress"]["total"]),
+        (&json!(4), &json!(9))
+    );
+}
+
+#[test]
+fn classify_selected_redoes_only_the_chosen_ones() {
+    let (api, ops) = with_ops();
+
+    assert_eq!(
+        api.post("/classify/selected", &json!({"ids": ["a", "b"]}))
+            .0,
+        200
+    );
+    assert_eq!(
+        api.post("/classify/selected/preview", &json!({"ids": ["a"]}))
+            .0,
+        200
+    );
+    assert_eq!(api.post("/classify/selected", &json!({"ids": []})).0, 422);
+
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        ["reclassify a,b None", "preview a None"]
+    );
 }
 
 #[test]

@@ -8,6 +8,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use regex::{Regex, RegexBuilder};
@@ -44,7 +47,17 @@ pub struct ClassifierError {
 }
 
 /// Picks a transaction category for a transaction (Jev, or a fake).
-pub trait Classifier {
+pub trait Classifier: Sync {
+    /// How many transactions may be asked about at once.
+    fn concurrency(&self) -> usize {
+        1
+    }
+
+    /// Why requests are being held back right now, if they are.
+    fn notice(&self) -> Option<String> {
+        None
+    }
+
     /// The answer's category is one of `categories`.
     fn classify(
         &self,
@@ -484,7 +497,7 @@ pub fn classify(
     now: Timestamp,
 ) -> Result<Option<Classification>> {
     let matchers = rules.iter().map(Matcher::new).collect::<Result<Vec<_>>>()?;
-    Ok(decide(txn, account, &matchers, classifier, categories, now))
+    Ok(decide(txn, account, &matchers, classifier, categories, now).0)
 }
 
 fn decide(
@@ -494,10 +507,10 @@ fn decide(
     classifier: Option<&dyn Classifier>,
     categories: &[TransactionCategory],
     now: Timestamp,
-) -> Option<Classification> {
+) -> (Option<Classification>, Option<String>) {
     let id = &txn.transaction_id;
     if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name, true)) {
-        return Some(Classification {
+        let by_rule = Classification {
             confidence: Some(1.0),
             rule_id: Some(m.rule.id),
             ..Classification::new(
@@ -506,21 +519,21 @@ fn decide(
                 ClassificationSource::Rule,
                 now,
             )
-        });
+        };
+        return (Some(by_rule), None);
     }
-    let answer = match classifier?.classify(txn, categories, account) {
+    let Some(classifier) = classifier else {
+        return (None, None);
+    };
+    let answer = match classifier.classify(txn, categories, account) {
         Ok(answer) => answer,
         Err(e) => {
             tracing::warn!("Could not classify {id}: {e}");
-            return Some(Classification::new(
-                id,
-                None,
-                ClassificationSource::Jev,
-                now,
-            ));
+            let queued = Classification::new(id, None, ClassificationSource::Jev, now);
+            return (Some(queued), Some(e.to_string()));
         }
     };
-    Some(Classification {
+    let answered = Classification {
         confidence: Some(answer.confidence),
         model: answer.model,
         ..Classification::new(
@@ -529,7 +542,8 @@ fn decide(
             ClassificationSource::Jev,
             now,
         )
-    })
+    };
+    (Some(answered), None)
 }
 
 /// How many transactions each stage classified.
@@ -614,6 +628,193 @@ fn eligible(
     Ok(todo)
 }
 
+/// Where a run is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RedoStage {
+    /// Finding the transactions to look at.
+    #[default]
+    Collecting,
+    /// Deciding them, one at a time.
+    Classifying,
+    /// Writing what was decided.
+    Saving,
+    /// Sending the budget alerts the changes caused.
+    Alerts,
+}
+
+/// How far a run has got.
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize)]
+pub struct RedoProgress {
+    pub stage: RedoStage,
+    /// Transactions to decide, and how many are done.
+    pub total: usize,
+    pub done: usize,
+    /// Of those done: decided by a rule, by the classifier, and the ones it failed on.
+    pub rule: usize,
+    pub jev: usize,
+    pub failed: usize,
+    /// The transaction the classifier has been asked about longest: date, name, and
+    /// amount.
+    pub current: Option<String>,
+    /// How many the classifier is being asked about now.
+    pub in_flight: usize,
+    /// Why requests are being held back ([`Classifier::notice`]).
+    pub notice: Option<String>,
+    /// Why the classifier last failed.
+    pub last_error: Option<String>,
+    /// Seconds since the run started (filled in by whoever times it).
+    pub elapsed: u64,
+}
+
+/// What [`decide`] answers: the classification, and why the classifier failed.
+type Decision = (Option<Classification>, Option<String>);
+
+/// What [`ask_all`] tells its caller, on the caller's thread.
+enum Asking {
+    /// The only question in flight is this one.
+    Started(usize),
+    /// What is in flight, or why requests are held back, changed.
+    Waiting {
+        oldest: Option<usize>,
+        in_flight: usize,
+        notice: Option<String>,
+    },
+    Answered(usize, Decision),
+}
+
+/// How often a wait is looked at, to report a change in why it is waiting.
+const NOTICE_EVERY: Duration = Duration::from_millis(500);
+
+/// Calls `ask` for each of `todo`, [`Classifier::concurrency`] at a time, on threads
+/// of their own, and tells `hear` as they go.
+fn ask_all(
+    classifier: &dyn Classifier,
+    todo: &[usize],
+    ask: &(dyn Fn(usize) -> Decision + Sync),
+    mut hear: impl FnMut(Asking),
+) {
+    let next = AtomicUsize::new(0);
+    let workers = classifier.concurrency().clamp(1, todo.len().max(1));
+    std::thread::scope(|scope| {
+        let (send, receive) = mpsc::channel();
+        for _ in 0..workers {
+            let send = send.clone();
+            let next = &next;
+            scope.spawn(move || {
+                while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if send.send((i, None)).is_err() || send.send((i, Some(ask(i)))).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(send);
+        let mut flying: Vec<usize> = Vec::new();
+        let mut notice = None;
+        loop {
+            match receive.recv_timeout(NOTICE_EVERY) {
+                Ok((i, None)) => {
+                    flying.push(i);
+                    if workers == 1 {
+                        hear(Asking::Started(i));
+                        continue;
+                    }
+                }
+                Ok((i, Some(made))) => {
+                    flying.retain(|&f| f != i);
+                    hear(Asking::Answered(i, made));
+                    if workers == 1 {
+                        continue;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let now = classifier.notice();
+                    if now == notice {
+                        continue;
+                    }
+                    notice = now;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            hear(Asking::Waiting {
+                oldest: flying.first().copied(),
+                in_flight: flying.len(),
+                notice: notice.clone(),
+            });
+        }
+    });
+}
+
+/// Decides each of `todo` (rules first, then the classifier for what they leave),
+/// keeping `progress` and telling `watch`. In the order of `todo`.
+fn decide_all(
+    todo: &[(Transaction, Account)],
+    matchers: &[Matcher],
+    classifier: Option<&dyn Classifier>,
+    categories: &[TransactionCategory],
+    clock: &dyn Clock,
+    progress: &mut RedoProgress,
+    watch: &dyn Fn(&RedoProgress),
+) -> Vec<Classification> {
+    let names: BTreeMap<_, _> = categories.iter().map(|c| (c.id, c.name.as_str())).collect();
+    let mut decided: Vec<Option<Classification>> = vec![None; todo.len()];
+    let mut record = |progress: &mut RedoProgress, i: usize, made: Decision| {
+        let (txn, _) = &todo[i];
+        let (decision, error) = made;
+        match &decision {
+            None => tracing::info!("{} (no rule matched, no classifier)", describe_txn(txn)),
+            Some(c) => {
+                tracing::info!("{} -> {}", describe_txn(txn), describe_outcome(c, &names));
+                match c.source {
+                    ClassificationSource::Rule => progress.rule += 1,
+                    _ if error.is_none() => progress.jev += 1,
+                    _ => progress.failed += 1,
+                }
+            }
+        }
+        decided[i] = decision;
+        progress.done += 1;
+        progress.last_error = error.or_else(|| progress.last_error.take());
+    };
+    // Rules first: they cost nothing. What they leave goes to the classifier.
+    let mut unmatched = Vec::new();
+    for (i, (txn, account)) in todo.iter().enumerate() {
+        let now = clock.now().timestamp();
+        let made = decide(txn, account, matchers, None, categories, now);
+        if made.0.is_none() && classifier.is_some() {
+            unmatched.push(i);
+        } else {
+            record(progress, i, made);
+            watch(progress);
+        }
+    }
+    if let Some(classifier) = classifier {
+        let ask = |i: usize| {
+            let (txn, account) = &todo[i];
+            let now = clock.now().timestamp();
+            decide(txn, account, &[], Some(classifier), categories, now)
+        };
+        ask_all(classifier, &unmatched, &ask, |event| {
+            match event {
+                Asking::Started(i) => progress.current = Some(describe_txn(&todo[i].0)),
+                Asking::Waiting {
+                    oldest,
+                    in_flight,
+                    notice,
+                } => {
+                    progress.current = oldest.map(|i| describe_txn(&todo[i].0));
+                    progress.in_flight = in_flight;
+                    progress.notice = notice;
+                }
+                Asking::Answered(i, made) => record(progress, i, made),
+            }
+            watch(progress);
+        });
+    }
+    decided.into_iter().flatten().collect()
+}
+
 /// Classifies the given transactions that are still current and unclassified.
 /// `redo` names sources whose classifications may be replaced (never manual).
 ///
@@ -625,6 +826,19 @@ pub fn classify_transactions<D: Database>(
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+) -> Result<ClassifySummary> {
+    classify_watched(db, transaction_ids, classifier, clock, redo, &|_| {})
+}
+
+/// [`classify_transactions`], telling `watch` how far it has got: before and after
+/// each transaction, and before writing.
+fn classify_watched<D: Database>(
+    db: &D,
+    transaction_ids: &[&str],
+    classifier: Option<&dyn Classifier>,
+    clock: &dyn Clock,
+    redo: &[ClassificationSource],
+    watch: &dyn Fn(&RedoProgress),
 ) -> Result<ClassifySummary> {
     let (rules, categories, todo) = {
         let tx = db.begin()?;
@@ -648,24 +862,25 @@ pub fn classify_transactions<D: Database>(
                 .ok()
         })
         .collect();
-    let names: BTreeMap<_, _> = categories.iter().map(|c| (c.id, c.name.as_str())).collect();
-    let mut decided = Vec::new();
-    for (txn, account) in &todo {
-        match decide(
-            txn,
-            account,
-            &matchers,
-            classifier,
-            &categories,
-            clock.now().timestamp(),
-        ) {
-            None => tracing::info!("{} (no rule matched, no classifier)", describe_txn(txn)),
-            Some(c) => {
-                tracing::info!("{} -> {}", describe_txn(txn), describe_outcome(&c, &names));
-                decided.push(c);
-            }
-        }
-    }
+    let mut progress = RedoProgress {
+        stage: RedoStage::Classifying,
+        total: todo.len(),
+        ..RedoProgress::default()
+    };
+    let decided = decide_all(
+        &todo,
+        &matchers,
+        classifier,
+        &categories,
+        clock,
+        &mut progress,
+        watch,
+    );
+    progress.in_flight = 0;
+    progress.notice = None;
+    progress.current = None;
+    progress.stage = RedoStage::Saving;
+    watch(&progress);
     let mut summary = ClassifySummary {
         unclassified: todo.len() - decided.len(),
         ..ClassifySummary::default()
@@ -774,7 +989,7 @@ pub fn preview_redo(
         let current = tx
             .current_classification(&txn.transaction_id)?
             .and_then(|c| c.transaction_category_id);
-        match decide(txn, account, &matchers, None, &categories, now) {
+        match decide(txn, account, &matchers, None, &categories, now).0 {
             Some(c) if c.transaction_category_id == current => out.rule_same += 1,
             Some(_) => out.rule_changes += 1,
             None if has_classifier => out.classifier += 1,
@@ -791,6 +1006,7 @@ pub fn redo_transactions<D: Database>(
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+    watch: &dyn Fn(&RedoProgress),
 ) -> Result<Redone> {
     let category_of = |tx: &D::Tx<'_>, id: &str| -> Result<Option<i64>> {
         Ok(tx
@@ -806,7 +1022,7 @@ pub fn redo_transactions<D: Database>(
         }
         before
     };
-    let summary = classify_transactions(db, ids, classifier, clock, redo)?;
+    let summary = classify_watched(db, ids, classifier, clock, redo, watch)?;
     let tx = db.begin()?;
     // Archived ones too: a transaction may be leaving one.
     let names: BTreeMap<_, _> = tx
