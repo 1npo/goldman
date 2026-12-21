@@ -134,7 +134,7 @@ export default {
     const state = this.app.state;
     return html`<section class="card about-card" aria-labelledby="about-goldman">
       <header class="about-brand">
-        <img src="icon.svg" alt="" width="24" height="24">
+        <span class="logo" aria-hidden="true"></span>
         <h2 id="about-goldman">goldman</h2>
         <p class="muted">Personal finance on a home server.</p>
       </header>

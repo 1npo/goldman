@@ -191,7 +191,6 @@ export default {
     this.table.setRows(rows);
     render(this.root, html`<div class="page wide sticky-page">
       <div class="sticky-bar"><header class="view-head">
-        <p class="muted view-note">Each transaction gets a transaction category. Its spending counts toward the budget category above it.</p>
         <div class="view-actions">
           <label class="show-archived" title="Show archived categories${hint("categories.show-archived")}">
             <input type="checkbox" class="input" id="show-archived" ${this.showArchived ? "checked" : ""}> Show archived${archived ? ` (${archived})` : ""}</label>

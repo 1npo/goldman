@@ -203,10 +203,6 @@ export default {
   drawShell() {
     const hint = (id) => this.app.keyHint(id);
     render(this.root, html`<div class="page wide rules-page">
-      <header class="view-head">
-        <p class="muted view-note">A rule sends a transaction to a category by what its text says; the first one that matches decides.
-          Most transactions don't need one: Jev reads each category's description. A category you choose by hand is never changed.</p>
-      </header>
       <div class="toolbar" role="toolbar" aria-label="Search and filter rules">
         <div class="search">
           ${raw(icon("search"))}

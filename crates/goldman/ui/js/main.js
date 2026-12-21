@@ -27,7 +27,7 @@ const VIEWS = { budgets, categories, rules, transactions, analytics, balances, a
 
 /** The sidebar's groups, in order. */
 const NAV = [
-  { label: "Money", views: ["budgets", "categories", "rules", "transactions", "analytics", "balances", "alerts"] },
+  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules"] },
   { label: "Plaid", views: ["banks"] },
   { label: "goldman", views: ["settings", "about"] },
 ];
