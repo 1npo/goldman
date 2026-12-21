@@ -272,8 +272,10 @@ fn status_gives_the_last_sync_per_bank_what_needs_attention_and_the_review_count
     assert_eq!(
         body["last_sync"],
         json!([
-            {"institution": "First Platypus Bank", "last_synced_at": "2026-11-21T14:00:00Z"},
-            {"institution": "Second Bank", "last_synced_at": null},
+            {"item_id": "item-1", "institution": "First Platypus Bank", "status": "ok",
+             "last_synced_at": "2026-11-21T14:00:00Z"},
+            {"item_id": "item-2", "institution": "Second Bank", "status": "login_required",
+             "last_synced_at": null},
         ])
     );
     assert_eq!(body["attention"].as_array().unwrap().len(), 1);

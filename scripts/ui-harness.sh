@@ -8,6 +8,7 @@
 #   scripts/ui-harness.sh start [sandbox|production]  build vptr, start sway, server, app
 #                                                     (HARNESS_FRESH=1: no saved connection, so Connect shows)
 #                                                     (HARNESS_SQL=FILE: more rows, run after the fixture loads)
+#                                                     (HARNESS_JOBS=FILE: the server's job history, a jobs.json)
 #   scripts/ui-harness.sh shot NAME                   screenshot to $DIR/shots/NAME.png
 #   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
 #   scripts/ui-harness.sh move X Y | click [right] | drag X1 Y1 X2 Y2 | scroll N | hscroll N
@@ -104,6 +105,8 @@ for path in [fixture, *more]:
     con.executescript(open(path).read())
 con.commit()
 PY
+    rm -f "$DIR/server/.local/share/goldman/jobs.json"
+    if [ -n "${HARNESS_JOBS:-}" ]; then cp "$HARNESS_JOBS" "$DIR/server/.local/share/goldman/jobs.json"; fi
 }
 
 start_server() {

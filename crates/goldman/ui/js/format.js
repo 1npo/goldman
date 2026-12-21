@@ -13,6 +13,19 @@ export function when(instant) {
   return Number.isNaN(date.getTime()) ? instant : dateTime.format(date);
 }
 
+const shortTime = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
+
+/** An instant for a table column: "Dec 20, 1:46 PM", with the year (as `when`) when it
+ * isn't this year's; "—" for none. */
+export function whenShort(instant) {
+  if (!instant) return "—";
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return instant;
+  return date.getFullYear() === new Date().getFullYear() ? shortTime.format(date) : dateTime.format(date);
+}
+
 const civil = (options) => new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options });
 const shortDay = civil({ month: "short", day: "numeric" });
 const fullDay = civil({ year: "numeric", month: "short", day: "numeric" });
