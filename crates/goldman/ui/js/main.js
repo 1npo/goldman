@@ -260,15 +260,14 @@ const CONNECTION = {
   connecting: ["Connecting…", "lost"],
 };
 
-/** Puts the sidebar and its two buttons in the state `app.sidebarOpen` says. */
+/** Puts the sidebar (full, or collapsed to its icons) in the state `app.sidebarOpen` says. */
 function applySidebar() {
-  const open = app.sidebarOpen;
-  const sidebar = $("#sidebar");
-  sidebar.setAttribute("aria-hidden", String(!open));
-  sidebar.toggleAttribute("inert", !open);
-  document.body.dataset.sidebar = open ? "open" : "closed";
-  $("#open-sidebar").hidden = open;
-  for (const id of ["open-sidebar", "close-sidebar"]) $(`#${id}`).setAttribute("aria-expanded", String(open));
+  document.body.dataset.sidebar = app.sidebarOpen ? "open" : "closed";
+  const toggle = $("#close-sidebar");
+  const toggleLabel = app.sidebarOpen ? "Collapse the sidebar" : "Expand the sidebar";
+  toggle.title = `${toggleLabel}${keyHint("sidebar.toggle")}`;
+  toggle.setAttribute("aria-label", toggleLabel);
+  toggle.setAttribute("aria-expanded", String(app.sidebarOpen));
 }
 
 const THEME_BUTTONS = {
@@ -307,7 +306,11 @@ function wireThemePicker(refocus) {
   for (const button of buttons) {
     // A click picks a theme; it does not take the keyboard focus from the view.
     button.addEventListener("mousedown", (e) => e.preventDefault());
-    button.addEventListener("click", () => app.setTheme(button.dataset.theme));
+    button.addEventListener("click", () => {
+      // Collapsed, only the theme in use shows, so a click moves on to the next.
+      const next = THEMES[(THEMES.indexOf(button.dataset.theme) + 1) % THEMES.length];
+      app.setTheme(app.sidebarOpen ? button.dataset.theme : next);
+    });
     button.addEventListener("keydown", (e) => {
       const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!by) return;
@@ -332,7 +335,7 @@ function drawChrome() {
       const view = VIEWS[id];
       const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
       const keys = keysOf(`view.${id}`);
-      return html`<li><a href="#" data-view="${id}" ${current === id ? raw('aria-current="page"') : ""}
+      return html`<li><a href="#" data-view="${id}" title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}
         ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
         ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keys ? html`<span class="nav-keys">${raw(keysMarkup(keys, escapeHtml))}</span>` : ""}</a></li>`;
     })}</ul></div>`)}`);
@@ -364,7 +367,7 @@ function drawChrome() {
     </div>
     ${themePicker()}
     <button type="button" class="connection" data-state="${kind}" id="connection"
-      title="${app.connectionMessage ?? ""}">
+      title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}">
       <span class="dot" aria-hidden="true"></span>
       <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
       ${environment ? html`<span class="badge env-pill" data-variant="${environment === "production" ? "destructive" : "secondary"}"
@@ -376,12 +379,9 @@ function drawChrome() {
   $("#sync")?.addEventListener("click", () => sync());
 
   $("#view-title").textContent = app.view?.title ?? "";
-  const hint = keyHint("sidebar.toggle");
-  for (const [id, label] of [["close-sidebar", "Hide the sidebar"], ["open-sidebar", "Show the sidebar"]]) {
-    const toggleKeys = keysOf("sidebar.toggle");
-    render($(`#${id}`), html`${raw(icon("panel-left"))}${toggleKeys ? html`<kbd class="kbd toggle-keys">${toggleKeys}</kbd>` : ""}`);
-    $(`#${id}`).title = `${label}${hint}`;
-  }
+  const toggle = $("#close-sidebar");
+  const toggleKeys = keysOf("sidebar.toggle");
+  render(toggle, html`${raw(icon("panel-left"))}${toggleKeys ? html`<kbd class="kbd toggle-keys">${toggleKeys}</kbd>` : ""}`);
   applySidebar();
 
   const banners = [];
@@ -488,9 +488,7 @@ async function start() {
   // lands on something that is no longer inside it, which every nav click does (the
   // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
   $("#sidebar")._destroy?.();
-  for (const id of ["open-sidebar", "close-sidebar"]) {
-    $(`#${id}`).addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
-  }
+  $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
   await listen("server-event", ({ name }) => serverEvent(name));
   const connection = ({ state, message }) => {
     app.connection = state;

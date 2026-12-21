@@ -444,8 +444,8 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The views, which stay where they are: the sidebar is open until you hide it (the button beside the name, which shows its keys, or **Ctrl+B**), and the app remembers that. Each page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
-| Page title | The name of the view. With the sidebar hidden, a button beside it shows the sidebar again. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
+| Sidebar | The views, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
+| Page title | The name of the view. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | Four cards. **goldman**: the client's version, the server's, the API version, this device's name, and the server's address. **Server**: the webhook loop's state (with its last error), how many transactions wait for a category, and the Plaid environment. **Banks**: when each bank last synced and whether it is connected or needs a new login. **Latest jobs**: the last five scheduled jobs, when each started, its result, and its message; a sync says which banks changed and which failed, and its arrow (or Tab to it and Enter) shows each bank's own result beneath it. A sync where a bank failed starts open. |
 
@@ -584,7 +584,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+R, F5 | Refresh | `app.refresh` |
 | Ctrl+Shift+R | Sync with the banks now | `server.sync` |
 | Ctrl+Shift+L | Switch theme (day, dusk, night, auto, system) | `theme.cycle` |
-| Ctrl+B | Show or hide the sidebar | `sidebar.toggle` |
+| Ctrl+B | Collapse or expand the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
 | none | Re-categorize transactions… | `classify.reclassify` |
 

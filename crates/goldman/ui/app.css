@@ -149,11 +149,6 @@ code {
   padding-inline: 0.5rem;
 }
 
-#open-sidebar {
-  width: auto;
-  padding-inline: 0.5rem;
-}
-
 .nav-badge {
   margin-left: auto;
   background: var(--gold-soft);
@@ -260,6 +255,84 @@ code {
 
 .env-pill {
   flex-shrink: 0;
+}
+
+/* Collapsed, the sidebar is a narrow rail of the same controls, as icons. */
+body[data-sidebar="closed"] {
+  --sidebar-width: 3.75rem;
+}
+
+body[data-sidebar="closed"] .sidebar :is(.brand > span:not(.logo), h3, .nav-label, .nav-keys, .toggle-keys,
+  .foot-button span, .foot-button .kbd, .conn-text, .env-pill) {
+  display: none;
+}
+
+body[data-sidebar="closed"] .sidebar .brand {
+  flex-direction: column;
+  padding-inline: 0;
+}
+
+body[data-sidebar="closed"] #close-sidebar {
+  margin: 0;
+}
+
+body[data-sidebar="closed"] .sidebar nav ul a {
+  position: relative;
+  justify-content: center;
+}
+
+/* The review count sits on the corner of its icon. */
+body[data-sidebar="closed"] .sidebar .nav-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: 0.625rem;
+}
+
+body[data-sidebar="closed"] #nav-footer {
+  align-items: center;
+  padding-inline: 0;
+}
+
+body[data-sidebar="closed"] .foot-button {
+  justify-content: center;
+  width: 2rem;
+  padding: 0;
+}
+
+/* Only the theme in use: a click moves to the next one (see wireThemePicker). */
+body[data-sidebar="closed"] .theme-picker {
+  width: auto;
+}
+
+body[data-sidebar="closed"] .theme-picker button[aria-checked="false"] {
+  display: none;
+}
+
+body[data-sidebar="closed"] .sidebar nav > section [role="group"] {
+  padding-block: 0.25rem;
+}
+
+body[data-sidebar="closed"] #nav-footer {
+  gap: 0.375rem;
+  padding-block: 0.5rem;
+}
+
+body[data-sidebar="closed"] .theme-picker button {
+  flex: none;
+  width: 2rem;
+  padding-inline: 0;
+}
+
+body[data-sidebar="closed"] .connection {
+  justify-content: center;
+  width: 2rem;
+}
+
+body[data-sidebar="closed"] #nav-footer .chord {
+  align-self: center;
 }
 
 /* The main column */
