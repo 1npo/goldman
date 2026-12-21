@@ -10,8 +10,8 @@ use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    add_rule, classify, classify_transactions, correct, init_rules, review_queue,
-    rule_for_correction, rule_matches, validate_rule,
+    Undo, add_rule, classify, classify_transactions, correct, correct_many, init_rules,
+    review_queue, rule_for_correction, rule_matches, undo_corrections, validate_rule,
 };
 use goldman::domain::{
     Account, Classification, ClassificationSource, Currency, FixedClock, LinkMethod, MatchKind,
@@ -700,6 +700,57 @@ backend_cases! {
         assert_eq!(tx.current_classification("t1").unwrap(), Some(c));
         let err = correct(&mut tx, "nope", &category, t0()).unwrap_err();
         assert!(matches!(&err, Error::NotFound(m) if m == "No transaction nope"));
+    }
+
+    fn a_bulk_change_then_redoing_everything_leaves_the_manual_choices_alone(db) {
+        let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
+        classify_transactions(&db, &["t1"], None, &clock(), &[]).unwrap();
+        let mut tx = db.begin().unwrap();
+        let category = tx.transaction_category(dining).unwrap().unwrap();
+        let ids = ["t1", "t2", "t3"].map(str::to_owned);
+        let done = correct_many(&mut tx, &ids, &category, t0()).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(done.changed.len(), 3);
+        assert_eq!(done.changed[0].previous.as_ref().unwrap().transaction_category_id, Some(groceries));
+        let fake = FakeClassifier::answering(groceries, 0.9);
+        let all = [ClassificationSource::Rule, ClassificationSource::Jev];
+        let summary =
+            classify_transactions(&db, &["t1", "t2", "t3"], Some(&fake), &clock(), &all).unwrap();
+        assert_eq!(summary.total(), 0);
+        for id in ["t1", "t2", "t3"] {
+            let now = current(&db, id).unwrap();
+            assert_eq!((now.source, now.transaction_category_id), (ClassificationSource::Manual, Some(dining)));
+        }
+    }
+
+    fn undoing_a_bulk_change_restores_the_rows_it_replaced(db) {
+        let (_, dining) = seed(&db, &["Trader Joe's", "Blue Bottle"]);
+        classify_transactions(&db, &["t1"], None, &clock(), &[]).unwrap();
+        let before = current(&db, "t1").unwrap();
+        let mut tx = db.begin().unwrap();
+        let category = tx.transaction_category(dining).unwrap().unwrap();
+        let done = correct_many(&mut tx, &["t1".to_owned(), "t2".to_owned()], &category, t0()).unwrap();
+        let undo: Vec<Undo> = done
+            .changed
+            .iter()
+            .map(|c| Undo {
+                transaction_id: c.transaction_id.clone(),
+                classification_id: c.classification_id,
+                previous_id: c.previous.as_ref().map(|p| p.id),
+            })
+            .collect();
+        assert_eq!(undo_corrections(&mut tx, &undo).unwrap(), (2, Vec::new()));
+        tx.commit().unwrap();
+        assert_eq!(current(&db, "t1"), Some(before));
+        assert_eq!(current(&db, "t2"), None);
+        // Undoing twice changes nothing more.
+        let mut tx = db.begin().unwrap();
+        assert_eq!(
+            undo_corrections(&mut tx, &undo).unwrap(),
+            (0, vec!["t1".to_owned(), "t2".to_owned()])
+        );
+        let err = tx.restore_classification("t2", Some(undo[0].classification_id)).unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)), "{err}");
     }
 
     fn the_queue_lists_unclassified_and_queued_transactions_oldest_first(db) {

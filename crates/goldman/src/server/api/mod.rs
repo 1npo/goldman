@@ -244,6 +244,14 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             get(links::rule_options::<D>),
         )
         .route(
+            "/api/v1/transactions/category",
+            axum::routing::put(links::recategorize_many::<D>),
+        )
+        .route(
+            "/api/v1/transactions/category/undo",
+            post(links::undo_recategorize::<D>),
+        )
+        .route(
             "/api/v1/transactions/{id}/category",
             axum::routing::put(links::recategorize::<D>),
         )

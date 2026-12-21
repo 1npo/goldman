@@ -528,6 +528,123 @@ pub fn correct(
     })
 }
 
+/// The most transactions one bulk change may set.
+pub const BULK_LIMIT: usize = 500;
+
+/// A transaction a bulk change moved, with what it replaced, so the change can be
+/// undone ([`undo_corrections`]).
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+pub struct Corrected {
+    pub transaction_id: String,
+    /// The manual classification the change made.
+    pub classification_id: i64,
+    /// The classification it replaced; `None` when the transaction had none.
+    pub previous: Option<Classification>,
+}
+
+/// What a bulk change did.
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+pub struct BulkCorrection {
+    pub changed: Vec<Corrected>,
+    /// Already in that category by the user's choice: left as they were.
+    pub skipped: Vec<String>,
+}
+
+/// Records the user's choice of `category` for every transaction of `ids`, all or
+/// nothing: an empty list, more than [`BULK_LIMIT`], an archived category, or any
+/// unknown id (all are named) changes none. A transaction already manually in that
+/// category is skipped; one there by a rule or the classifier becomes manual.
+pub fn correct_many(
+    tx: &mut impl Tx,
+    ids: &[String],
+    category: &TransactionCategory,
+    now: Timestamp,
+) -> Result<BulkCorrection> {
+    if ids.is_empty() {
+        return Err(Error::Invalid("Give at least one transaction".to_owned()));
+    }
+    if ids.len() > BULK_LIMIT {
+        return Err(Error::Invalid(format!(
+            "At most {BULK_LIMIT} transactions at a time, not {}",
+            ids.len()
+        )));
+    }
+    if category.archived_at.is_some() {
+        return Err(Error::Invalid(format!(
+            "Transaction category {} is archived",
+            quote(&category.name)
+        )));
+    }
+    let mut seen = HashSet::new();
+    let ids: Vec<&String> = ids.iter().filter(|id| seen.insert(*id)).collect();
+    let mut unknown = Vec::new();
+    for id in &ids {
+        if tx.transaction(id)?.is_none() {
+            unknown.push(id.as_str());
+        }
+    }
+    if !unknown.is_empty() {
+        return Err(Error::NotFound(format!(
+            "No transaction {}",
+            unknown.join(", ")
+        )));
+    }
+    let mut done = BulkCorrection {
+        changed: Vec::new(),
+        skipped: Vec::new(),
+    };
+    for id in ids {
+        let previous = tx.current_classification(id)?;
+        if previous.as_ref().is_some_and(|c| {
+            c.source == ClassificationSource::Manual
+                && c.transaction_category_id == Some(category.id)
+        }) {
+            done.skipped.push(id.clone());
+            continue;
+        }
+        let made = correct(tx, id, category, now)?;
+        done.changed.push(Corrected {
+            transaction_id: id.clone(),
+            classification_id: made.id,
+            previous,
+        });
+    }
+    Ok(done)
+}
+
+/// One change of a bulk change to take back: the classification it made and the one
+/// it replaced (`None`: none).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Undo {
+    pub transaction_id: String,
+    pub classification_id: i64,
+    pub previous_id: Option<i64>,
+}
+
+/// Puts back what each change replaced. A transaction whose current classification
+/// is no longer the one the change made (it was changed again since) is left alone,
+/// and its id returned with those skipped. Returns how many were restored.
+pub fn undo_corrections(tx: &mut impl Tx, changes: &[Undo]) -> Result<(usize, Vec<String>)> {
+    if changes.len() > BULK_LIMIT {
+        return Err(Error::Invalid(format!(
+            "At most {BULK_LIMIT} transactions at a time, not {}",
+            changes.len()
+        )));
+    }
+    let mut restored = 0;
+    let mut skipped = Vec::new();
+    for change in changes {
+        let current = tx.current_classification(&change.transaction_id)?;
+        if current.is_none_or(|c| c.id != change.classification_id) {
+            skipped.push(change.transaction_id.clone());
+            continue;
+        }
+        tx.restore_classification(&change.transaction_id, change.previous_id)?;
+        restored += 1;
+    }
+    Ok((restored, skipped))
+}
+
 // --- Review ------------------------------------------------------------------------
 
 /// A transaction waiting for a transaction category.

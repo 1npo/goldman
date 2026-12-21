@@ -50,6 +50,7 @@ server_env() {
 start_sway() {
     alive sway && return
     printf 'output HEADLESS-1 resolution %sx%s\n' "$W0" "$H0" > "$DIR/sway.conf"
+    echo "$W0" > "$DIR/w"; echo "$H0" > "$DIR/h" # a size left from a resize is gone
     local before; before="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' || true)"
     (
         unset SWAYSOCK I3SOCK

@@ -733,6 +733,170 @@ fn a_rule_chosen_with_the_correction_also_sorts_the_review_queue() {
     assert_eq!(rows[0]["source"], "rule");
 }
 
+/// The id of the transaction category named.
+fn tc_id(api: &Api, name: &str) -> Value {
+    let (_, tcs) = api.get("/transaction-categories");
+    tcs.as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap()["id"]
+        .clone()
+}
+
+#[test]
+fn a_bulk_change_records_a_manual_choice_for_each_and_skips_those_already_chosen() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let dining = tc_id(&api, "Dining");
+    let mut events = api.events();
+    events.next();
+
+    // t1 groceries by rule, t2 dining by hand, t3 waiting.
+    let (status, body) = api.put(
+        "/transactions/category",
+        &json!({"ids": ["t1", "t2", "t3"], "category_id": dining}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["category"]["name"], "Dining");
+    assert_eq!(body["skipped"], json!(["t2"]));
+    let changed = body["changed"].as_array().unwrap();
+    let changed_ids: Vec<_> = changed.iter().map(|c| &c["transaction_id"]).collect();
+    assert_eq!(changed_ids, ["t1", "t3"]);
+    assert_eq!(changed[0]["previous"]["source"], "rule");
+    assert_eq!(changed[1]["previous"], Value::Null);
+    assert_eq!(events.next().0, "categorized");
+    let (_, rows) = api.get("/transactions?only_ids=t1,t3");
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["category"]["name"], "Dining");
+        assert_eq!(row["source"], "manual");
+    }
+}
+
+#[test]
+fn a_bulk_change_takes_the_category_by_name() {
+    let api = Api::start();
+    seed_transactions(&api);
+
+    let (status, body) = api.put(
+        "/transactions/category",
+        &json!({"ids": ["t3", "t4"], "category": "groceries"}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["changed"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_bulk_change_with_an_unknown_id_changes_nothing_and_names_it() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let dining = tc_id(&api, "Dining");
+
+    let (status, body) = api.put(
+        "/transactions/category",
+        &json!({"ids": ["t3", "nope", "gone"], "category_id": dining}),
+    );
+
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (404, Some("not_found"))
+    );
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("nope") && message.contains("gone"),
+        "{message}"
+    );
+    let (_, rows) = api.get("/transactions?only_ids=t3");
+    assert_eq!(rows[0]["category"], Value::Null);
+}
+
+#[test]
+fn a_bulk_change_refuses_an_empty_list_too_many_ids_and_an_archived_category() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let dining = tc_id(&api, "Dining");
+    let mut tx = api.db.begin().unwrap();
+    let (_, old) = seed_category(&mut tx, "Old");
+    tx.update_transaction_category(&goldman::domain::TransactionCategory {
+        archived_at: Some(t0()),
+        ..old.clone()
+    })
+    .unwrap();
+    tx.commit().unwrap();
+    let many: Vec<String> = (0..501).map(|i| format!("t{i}")).collect();
+
+    for body in [
+        json!({"ids": [], "category_id": dining}),
+        json!({"ids": many, "category_id": dining}),
+        json!({"ids": ["t3"], "category": "Old"}),
+        json!({"ids": ["t3"], "category_id": old.id}),
+        json!({"ids": ["t3"]}),
+    ] {
+        let (status, _) = api.put("/transactions/category", &body);
+        assert!(matches!(status, 404 | 422), "{body}: {status}");
+    }
+    let (_, rows) = api.get("/transactions?only_ids=t3");
+    assert_eq!(rows[0]["category"], Value::Null);
+}
+
+#[test]
+fn undoing_a_bulk_change_puts_back_each_previous_category_and_source() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let dining = tc_id(&api, "Dining");
+    let (_, done) = api.put(
+        "/transactions/category",
+        &json!({"ids": ["t1", "t3"], "category_id": dining}),
+    );
+    let mut events = api.events();
+    events.next();
+
+    let (status, body) = api.post(
+        "/transactions/category/undo",
+        &json!({"changes": done["changed"]}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["restored"], 2);
+    assert_eq!(body["skipped"], json!([]));
+    assert_eq!(events.next().0, "categorized");
+    let (_, rows) = api.get("/transactions?only_ids=t1");
+    assert_eq!(rows[0]["category"]["name"], "Groceries");
+    assert_eq!(rows[0]["source"], "rule");
+    let (_, rows) = api.get("/transactions?only_ids=t3");
+    assert_eq!(rows[0]["category"], Value::Null);
+    let (_, queue) = api.get("/review");
+    assert!(queue.to_string().contains("\"t3\""), "{queue}");
+}
+
+#[test]
+fn undo_leaves_alone_a_transaction_changed_again_since() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let dining = tc_id(&api, "Dining");
+    let (_, done) = api.put(
+        "/transactions/category",
+        &json!({"ids": ["t1", "t3"], "category_id": dining}),
+    );
+    api.put(
+        "/transactions/t3/category",
+        &json!({"category": "Groceries"}),
+    );
+
+    let (status, body) = api.post(
+        "/transactions/category/undo",
+        &json!({"changes": done["changed"]}),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(body["restored"], 1);
+    assert_eq!(body["skipped"], json!(["t3"]));
+    let (_, rows) = api.get("/transactions?only_ids=t3");
+    assert_eq!(rows[0]["category"]["name"], "Groceries");
+}
+
 #[test]
 fn recategorizing_with_an_unknown_category_is_refused() {
     let api = Api::start();

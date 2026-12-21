@@ -481,6 +481,44 @@ mod categorize {
     }
 
     #[test]
+    fn several_ids_are_set_together_and_those_already_there_are_named() {
+        let (machine, ops) = groceries();
+        let mut tx = machine.api().db.begin().unwrap();
+        tx.upsert_transaction(&txn("t-2", "9.99", day(2026, 11, 12)))
+            .unwrap();
+        tx.commit().unwrap();
+        machine.run(&["categorize", "t-2", "Dining"]);
+
+        let run = machine.run(&["categorize", "t-1", "t-2", "Dining"]);
+
+        assert_eq!(ok(&run), "1 transaction -> Dining\nAlready Dining: t-2\n");
+        let tx = machine.api().db.begin().unwrap();
+        let current = tx.current_classification("t-1").unwrap().unwrap();
+        assert_eq!(current.source, ClassificationSource::Manual);
+        assert_eq!(ops.calls(), ["alerts false", "alerts false"]);
+    }
+
+    #[test]
+    fn several_ids_with_one_unknown_change_none() {
+        let (machine, _) = groceries();
+
+        let run = machine.run(&["categorize", "t-1", "nope", "Dining"]);
+
+        assert_eq!(failed(&run), "error: No transaction nope\n");
+        let tx = machine.api().db.begin().unwrap();
+        assert_eq!(tx.current_classification("t-1").unwrap(), None);
+    }
+
+    #[test]
+    fn the_rule_option_takes_one_id() {
+        let (machine, _) = groceries();
+
+        let run = machine.run(&["categorize", "t-1", "t-2", "Dining", "--rule"]);
+
+        assert_eq!(failed(&run), "error: --rule takes one transaction, not 2\n");
+    }
+
+    #[test]
     fn an_id_with_odd_characters_reaches_the_server_intact() {
         let (machine, _) = groceries();
 

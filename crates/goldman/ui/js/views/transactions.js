@@ -2,12 +2,14 @@
 // panel (transaction-filters.js) in a bar that stays in view, as the headings do. Change
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
 // PayPal purchase) to the charge that paid for it, unlink, and show what a row is linked
-// with. The columns can be rearranged (table.js).
+// with. The columns can be rearranged (table.js). Rows can be checked (table.js's
+// multiSelect) to set one category on many at once, with an undo.
 
 import { api } from "../tauri.js";
 import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { choose } from "../picker.js";
+import { form } from "../form.js";
 import { resultTable } from "../results.js";
 import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
@@ -45,6 +47,10 @@ const subline = (t) => (t.merchant_name && t.name.toLowerCase() !== t.merchant_n
 const titleOf = (t) => (subline(t) ? `${t.merchant_name}: ${t.name}` : describe(t));
 
 const purchases = (n) => `${n} ${n === 1 ? "purchase" : "purchases"}`;
+const transactions = (n) => `${n} ${n === 1 ? "transaction" : "transactions"}`;
+
+/** How long the toast with Undo stays up, in ms. */
+const UNDO_TIME = 12000;
 
 /**
  * The names `rows` have, each once with how many have it, in order: "Groceries ×2".
@@ -78,6 +84,7 @@ export default {
     "transactions.filter.review": (v) => v.setFilters({ review_only: !v.filters.review_only }),
     "transactions.filter.clear": (v) => v.clearFilters(),
     "transactions.categorize": (v) => v.categorize(),
+    "transactions.bulk-category": (v) => v.bulkCategorize(),
     "transactions.link": (v) => v.link(),
     "transactions.unlink": (v) => v.unlink(),
     "transactions.show-linked": (v) => v.showLinked(),
@@ -95,6 +102,8 @@ export default {
         return Boolean(row);
       case "transactions.link":
         return Boolean(row?.is_detail);
+      case "transactions.bulk-category":
+        return Boolean(this.table?.checked.size);
       case "transactions.unlink":
       case "transactions.show-linked":
         return Boolean(row && (row.linked_to || row.covers > 0));
@@ -128,6 +137,9 @@ export default {
       storageKey: "transactions",
       stickyHeader: true,
       activate: () => this.categorize(),
+      multiSelect: true,
+      check: (rows) => this.drawBulkBar(rows),
+      rowLabel: (r) => titleOf(r.transaction),
       rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : ""].join(" "),
       columns: [
         { key: "date", label: "Date", sort: (r) => r.transaction.date, cell: (r) => html`<span class="nowrap">${fullDate(r.transaction.date)}</span>` },
@@ -258,9 +270,10 @@ export default {
     this.draw();
   },
 
-  /** Changes some filters and reloads; the search keeps its focus. */
+  /** Changes some filters and reloads; the search keeps its focus. Clears the checks. */
   async setFilters(changes) {
     this.filters = { ...this.filters, ...changes };
+    this.table.clearChecked();
     try {
       await this.refresh();
       this.root.scrollTop = 0; // other rows: start with the first
@@ -314,6 +327,7 @@ export default {
               <span class="badge filter-count" id="filter-count" hidden></span></button>
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
+          <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -361,6 +375,30 @@ export default {
     this.sized.observe(bar);
     this.sized.observe(this.root);
     this.markStuck();
+  },
+
+  /**
+   * "N selected" and what to do with them, while any row is checked: in the toolbar's
+   * row, so the rows don't move under the pointer when it appears.
+   */
+  drawBulkBar(rows) {
+    const bar = $("#bulk-bar", this.root);
+    if (!bar) return;
+    bar.hidden = !rows.length;
+    if (!rows.length) {
+      render(bar, html``);
+      return;
+    }
+    const all = this.table.order.length;
+    render(bar, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
+      <button type="button" class="btn" data-size="sm" id="bulk-category"
+        title="Set the category of the selected transactions${this.app.keyHint("transactions.bulk-category")}">${raw(icon("tag"))} Set category…</button>
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
+    $("#bulk-category", bar).addEventListener("click", () => this.bulkCategorize());
+    $("#bulk-clear", bar).addEventListener("click", () => {
+      this.table.clearChecked();
+      this.table.focus();
+    });
   },
 
   /** A shadow under the bar and the headings once rows pass beneath them. */
@@ -443,8 +481,10 @@ export default {
   async actions() {
     const row = this.table.selected();
     if (!row) return;
+    const checked = this.table.checked.size;
     const offer = [
       ["transactions.categorize", "Change the category…"],
+      ["transactions.bulk-category", `Change the category of the ${checked} selected…`],
       ["transactions.link", "Link to the charge that paid for it…"],
       ["transactions.unlink", row.covers > 0 ? "Unlink its purchases" : "Unlink"],
       ["transactions.show-linked", "Show what it is linked with"],
@@ -456,26 +496,35 @@ export default {
     if (id) this.commands[id](this);
   },
 
-  async categorize() {
-    const row = this.table.selected();
-    if (!row) return;
-    const t = row.transaction;
+  /**
+   * Asks for a transaction category, grouped by budget category and found by name or
+   * description. Null when closed, or when the user went to manage the categories.
+   */
+  async pickCategory(title, current) {
     const parents = new Map(this.categories.map((c) => [c.id, c.name]));
     const categoryId = await choose({
-      title: `Category for ${titleOf(t)} (${money(t.amount)}, ${fullDate(t.date)})`,
+      title,
       placeholder: "Type a category…",
       items: [...this.txnCategories.map((c) => ({
         value: c.id, label: c.name, group: parents.get(c.budget_category_id) ?? "", keywords: c.description ?? "",
         detail: c.description ?? "",
       })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)),
       { value: MANAGE, label: "Manage categories…", detail: "add, rename, move, archive" }],
-      current: row.category?.id,
+      current,
     });
-    if (categoryId === null) return;
     if (categoryId === MANAGE) {
       this.app.go("categories");
-      return;
+      return null;
     }
+    return categoryId;
+  },
+
+  async categorize() {
+    const row = this.table.selected();
+    if (!row) return;
+    const t = row.transaction;
+    const categoryId = await this.pickCategory(`Category for ${titleOf(t)} (${money(t.amount)}, ${fullDate(t.date)})`, row.category?.id);
+    if (categoryId === null) return;
     let rule = null;
     try {
       const options = await api("GET", `/transactions/${segment(idOf(row))}/rule-options?category_id=${categoryId}`);
@@ -500,6 +549,63 @@ export default {
       this.table.focus();
     } catch (e) {
       toast("error", "The category was not changed", messageOf(e));
+    }
+  },
+
+  /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
+  async bulkCategorize() {
+    const rows = this.table.checkedRows();
+    if (!rows.length) return;
+    const shared = new Set(rows.map((r) => r.category?.id ?? null));
+    const categoryId = await this.pickCategory(
+      `Category for ${transactions(rows.length)}`,
+      shared.size === 1 ? [...shared][0] ?? undefined : undefined,
+    );
+    if (categoryId === null) {
+      this.table.focus();
+      return;
+    }
+    const target = this.txnCategories.find((c) => c.id === categoryId);
+    const counts = new Map();
+    for (const r of rows) {
+      const name = r.category?.name ?? "without a category";
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const now = [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${n} ${name}`).join(", ");
+    const answer = await form({
+      title: `Change ${transactions(rows.length)} to ${target?.name ?? "this category"}?`,
+      description: `Now: ${now}. Each becomes your choice, which rules and Jev leave alone.`,
+      fields: html``,
+      submit: `Change ${rows.length}`,
+      save: () => api("PUT", "/transactions/category", { ids: rows.map(idOf), category_id: categoryId }),
+    });
+    if (!answer) {
+      this.table.focus();
+      return;
+    }
+    const changed = answer.changed.length;
+    const lines = [];
+    if (answer.skipped.length) lines.push(`${transactions(answer.skipped.length)} already had it.`);
+    const sent = answer.alerts?.subjects?.length ?? 0;
+    if (sent) lines.push(`${sent} budget ${sent === 1 ? "alert" : "alerts"} sent.`);
+    const title = `${transactions(changed)}: ${answer.category.name}`;
+    toast("success", title, lines.join("\n"), changed ? UNDO_TIME : undefined,
+      changed ? { label: "Undo", run: () => this.undoBulk(answer.changed) } : undefined);
+    this.table.clearChecked();
+    await this.refresh();
+    this.table.focus();
+  },
+
+  /** Puts back what a bulk change replaced, except where it was changed again since. */
+  async undoBulk(changes) {
+    try {
+      const { restored, skipped } = await api("POST", "/transactions/category/undo", { changes });
+      toast("success", `Undone for ${transactions(restored)}`,
+        skipped.length ? `${transactions(skipped.length)} changed again since, so kept as they are.` : "");
+      await this.refresh();
+      this.table.focus();
+    } catch (e) {
+      toast("error", "Not undone", messageOf(e));
     }
   },
 

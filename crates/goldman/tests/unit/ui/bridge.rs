@@ -315,6 +315,9 @@ mod the_allow_list {
         ));
         assert!(allowed(Method::Get, "/alerts"));
         assert!(allowed(Method::Put, "/transactions/abc123/category"));
+        assert!(allowed(Method::Put, "/transactions/category"));
+        assert!(allowed(Method::Post, "/transactions/category/undo"));
+        assert!(!allowed(Method::Put, "/transactions/category/undo"));
         assert!(allowed(Method::Delete, "/transactions/abc123/link"));
         assert!(!allowed(Method::Get, "/transactions//linked"));
         assert!(!allowed(Method::Get, "/transactions/../linked"));

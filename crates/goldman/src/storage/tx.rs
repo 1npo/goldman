@@ -200,6 +200,10 @@ pub trait Tx {
     fn current_classification(&self, transaction_id: &str) -> Result<Option<Classification>>;
     /// Every classification of the transaction, oldest first.
     fn classification_history(&self, transaction_id: &str) -> Result<Vec<Classification>>;
+    /// Makes the transaction's classification `id` its current one again, or, with
+    /// `None`, leaves it with no current classification. Nothing is deleted. Not found
+    /// if `id` is not one of that transaction's.
+    fn restore_classification(&mut self, transaction_id: &str, id: Option<i64>) -> Result<()>;
 
     // --- Rules -------------------------------------------------------------------
 

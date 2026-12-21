@@ -422,6 +422,42 @@ pub(super) fn categorize(
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct CategorizedMany {
+    category: TransactionCategory,
+    changed: Vec<Value>,
+    skipped: Vec<String>,
+    alerts: Option<AlertReport>,
+}
+
+pub(super) fn categorize_many(
+    ctx: &mut Ctx<'_, '_>,
+    transaction_ids: &[String],
+    category: &str,
+) -> Result<()> {
+    let done: CategorizedMany = ctx.call(|c| {
+        c.put(
+            "/transactions/category",
+            &json!({"ids": transaction_ids, "category": category}),
+        )
+    })?;
+    let name = &done.category.name;
+    let n = done.changed.len();
+    let noun = if n == 1 {
+        "transaction"
+    } else {
+        "transactions"
+    };
+    ctx.print(&format!("{n} {noun} -> {name}\n"));
+    if !done.skipped.is_empty() {
+        ctx.print(&format!("Already {name}: {}\n", done.skipped.join(", ")));
+    }
+    if let Some(alerts) = &done.alerts {
+        ctx.print_alerts(alerts, true);
+    }
+    Ok(())
+}
+
 pub(super) fn reclassify(
     ctx: &mut Ctx<'_, '_>,
     since: Option<Date>,

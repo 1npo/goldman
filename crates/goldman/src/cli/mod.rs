@@ -127,14 +127,15 @@ enum Command {
         /// it, look for servers on the LAN.
         url: Option<String>,
     },
-    /// Set a transaction's transaction category by hand. The choice is never
-    /// overwritten.
+    /// Set the transaction category of one or more transactions by hand. The choice
+    /// is never overwritten. Several ids change together, all or none.
     Categorize {
-        /// Transaction id.
-        transaction_id: String,
+        /// Transaction ids (at most 500).
+        #[arg(required = true, num_args = 1..)]
+        transaction_ids: Vec<String>,
         /// Transaction category name.
         category: String,
-        /// Also add a rule for this merchant.
+        /// Also add a rule for this merchant (one transaction only).
         #[arg(long)]
         rule: bool,
     },
@@ -1022,10 +1023,17 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         },
         Command::Budget(budget) => budget_command(ctx, budget),
         Command::Categorize {
-            transaction_id,
+            transaction_ids,
             category,
             rule,
-        } => write::categorize(ctx, transaction_id, category, *rule),
+        } => match transaction_ids.as_slice() {
+            [one] => write::categorize(ctx, one, category, *rule),
+            many if *rule => Err(Error::Invalid(format!(
+                "--rule takes one transaction, not {}",
+                many.len()
+            ))),
+            many => write::categorize_many(ctx, many, category),
+        },
         Command::Config(ConfigCommand::Show) => config_show(ctx),
         Command::Connect { url } => connect::run(ctx, url.as_deref()),
         Command::Db(db) => db_command(ctx, db),

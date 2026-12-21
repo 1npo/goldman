@@ -637,6 +637,26 @@ impl Tx for MemoryTx<'_> {
             .collect())
     }
 
+    fn restore_classification(&mut self, transaction_id: &str, id: Option<i64>) -> Result<()> {
+        let rows = &mut self.work.classifications;
+        if let Some(id) = id
+            && !rows
+                .iter()
+                .any(|c| c.id == id && c.transaction_id == transaction_id)
+        {
+            return Err(Error::NotFound(format!(
+                "No classification {id} of transaction {transaction_id}"
+            )));
+        }
+        for c in rows
+            .iter_mut()
+            .filter(|c| c.transaction_id == transaction_id)
+        {
+            c.is_current = Some(c.id) == id;
+        }
+        Ok(())
+    }
+
     fn insert_rule(&mut self, rule: &Rule) -> Result<Rule> {
         if !self
             .work

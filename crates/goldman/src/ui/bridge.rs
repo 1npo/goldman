@@ -50,6 +50,8 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/transactions/{}/link-candidates"),
     (Method::Get, "/transactions/{}/rule-options"),
     (Method::Put, "/transactions/{}/category"),
+    (Method::Put, "/transactions/category"),
+    (Method::Post, "/transactions/category/undo"),
     (Method::Put, "/transactions/{}/link"),
     (Method::Delete, "/transactions/{}/link"),
     (Method::Get, "/analytics"),

@@ -1098,6 +1098,25 @@ code {
   box-shadow: inset 3px 0 0 var(--gold);
 }
 
+/* Checked rows (a multiSelect table): a tint of their own, under the selected row's. */
+.data-table tbody tr[data-checked] {
+  background: color-mix(in oklab, var(--gold-soft) 60%, transparent);
+}
+
+.data-table tbody tr[data-checked][aria-selected="true"] {
+  background: var(--gold-soft);
+}
+
+.data-table .check-cell {
+  width: 1%;
+  padding-inline-end: 0;
+}
+
+.data-table .check-cell .input {
+  display: block;
+  cursor: pointer;
+}
+
 .data-table tbody tr:focus-visible {
   box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring);
 }
@@ -1262,6 +1281,31 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   border-radius: 999px;
   background: var(--gold-soft);
   font-size: 0.8125rem;
+}
+
+/* Transactions: what to do with the checked rows, at the end of the toolbar. Stretched
+   to the search's height, so the toolbar doesn't grow when it appears. */
+.bulk-bar {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.75rem 0.125rem;
+  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
+  border-radius: var(--radius);
+  background: var(--gold-soft);
+  white-space: nowrap;
+}
+
+.bulk-bar[hidden] {
+  display: none;
+}
+
+.bulk-count {
+  margin-inline-end: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .chip .icon {
@@ -1695,6 +1739,11 @@ dialog::backdrop {
 
 .form-fields .field {
   padding-inline: 0;
+}
+
+/* A confirm (form.js with no fields) until it has an error to show. */
+.form-fields[data-empty]:has(> .form-error[hidden]) {
+  display: none;
 }
 
 .field-row {
