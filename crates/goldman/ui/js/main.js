@@ -378,6 +378,7 @@ function drawChrome() {
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
 
+  $("#app-version").textContent = app.state.app_version;
   $("#view-title").textContent = app.view?.title ?? "";
   const toggle = $("#close-sidebar");
   const toggleKeys = keysOf("sidebar.toggle");

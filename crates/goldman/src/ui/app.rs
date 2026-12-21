@@ -94,7 +94,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
         .setup(|tauri_app| {
             let window =
                 WebviewWindowBuilder::new(tauri_app, WINDOW, WebviewUrl::App("index.html".into()))
-                    .title("goldman")
+                    .title(concat!("goldman ", env!("CARGO_PKG_VERSION")))
                     .inner_size(1280.0, 820.0)
                     .min_inner_size(880.0, 560.0)
                     // Shown by `ready` once the page has its theme, so it doesn't flash white;
