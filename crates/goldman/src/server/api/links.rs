@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::categories::find_active;
 use crate::domain::classify::{
-    add_rule, classify_transactions, correct, review_queue, rule_for_correction,
+    Undo, add_rule, classify_transactions, correct, correct_many, review_queue,
+    rule_for_correction, undo_corrections,
 };
 use crate::domain::reconcile::is_detail_account;
 use crate::domain::{ClassificationSource, LinkMethod, MatchKind, RuleField, TransactionLink};
@@ -251,6 +252,99 @@ pub(super) async fn recategorize<D: Store>(
     Ok(Json(result))
 }
 
+#[derive(Deserialize)]
+pub(super) struct BulkCategoryBody {
+    ids: Vec<String>,
+    /// The transaction category, by id or by name (an active one).
+    category_id: Option<i64>,
+    category: Option<String>,
+}
+
+/// Records the same manual choice for many transactions at once, all or nothing, and
+/// sends the alerts the change caused. Each change carries what it replaced, for undo.
+pub(super) async fn recategorize_many<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(body): Body<BulkCategoryBody>,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let ops = state.ops.clone();
+    let mut result = blocking(move || {
+        let mut tx = state.db.begin()?;
+        let category = chosen_category(&tx, body.category.as_deref(), body.category_id)?;
+        let done = correct_many(&mut tx, &body.ids, &category, state.clock.now().timestamp())?;
+        tx.commit()?;
+        Ok(json!({"category": category, "changed": done.changed, "skipped": done.skipped}))
+    })
+    .await?;
+    events.send(Event::Categorized);
+    result["alerts"] = json!(super::alerts_after(ops).await?);
+    Ok(Json(result))
+}
+
+/// A change to take back, as `recategorize_many` returned it.
+#[derive(Deserialize)]
+pub(super) struct UndoChange {
+    transaction_id: String,
+    classification_id: i64,
+    previous: Option<PreviousRef>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct PreviousRef {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+pub(super) struct UndoBody {
+    changes: Vec<UndoChange>,
+}
+
+/// Takes back a bulk change: each transaction gets back the classification it had,
+/// unless it was changed again since (those are listed as skipped).
+pub(super) async fn undo_recategorize<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(body): Body<UndoBody>,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let ops = state.ops.clone();
+    let changes: Vec<Undo> = body
+        .changes
+        .into_iter()
+        .map(|c| Undo {
+            transaction_id: c.transaction_id,
+            classification_id: c.classification_id,
+            previous_id: c.previous.map(|p| p.id),
+        })
+        .collect();
+    let (restored, skipped) = blocking(move || {
+        let mut tx = state.db.begin()?;
+        let done = undo_corrections(&mut tx, &changes)?;
+        tx.commit()?;
+        Ok(done)
+    })
+    .await?;
+    events.send(Event::Categorized);
+    let alerts = super::alerts_after(ops).await?;
+    Ok(Json(
+        json!({"restored": restored, "skipped": skipped, "alerts": alerts}),
+    ))
+}
+
+/// The transaction category a request names, by name (an active one) or by id.
+fn chosen_category(
+    tx: &impl Tx,
+    name: Option<&str>,
+    id: Option<i64>,
+) -> Result<crate::domain::TransactionCategory> {
+    match (name, id) {
+        (Some(name), _) => find_active(tx, name),
+        (None, Some(id)) => tx
+            .transaction_category(id)?
+            .ok_or_else(|| Error::NotFound(format!("No category {id}"))),
+        (None, None) => Err(Error::Invalid("Give category or category_id".to_owned())),
+    }
+}
+
 fn recategorize_now<D: Store>(
     state: &AppState<D>,
     id: &str,
@@ -258,15 +352,7 @@ fn recategorize_now<D: Store>(
 ) -> Result<Value> {
     let (category, added, waiting) = {
         let mut tx = state.db.begin()?;
-        let category = match (&body.category, body.category_id) {
-            (Some(name), _) => find_active(&tx, name)?,
-            (None, Some(category_id)) => tx
-                .transaction_category(category_id)?
-                .ok_or_else(|| Error::NotFound(format!("No category {category_id}")))?,
-            (None, None) => {
-                return Err(Error::Invalid("Give category or category_id".to_owned()));
-            }
-        };
+        let category = chosen_category(&tx, body.category.as_deref(), body.category_id)?;
         correct(&mut tx, id, &category, state.clock.now().timestamp())?;
         let wanted = match (&body.rule, body.suggested_rule) {
             (None, false) => None,

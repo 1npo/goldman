@@ -1017,6 +1017,37 @@ impl Tx for SqliteTx {
         )
     }
 
+    fn restore_classification(&mut self, transaction_id: &str, id: Option<i64>) -> Result<()> {
+        let what = "Restoring a classification";
+        if let Some(id) = id {
+            let known: Option<i64> = self.one(
+                what,
+                "SELECT id FROM classifications WHERE id = ? AND transaction_id = ?",
+                params![id, transaction_id],
+                |row| col(row, "id"),
+            )?;
+            if known.is_none() {
+                return Err(Error::NotFound(format!(
+                    "No classification {id} of transaction {transaction_id}"
+                )));
+            }
+        }
+        self.run(
+            what,
+            "UPDATE classifications SET is_current = 0 \
+             WHERE transaction_id = ? AND is_current = 1",
+            [transaction_id],
+        )?;
+        if let Some(id) = id {
+            self.run(
+                what,
+                "UPDATE classifications SET is_current = 1 WHERE id = ?",
+                [id],
+            )?;
+        }
+        Ok(())
+    }
+
     fn insert_rule(&mut self, r: &Rule) -> Result<Rule> {
         self.run(
             "Adding a rule",
