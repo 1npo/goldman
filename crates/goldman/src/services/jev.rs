@@ -31,11 +31,14 @@ const FIRST_BACKOFF: Duration = Duration::from_millis(500);
 /// No retry starts after this long has passed since the first attempt.
 const RETRY_BUDGET: Duration = Duration::from_secs(30);
 
-// TypeSafe limits requests and tokens per second for each organization, and publishes
-// no numbers (console.typesafe.ai shows one's own). So: a few requests at once, and
-// slow down when told to. A throttled request (429, or 529 overloaded) is worth more
+// TypeSafe limits requests and tokens per second for each organization
+// (console.typesafe.ai shows them). goldman starts at most 4,000 requests a minute,
+// which also stays under 5,000,000 tokens a minute while a request averages under
+// 1,250 tokens, and slows down when told to. A throttled request (429, or 529 overloaded) is worth more
 // patience than a failing one.
-const CONCURRENCY: usize = 4;
+const CONCURRENCY: usize = 64;
+/// The least time between the starts of two requests: 4,000 a minute.
+const REQUEST_SPACING: Duration = Duration::from_millis(15);
 const MAX_THROTTLE_RETRIES: u32 = 6;
 const THROTTLE_BUDGET: Duration = Duration::from_mins(2);
 /// The longest backoff goldman picks itself (the server may ask for more).
@@ -54,6 +57,7 @@ pub struct JevClient {
     base_url: String,
     api_key: Secret,
     backoff: Duration,
+    spacing: Duration,
     throttle: Mutex<Throttle>,
 }
 
@@ -85,6 +89,14 @@ impl JevClient {
             Arc::new(SystemClock::new(TimeZone::UTC)),
             Arc::new(OsSleeper),
         )
+        .with_spacing(REQUEST_SPACING)
+    }
+
+    /// Leaves at least `spacing` between the starts of requests.
+    #[must_use]
+    pub fn with_spacing(mut self, spacing: Duration) -> Self {
+        self.spacing = spacing;
+        self
     }
 
     /// A client that sends through `http`, tells the time by `clock`, and waits with
@@ -103,6 +115,7 @@ impl JevClient {
             base_url: BASE_URL.to_owned(),
             api_key,
             backoff: FIRST_BACKOFF,
+            spacing: Duration::ZERO,
             throttle: Mutex::default(),
         }
     }
@@ -145,8 +158,9 @@ impl JevClient {
                 .into_iter()
                 .flatten()
                 .fold(now, Timestamp::max);
-            if !throttle.spacing.is_zero() {
-                throttle.next = start.checked_add(throttle.spacing).ok();
+            let spacing = throttle.spacing.max(self.spacing);
+            if !spacing.is_zero() {
+                throttle.next = start.checked_add(spacing).ok();
             }
             start.duration_since(now).unsigned_abs()
         };
@@ -176,7 +190,6 @@ impl JevClient {
         throttle.spacing = throttle.spacing * 9 / 10;
         if throttle.spacing < MIN_SPACING {
             throttle.spacing = Duration::ZERO;
-            throttle.next = None;
         }
     }
 

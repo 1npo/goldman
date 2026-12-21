@@ -317,6 +317,18 @@ fn after_a_throttle_the_next_requests_are_spaced_out_until_successes_close_the_g
 }
 
 #[test]
+fn requests_start_no_closer_together_than_the_spacing() {
+    let mut rig = rig();
+    rig.client = rig.client.with_spacing(Duration::from_millis(15));
+    rig.server.reply(PATH, [answering("dining")]);
+
+    ask(&rig).unwrap();
+    ask(&rig).unwrap();
+
+    assert_eq!(rig.sleeper.slept(), [Duration::from_millis(15)]);
+}
+
+#[test]
 fn retries_stop_when_the_next_wait_would_pass_the_throttle_budget() {
     let rig = rig();
     rig.server.reply(
