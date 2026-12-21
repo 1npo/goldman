@@ -343,6 +343,13 @@ mod the_allow_list {
     }
 
     #[test]
+    fn can_recategorize_and_preview_it() {
+        assert!(allowed(Method::Post, "/classify"));
+        assert!(allowed(Method::Post, "/classify/preview"));
+        assert!(!allowed(Method::Get, "/classify"));
+    }
+
+    #[test]
     fn manages_rules_but_does_not_seed_them() {
         assert!(allowed(Method::Get, "/rules?include_disabled=true"));
         assert!(allowed(Method::Post, "/rules"));

@@ -88,6 +88,7 @@ const fn in_view(
 /// Every command, in the order the palette and the settings screen list them.
 pub const COMMANDS: &[Command] = &[
     global("palette.open", "Open the command palette", &["Ctrl+K"]),
+    global("classify.reclassify", "Re-categorize transactions…", &[]),
     global("view.budgets", "Go to Budgets", &["1", "G B"]),
     global("view.categories", "Go to Categories", &["G Y"]),
     global("view.rules", "Go to Rules", &["G R"]),

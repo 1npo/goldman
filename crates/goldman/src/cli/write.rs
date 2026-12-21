@@ -9,9 +9,10 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::Ctx;
 use super::read::query;
+use super::{Ctx, RedoSourceArg};
 use crate::client::Client;
+use crate::domain::classify::RedoPreview;
 use crate::domain::{Budget, Category, Money, Rule, TransactionCategory};
 use crate::error::{Error, Result, quote};
 use crate::server::schedule::ReportKind;
@@ -586,14 +587,24 @@ pub(super) fn categorize_many(
 pub(super) fn reclassify(
     ctx: &mut Ctx<'_, '_>,
     since: Option<Date>,
-    source: Option<&str>,
+    source: Option<RedoSourceArg>,
+    dry_run: bool,
 ) -> Result<()> {
-    let done: Reclassified = ctx.call(|c| {
-        c.post(
-            "/classify",
-            &json!({"since": since.map(|d| d.to_string()), "source": source}),
-        )
-    })?;
+    let source = source.map(|s| match s {
+        RedoSourceArg::Rule => "rule",
+        RedoSourceArg::Jev => "jev",
+    });
+    let body = json!({"since": since.map(|d| d.to_string()), "source": source});
+    if dry_run {
+        let p: RedoPreview = ctx.call(|c| c.post("/classify/preview", &body))?;
+        ctx.print(&format!(
+            "Would examine {}: {} moved by a rule, {} unchanged by a rule, {} to ask Jev, \
+             {} left alone\n",
+            p.examined, p.rule_changes, p.rule_same, p.classifier, p.left
+        ));
+        return Ok(());
+    }
+    let done: Reclassified = ctx.call(|c| c.post("/classify", &body))?;
     ctx.print(&format!("{}\n", done.summary));
     if let Some(alerts) = &done.alerts {
         ctx.print_alerts(alerts, true);

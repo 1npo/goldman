@@ -479,6 +479,7 @@ The newest transactions first, up to 500 (narrow the filters to see older ones):
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
+- **Re-categorize…** (at the right of the toolbar, hidden while rows are checked): the [re-categorize dialog](#run-the-pipeline-again).
 - **…** at the end of a row lists the actions that apply to it.
 
 ### The Analytics view
@@ -519,6 +520,7 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Rename** (`R`) and **Edit description** (`D`).
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
+- **Re-categorize…**: runs your rules and Jev again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
 - When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
 
 Changes made from the command line show up in the open page.
@@ -583,6 +585,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+Shift+L | Switch theme (day, dusk, night, auto, system) | `theme.cycle` |
 | Ctrl+B | Show or hide the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
+| none | Re-categorize transactions… | `classify.reclassify` |
 
 These work only in their view:
 
@@ -1150,7 +1153,16 @@ goldman reclassify
 # Classified 3: 3 rule, 0 jev, 0 queued for review
 ```
 
-`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions.
+`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions. If Jev fails on a transaction that has a category, the category stays.
+
+To see what it would do first, add `--dry-run`. Jev isn't asked, so it can't say where Jev would put a transaction:
+
+```sh
+goldman reclassify --dry-run
+# Would examine 29: 1 moved by a rule, 4 unchanged by a rule, 0 to ask Jev, 24 left alone
+```
+
+In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only Jev's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
 
 ### What is sent to Jev
 
@@ -2245,10 +2257,10 @@ Walks the transactions that have no category, oldest first; see [Review what is 
 ### `goldman reclassify`
 
 ```sh
-goldman reclassify [--since YYYY-MM-DD] [--source rule|jev]
+goldman reclassify [--since YYYY-MM-DD] [--source rule|jev] [--dry-run]
 ```
 
-Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`. Exits 2 for a bad date.
+Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine. Exits 2 for a bad date.
 
 ### `goldman budget init`
 

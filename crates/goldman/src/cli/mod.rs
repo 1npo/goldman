@@ -187,6 +187,9 @@ enum Command {
         /// Only redo classifications from this source.
         #[arg(long, value_enum)]
         source: Option<RedoSourceArg>,
+        /// Say what it would do; change nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Link order lines to the card charges that paid for them, so each purchase
     /// counts once.
@@ -1095,14 +1098,11 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
             Some(LinkCommand::Remove { item_id, yes }) => link::remove(ctx, item_id, *yes),
             Some(LinkCommand::ResetLogin { item_id }) => link::reset_login(ctx, item_id),
         },
-        Command::Reclassify { since, source } => write::reclassify(
-            ctx,
-            *since,
-            source.map(|s| match s {
-                RedoSourceArg::Rule => "rule",
-                RedoSourceArg::Jev => "jev",
-            }),
-        ),
+        Command::Reclassify {
+            since,
+            source,
+            dry_run,
+        } => write::reclassify(ctx, *since, *source, *dry_run),
         Command::Reconcile(args) => match &args.command {
             None => write::reconcile(ctx, args.dry_run, args.since, args.verbose),
             Some(ReconcileCommand::Link {

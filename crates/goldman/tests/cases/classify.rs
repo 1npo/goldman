@@ -11,8 +11,8 @@ use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
     PreviewOutcome, Undo, add_rule, apply_rule, classify, classify_transactions, correct,
-    correct_many, delete_rule, init_rules, preview_rule, review_queue, rule_for_correction,
-    rule_matches, undo_corrections, update_rule, validate_rule,
+    correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
+    review_queue, rule_for_correction, rule_matches, undo_corrections, update_rule, validate_rule,
 };
 use goldman::domain::{
     Account, Classification, ClassificationSource, Currency, FixedClock, LinkMethod, MatchKind,
@@ -699,6 +699,63 @@ backend_cases! {
         assert_eq!(summary.total(), 0);
         assert!(fake.asked().is_empty());
         assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Manual);
+    }
+
+    fn a_redo_lists_what_moved_and_a_preview_changes_nothing(db) {
+        let (groceries, dining) = seed(&db, &["Blue Bottle", "Trader Joe's", "Mystery"]);
+        let fake = FakeClassifier::answering(dining, 0.8);
+        classify_transactions(&db, &["t1"], Some(&fake), &clock(), &[]).unwrap();
+        let mut tx = db.begin().unwrap();
+        tx.insert_classification(&Classification::new(
+            "t2",
+            Some(dining),
+            ClassificationSource::Jev,
+            t0(),
+        ))
+        .unwrap();
+        tx.commit().unwrap();
+        let ids = ["t1", "t2", "t3"];
+        let all = [ClassificationSource::Rule, ClassificationSource::Jev];
+
+        let preview = preview_redo(&db.begin().unwrap(), &ids, &all, true, t0()).unwrap();
+        assert_eq!(
+            (preview.examined, preview.rule_changes, preview.rule_same, preview.classifier, preview.left),
+            (3, 1, 0, 2, 0)
+        );
+        assert_eq!(current(&db, "t2").unwrap().transaction_category_id, Some(dining));
+        assert_eq!(current(&db, "t3"), None);
+        assert_eq!(preview_redo(&db.begin().unwrap(), &ids, &all, false, t0()).unwrap().left, 2);
+
+        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all).unwrap();
+        assert_eq!((done.examined, done.changed, done.waiting), (3, 2, 0));
+        let moves: Vec<_> = done
+            .moves
+            .iter()
+            .map(|m| (m.name.as_str(), m.from.as_deref(), m.to.as_deref()))
+            .collect();
+        assert_eq!(
+            moves,
+            [("Trader Joe's", Some("dining"), Some("groceries")), ("Mystery", None, Some("dining"))]
+        );
+        assert_eq!(current(&db, "t2").unwrap().transaction_category_id, Some(groceries));
+    }
+
+    fn a_classifier_failure_does_not_take_a_category_away(db) {
+        let (_, dining) = seed(&db, &["Blue Bottle"]);
+        let fake = FakeClassifier::answering(dining, 0.8);
+        classify_transactions(&db, &["t1"], Some(&fake), &clock(), &[]).unwrap();
+
+        let done = redo_transactions(
+            &db,
+            &["t1"],
+            Some(&FakeClassifier::failing()),
+            &clock(),
+            &[ClassificationSource::Jev],
+        )
+        .unwrap();
+
+        assert_eq!((done.examined, done.changed, done.summary.queued), (1, 0, 0));
+        assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
     }
 
     fn the_classifier_is_offered_unarchived_transaction_categories_by_name(db) {

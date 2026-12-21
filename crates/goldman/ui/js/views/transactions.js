@@ -333,6 +333,8 @@ export default {
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
           <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
+          <button type="button" class="btn toolbar-end" data-variant="outline" id="recategorize"
+            title="Run rules and Jev again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -349,6 +351,7 @@ export default {
       restore: () => this.table.focus(),
     });
 
+    $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
     const search = $("#search", this.root);
     let timer = null;
     search.addEventListener("input", () => {
@@ -390,6 +393,8 @@ export default {
     const bar = $("#bulk-bar", this.root);
     if (!bar) return;
     bar.hidden = !rows.length;
+    // The bulk bar takes its place, so the toolbar doesn't wrap and move the rows.
+    $("#recategorize", this.root).hidden = rows.length > 0;
     if (!rows.length) {
       render(bar, html``);
       return;

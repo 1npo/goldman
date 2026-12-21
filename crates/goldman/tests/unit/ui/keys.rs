@@ -99,7 +99,7 @@ mod the_defaults {
             .filter(|c| c.defaults.is_empty())
             .map(|c| c.id)
             .collect();
-        assert_eq!(unbound, Vec::<&str>::new());
+        assert_eq!(unbound, ["classify.reclassify"]);
     }
 
     #[test]

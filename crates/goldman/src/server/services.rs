@@ -23,6 +23,7 @@ use crate::doctor::{self, Check};
 use crate::domain::alerts::{Alert, ThresholdAlert};
 use crate::domain::alerts::{AlertSettings, evaluate_alerts, unsent};
 use crate::domain::classify::Classifier;
+use crate::domain::classify::{Moved, RedoPreview};
 use crate::domain::notify::{Notification, force_send};
 use crate::domain::notify::{Notifier, SendOutcome, send_once};
 use crate::domain::recurring::{RecurringStream, monthly_amount, monthly_total, select};
@@ -148,6 +149,12 @@ pub trait Operations: Send + Sync {
     /// Runs the rules and the classifier again over automatic classifications, then
     /// sends the alerts that came due.
     fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified>;
+    /// What `reclassify` would do, without asking the classifier or changing anything.
+    fn preview_reclassify(
+        &self,
+        since: Option<Date>,
+        source: Option<RedoSource>,
+    ) -> Result<RedoPreview>;
     /// The classifier, or `None` to classify by rules only.
     fn classifier(&self) -> Option<Box<dyn Classifier>> {
         None
@@ -255,6 +262,15 @@ pub enum RedoSource {
     Jev,
 }
 
+/// The sources `reclassify` may replace.
+fn redo_sources(source: Option<RedoSource>) -> &'static [ClassificationSource] {
+    match source {
+        Some(RedoSource::Rule) => &[ClassificationSource::Rule],
+        Some(RedoSource::Jev) => &[ClassificationSource::Jev],
+        None => &[ClassificationSource::Rule, ClassificationSource::Jev],
+    }
+}
+
 /// What linking an Item did.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct LinkResult {
@@ -351,6 +367,16 @@ pub struct Reclassified {
     pub summary: String,
     /// The alerts it caused; `None` when checking them failed (logged).
     pub alerts: Option<AlertReport>,
+    #[serde(default)]
+    pub examined: usize,
+    #[serde(default)]
+    pub changed: usize,
+    /// Of those examined, how many still have no category.
+    #[serde(default)]
+    pub waiting: usize,
+    /// The first changes, by category name.
+    #[serde(default)]
+    pub moves: Vec<Moved>,
 }
 
 /// Why `sync --refresh` is refused while refreshing is off.
@@ -488,6 +514,20 @@ impl<B: Backend, D: Database> Services<B, D> {
 
     fn now(&self) -> Timestamp {
         self.clock.now().timestamp()
+    }
+
+    /// The ids of the transactions from `since` on (all of them without one).
+    fn ids_since(&self, since: Option<Date>) -> Result<Vec<String>> {
+        Ok(self
+            .db
+            .begin()?
+            .transactions(&TransactionFilter {
+                since,
+                ..TransactionFilter::default()
+            })?
+            .into_iter()
+            .map(|t| t.transaction_id)
+            .collect())
     }
 
     // --- Sync ---------------------------------------------------------------------
@@ -1043,35 +1083,42 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
     }
 
     fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified> {
-        let redo = match source {
-            Some(RedoSource::Rule) => vec![ClassificationSource::Rule],
-            Some(RedoSource::Jev) => vec![ClassificationSource::Jev],
-            None => vec![ClassificationSource::Rule, ClassificationSource::Jev],
-        };
-        let ids: Vec<String> = self
-            .db
-            .begin()?
-            .transactions(&TransactionFilter {
-                since,
-                ..TransactionFilter::default()
-            })?
-            .into_iter()
-            .map(|t| t.transaction_id)
-            .collect();
+        let ids = self.ids_since(since)?;
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let classifier = self.backend.classifier();
-        let summary = crate::domain::classify::classify_transactions(
+        let done = crate::domain::classify::redo_transactions(
             &self.db,
             &id_refs,
             classifier.as_deref(),
             &*self.clock,
-            &redo,
+            redo_sources(source),
         )?;
         self.events.send(Event::Categorized);
         Ok(Reclassified {
-            summary: summary.to_string(),
+            summary: done.summary.to_string(),
             alerts: self.alerts_after_change(),
+            examined: done.examined,
+            changed: done.changed,
+            waiting: done.waiting,
+            moves: done.moves,
         })
+    }
+
+    fn preview_reclassify(
+        &self,
+        since: Option<Date>,
+        source: Option<RedoSource>,
+    ) -> Result<RedoPreview> {
+        let ids = self.ids_since(since)?;
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let has_classifier = self.backend.classifier().is_some();
+        crate::domain::classify::preview_redo(
+            &self.db.begin()?,
+            &id_refs,
+            redo_sources(source),
+            has_classifier,
+            self.now(),
+        )
     }
 
     fn classifier(&self) -> Option<Box<dyn Classifier>> {

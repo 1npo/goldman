@@ -1301,6 +1301,40 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   display: none;
 }
 
+.toolbar-end {
+  margin-inline-start: auto;
+}
+
+.toolbar-end[hidden] {
+  display: none;
+}
+
+/* The re-categorize dialog. */
+.redo-preview {
+  margin: 0;
+}
+
+.redo-moves {
+  max-height: min(20rem, 45vh);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.redo-moves li {
+  padding-block: 0.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.redo-moves li:last-child {
+  border-bottom: none;
+}
+
+.redo-name {
+  font-weight: 500;
+}
+
 .bulk-count {
   margin-inline-end: 0.25rem;
   font-size: 0.875rem;
