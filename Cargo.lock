@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "goldman"
-version = "0.27.0"
+version = "0.28.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
