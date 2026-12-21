@@ -16,11 +16,12 @@ use crate::domain::categories::{
     restore_category as restore_budget_category, restore_transaction_category as restore_tc,
 };
 use crate::domain::classify::{
-    DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, add_rule as store_rule, init_rules as seed_rules,
-    rule_matches,
+    DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, add_rule as store_rule, apply_rule as run_rule,
+    delete_rule as remove_rule, init_rules as seed_rules, preview_rule as preview, rule_matches,
+    update_rule,
 };
 use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin, Transaction};
-use crate::error::Result;
+use crate::error::{Error, Result, quote};
 use crate::storage::Tx;
 
 /// Runs `change` in one database transaction, commits, announces `event`, and
@@ -330,6 +331,139 @@ async fn set_enabled<D: Store>(
         tx.rule(id)
     })
     .await
+}
+
+/// A rule as the client writes it, to edit or to preview.
+#[derive(Deserialize)]
+pub(super) struct RuleBody {
+    field: RuleField,
+    match_kind: MatchKind,
+    pattern: String,
+    /// The transaction category, by name (an active one) or by id.
+    category: Option<String>,
+    category_id: Option<i64>,
+    /// Lower is tried first.
+    priority: Option<i64>,
+    /// Dollar bounds on the transaction's spend, inclusive.
+    min_spend: Option<String>,
+    max_spend: Option<String>,
+    /// Missing: as it was (or on, for a draft).
+    enabled: Option<bool>,
+}
+
+impl RuleBody {
+    /// The rule this describes, with id `id` and the settings of `stored` (if any)
+    /// where the body leaves them out.
+    fn rule(&self, tx: &impl Tx, id: i64, stored: Option<&Rule>) -> Result<Rule> {
+        let category =
+            super::links::chosen_category(tx, self.category.as_deref(), self.category_id)?;
+        if category.archived_at.is_some() {
+            return Err(Error::Invalid(format!(
+                "Transaction category {} is archived",
+                quote(&category.name)
+            )));
+        }
+        let bound = |text: &Option<String>| {
+            text.as_deref()
+                .filter(|t| !t.trim().is_empty())
+                .map(Money::parse)
+                .transpose()
+        };
+        Ok(Rule {
+            id,
+            priority: self.priority.unwrap_or(DEFAULT_RULE_PRIORITY),
+            field: self.field,
+            pattern: self.pattern.clone(),
+            match_kind: self.match_kind,
+            transaction_category_id: category.id,
+            created_from: stored.map_or(RuleOrigin::User, |r| r.created_from),
+            min_spend: bound(&self.min_spend)?,
+            max_spend: bound(&self.max_spend)?,
+            enabled: self.enabled.or(stored.map(|r| r.enabled)).unwrap_or(true),
+        })
+    }
+}
+
+fn stored_rule(tx: &impl Tx, id: i64) -> Result<Rule> {
+    tx.rule(id)?
+        .ok_or_else(|| Error::NotFound(format!("No rule {id}")))
+}
+
+/// Replaces a rule's settings; its id and where it came from stay.
+pub(super) async fn edit_rule<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<i64>,
+    Body(b): Body<RuleBody>,
+) -> Result<Json<Value>, ApiError> {
+    change(state, Event::RulesChanged, move |tx, _| {
+        let stored = stored_rule(tx, id)?;
+        let rule = b.rule(tx, id, Some(&stored))?;
+        update_rule(tx, &rule)
+    })
+    .await
+}
+
+/// Deletes a rule; the classifications it made stay.
+pub(super) async fn delete_rule<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    change(state, Event::RulesChanged, move |tx, _| {
+        remove_rule(tx, id)?;
+        Ok(json!({"deleted": id}))
+    })
+    .await
+}
+
+/// How many transactions a preview lists.
+const PREVIEW_LIMIT: usize = 20;
+
+#[derive(Deserialize)]
+pub(super) struct PreviewBody {
+    /// A stored rule: previewed as stored unless `rule` is given, then as edited.
+    id: Option<i64>,
+    /// A rule not yet saved.
+    rule: Option<RuleBody>,
+}
+
+/// What a rule (a draft, an edit, or a stored one) would do: counts by outcome, and
+/// the newest matches.
+pub(super) async fn preview_rule<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<PreviewBody>,
+) -> Result<Json<Value>, ApiError> {
+    let found = blocking(move || {
+        let tx = state.db.begin()?;
+        let stored = b.id.map(|id| stored_rule(&tx, id)).transpose()?;
+        let rule = match (&b.rule, stored) {
+            (Some(body), stored) => body.rule(&tx, b.id.unwrap_or(0), stored.as_ref())?,
+            (None, Some(stored)) => stored,
+            (None, None) => return Err(Error::Invalid("Give a rule or an id".to_owned())),
+        };
+        Ok(json!(preview(&tx, &rule, PREVIEW_LIMIT)?))
+    })
+    .await?;
+    Ok(Json(found))
+}
+
+/// Runs a stored rule over the transactions it would change (manual choices stay):
+/// `{"changed": [...]}`, then the alerts the change caused.
+pub(super) async fn apply_rule<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let ops = state.ops.clone();
+    let changed = blocking(move || run_rule(&state.db, id, state.clock.as_ref())).await?;
+    if !changed.is_empty() {
+        events.send(Event::Categorized);
+    }
+    let alerts = if changed.is_empty() {
+        None
+    } else {
+        super::alerts_after(ops).await?
+    };
+    Ok(Json(json!({"changed": changed, "alerts": alerts})))
 }
 
 #[derive(Deserialize)]

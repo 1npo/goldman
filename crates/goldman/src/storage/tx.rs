@@ -215,6 +215,11 @@ pub trait Tx {
     /// unless `include_disabled`.
     fn rules(&self, include_disabled: bool) -> Result<Vec<Rule>>;
     fn set_rule_enabled(&mut self, id: i64, enabled: bool) -> Result<()>;
+    /// Replaces every field of the rule with `rule.id` (its id and `created_from` stay).
+    /// Doesn't validate it: see [`crate::domain::classify::update_rule`].
+    fn update_rule(&mut self, rule: &Rule) -> Result<Rule>;
+    /// Deletes the rule. The classifications it made stay, no longer naming it.
+    fn delete_rule(&mut self, id: i64) -> Result<()>;
 
     // --- Sync cursors ------------------------------------------------------------
 

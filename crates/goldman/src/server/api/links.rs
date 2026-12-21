@@ -331,7 +331,7 @@ pub(super) async fn undo_recategorize<D: Store>(
 }
 
 /// The transaction category a request names, by name (an active one) or by id.
-fn chosen_category(
+pub(super) fn chosen_category(
     tx: &impl Tx,
     name: Option<&str>,
     id: Option<i64>,

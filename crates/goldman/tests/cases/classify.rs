@@ -10,8 +10,9 @@ use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    Undo, add_rule, classify, classify_transactions, correct, correct_many, init_rules,
-    review_queue, rule_for_correction, rule_matches, undo_corrections, validate_rule,
+    PreviewOutcome, Undo, add_rule, apply_rule, classify, classify_transactions, correct,
+    correct_many, delete_rule, init_rules, preview_rule, review_queue, rule_for_correction,
+    rule_matches, undo_corrections, update_rule, validate_rule,
 };
 use goldman::domain::{
     Account, Classification, ClassificationSource, Currency, FixedClock, LinkMethod, MatchKind,
@@ -425,6 +426,139 @@ fn a_classifier_error_queues_for_review() {
 }
 }
 
+// --- Previewing and applying a rule ---------------------------------------------------
+
+const TO_SAVINGS: &str = "Internet transfer to Savings account XXXXXX4751";
+
+/// A transaction to seed: id, name, day in November, and how it is classified.
+type Seeded<'a> = (&'a str, &'a str, i8, Option<(i64, ClassificationSource)>);
+
+/// Transfers to savings, one way or another already classified, and a rule (priority
+/// 50) for those an ATM made. Returns the transfers and savings categories' ids.
+fn seed_transfers(db: &impl Database) -> (i64, i64) {
+    let mut tx = db.begin().unwrap();
+    seed_account(&mut tx);
+    let (_, transfers) = seed_category(&mut tx, "transfers");
+    let (_, savings) = seed_category(&mut tx, "contribution-savings");
+    add_rule(
+        &mut tx,
+        &Rule {
+            id: 0,
+            priority: 50,
+            transaction_category_id: transfers.id,
+            ..rule(RuleField::Name, "ATM", MatchKind::Contains)
+        },
+    )
+    .unwrap();
+    let rows: [Seeded; 6] = [
+        (
+            "s1",
+            TO_SAVINGS,
+            1,
+            Some((transfers.id, ClassificationSource::Jev)),
+        ),
+        ("s2", TO_SAVINGS, 2, None),
+        (
+            "s3",
+            TO_SAVINGS,
+            3,
+            Some((transfers.id, ClassificationSource::Manual)),
+        ),
+        (
+            "s4",
+            TO_SAVINGS,
+            4,
+            Some((savings.id, ClassificationSource::Jev)),
+        ),
+        (
+            "s5",
+            "Internet transfer to Spending account XXXXXX2621",
+            5,
+            None,
+        ),
+        (
+            "s6",
+            "Internet transfer to Savings account XXXXXX4751 ATM",
+            6,
+            None,
+        ),
+    ];
+    for (id, name, d, class) in rows {
+        tx.upsert_transaction(&Transaction {
+            name: name.to_owned(),
+            merchant_name: None,
+            ..txn(id, "100", day(2026, 11, d))
+        })
+        .unwrap();
+        if let Some((tc, source)) = class {
+            tx.insert_classification(&Classification::new(id, Some(tc), source, t0()))
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    (transfers.id, savings.id)
+}
+
+fn to_savings(category: i64) -> Rule {
+    Rule {
+        id: 0,
+        transaction_category_id: category,
+        ..rule(
+            RuleField::Name,
+            "to savings account xxxxxx4751",
+            MatchKind::Contains,
+        )
+    }
+}
+
+backend_cases! {
+    fn a_preview_counts_what_a_rule_would_change_and_what_it_would_leave(db) {
+        let (_, savings) = seed_transfers(&db);
+        let tx = db.begin().unwrap();
+        let preview = preview_rule(&tx, &to_savings(savings), 3).unwrap();
+        assert_eq!(
+            (preview.matches, preview.change, preview.manual, preview.already, preview.earlier),
+            (5, 2, 1, 1, 1)
+        );
+        let recent: Vec<_> = preview
+            .recent
+            .iter()
+            .map(|p| (p.transaction.transaction_id.as_str(), p.outcome))
+            .collect();
+        assert_eq!(
+            recent,
+            [("s6", PreviewOutcome::Earlier), ("s4", PreviewOutcome::Already), ("s3", PreviewOutcome::Manual)]
+        );
+        assert_eq!(preview.recent[0].account_name, "Plaid Checking");
+        // A disabled rule is previewed as if it were on.
+        let off = preview_rule(&tx, &Rule { enabled: false, ..to_savings(savings) }, 3).unwrap();
+        assert_eq!(off.matches, 5);
+    }
+
+    fn applying_a_rule_moves_what_it_decides_and_leaves_the_rest(db) {
+        let (transfers, savings) = seed_transfers(&db);
+        let mut tx = db.begin().unwrap();
+        let id = add_rule(&mut tx, &to_savings(savings)).unwrap().id;
+        tx.commit().unwrap();
+        let applied = apply_rule(&db, id, &clock()).unwrap();
+        let moved: Vec<_> = applied.iter().map(|c| (c.transaction_id.as_str(), c.from)).collect();
+        assert_eq!(moved, [("s2", None), ("s1", Some(transfers))]);
+        let now = |id: &str| current(&db, id).map(|c| (c.transaction_category_id, c.source));
+        assert_eq!(now("s1"), Some((Some(savings), ClassificationSource::Rule)));
+        assert_eq!(now("s2"), Some((Some(savings), ClassificationSource::Rule)));
+        assert_eq!(now("s3"), Some((Some(transfers), ClassificationSource::Manual)));
+        assert_eq!(now("s4"), Some((Some(savings), ClassificationSource::Jev)));
+        assert_eq!(now("s5"), None);
+        assert_eq!(now("s6"), None);
+
+        let mut tx = db.begin().unwrap();
+        tx.set_rule_enabled(id, false).unwrap();
+        tx.commit().unwrap();
+        assert!(matches!(apply_rule(&db, id, &clock()), Err(Error::Invalid(_))));
+        assert!(matches!(apply_rule(&db, 999, &clock()), Err(Error::NotFound(_))));
+    }
+}
+
 // --- The pipeline ------------------------------------------------------------------
 
 /// Groceries (with a rule for Trader Joe's), dining, and transactions t1..tN in
@@ -631,6 +765,66 @@ backend_cases! {
         assert!(tx.rules(true).unwrap().is_empty());
         let err = add_rule(&mut tx, &Rule { transaction_category_id: 99, ..rule(RuleField::Name, "x", MatchKind::Exact) })
             .unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)), "{err:?}");
+    }
+
+    fn an_edited_rule_keeps_its_id_and_origin_and_is_validated(db) {
+        let mut tx = db.begin().unwrap();
+        let (_, groceries) = seed_category(&mut tx, "groceries");
+        let (_, dining) = seed_category(&mut tx, "dining");
+        let stored = add_rule(&mut tx, &Rule {
+            id: 0,
+            transaction_category_id: groceries.id,
+            created_from: RuleOrigin::ManualCorrection,
+            ..rule(RuleField::Merchant, "Cafe", MatchKind::Exact)
+        })
+        .unwrap();
+        let edited = update_rule(&mut tx, &Rule {
+            pattern: "COFFEE".to_owned(),
+            field: RuleField::Name,
+            match_kind: MatchKind::Contains,
+            transaction_category_id: dining.id,
+            priority: 5,
+            enabled: false,
+            created_from: RuleOrigin::User,
+            min_spend: Some(Money::usd(100)),
+            ..stored.clone()
+        })
+        .unwrap();
+        assert_eq!(
+            (edited.id, edited.pattern.as_str(), edited.field, edited.match_kind,
+             edited.transaction_category_id, edited.priority, edited.enabled,
+             edited.created_from, edited.min_spend),
+            (stored.id, "COFFEE", RuleField::Name, MatchKind::Contains, dining.id, 5, false,
+             RuleOrigin::ManualCorrection, Some(Money::usd(100)))
+        );
+        assert_eq!(tx.rule(stored.id).unwrap(), Some(edited.clone()));
+        let bad = rule_err(update_rule(&mut tx, &Rule { pattern: "a(".to_owned(), match_kind: MatchKind::Regex, ..edited.clone() }));
+        assert!(bad.starts_with("'a(' is not a valid regular expression: "), "{bad}");
+        assert_eq!(tx.rule(stored.id).unwrap().unwrap().pattern, "COFFEE");
+        let err = update_rule(&mut tx, &Rule { id: 999, ..edited.clone() }).unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)), "{err:?}");
+        let err = update_rule(&mut tx, &Rule { transaction_category_id: 999, ..edited }).unwrap_err();
+        assert!(matches!(err, Error::NotFound(_)), "{err:?}");
+    }
+
+    fn a_deleted_rule_is_gone_and_what_it_classified_stays(db) {
+        let (groceries, _) = seed(&db, &["Trader Joe's"]);
+        classify_transactions(&db, &["t1"], None, &clock(), &[]).unwrap();
+        let mut tx = db.begin().unwrap();
+        let id = tx.rules(true).unwrap()[0].id;
+        delete_rule(&mut tx, id).unwrap();
+        tx.commit().unwrap();
+        let tx = db.begin().unwrap();
+        assert!(tx.rules(true).unwrap().is_empty());
+        let c = tx.current_classification("t1").unwrap().unwrap();
+        assert_eq!(
+            (c.transaction_category_id, c.source, c.rule_id),
+            (Some(groceries), ClassificationSource::Rule, None)
+        );
+        drop(tx);
+        let mut tx = db.begin().unwrap();
+        let err = delete_rule(&mut tx, id).unwrap_err();
         assert!(matches!(err, Error::NotFound(_)), "{err:?}");
     }
 

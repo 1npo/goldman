@@ -1244,6 +1244,161 @@ fn rules_are_added_listed_in_order_and_switched_off() {
     assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
 }
 
+/// Adds `name contains "TRANSFER"` for Dining; returns its id.
+fn transfer_rule(api: &Api) -> i64 {
+    let (status, rule) = api.post(
+        "/rules",
+        &json!({"field": "name", "match_kind": "contains", "pattern": "TRANSFER", "category": "Dining"}),
+    );
+    assert_eq!(status, 200, "{rule}");
+    rule["id"].as_i64().unwrap()
+}
+
+#[test]
+fn a_rule_is_edited_in_full_and_checked_like_a_new_one() {
+    let api = Api::start();
+    let (_, groceries_tc) = seed_transactions(&api);
+    let id = transfer_rule(&api);
+    let mut events = api.events();
+    events.next();
+
+    let (status, rule) = api.put(
+        &format!("/rules/{id}"),
+        &json!({"field": "merchant", "match_kind": "exact", "pattern": "Cafe", "category_id": groceries_tc,
+                "priority": 7, "min_spend": "1", "max_spend": "50", "enabled": false}),
+    );
+
+    assert_eq!(status, 200, "{rule}");
+    assert_eq!(
+        (
+            &rule["id"],
+            &rule["field"],
+            &rule["pattern"],
+            &rule["transaction_category_id"],
+            &rule["priority"],
+            &rule["enabled"]
+        ),
+        (
+            &json!(id),
+            &json!("merchant"),
+            &json!("Cafe"),
+            &json!(groceries_tc),
+            &json!(7),
+            &json!(false)
+        )
+    );
+    assert_eq!(rule["max_spend"], money("50.00"));
+    assert_eq!(events.next().0, "rules_changed");
+    let edit = |body: Value| api.put(&format!("/rules/{id}"), &body);
+    let base =
+        json!({"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"});
+    assert_eq!(edit(base).0, 422);
+    let low_high = json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Dining", "min_spend": "9", "max_spend": "1"});
+    assert_eq!(edit(low_high).0, 422);
+    let nowhere =
+        json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Nope"});
+    assert_eq!(edit(nowhere).0, 404);
+    let missing =
+        json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Dining"});
+    assert_eq!(api.put("/rules/999", &missing).0, 404);
+    // Leaving out `enabled` keeps it as it was.
+    let (_, kept) = edit(missing);
+    assert_eq!(kept["enabled"], false);
+}
+
+#[test]
+fn a_deleted_rule_leaves_its_classifications() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let id = transfer_rule(&api);
+    let (status, applied) = api.post(&format!("/rules/{id}/apply"), &json!({}));
+    assert_eq!(status, 200, "{applied}");
+
+    let (status, _) = api.delete(&format!("/rules/{id}"));
+
+    assert_eq!(status, 200);
+    assert_eq!(api.get("/rules?include_disabled=true").1, json!([]));
+    assert_eq!(api.delete(&format!("/rules/{id}")).0, 404);
+    let (_, rows) = api.get("/transactions");
+    let t4 = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["transaction"]["transaction_id"] == "t4")
+        .unwrap();
+    assert_eq!(t4["category"]["name"], "Dining", "{t4}");
+}
+
+#[test]
+fn a_preview_shows_what_a_draft_or_a_stored_rule_would_change() {
+    let api = Api::start();
+    seed_transactions(&api);
+
+    // t2 (CAFE) is Dining by hand; t3 (MYSTERY) has no category.
+    let draft = json!({"rule": {"field": "name", "match_kind": "regex", "pattern": "^(CAFE|MYSTERY)$", "category": "Dining"}});
+    let (status, preview) = api.post("/rules/preview", &draft);
+
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(
+        (
+            &preview["matches"],
+            &preview["change"],
+            &preview["manual"],
+            &preview["already"],
+            &preview["earlier"]
+        ),
+        (&json!(2), &json!(1), &json!(1), &json!(0), &json!(0))
+    );
+    let outcomes: Vec<_> = preview["recent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["transaction"]["transaction_id"].as_str().unwrap(),
+                p["outcome"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(outcomes, [("t3", "change"), ("t2", "manual")]);
+
+    let id = transfer_rule(&api);
+    let (_, stored) = api.post("/rules/preview", &json!({"id": id}));
+    assert_eq!(
+        (&stored["matches"], &stored["change"]),
+        (&json!(1), &json!(1))
+    );
+    let bad = json!({"rule": {"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"}});
+    assert_eq!(api.post("/rules/preview", &bad).0, 422);
+    assert_eq!(api.post("/rules/preview", &json!({})).0, 422);
+    assert_eq!(api.post("/rules/preview", &json!({"id": 999})).0, 404);
+}
+
+#[test]
+fn applying_a_rule_moves_the_transactions_it_decides() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let id = transfer_rule(&api);
+    let mut events = api.events();
+    events.next();
+
+    let (status, applied) = api.post(&format!("/rules/{id}/apply"), &json!({}));
+
+    assert_eq!(status, 200, "{applied}");
+    let moved: Vec<_> = applied["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["transaction_id"].as_str().unwrap(), c["from"].clone()))
+        .collect();
+    assert_eq!(moved, [("t4", Value::Null)]);
+    assert_eq!(events.next().0, "categorized");
+    let (_, again) = api.post(&format!("/rules/{id}/apply"), &json!({}));
+    assert_eq!(again["changed"], json!([]));
+    api.post(&format!("/rules/{id}/disable"), &json!({}));
+    assert_eq!(api.post(&format!("/rules/{id}/apply"), &json!({})).0, 422);
+}
+
 // --- Reports, reconciling, and the database ------------------------------------------
 
 #[test]

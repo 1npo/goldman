@@ -476,6 +476,43 @@ enum RulesCommand {
         #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount)]
         max: Option<Money>,
     },
+    /// Change a rule: only what is given changes.
+    #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
+    Edit {
+        rule_id: i64,
+        /// What the pattern is matched against.
+        #[arg(long, value_enum, group = "change")]
+        field: Option<FieldChoice>,
+        /// Text to match, ignoring case.
+        #[arg(long, group = "change")]
+        pattern: Option<String>,
+        /// Transaction category name.
+        #[arg(long, group = "change")]
+        category: Option<String>,
+        /// How to match.
+        #[arg(long, value_enum, group = "change")]
+        kind: Option<KindChoice>,
+        /// Lower is tried first.
+        #[arg(long, group = "change")]
+        priority: Option<i64>,
+        /// Only spend of at least this.
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_min")]
+        min: Option<Money>,
+        /// Drop the minimum.
+        #[arg(long, group = "change")]
+        no_min: bool,
+        /// Only spend of at most this.
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_max")]
+        max: Option<Money>,
+        /// Drop the maximum.
+        #[arg(long, group = "change")]
+        no_max: bool,
+    },
+    /// Delete a rule. Transactions it categorized keep their category.
+    Delete { rule_id: i64 },
+    /// Run a rule over the transactions it matches now. Manual choices, and those a
+    /// rule tried earlier decides, stay.
+    Apply { rule_id: i64 },
     /// Stop using a rule. Existing classifications stay.
     Disable { rule_id: i64 },
     /// Use a disabled rule again.
@@ -1190,6 +1227,31 @@ fn budget_command(ctx: &mut Ctx<'_, '_>, command: &BudgetCommand) -> Result<()> 
     }
 }
 
+const fn bound_edit(given: Option<Money>, clear: bool) -> write::BoundEdit {
+    match (given, clear) {
+        (_, true) => write::BoundEdit::Clear,
+        (Some(m), false) => write::BoundEdit::Set(m),
+        (None, false) => write::BoundEdit::Keep,
+    }
+}
+
+const fn field_name(field: FieldChoice) -> &'static str {
+    match field {
+        FieldChoice::Merchant => "merchant",
+        FieldChoice::Name => "name",
+        FieldChoice::PlaidPfc => "plaid_pfc",
+        FieldChoice::Account => "account",
+    }
+}
+
+const fn kind_name(kind: KindChoice) -> &'static str {
+    match kind {
+        KindChoice::Exact => "exact",
+        KindChoice::Contains => "contains",
+        KindChoice::Regex => "regex",
+    }
+}
+
 fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
     match command {
         RulesCommand::Add {
@@ -1203,17 +1265,8 @@ fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
         } => write::rules_add(
             ctx,
             &write::NewRule {
-                field: match field {
-                    FieldChoice::Merchant => "merchant",
-                    FieldChoice::Name => "name",
-                    FieldChoice::PlaidPfc => "plaid_pfc",
-                    FieldChoice::Account => "account",
-                },
-                kind: match kind {
-                    KindChoice::Exact => "exact",
-                    KindChoice::Contains => "contains",
-                    KindChoice::Regex => "regex",
-                },
+                field: field_name(*field),
+                kind: kind_name(*kind),
                 pattern,
                 category,
                 priority: *priority,
@@ -1221,6 +1274,32 @@ fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
                 max: *max,
             },
         ),
+        RulesCommand::Edit {
+            rule_id,
+            field,
+            pattern,
+            category,
+            kind,
+            priority,
+            min,
+            no_min,
+            max,
+            no_max,
+        } => write::rules_edit(
+            ctx,
+            *rule_id,
+            &write::RuleEdit {
+                field: field.map(field_name),
+                kind: kind.map(kind_name),
+                pattern: pattern.as_deref(),
+                category: category.as_deref(),
+                priority: *priority,
+                min: bound_edit(*min, *no_min),
+                max: bound_edit(*max, *no_max),
+            },
+        ),
+        RulesCommand::Delete { rule_id } => write::rules_delete(ctx, *rule_id),
+        RulesCommand::Apply { rule_id } => write::rules_apply(ctx, *rule_id),
         RulesCommand::Disable { rule_id } => write::rules_enable(ctx, *rule_id, false),
         RulesCommand::Enable { rule_id } => write::rules_enable(ctx, *rule_id, true),
         RulesCommand::Init => write::rules_init(ctx),

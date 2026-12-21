@@ -387,6 +387,131 @@ pub(super) fn rules_enable(ctx: &mut Ctx<'_, '_>, id: i64, enabled: bool) -> Res
     Ok(())
 }
 
+/// A spend bound as `goldman rules edit` changes it.
+#[derive(Clone, Copy)]
+pub(super) enum BoundEdit {
+    Keep,
+    Set(Money),
+    Clear,
+}
+
+impl BoundEdit {
+    fn apply(self, was: Option<Money>) -> Option<Money> {
+        match self {
+            Self::Keep => was,
+            Self::Set(m) => Some(m),
+            Self::Clear => None,
+        }
+    }
+}
+
+/// What `goldman rules edit` changes; `None` keeps the rule's setting.
+pub(super) struct RuleEdit<'a> {
+    pub field: Option<&'a str>,
+    pub kind: Option<&'a str>,
+    pub pattern: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub priority: Option<i64>,
+    pub min: BoundEdit,
+    pub max: BoundEdit,
+}
+
+fn find_rule(c: &Client, id: i64) -> Result<Rule> {
+    let rules: Vec<Rule> = c.get("/rules?include_disabled=true")?;
+    rules
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| Error::NotFound(format!("No rule {id}")))
+}
+
+pub(super) fn rules_edit(ctx: &mut Ctx<'_, '_>, id: i64, edit: &RuleEdit<'_>) -> Result<()> {
+    let (rule, categories) = ctx.call(|c| {
+        let stored = find_rule(c, id)?;
+        let bound = |given: BoundEdit, was: Option<Money>| given.apply(was).map(|m| m.decimal());
+        let field = stored.field.to_string();
+        let kind = stored.match_kind.to_string();
+        let mut body = json!({
+            "field": edit.field.unwrap_or(&field),
+            "match_kind": edit.kind.unwrap_or(&kind),
+            "pattern": edit.pattern.unwrap_or(&stored.pattern),
+            "priority": edit.priority.unwrap_or(stored.priority),
+            "min_spend": bound(edit.min, stored.min_spend),
+            "max_spend": bound(edit.max, stored.max_spend),
+        });
+        match edit.category {
+            Some(name) => body["category"] = json!(name),
+            None => body["category_id"] = json!(stored.transaction_category_id),
+        }
+        let rule: Rule = c.put(&format!("/rules/{id}"), &body)?;
+        let categories: Vec<TransactionCategory> = c.get("/transaction-categories")?;
+        Ok((rule, categories))
+    })?;
+    let target = categories
+        .iter()
+        .find(|t| t.id == rule.transaction_category_id)
+        .map_or_else(
+            || rule.transaction_category_id.to_string(),
+            |t| t.name.clone(),
+        );
+    ctx.print(&format!(
+        "Changed rule {id}: {} {} {} -> {target}\n",
+        rule.field,
+        rule.match_kind,
+        quote(&rule.pattern)
+    ));
+    Ok(())
+}
+
+pub(super) fn rules_delete(ctx: &mut Ctx<'_, '_>, id: i64) -> Result<()> {
+    let _: Value = ctx.call(|c| c.delete(&format!("/rules/{id}")))?;
+    ctx.print(&format!(
+        "Deleted rule {id}. Transactions it categorized keep their category.\n"
+    ));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AppliedRule {
+    changed: Vec<crate::domain::classify::Applied>,
+    alerts: Option<AlertReport>,
+}
+
+pub(super) fn rules_apply(ctx: &mut Ctx<'_, '_>, id: i64) -> Result<()> {
+    let (done, rule, categories) = ctx.call(|c| {
+        let done: AppliedRule = c.post(&format!("/rules/{id}/apply"), &json!({}))?;
+        let rule = find_rule(c, id)?;
+        let categories: Vec<TransactionCategory> =
+            c.get("/transaction-categories?include_archived=true")?;
+        Ok((done, rule, categories))
+    })?;
+    if done.changed.is_empty() {
+        ctx.print(&format!("Rule {id} moved nothing\n"));
+        return Ok(());
+    }
+    let name = |id: i64| {
+        categories
+            .iter()
+            .find(|t| t.id == id)
+            .map_or_else(|| id.to_string(), |t| t.name.clone())
+    };
+    let mut out = format!(
+        "Rule {id} moved {} to {}:\n",
+        plural(done.changed.len(), "transaction"),
+        name(rule.transaction_category_id)
+    );
+    for moved in &done.changed {
+        let from = moved
+            .from
+            .map_or_else(|| "none before".to_owned(), |f| format!("was {}", name(f)));
+        let _ = writeln!(out, "  {}  {}  ({from})", moved.date, moved.name);
+    }
+    if let Some(alerts) = &done.alerts {
+        ctx.print_alerts(alerts, true);
+    }
+    ctx.print(&out);
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Categorized {
     category: TransactionCategory,
