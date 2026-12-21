@@ -607,3 +607,44 @@ was cut at the top of this file's Results section, and list any follow-ups.
   back to their previous category and source. Day, dusk, night; 1400 and 900 px.
 - **Harness fix:** `start` now resets the saved pointer extent; a size left by an earlier `resize` made every click
   land at the wrong height.
+
+### Phase 4 (branch `feat/rules-client`)
+
+- **Real descriptions** (from `goldman transactions` on the user's server, read only; account numbers masked here):
+  Checking → savings: `Internet transfer to Savings account XXXXXX####`; the savings side of the same transfer:
+  `Internet transfer from Spending account XXXXXX####`; Checking → the other checking account:
+  `Internet transfer to Spending account XXXXXX####`. All are `transfer` today.
+- **Step 2 decision: no account scope or direction (cut, as the cut line allows).** The outgoing side names the savings
+  account and the incoming side doesn't, so `name contains "to Savings account XXXXXX####"` (or the exact description)
+  matches only Checking's transfers to savings. No migration, no change to `Rule`. If a later case needs "only this
+  account", the plan's design (nullable `account_id` and `direction`) still fits.
+- **Server.** `PUT /rules/{id}` (full replace, validated by `validate_rule`, keeps id and `created_from`),
+  `DELETE /rules/{id}` (clears `classifications.rule_id` first: it is a foreign key; the classifications stay),
+  `POST /rules/preview` (draft, stored, or stored-as-edited; counts by outcome `change | manual | already | earlier`
+  and the newest 20), and **`POST /rules/{id}/apply`**, added because reclassify can't be scoped to one rule's
+  matches: it runs `classify_transactions` over the `change` ones only, so manual and inherited choices and
+  transactions an earlier rule decides stay. Phase 5 can reuse it. `Tx` gained `update_rule` and `delete_rule` (both
+  backends). CLI: `goldman rules edit` (only what is given; `--no-min`/`--no-max`), `rules delete`, `rules apply`.
+  Bridge allows every rules endpoint except `POST /rules/init`.
+- **Client.** Rules page under Money after Categories (`view.rules`, `G R`), columns Priority, When (a sentence),
+  Category, Amount, Origin, Matches (lazy, four previews at a time), On (a switch), and **…**. Filters: search, Hide
+  disabled (default on), Hide Plaid categories. Keys `A E D R Delete V P /`. Below a 44rem page (the 880 px window
+  with the sidebar open) Amount and Origin fold into a line under the sentence. The dialog (`js/rules.js`) previews
+  as you type (the server's 422 message shows in place, a broken regex is flagged locally before a category is
+  chosen), has **Try it on** (the draft's match, and which saved rule wins now, via `GET /rules/test`), and after
+  saving offers **Apply to N existing transactions?**. Entry points: Transactions **Make a rule from this** (`M`, row
+  **…**), and **Make a rule…** in the bulk bar when the checked rows share a merchant or description. The prefill is
+  computed in the client the way `rule_for_correction` does (exact merchant, else exact description) rather than by
+  `rule-options`, which needs a category the rows may not share.
+- **Acceptance case, shown in the harness** (sandbox fixture plus `Savings` account, six
+  `Internet transfer to Savings account XXXXXX4751` rows: four `transfers` by Jev, one without a category, one
+  `transfers` by hand; two incoming rows on Savings; one transfer to spending): from Transactions, search, `M`, pick
+  `contribution-savings`; preview "Matches 6: 5 would change; 1 chosen by hand stays"; save; apply: five became
+  `contribution-savings` (source `rule`), the manual one stayed `transfers`, the badge went 17 → 16. Same through the
+  bulk bar and through `R` on the Rules page.
+- **Screenshots checked:** Rules page with 40 rules (day, night, dusk), 1 rule (day), empty (day), at 1400 and 880 px;
+  dialog new, edit (bounds prefilled), invalid regex; delete confirm (dusk); disable (dusk).
+- **Fixed during review:** dialog footer clipped on a 900 px window (fields scroll now); "groceries / in groceries"
+  shown twice; disabling a rule unhid disabled rules but left the box checked; page overflowed at 880 px (grid track,
+  then a CSS order bug); apply toast listed every name (now "4 were in transfers, 1 had no category").
+- **No CHANGELOG** in the repo still; none written.

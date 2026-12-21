@@ -25,6 +25,7 @@
   - [The Analytics view](#the-analytics-view)
   - [The Balances view](#the-balances-view)
   - [The Categories view](#the-categories-view)
+  - [The Rules view](#the-rules-view)
   - [The Alerts view](#the-alerts-view)
   - [The Banks view](#the-banks-view)
   - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -419,7 +420,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Rules, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
 
 ### Open it
 
@@ -474,6 +475,7 @@ The newest transactions first, up to 500 (narrow the filters to see older ones):
 - **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
 - **Set the category of the selected rows** (`Shift+E`, or **Set category…** in the bar that appears beside **Filter**): pick a category, then confirm. The confirm names the count and the category and what the rows have now ("Now: 7 transfers, 3 without a category"). Each becomes your choice, as with `E`; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
+- **Make a rule from this** (`M`, in the row's **…** list, or **Make a rule…** in the bar when the checked rows share a merchant or a description): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
@@ -516,10 +518,22 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Add** (`A`): a budget category, or a transaction category under one. Whether a budget category counts toward spending is chosen here and can't be changed afterwards, as in the command line.
 - **Rename** (`R`) and **Edit description** (`D`).
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
-- **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
+- **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
 - When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
 
 Changes made from the command line show up in the open page.
+
+### The Rules view
+
+Your [rules](#rules), in the order they are tried: the priority, the condition as a sentence (`Description contains "to Savings account XXXXXX4751"`), the category it sends transactions to (with its budget category), the amount it is limited to, where it came from (**Added by you**, **From a correction**, or **Plaid category** for a rule on Plaid's own categories), how many transactions it matches now, and a switch that turns it on or off. On a narrow window, the amount and where it came from move under the sentence.
+
+- **Search** (`/`) the text, the category, or where a rule came from. **Hide disabled** (`V`) is on at first; **Hide Plaid categories** (`P`) hides the rules `goldman rules init` makes.
+- **New rule** (`A`) and **Edit** (`E`, or Enter): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
+- **Disable** or **Enable** (`D`, or the switch). A disabled rule stops sorting new transactions; those it sorted keep their category.
+- **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
+- **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
+
+Jev and categories with clear descriptions stay the main way transactions are sorted. A rule is for what a description can't tell Jev, such as which of your accounts a transfer went to.
 
 ### The Alerts view
 
@@ -557,6 +571,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | 5, or G then L | Go to Alerts | `view.alerts` |
 | 6, or G then I | Go to Banks | `view.banks` |
 | G then Y | Go to Categories | `view.categories` |
+| G then R | Go to Rules | `view.rules` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then A | About goldman | `view.about` |
@@ -586,6 +601,7 @@ These work only in their view:
 | X | Transactions: clear the filters | `transactions.filter.clear` |
 | E | Transactions: change the category | `transactions.categorize` |
 | Shift+E | Transactions: change the category of the selected rows | `transactions.bulk-category` |
+| M | Transactions: make a rule from this | `transactions.make-rule` |
 | L | Transactions: link to a charge | `transactions.link` |
 | U | Transactions: unlink | `transactions.unlink` |
 | V | Transactions: show what it is linked with | `transactions.show-linked` |
@@ -603,6 +619,12 @@ These work only in their view:
 | Delete | Categories: archive or restore | `categories.archive` |
 | V | Categories: show or hide archived | `categories.show-archived` |
 | T | Categories: show the category's transactions | `categories.show-transactions` |
+| / | Rules: search | `rules.search` |
+| A, E | Rules: add a rule, edit | `rules.add`, `rules.edit` |
+| D | Rules: disable or enable | `rules.toggle` |
+| R | Rules: apply to existing transactions | `rules.apply` |
+| Delete | Rules: delete | `rules.delete` |
+| V, P | Rules: show or hide disabled ones, those from Plaid's categories | `rules.show-disabled`, `rules.show-seeds` |
 | A | Banks: link an account | `banks.link` |
 | F | Banks: fix the login | `banks.fix` |
 | Delete | Banks: remove | `banks.remove` |
@@ -1054,7 +1076,19 @@ A posted transaction keeps the transaction category of the pending one it replac
 
 ### Rules
 
-A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; Jev does the bulk of the sorting.
+A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; Jev does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell Jev. A transfer to your savings account, for example, shows up only as a description that names the account:
+
+```sh
+goldman rules add name "to Savings account XXXXXX4751" contribution-savings --kind contains
+# Added rule 4: name contains 'to Savings account XXXXXX4751' -> contribution-savings
+goldman rules apply 4
+# Rule 4 moved 5 transactions to contribution-savings:
+#   2026-12-17  Internet transfer to Savings account XXXXXX4751  (was transfers)
+#   2026-12-03  Internet transfer to Savings account XXXXXX4751  (none before)
+#   ...
+```
+
+The other half of the transfer, on the savings account, reads `Internet transfer from Spending account ...`, so the rule doesn't touch it. The desktop app does the same from the [Rules](#the-rules-view) page, or from a transaction (**Make a rule from this**).
 
 ```sh
 goldman rules init
@@ -1073,7 +1107,9 @@ goldman rules list
 - **Match kinds:** `exact`, `contains`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile.
 - **Spend limits:** `--min` and `--max` keep a rule to purchases of at least or at most an amount (inclusive).
 - **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
-- `goldman rules disable ID` stops using a rule; classifications it already made stay.
+- `goldman rules disable ID` stops using a rule, and `goldman rules delete ID` removes it; classifications it already made stay either way.
+- `goldman rules edit ID` changes only what you give it (`--pattern`, `--kind`, `--category`, `--priority`, `--min` or `--no-min`, ...).
+- `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and Jev again instead.
 
 `rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; Jev or you decide.
 
@@ -2159,12 +2195,15 @@ Errors (a file that isn't a zip, a zip without `Order History.csv` or `Refund De
 goldman rules init
 goldman rules list [--all]
 goldman rules add FIELD PATTERN CATEGORY [--kind exact|contains|regex] [--priority N] [--min AMOUNT] [--max AMOUNT]
+goldman rules edit ID [--field FIELD] [--pattern TEXT] [--category CATEGORY] [--kind exact|contains|regex] [--priority N] [--min AMOUNT | --no-min] [--max AMOUNT | --no-max]
+goldman rules apply ID
 goldman rules disable ID
 goldman rules enable ID
+goldman rules delete ID
 goldman rules test TEXT
 ```
 
-Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
+Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `edit` changes only the settings given (at least one); `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
 
 ### `goldman categorize`
 

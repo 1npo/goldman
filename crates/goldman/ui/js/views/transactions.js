@@ -3,7 +3,8 @@
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
 // PayPal purchase) to the charge that paid for it, unlink, and show what a row is linked
 // with. The columns can be rearranged (table.js). Rows can be checked (table.js's
-// multiSelect) to set one category on many at once, with an undo.
+// multiSelect) to set one category on many at once, with an undo. A rule can be made
+// from a row, or from checked rows that share a merchant or description (rules.js).
 
 import { api } from "../tauri.js";
 import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
@@ -15,6 +16,7 @@ import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
+import { offerApply, previewText, ruleDialog } from "../rules.js";
 
 /** The server's limit, when no `limit` is given. */
 const LIMIT = 500;
@@ -85,6 +87,7 @@ export default {
     "transactions.filter.clear": (v) => v.clearFilters(),
     "transactions.categorize": (v) => v.categorize(),
     "transactions.bulk-category": (v) => v.bulkCategorize(),
+    "transactions.make-rule": (v) => v.makeRule(),
     "transactions.link": (v) => v.link(),
     "transactions.unlink": (v) => v.unlink(),
     "transactions.show-linked": (v) => v.showLinked(),
@@ -104,6 +107,8 @@ export default {
         return Boolean(row?.is_detail);
       case "transactions.bulk-category":
         return Boolean(this.table?.checked.size);
+      case "transactions.make-rule":
+        return Boolean(this.ruleSource());
       case "transactions.unlink":
       case "transactions.show-linked":
         return Boolean(row && (row.linked_to || row.covers > 0));
@@ -393,8 +398,11 @@ export default {
     render(bar, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
       <button type="button" class="btn" data-size="sm" id="bulk-category"
         title="Set the category of the selected transactions${this.app.keyHint("transactions.bulk-category")}">${raw(icon("tag"))} Set category…</button>
+      ${this.ruleSource() ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-rule"
+        title="Make a rule for transactions like these${this.app.keyHint("transactions.make-rule")}">${raw(icon("list-checks"))} Make a rule…</button>` : ""}
       <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
     $("#bulk-category", bar).addEventListener("click", () => this.bulkCategorize());
+    $("#bulk-rule", bar)?.addEventListener("click", () => this.makeRule());
     $("#bulk-clear", bar).addEventListener("click", () => {
       this.table.clearChecked();
       this.table.focus();
@@ -485,6 +493,7 @@ export default {
     const offer = [
       ["transactions.categorize", "Change the category…"],
       ["transactions.bulk-category", `Change the category of the ${checked} selected…`],
+      ["transactions.make-rule", checked ? `Make a rule from the ${checked} selected…` : "Make a rule from this…"],
       ["transactions.link", "Link to the charge that paid for it…"],
       ["transactions.unlink", row.covers > 0 ? "Unlink its purchases" : "Unlink"],
       ["transactions.show-linked", "Show what it is linked with"],
@@ -550,6 +559,54 @@ export default {
     } catch (e) {
       toast("error", "The category was not changed", messageOf(e));
     }
+  },
+
+  /**
+   * What a rule made now would start from: the checked rows (when they share a
+   * merchant or a description) or else the selected row. As `rule-options` suggests,
+   * an exact merchant, or the exact description when there is no merchant; the
+   * category they share, if any. Null when there is nothing to start from.
+   */
+  ruleSource() {
+    const rows = this.table?.checked.size ? this.table.checkedRows() : [this.table?.selected()].filter(Boolean);
+    if (!rows.length) return null;
+    const same = (get) => {
+      const first = get(rows[0])?.trim();
+      return first && rows.every((r) => get(r)?.trim().toLowerCase() === first.toLowerCase()) ? first : null;
+    };
+    const merchant = same((r) => r.transaction.merchant_name);
+    const name = same((r) => r.transaction.name);
+    if (!merchant && !name) return null;
+    const categoryIds = new Set(rows.map((r) => r.category?.id ?? null));
+    return {
+      count: rows.length,
+      field: merchant ? "merchant" : "name",
+      match_kind: "exact",
+      pattern: merchant ?? name,
+      transaction_category_id: categoryIds.size === 1 ? [...categoryIds][0] : null,
+    };
+  },
+
+  /** Opens the rule dialog filled in from the row(s); after saving, offers to apply it. */
+  async makeRule() {
+    const source = this.ruleSource();
+    if (!source) {
+      toast("info", "No rule to suggest", "The selected transactions don't share a merchant or a description.");
+      return;
+    }
+    const { count, ...prefill } = source;
+    const done = await ruleDialog({ prefill, categories: this.categories, txnCategories: this.txnCategories });
+    if (!done) {
+      this.table.focus();
+      return;
+    }
+    toast("success", `Rule ${done.rule.id} added`, previewText(done.preview ?? { matches: 0 }));
+    const moved = await offerApply(done.rule, done.preview, this.txnCategories);
+    if (moved) {
+      this.table.clearChecked();
+      await this.refresh();
+    }
+    this.table.focus();
   },
 
   /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
