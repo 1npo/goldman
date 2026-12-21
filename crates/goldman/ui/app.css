@@ -578,19 +578,281 @@ code {
   min-width: 4.5rem;
 }
 
-/* About */
+/* About: cards of rows. Every card has the same header; its body is rows with a hairline
+   between them (none after the last), whether they are facts or a table, all on the
+   same horizontal padding, so labels, values, and columns start at the same x in every
+   card. Sizes come from Basecoat's --spacing (0.25rem). */
 
-.about-head {
-  display: flex !important;
-  flex-direction: row !important;
+.about-page {
+  --about-pad: calc(var(--spacing) * 4);
+  --about-row: calc(var(--spacing) * 10);
+  --about-label: 11rem;
+  gap: calc(var(--spacing) * 5);
+  padding-bottom: calc(var(--spacing) * 2);
+}
+
+.about-card {
+  padding: 0;
+  gap: 0;
+}
+
+.about-card > header {
+  display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: calc(var(--spacing) * 3);
+  min-height: calc(var(--spacing) * 13);
+  padding: 0 var(--about-pad);
+  border-bottom: 1px solid var(--border);
 }
 
-.about-head h2 {
-  font-size: 1.25rem;
+.about-card > header > h2 {
+  font-size: 0.9375rem;
   font-weight: 600;
+  line-height: 1.25;
 }
+
+.about-card > header > p {
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.about-card > header > .card-meta {
+  margin-left: auto;
+  flex: none;
+}
+
+.about-brand > img {
+  flex: none;
+  border-radius: calc(var(--spacing) * 1.5);
+}
+
+.about-brand > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.about-card > .about-empty {
+  margin: 0;
+  padding: calc(var(--spacing) * 3) var(--about-pad);
+  font-size: 0.875rem;
+}
+
+/* Facts: one row per label and value, the labels in a fixed column. */
+.about-card > .about-facts {
+  margin: 0;
+}
+
+.about-facts > div {
+  display: grid;
+  grid-template-columns: var(--about-label) minmax(0, 1fr);
+  column-gap: calc(var(--spacing) * 4);
+  align-items: baseline;
+  min-height: var(--about-row);
+  padding: calc(var(--spacing) * 2.5) var(--about-pad);
+}
+
+.about-facts > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.about-facts dt {
+  color: var(--muted-foreground);
+}
+
+.about-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.about-facts .mono {
+  font-size: 0.8125rem;
+}
+
+.fact-note {
+  margin: calc(var(--spacing) * 1.5) 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+/* Tables: flush with the card's padding, one header style, hairlines between rows. */
+.about-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.about-table th, .about-table td {
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3) calc(var(--spacing) * 2.5) 0;
+  line-height: 1.25rem;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.about-table th:first-child, .about-table td:first-child {
+  padding-left: var(--about-pad);
+}
+
+.about-table th:last-child, .about-table td:last-child {
+  padding-right: var(--about-pad);
+}
+
+.about-table th {
+  padding-block: calc(var(--spacing) * 2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+}
+
+/* A line above each row, so a hidden row never leaves one at the bottom of the card. */
+.about-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.about-table thead tr {
+  border-bottom: 1px solid var(--border);
+}
+
+.about-table thead + tbody > tr:first-child {
+  border-top: 0;
+}
+
+.about-table .time {
+  font-variant-numeric: tabular-nums;
+}
+
+.about-table .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.about-table .msg-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.about-banks th:nth-child(2) { width: 10rem; }
+.about-banks th:nth-child(3) { width: 9.5rem; }
+
+.about-jobs .col-toggle { width: calc(var(--about-pad) + var(--spacing) * 7); }
+.about-jobs .col-job { width: 8.5rem; }
+.about-jobs .col-time { width: 9rem; }
+.about-jobs .col-status { width: 7.5rem; }
+
+/* A bank's name may run into the Started column, which its row leaves empty. */
+.about-jobs .sub-name {
+  overflow: visible;
+}
+
+.about-jobs .sub-name > span {
+  display: block;
+  width: max-content;
+  max-width: calc(8.5rem + 9rem - var(--spacing) * 6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.about-jobs .job-when {
+  display: none;
+}
+
+/* In a narrow card the time goes under the job's name, to leave the message room. */
+.about-card {
+  container-type: inline-size;
+}
+
+@container (max-width: 44rem) {
+  .about-jobs .time {
+    display: none;
+  }
+
+  .about-jobs .job-when {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .about-jobs .col-job { width: 9.5rem; }
+  .about-jobs .col-status { width: 7rem; }
+
+  .about-jobs .sub-name > span {
+    max-width: calc(9.5rem - var(--spacing) * 6);
+  }
+
+  .about-banks th:nth-child(2) { width: 8.5rem; }
+  .about-banks th:nth-child(3) { width: 8rem; }
+}
+
+/* The disclosure sits in the padding's column, so job names line up with the rows'
+   text; a bank under a job is indented one step and set smaller, on a tinted row. */
+.about-jobs .toggle-cell {
+  padding-right: 0;
+}
+
+.about-jobs .toggle-cell .btn {
+  margin-left: calc(var(--spacing) * -1.5);
+}
+
+.about-jobs [data-toggle] .icon {
+  transition: transform 0.15s ease;
+}
+
+.about-jobs [data-toggle][aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.about-jobs .sub-row {
+  background: color-mix(in oklab, var(--muted) 30%, transparent);
+}
+
+.about-jobs .sub-row > td.sub-name {
+  padding-left: calc(var(--spacing) * 3);
+}
+
+/* A sync's summary wraps between its parts, not inside one. */
+.about-jobs .part {
+  white-space: nowrap;
+}
+
+.about-jobs .sep {
+  color: var(--muted-foreground);
+}
+
+/* A status: a dot in its tone and a word, on a faint wash of the same tone. */
+.status {
+  --tone: var(--muted-foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  height: calc(var(--spacing) * 5);
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--tone) 14%, transparent);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.status::before {
+  content: "";
+  flex: none;
+  width: calc(var(--spacing) * 1.5);
+  height: calc(var(--spacing) * 1.5);
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.status[data-tone="ok"] { --tone: var(--ok); }
+.status[data-tone="warn"] { --tone: var(--warn); }
+.status[data-tone="bad"] { --tone: var(--bad); }
 
 /* Keyboard settings */
 
@@ -1710,7 +1972,7 @@ dl.split-list dd {
   padding: 0;
 }
 
-/* Result tables: small read-only tables inside toasts, About, and Banks */
+/* Result tables: small read-only tables inside toasts and Banks */
 
 .result-table {
   width: 100%;
@@ -1751,34 +2013,6 @@ dl.split-list dd {
 .toast .result-table {
   margin-top: 0.5rem;
   min-width: 18rem;
-}
-
-/* A long message wraps inside the card instead of widening the whole table. */
-.jobs-table > tbody > tr > td {
-  white-space: normal;
-  vertical-align: middle;
-}
-
-.jobs-table > tbody > tr > td:nth-child(-n+2) {
-  white-space: nowrap;
-}
-
-.jobs-table .detail-row td {
-  padding: 0 0.5rem 0.75rem;
-  border-top: 0;
-}
-
-/* The same columns under every job, so the numbers line up from one to the next. */
-.jobs-table .detail-row .result-table {
-  max-width: 40rem;
-  table-layout: fixed;
-}
-
-.jobs-table .detail-row .result-table th:nth-child(1) { width: 36%; }
-.jobs-table .detail-row .result-table th:nth-child(5) { width: 24%; }
-
-.facts dd .result-table {
-  max-width: 28rem;
 }
 
 .view-head .spacer {

@@ -522,3 +522,51 @@ was cut at the top of this file's Results section, and list any follow-ups.
   UI is shown (the UI is embedded at build time).
 - **No CHANGELOG file exists in the repo** (the 0.25.0 bump touched only Cargo.toml and Cargo.lock), so none was updated.
 - Checked in night and day at 1400 px, at 760 px wide, with no server. Dusk not separately shot (same tokens).
+
+### Phase 2 (branch `feat/about-page`)
+
+- **Design.** One layout system for the page: four cards (goldman, Server, Banks, Latest jobs), each with the
+  same header (3.25rem, 0.9375rem semibold title, optional right-aligned meta, a hairline under it) and a body of
+  rows with a hairline between them and none after the last. Rows are either facts (`.about-facts`: an 11rem muted
+  label column, values baseline-aligned at the same x in every card) or a table (`.about-table`: flush with the
+  card's 1rem padding, one tinted header row, tabular figures, `table-layout: fixed`). No table nests in another: a
+  sync's banks are rows of the jobs table under their job, in the same columns. Statuses are one component
+  (`.status`: a dot and a word on a wash of `--ok`/`--warn`/`--bad`, so all three themes work). Sizes come from
+  Basecoat's `--spacing`.
+- **Content.** "Needs attention" stopped being its own table: the Banks card (Bank, Last synced, Status) shows each
+  bank's status and the header counts those that need attention. For that, `GET /status`'s `last_sync` entries now
+  also carry `item_id` and `status` (additive; unit test updated). Jobs: one row per job (Job, Started, Result,
+  Message); job names read as words ("Daily report", raw name in the tooltip); a sync's Message is a one-line
+  summary ("Chase: 4 added, 1 changed · 3 unchanged", failures first in red). **The disclosure was kept** (not cut):
+  a chevron button (`aria-expanded`, `aria-controls`, Tab + Enter) shows each bank's row; collapsed by default,
+  open when a bank failed; the state survives a refresh. Times: one compact format, `whenShort()` in `format.js`
+  ("Dec 20, 1:46 PM", with the year when not this year).
+- **Narrow windows.** Below a 44rem card (a container query), the jobs table folds Started under the job's name so
+  the message keeps ~17rem; checked at 880 px (the window's minimum width) with the sidebar open.
+- **No copy button** for the server address: the codebase has no copy pattern; the value is monospace and
+  selectable.
+- **Surprise:** Basecoat has a `.message` chat component (`display: flex`), which turned a cell named `message` into
+  columns; the cell is `.msg-cell`.
+- **Harness:** `HARNESS_JOBS=FILE` seeds the throwaway server's `jobs.json` (documented in the developer guide).
+- **Review loop: 7 passes.**
+  1. Wide: fact rows 1rem further in than tables (inherited `.card > dl` margin), smaller sub-row font, cramped
+     wrapped message, awkward "no changes at 3 banks more". Fixed.
+  2. Wide: a two-line message overflowed its row (a fixed `height` on cells collapses in WebKitGTK; padding only
+     now); "Venmo - Personal" truncated; red error text beside a red chip too loud. Fixed.
+  3. Wide: passes the checklist; chips made rows 2px taller than fact rows (chip 1.25rem now). Narrow (880 px):
+     Message squeezed to ~120px and split into columns (the `.message` clash). Fixed with the container query and
+     the rename.
+  4. Narrow: passes, but "· 3 unchanged" broke inside a phrase and a bank name was cut. Fixed (summary parts don't
+     break inside; wider Job column when narrow).
+  5. Narrow day, 12 banks in night: pass. Wide sub-row name still cut (block span took the cell's width). Fixed.
+  6. Zero jobs with 1 bank in dusk; no server: the empty-state line was 1rem in (`.card > p` margin). Fixed.
+  7. Zero jobs narrow day; wide day expanded by mouse and toggled by keyboard: all checklist items yes.
+- **Checklist verdicts (final pass):** one spacing scale — yes; same card header/title/padding — yes; one fact
+  component with a fixed label column — yes; no nested tables — yes; tables flush, one header style, hairlines,
+  none after the last — yes; tabular figures — yes; status in one fixed column — yes (chips vary in width, start at
+  the same x); message column wraps in itself — yes; one time format, unwrapped — yes; nothing clipped — yes; every
+  column has a header — yes (the chevron column's is screen-reader only); narrowest width, no horizontal scroll — yes.
+  QA question: yes for each shot.
+- **Follow-ups (not widened):** the banners above every page span the full main column while pages are 56rem wide
+  and centred, so on a wide window a banner's edges don't line up with the cards (all views). Settings still uses
+  the older `.facts` list; Banks, Balances, and Alerts use `.data-table` and were not touched.

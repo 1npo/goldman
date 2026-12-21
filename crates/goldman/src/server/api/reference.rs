@@ -92,7 +92,7 @@ pub(super) async fn review<D: Store>(
     Ok(Json(json!(list)))
 }
 
-/// When each bank last synced, which connections need attention, how many
+/// When each bank last synced and its status, which connections need attention, how many
 /// transactions wait for a category, and the Plaid environment (null when unknown).
 pub(super) async fn status<D: Store>(
     State(state): State<AppState<D>>,
@@ -109,7 +109,9 @@ pub(super) async fn status<D: Store>(
             }
             let synced = tx.sync_cursor(&item.item_id)?.map(|c| c.last_synced_at);
             last_sync.push(json!({
+                "item_id": item.item_id,
                 "institution": item.institution_name.as_deref().unwrap_or(&item.item_id),
+                "status": item.status,
                 "last_synced_at": synced,
             }));
             if item.status != ItemStatus::Ok {
