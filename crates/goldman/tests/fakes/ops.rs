@@ -4,15 +4,22 @@
 use std::sync::Mutex;
 
 use goldman::doctor::Check;
-use goldman::domain::classify::RedoPreview;
+use goldman::domain::classify::{RedoPreview, RedoProgress};
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
     AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
-    Reclassified, RecurringReport, RedoSource, ReportOutcome, ReportSent, SyncReport,
+    Reclassified, RecurringReport, Redo, RedoSource, ReportOutcome, ReportSent, SyncReport,
     WebhookOutcome,
 };
 use jiff::civil::Date;
 use serde_json::Value;
+
+fn named(which: &Redo) -> String {
+    match which {
+        Redo::Since(since) => format!("{since:?}"),
+        Redo::Ids(ids) => ids.join(","),
+    }
+}
 
 /// Every answer starts as a quiet success; set a field to script another. `fail`
 /// makes the next call fail.
@@ -49,6 +56,7 @@ impl Default for ScriptedOps {
                 examined: 0,
                 changed: 0,
                 waiting: 0,
+                failed: 0,
                 moves: Vec::new(),
             }),
             webhooks: Mutex::new(WebhookOutcome {
@@ -108,21 +116,21 @@ impl Operations for ScriptedOps {
         Ok(self.to.clone())
     }
 
-    fn reclassify(
-        &self,
-        since: Option<Date>,
-        source: Option<RedoSource>,
-    ) -> goldman::Result<Reclassified> {
-        self.note(format!("reclassify {since:?} {source:?}"))?;
+    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> goldman::Result<Reclassified> {
+        self.note(format!("reclassify {} {source:?}", named(&which)))?;
         Ok(self.reclassified.lock().unwrap().clone())
+    }
+
+    fn reclassify_progress(&self) -> Option<RedoProgress> {
+        None
     }
 
     fn preview_reclassify(
         &self,
-        since: Option<Date>,
+        which: Redo,
         source: Option<RedoSource>,
     ) -> goldman::Result<RedoPreview> {
-        self.note(format!("preview {since:?} {source:?}"))?;
+        self.note(format!("preview {} {source:?}", named(&which)))?;
         Ok(RedoPreview {
             examined: 6,
             rule_changes: 2,

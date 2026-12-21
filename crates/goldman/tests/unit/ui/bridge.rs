@@ -346,6 +346,9 @@ mod the_allow_list {
     fn can_recategorize_and_preview_it() {
         assert!(allowed(Method::Post, "/classify"));
         assert!(allowed(Method::Post, "/classify/preview"));
+        assert!(allowed(Method::Get, "/classify/progress"));
+        assert!(allowed(Method::Post, "/classify/selected"));
+        assert!(allowed(Method::Post, "/classify/selected/preview"));
         assert!(!allowed(Method::Get, "/classify"));
     }
 

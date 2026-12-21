@@ -1314,6 +1314,111 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   margin: 0;
 }
 
+.redo-fields,
+.redo-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Room for the error line from the start, so the dialog doesn't grow under the pointer. */
+.redo-progress:has(progress) {
+  min-height: 17rem;
+}
+
+.redo-fields[hidden],
+.redo-fields .field-row[hidden],
+.redo-progress[hidden],
+.form-dialog footer .btn[hidden] {
+  display: none;
+}
+
+.redo-progress p,
+.redo-stats {
+  margin: 0;
+}
+
+.redo-stage {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+
+.redo-stage svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.redo-progress progress {
+  width: 100%;
+  height: 0.5rem;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--muted);
+}
+
+.redo-progress progress::-webkit-progress-bar {
+  background: var(--muted);
+}
+
+.redo-progress progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 999px;
+}
+
+/* No count yet: a band that travels along the bar. */
+.redo-progress progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, var(--muted) 35%, var(--primary) 50%, var(--muted) 65%) 0 0 / 200% 100%;
+  animation: redo-travel 1.2s linear infinite;
+}
+
+@keyframes redo-travel {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.redo-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.redo-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.redo-stats > div {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.redo-stats dt {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.redo-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.redo-current {
+  overflow-wrap: anywhere;
+}
+
+.redo-error {
+  color: var(--bad);
+}
+
 .redo-moves {
   max-height: min(20rem, 45vh);
   overflow: auto;

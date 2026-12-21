@@ -119,6 +119,18 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/alerts/test", post(operations::alerts_test::<D>))
         .route("/api/v1/classify", post(operations::classify::<D>))
         .route(
+            "/api/v1/classify/selected",
+            post(operations::classify_selected::<D>),
+        )
+        .route(
+            "/api/v1/classify/selected/preview",
+            post(operations::preview_selected::<D>),
+        )
+        .route(
+            "/api/v1/classify/progress",
+            get(operations::classify_progress::<D>),
+        )
+        .route(
             "/api/v1/classify/preview",
             post(operations::preview_classify::<D>),
         )

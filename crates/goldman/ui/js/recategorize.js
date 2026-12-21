@@ -3,7 +3,8 @@
 // categories change. Every entry point uses this one.
 
 import { api } from "./tauri.js";
-import { $, html, render, messageOf, toast } from "./dom.js";
+import { $, html, raw, render, messageOf, toast } from "./dom.js";
+import { icon } from "./icons.js";
 import { form } from "./form.js";
 import { fullDate } from "./format.js";
 
@@ -18,7 +19,8 @@ function daysAgo(days) {
 }
 
 /** The request the dialog's fields describe; throws when the date is missing. */
-function requestOf({ source, since, date }) {
+function requestOf({ source, since, date }, ids) {
+  if (ids) return { source: source || null, ids };
   if (since === "date" && !date) throw new Error("Choose a date.");
   return {
     source: source || null,
@@ -26,56 +28,167 @@ function requestOf({ source, since, date }) {
   };
 }
 
-/** What a preview says, in a sentence or two. */
-function previewText(p) {
-  if (!p.examined) return "There is nothing to re-categorize here.";
+/** What a preview says, in a sentence or two; `selected` is how many rows were chosen. */
+function previewText(p, selected) {
+  const kept = selected === undefined ? 0 : selected - p.examined;
+  const stay = kept > 0
+    ? ` ${kept.toLocaleString()} of the selected ${kept === 1 ? "stays" : "stay"} as is: chosen by hand, inherited, not this source, or covered by linked purchases.`
+    : "";
+  if (!p.examined) return `There is nothing to re-categorize here.${stay}`;
   const parts = [
     p.rule_changes && `rules would move ${p.rule_changes.toLocaleString()}`,
-    p.rule_same && `${p.rule_same.toLocaleString()} stay where a rule put them`,
+    p.rule_same && `${p.rule_same.toLocaleString()} ${p.rule_same === 1 ? "stays" : "stay"} where a rule put ${p.rule_same === 1 ? "it" : "them"}`,
     p.classifier && `${p.classifier.toLocaleString()} go to Jev, which decides when you run it`,
     p.left && `${p.left.toLocaleString()} have no rule and there is no Jev to ask`,
   ].filter(Boolean);
-  return `Looks at ${plural(p.examined, "transaction")}: ${parts.join("; ")}.`;
+  return `Looks at ${plural(p.examined, "transaction")}: ${parts.join("; ")}.${stay}`;
 }
 
 let running = false;
 
-/** Opens the dialog, runs what it says, and shows what moved. */
-export async function recategorize() {
-  if (running) {
-    toast("info", "Already re-categorizing", "Wait for it to finish.");
+const STAGES = {
+  collecting: "Finding the transactions…",
+  classifying: "Re-categorizing…",
+  saving: "Saving the categories…",
+  alerts: "Checking budget alerts…",
+};
+
+/** 75 → "1 min 15 s". */
+function duration(seconds) {
+  const s = Math.round(seconds);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** What the panel shows for the server's progress `p` (null before the first answer). */
+function progressView(p, elapsed, waited, note) {
+  const counting = p?.stage === "classifying" && p.total > 0;
+  const left = counting && p.done > 2 && p.done < p.total ? (elapsed / p.done) * (p.total - p.done) : null;
+  const stat = (label, value) => html`<div><dt>${label}</dt><dd>${value.toLocaleString()}</dd></div>`;
+  return html`
+    <p class="redo-stage">${raw(icon("loader-circle", "spin"))} ${p ? STAGES[p.stage] ?? p.stage : note}</p>
+    ${counting ? html`<progress max="${p.total}" value="${p.done}" aria-label="Transactions done"></progress>`
+      : html`<progress aria-label="Working"></progress>`}
+    <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}
+      <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
+    ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By Jev", p.jev)}${stat("Jev failed", p.failed)}</dl>` : ""}
+    ${p?.current ? html`<p class="small muted redo-current">Now: ${p.current}${waited >= 3 ? ` (waiting ${duration(waited)})` : ""}</p>` : ""}
+    ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction Jev fails on keeps the category it has.</p>` : ""}`;
+}
+
+/**
+ * Fills `panel` with the run's progress, asking the server twice a second, until
+ * stopped. `gone` hears that the server says no run is left. Answers the stopper.
+ */
+function watchProgress(panel, gone = () => {}) {
+  const started = Date.now();
+  let p = null;
+  let note = "Asking the server…";
+  let offset = 0;
+  let movedAt = Date.now();
+  let stopped = false;
+  let timer = null;
+  const tick = async () => {
+    try {
+      const { progress } = await api("GET", "/classify/progress");
+      if (stopped) return;
+      if (progress) {
+        if (progress.done !== p?.done || progress.stage !== p?.stage) movedAt = Date.now();
+        offset = progress.elapsed - (Date.now() - started) / 1000;
+        p = progress;
+      } else if (p) {
+        gone();
+        return;
+      }
+    } catch (e) {
+      // A server from before progress has no such route; the clock still runs.
+      p = null;
+      note = e?.status === 404 ? "Running. This server doesn't report progress; upgrade it to see it." : `Progress unavailable: ${messageOf(e)}`;
+    }
+    if (stopped) return;
+    const seconds = (Date.now() - started) / 1000;
+    render(panel, progressView(p, Math.max(0, seconds + offset), (Date.now() - movedAt) / 1000, note));
+    timer = setTimeout(tick, 500);
+  };
+  render(panel, progressView(null, 0, 0, note));
+  tick();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+/** The dialog for a run already going: its progress, until it ends. */
+async function watchRunning() {
+  let stop = () => {};
+  await form({
+    title: "Re-categorizing transactions",
+    description: "You can close this; the run goes on, on the server.",
+    fields: html`<div class="redo-progress" id="redo-progress" role="status"></div>`,
+    submit: "Close",
+    cancel: false,
+    init: (dialog) => {
+      const panel = $("#redo-progress", dialog);
+      stop = watchProgress(panel, () => render(panel, html`<p>The run has finished.</p>`));
+    },
+    save: () => true,
+  });
+  stop();
+}
+
+/** The server's progress, or null when nothing runs (or it can't say). */
+async function progressNow() {
+  try {
+    return (await api("GET", "/classify/progress")).progress;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens the dialog, runs what it says, and shows what moved. With `ids`, only those
+ * transactions.
+ */
+export async function recategorize({ ids } = {}) {
+  const route = ids ? "/classify/selected" : "/classify";
+  // Started here and closed, or from another device or the command line.
+  if (running || await progressNow()) {
+    await watchRunning();
     return;
   }
   let asked = 0;
+  let stop = () => {};
   const done = await form({
-    title: "Re-categorize transactions",
+    title: ids ? `Re-categorize ${plural(ids.length, "selected transaction")}` : "Re-categorize transactions",
     description: "Runs your rules and Jev again, with the categories as they are now.",
     fields: html`
-      <div class="field">
-        <label for="redo-source">Which categories to redo</label>
-        <select class="select" id="redo-source" name="source">
-          <option value="">Everything chosen by a rule or Jev</option>
-          <option value="rule">Only what rules chose</option>
-          <option value="jev">Only what Jev chose</option>
-        </select>
-      </div>
-      <div class="field-row">
+      <div class="redo-fields">
         <div class="field">
-          <label for="redo-since">Transactions from</label>
-          <select class="select" id="redo-since" name="since">
-            <option value="">All time</option>
-            <option value="30">The last 30 days</option>
-            <option value="90">The last 90 days</option>
-            <option value="date">A date…</option>
+          <label for="redo-source">Which categories to redo</label>
+          <select class="select" id="redo-source" name="source">
+            <option value="">Everything chosen by a rule or Jev</option>
+            <option value="rule">Only what rules chose</option>
+            <option value="jev">Only what Jev chose</option>
           </select>
         </div>
-        <div class="field" id="redo-date-field" hidden>
-          <label for="redo-date">Date</label>
-          <input class="input" type="date" id="redo-date" name="date">
+        <div class="field-row" ${ids ? "hidden" : ""}>
+          <div class="field">
+            <label for="redo-since">Transactions from</label>
+            <select class="select" id="redo-since" name="since">
+              <option value="">All time</option>
+              <option value="30">The last 30 days</option>
+              <option value="90">The last 90 days</option>
+              <option value="date">A date…</option>
+            </select>
+          </div>
+          <div class="field" id="redo-date-field" hidden>
+            <label for="redo-date">Date</label>
+            <input class="input" type="date" id="redo-date" name="date">
+          </div>
         </div>
+        <p class="redo-preview" id="redo-preview" aria-live="polite">Counting…</p>
+        <p class="hint muted">Categories you chose by hand, and ones inherited from a pending transaction, are never changed.</p>
       </div>
-      <p class="redo-preview" id="redo-preview" aria-live="polite">Counting…</p>
-      <p class="hint muted">Categories you chose by hand, and ones inherited from a pending transaction, are never changed.</p>`,
+      <div class="redo-progress" id="redo-progress" role="status" hidden></div>`,
     submit: "Re-categorize",
     init: (dialog) => {
       const formElement = $("form", dialog);
@@ -86,7 +199,7 @@ export async function recategorize() {
         $("#redo-date-field", dialog).hidden = values.since !== "date";
         let text;
         try {
-          text = previewText(await api("POST", "/classify/preview", requestOf(values)));
+          text = previewText(await api("POST", `${route}/preview`, requestOf(values, ids)), ids?.length);
         } catch (e) {
           text = messageOf(e);
         }
@@ -97,30 +210,41 @@ export async function recategorize() {
     },
     save: async (values) => {
       if (running) throw new Error("Already re-categorizing.");
-      const request = requestOf(values);
-      const button = document.querySelector(".form-dialog[open] button[type=submit]");
-      const label = button?.textContent;
-      if (button) button.textContent = "Re-categorizing…";
+      const request = requestOf(values, ids);
+      const dialog = document.querySelector(".form-dialog[open]");
+      const panel = $("#redo-progress", dialog);
+      const button = $("button[type=submit]", dialog);
+      const close = $("footer [data-cancel]", dialog);
+      const settings = (shown) => {
+        $(".redo-fields", dialog).hidden = !shown;
+        panel.hidden = shown;
+        button.hidden = !shown;
+        close.textContent = shown ? "Cancel" : "Close (keeps running)";
+      };
+      settings(false);
       running = true;
+      stop = watchProgress(panel);
       try {
-        const result = await api("POST", "/classify", request);
+        const result = await api("POST", route, request);
         announce(result);
         return result;
       } catch (e) {
         // The dialog may have been closed while this ran.
         toast("error", "Re-categorizing failed", messageOf(e));
+        settings(true);
         throw e;
       } finally {
         running = false;
-        if (button) button.textContent = label;
+        stop();
       }
     },
   });
+  stop();
   if (done?.moves?.length) await showMoves(done);
 }
 
 /** The toast after a run. */
-function announce({ examined, changed, waiting, alerts, summary }) {
+function announce({ examined, changed, waiting, failed, alerts, summary }) {
   const sent = alerts?.subjects?.length ?? 0;
   // A server from before the counts sends only its summary line.
   if (examined === undefined) {
@@ -128,9 +252,10 @@ function announce({ examined, changed, waiting, alerts, summary }) {
     return;
   }
   const lines = [`${plural(examined, "transaction")} examined.`];
+  if (failed) lines.push(`Jev failed on ${failed.toLocaleString()}; run it again to retry.`);
   if (waiting) lines.push(`${waiting.toLocaleString()} still without a category.`);
   if (sent) lines.push(`${plural(sent, "budget alert")} sent.`);
-  toast("success", changed ? `Moved ${plural(changed, "transaction")}` : "No category changed", lines.join(" "));
+  toast(failed ? "warning" : "success", changed ? `Moved ${plural(changed, "transaction")}` : "No category changed", lines.join(" "), failed ? 12000 : undefined);
 }
 
 /** The first few changes: "name: old → new". */

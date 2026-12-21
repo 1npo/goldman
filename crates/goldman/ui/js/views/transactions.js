@@ -6,6 +6,7 @@
 // multiSelect) to set one category on many at once, with an undo. A rule can be made
 // from a row, or from checked rows that share a merchant or description (rules.js).
 
+import { recategorize } from "../recategorize.js";
 import { api } from "../tauri.js";
 import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
@@ -87,6 +88,7 @@ export default {
     "transactions.filter.clear": (v) => v.clearFilters(),
     "transactions.categorize": (v) => v.categorize(),
     "transactions.bulk-category": (v) => v.bulkCategorize(),
+    "transactions.bulk-recategorize": (v) => v.bulkRecategorize(),
     "transactions.make-rule": (v) => v.makeRule(),
     "transactions.link": (v) => v.link(),
     "transactions.unlink": (v) => v.unlink(),
@@ -106,6 +108,7 @@ export default {
       case "transactions.link":
         return Boolean(row?.is_detail);
       case "transactions.bulk-category":
+      case "transactions.bulk-recategorize":
         return Boolean(this.table?.checked.size);
       case "transactions.make-rule":
         return Boolean(this.ruleSource());
@@ -403,10 +406,13 @@ export default {
     render(bar, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
       <button type="button" class="btn" data-size="sm" id="bulk-category"
         title="Set the category of the selected transactions${this.app.keyHint("transactions.bulk-category")}">${raw(icon("tag"))} Set category…</button>
+      <button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-recategorize"
+        title="Run rules and Jev again on the selected transactions${this.app.keyHint("transactions.bulk-recategorize")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
       ${this.ruleSource() ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-rule"
         title="Make a rule for transactions like these${this.app.keyHint("transactions.make-rule")}">${raw(icon("list-checks"))} Make a rule…</button>` : ""}
       <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
     $("#bulk-category", bar).addEventListener("click", () => this.bulkCategorize());
+    $("#bulk-recategorize", bar).addEventListener("click", () => this.app.run("transactions.bulk-recategorize"));
     $("#bulk-rule", bar)?.addEventListener("click", () => this.makeRule());
     $("#bulk-clear", bar).addEventListener("click", () => {
       this.table.clearChecked();
@@ -498,6 +504,7 @@ export default {
     const offer = [
       ["transactions.categorize", "Change the category…"],
       ["transactions.bulk-category", `Change the category of the ${checked} selected…`],
+      ["transactions.bulk-recategorize", `Re-categorize the ${checked} selected…`],
       ["transactions.make-rule", checked ? `Make a rule from the ${checked} selected…` : "Make a rule from this…"],
       ["transactions.link", "Link to the charge that paid for it…"],
       ["transactions.unlink", row.covers > 0 ? "Unlink its purchases" : "Unlink"],
@@ -615,6 +622,11 @@ export default {
   },
 
   /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
+  /** Rules and Jev again, over the checked rows only. */
+  async bulkRecategorize() {
+    await recategorize({ ids: this.table.checkedRows().map((r) => r.transaction.transaction_id) });
+  },
+
   async bulkCategorize() {
     const rows = this.table.checkedRows();
     if (!rows.length) return;

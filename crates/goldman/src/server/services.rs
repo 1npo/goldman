@@ -23,7 +23,7 @@ use crate::doctor::{self, Check};
 use crate::domain::alerts::{Alert, ThresholdAlert};
 use crate::domain::alerts::{AlertSettings, evaluate_alerts, unsent};
 use crate::domain::classify::Classifier;
-use crate::domain::classify::{Moved, RedoPreview};
+use crate::domain::classify::{Moved, RedoPreview, RedoProgress, RedoStage};
 use crate::domain::notify::{Notification, force_send};
 use crate::domain::notify::{Notifier, SendOutcome, send_once};
 use crate::domain::recurring::{RecurringStream, monthly_amount, monthly_total, select};
@@ -148,13 +148,11 @@ pub trait Operations: Send + Sync {
     fn alerts_test(&self) -> Result<Vec<String>>;
     /// Runs the rules and the classifier again over automatic classifications, then
     /// sends the alerts that came due.
-    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified>;
+    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<Reclassified>;
+    /// How far the `reclassify` running now has got; `None` when none is.
+    fn reclassify_progress(&self) -> Option<RedoProgress>;
     /// What `reclassify` would do, without asking the classifier or changing anything.
-    fn preview_reclassify(
-        &self,
-        since: Option<Date>,
-        source: Option<RedoSource>,
-    ) -> Result<RedoPreview>;
+    fn preview_reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<RedoPreview>;
     /// The classifier, or `None` to classify by rules only.
     fn classifier(&self) -> Option<Box<dyn Classifier>> {
         None
@@ -252,6 +250,15 @@ pub struct LinkImport {
     pub lookup_skipped: Option<String>,
     /// `item_id: problem`, one per problem looking up or saving account details.
     pub warnings: Vec<String>,
+}
+
+/// Which transactions `reclassify` looks at.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Redo {
+    /// All of them, or those from this day on.
+    Since(Option<Date>),
+    /// These ones.
+    Ids(Vec<String>),
 }
 
 /// Which automatic classifications `reclassify` may replace.
@@ -374,6 +381,9 @@ pub struct Reclassified {
     /// Of those examined, how many still have no category.
     #[serde(default)]
     pub waiting: usize,
+    /// How many the classifier failed on.
+    #[serde(default)]
+    pub failed: usize,
     /// The first changes, by category name.
     #[serde(default)]
     pub moves: Vec<Moved>,
@@ -421,6 +431,20 @@ pub struct Services<B, D> {
     mail_retries: std::sync::Mutex<Vec<MailRetry>>,
     /// What the sync job did, per Item, until the scheduler takes it for the run history.
     last_sync_detail: std::sync::Mutex<Option<Vec<crate::sync::ItemResult>>>,
+    /// The re-categorize running now, and when it started.
+    redo: std::sync::Mutex<Option<(Timestamp, RedoProgress)>>,
+}
+
+/// Clears the running re-categorize however it ends.
+struct RedoRunning<'a>(&'a std::sync::Mutex<Option<(Timestamp, RedoProgress)>>);
+
+impl Drop for RedoRunning<'_> {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// An email to send again: what it says, and when to try next.
@@ -448,6 +472,7 @@ impl<B: Backend, D: Database> Services<B, D> {
             events,
             mail_retries: std::sync::Mutex::new(Vec::new()),
             last_sync_detail: std::sync::Mutex::new(None),
+            redo: std::sync::Mutex::new(None),
         }
     }
 
@@ -516,8 +541,30 @@ impl<B: Backend, D: Database> Services<B, D> {
         self.clock.now().timestamp()
     }
 
-    /// The ids of the transactions from `since` on (all of them without one).
-    fn ids_since(&self, since: Option<Date>) -> Result<Vec<String>> {
+    fn redo_state(&self) -> std::sync::MutexGuard<'_, Option<(Timestamp, RedoProgress)>> {
+        self.redo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Records that a re-categorize started; refused while another runs.
+    fn start_redo(&self) -> Result<RedoRunning<'_>> {
+        let mut state = self.redo_state();
+        if state.is_some() {
+            return Err(Error::Invalid(
+                "A re-categorize is already running".to_owned(),
+            ));
+        }
+        *state = Some((self.now(), RedoProgress::default()));
+        Ok(RedoRunning(&self.redo))
+    }
+
+    /// The ids of the transactions `which` means.
+    fn ids_of(&self, which: Redo) -> Result<Vec<String>> {
+        let since = match which {
+            Redo::Ids(ids) => return Ok(ids),
+            Redo::Since(since) => since,
+        };
         Ok(self
             .db
             .begin()?
@@ -1082,8 +1129,14 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         Ok(self.settings.email_to.clone())
     }
 
-    fn reclassify(&self, since: Option<Date>, source: Option<RedoSource>) -> Result<Reclassified> {
-        let ids = self.ids_since(since)?;
+    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<Reclassified> {
+        let _running = self.start_redo()?;
+        let watch = |progress: &RedoProgress| {
+            if let Some((_, now)) = self.redo_state().as_mut() {
+                now.clone_from(progress);
+            }
+        };
+        let ids = self.ids_of(which)?;
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let classifier = self.backend.classifier();
         let done = crate::domain::classify::redo_transactions(
@@ -1092,24 +1145,32 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             classifier.as_deref(),
             &*self.clock,
             redo_sources(source),
+            &watch,
         )?;
         self.events.send(Event::Categorized);
+        let failed = self.redo_state().as_mut().map_or(0, |(_, now)| {
+            now.stage = RedoStage::Alerts;
+            now.failed
+        });
         Ok(Reclassified {
             summary: done.summary.to_string(),
             alerts: self.alerts_after_change(),
             examined: done.examined,
             changed: done.changed,
             waiting: done.waiting,
+            failed,
             moves: done.moves,
         })
     }
 
-    fn preview_reclassify(
-        &self,
-        since: Option<Date>,
-        source: Option<RedoSource>,
-    ) -> Result<RedoPreview> {
-        let ids = self.ids_since(since)?;
+    fn reclassify_progress(&self) -> Option<RedoProgress> {
+        let (started, mut progress) = self.redo_state().clone()?;
+        progress.elapsed = self.now().duration_since(started).unsigned_abs().as_secs();
+        Some(progress)
+    }
+
+    fn preview_reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<RedoPreview> {
+        let ids = self.ids_of(which)?;
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let has_classifier = self.backend.classifier().is_some();
         crate::domain::classify::preview_redo(

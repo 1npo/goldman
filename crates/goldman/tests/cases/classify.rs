@@ -10,8 +10,8 @@ use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    PreviewOutcome, Undo, add_rule, apply_rule, classify, classify_transactions, correct,
-    correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
+    PreviewOutcome, RedoStage, Undo, add_rule, apply_rule, classify, classify_transactions,
+    correct, correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
     review_queue, rule_for_correction, rule_matches, undo_corrections, update_rule, validate_rule,
 };
 use goldman::domain::{
@@ -726,7 +726,7 @@ backend_cases! {
         assert_eq!(current(&db, "t3"), None);
         assert_eq!(preview_redo(&db.begin().unwrap(), &ids, &all, false, t0()).unwrap().left, 2);
 
-        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all).unwrap();
+        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all, &|_| {}).unwrap();
         assert_eq!((done.examined, done.changed, done.waiting), (3, 2, 0));
         let moves: Vec<_> = done
             .moves
@@ -744,6 +744,7 @@ backend_cases! {
         let (_, dining) = seed(&db, &["Blue Bottle"]);
         let fake = FakeClassifier::answering(dining, 0.8);
         classify_transactions(&db, &["t1"], Some(&fake), &clock(), &[]).unwrap();
+        let seen = RefCell::new(Vec::new());
 
         let done = redo_transactions(
             &db,
@@ -751,9 +752,21 @@ backend_cases! {
             Some(&FakeClassifier::failing()),
             &clock(),
             &[ClassificationSource::Jev],
+            &|p| seen.borrow_mut().push(p.clone()),
         )
         .unwrap();
 
+        let seen = seen.into_inner();
+        let steps: Vec<_> = seen.iter().map(|p| (p.stage, p.done, p.failed)).collect();
+        assert_eq!(
+            steps,
+            [
+                (RedoStage::Classifying, 0, 0),
+                (RedoStage::Classifying, 1, 1),
+                (RedoStage::Saving, 1, 1),
+            ]
+        );
+        assert_eq!(seen[1].last_error.as_deref(), Some("Jev is down"));
         assert_eq!((done.examined, done.changed, done.summary.queued), (1, 0, 0));
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
     }

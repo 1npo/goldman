@@ -12,7 +12,7 @@ use goldman::error::{Error, Result};
 use goldman::secrets::SecretName;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, JobRunner, ReportKind};
-use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services, Settings};
+use goldman::server::services::{AlertReport, Operations, Redo, ReportOutcome, Services, Settings};
 use goldman::services::plaid::PlaidError;
 use goldman::services::tokens::TokenEntry;
 use goldman::storage::{Database, Tx};
@@ -621,7 +621,7 @@ fn a_sample_alert_without_email_set_up_is_a_config_error() {
 fn reclassifying_with_nothing_to_classify_says_so() {
     let s = setup(false);
 
-    let done = s.services.reclassify(None, None).unwrap();
+    let done = s.services.reclassify(Redo::Since(None), None).unwrap();
 
     assert_eq!(
         done.summary,
