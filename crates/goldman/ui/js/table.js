@@ -5,6 +5,12 @@
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
 //
+// A `multiSelect` table also checks rows, for an action on many: a checkbox leads each
+// row, Space checks the selected row, Ctrl+click checks one more, Shift+click and the
+// moving keys with Shift check a range from where the last one started, Ctrl+A checks
+// every row, and Escape clears. The checks are separate from the selected row (that is
+// where the keys are), and stay through new rows and sorting, for the rows still there.
+//
 // A `reorderable` table also lets the user arrange its columns: drag a heading, press
 // Alt+Left or Alt+Right on one, or use pickColumns(). The arrangement is saved under
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
@@ -40,12 +46,19 @@ export class Table {
    * the main action; controls marked data-row-stop in a cell are tab stops while their
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
    * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
-   * page scrolls, beneath `--table-top`.
+   * page scrolls, beneath `--table-top`. `multiSelect` adds the checks; check(rows) hears
+   * them change, and rowLabel(row) names a row for its checkbox.
    */
   constructor({
     label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "",
     reorderable = false, storageKey = null, stickyHeader = false, className = "",
+    multiSelect = false, check = () => {}, rowLabel = key,
   }) {
+    this.multiSelect = multiSelect;
+    this.onCheck = check;
+    this.rowLabel = rowLabel;
+    this.checked = new Set(); // keys of the checked rows
+    this.anchorKey = null; // where a range starts
     this.className = className;
     this.label = label;
     this.allColumns = columns;
@@ -175,6 +188,70 @@ export class Table {
     if (!this.order.some((r) => this.key(r) === this.selectedKey)) {
       this.selectedKey = this.order.length ? this.key(this.order[0]) : null;
     }
+    const there = new Set(rows.map(this.key));
+    const before = this.checked.size;
+    for (const k of this.checked) if (!there.has(k)) this.checked.delete(k);
+    if (this.checked.size !== before) this.onCheck(this.checkedRows());
+  }
+
+  /** The checked rows, in the order shown. */
+  checkedRows() {
+    return this.order.filter((r) => this.checked.has(this.key(r)));
+  }
+
+  /** Checks (or, with `on` false, unchecks) the rows named, and says so. */
+  setChecked(keys, on) {
+    for (const k of keys) {
+      if (on) this.checked.add(k);
+      else this.checked.delete(k);
+    }
+    this.syncChecks();
+  }
+
+  toggleChecked(k) {
+    this.anchorKey = k;
+    this.setChecked([k], !this.checked.has(k));
+  }
+
+  /** Checks every row from the anchor (or the selected row) to `k`. */
+  checkRange(k) {
+    const keys = this.order.map(this.key);
+    const from = keys.indexOf(this.anchorKey ?? this.selectedKey);
+    const to = keys.indexOf(k);
+    if (to < 0) return;
+    const [a, b] = from < 0 ? [to, to] : [Math.min(from, to), Math.max(from, to)];
+    this.setChecked(keys.slice(a, b + 1), true);
+  }
+
+  checkAll() {
+    this.setChecked(this.order.map(this.key), true);
+    announce(`All ${this.order.length} loaded rows selected`);
+  }
+
+  clearChecked() {
+    this.anchorKey = null;
+    if (this.checked.size) this.setChecked([...this.checked], false);
+  }
+
+  /** The checkboxes and the rows as the checks are now; tells the listener. */
+  syncChecks() {
+    if (this.root) {
+      for (const tr of $$("tbody tr[data-key]", this.root)) {
+        const on = this.checked.has(tr.dataset.key);
+        tr.toggleAttribute("data-checked", on);
+        const box = $("[data-check]", tr);
+        if (box) box.checked = on;
+      }
+      const all = $("[data-check-all]", this.root);
+      if (all) {
+        const n = this.checked.size;
+        all.checked = n > 0 && n === this.order.length;
+        all.indeterminate = n > 0 && n < this.order.length;
+      }
+    }
+    const n = this.checked.size;
+    announce(n ? `${n} selected` : "None selected");
+    this.onCheck(this.checkedRows());
   }
 
   arrange() {
@@ -257,8 +334,11 @@ export class Table {
     const movable = (c) => this.reorderable && !c.fixed;
     const shown = this.movable();
     if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
-    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}" aria-label="${this.label}">
-      <thead><tr>${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
+    const multi = this.multiSelect;
+    const n = this.checked.size;
+    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}">
+      <thead><tr>${multi ? html`<th scope="col" class="check-cell"><input type="checkbox" class="input" data-check-all
+          aria-label="Select all ${this.order.length} loaded rows" ${n && n === this.order.length ? "checked" : ""}></th>` : ""}${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
         ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
           tabindex="${movable(c) && c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
@@ -266,8 +346,10 @@ export class Table {
       <tbody>${this.order.map((row) => {
         const k = this.key(row);
         const selected = k === this.selectedKey;
-        return html`<tr data-key="${k}" tabindex="${selected ? "0" : "-1"}" aria-selected="${String(selected)}" class="${this.rowClass(row)}">
-          ${this.columns.map((c) => html`<td class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}">${c.cell(row)}</td>`)}
+        const checked = this.checked.has(k);
+        return html`<tr data-key="${k}" tabindex="${selected ? "0" : "-1"}" aria-selected="${String(selected)}" class="${this.rowClass(row)}" ${checked ? "data-checked" : ""}>
+          ${multi ? html`<td class="check-cell"><input type="checkbox" class="input" data-check="${k}" tabindex="-1"
+            aria-label="Select ${this.rowLabel(row)}" ${checked ? "checked" : ""}></td>` : ""}${this.columns.map((c) => html`<td class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}">${c.cell(row)}</td>`)}
         </tr>`;
       })}</tbody>
     </table></div>`);
@@ -281,8 +363,30 @@ export class Table {
     const body = $("tbody", root);
     body.addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-key]");
-      if (tr && !e.target.closest("button, a, input")) this.selectKey(tr.dataset.key, true);
+      if (!tr || e.target.closest("button, a, input:not([data-check])")) return;
+      const k = tr.dataset.key;
+      if (multi && (e.shiftKey || e.ctrlKey || e.metaKey || e.target.closest(".check-cell"))) {
+        // The box itself flips before this runs: set it from the model instead.
+        if (e.shiftKey) this.checkRange(k);
+        else this.toggleChecked(k);
+        this.selectKey(k, true);
+        return;
+      }
+      this.anchorKey = k;
+      this.selectKey(k, true);
     });
+    if (multi) {
+      // Shift+click checks a range; it must not select the text in between.
+      body.addEventListener("mousedown", (e) => {
+        if (e.shiftKey) e.preventDefault();
+      });
+      const all = $("[data-check-all]", root);
+      all.indeterminate = n > 0 && n < this.order.length;
+      all.addEventListener("change", () => {
+        if (all.checked) this.checkAll();
+        else this.clearChecked();
+      });
+    }
     body.addEventListener("dblclick", (e) => {
       const tr = e.target.closest("tr[data-key]");
       if (tr && !e.target.closest("button, a, input")) this.activate(this.selected());
@@ -295,6 +399,11 @@ export class Table {
   }
 
   keydown(event) {
+    if (this.multiSelect && this.checkKeydown(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
     if (event.key === "Enter" && event.target.closest("button, a")) return; // its own click
     const at = this.order.findIndex((r) => this.key(r) === this.selectedKey);
@@ -314,7 +423,30 @@ export class Table {
     }
     if (to === undefined || last < 0) return;
     event.preventDefault();
-    this.selectKey(this.key(this.order[to]), true);
+    const k = this.key(this.order[to]);
+    if (this.multiSelect && event.shiftKey) this.checkRange(k);
+    else this.anchorKey = k;
+    this.selectKey(k, true);
+  }
+
+  /** Space, Ctrl+A, and Escape in a multiSelect table; true when it used the key. */
+  checkKeydown(event) {
+    if (event.defaultPrevented || event.altKey) return false;
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && !event.shiftKey && event.key.toLowerCase() === "a") {
+      this.checkAll();
+      return true;
+    }
+    if (mod || event.shiftKey) return false;
+    if (event.key === " " && this.selectedKey !== null && !event.target.closest("button, a, input:not([data-check])")) {
+      this.toggleChecked(this.selectedKey);
+      return true;
+    }
+    if (event.key === "Escape" && this.checked.size) {
+      this.clearChecked();
+      return true;
+    }
+    return false;
   }
 
   /** Left and Right walk the headings; with Alt they move the column. */

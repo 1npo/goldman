@@ -52,9 +52,10 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 /**
  * A toast: kind is success, info, warning, error, or loading. `description` is text, or
  * markup from html`` (then it is shown as markup, and stays up for `duration` ms: the
- * default of 3 s, or 5 s for an error, is too short to read a table).
+ * default of 3 s, or 5 s for an error, is too short to read a table). `action`
+ * ({label, run}) adds a button that runs `run` and closes the toast.
  */
-export function toast(kind, title, description = "", duration) {
+export function toast(kind, title, description = "", duration, action) {
   const toaster = document.getElementById("toaster");
   if (!toaster?.toast) return null;
   const options = { category: kind, title, description };
@@ -63,7 +64,11 @@ export function toast(kind, title, description = "", duration) {
     options.html = true;
   }
   if (duration) options.duration = duration;
-  return toaster.toast(options);
+  // Basecoat would put an onclick attribute on the button, which the CSP refuses.
+  if (action) options.action = { label: action.label };
+  const shown = toaster.toast(options);
+  if (action) shown.querySelector("[data-toast-action]")?.addEventListener("click", () => action.run());
+  return shown;
 }
 
 /** A message for an error from the bridge, or anything thrown. */

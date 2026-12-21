@@ -472,6 +472,8 @@ The newest transactions first, up to 500 (narrow the filters to see older ones):
 - **Filter** (`F`): a panel with the budget category (`C`), the transaction category (`T`), the account (`A`), the dates (`D`), linked or not, and only those that need a category (`R` switches this without the panel). Each change applies at once; Escape, **Done**, or a click outside closes the panel. The button counts the filters in use, and each is a chip under the search: **×** removes it, **Clear all** (`X`) removes every one and the search. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
 - **Columns** (`O`, or the button at the right of the headings): move, hide, or show a column, or go back to the default ones. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
 - **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
+- **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
+- **Set the category of the selected rows** (`Shift+E`, or **Set category…** in the bar that appears beside **Filter**): pick a category, then confirm. The confirm names the count and the category and what the rows have now ("Now: 7 transfers, 3 without a category"). Each becomes your choice, as with `E`; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
@@ -583,6 +585,7 @@ These work only in their view:
 | R | Transactions: only those without a category | `transactions.filter.review` |
 | X | Transactions: clear the filters | `transactions.filter.clear` |
 | E | Transactions: change the category | `transactions.categorize` |
+| Shift+E | Transactions: change the category of the selected rows | `transactions.bulk-category` |
 | L | Transactions: link to a charge | `transactions.link` |
 | U | Transactions: unlink | `transactions.unlink` |
 | V | Transactions: show what it is linked with | `transactions.show-linked` |
@@ -2166,10 +2169,17 @@ Manage classification rules; see [Rules](#rules). CATEGORY is a transaction cate
 ### `goldman categorize`
 
 ```sh
-goldman categorize TRANSACTION_ID CATEGORY [--rule]
+goldman categorize TRANSACTION_ID... CATEGORY [--rule]
 ```
 
-Sets a transaction's category (a transaction category) by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name). The server then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a transaction category that is unknown or archived.
+Sets the category (a transaction category) of one or more transactions by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name), and takes one transaction only. Several ids (at most 500) change together, all or none:
+
+```sh
+goldman categorize xfer-1 xfer-2 xfer-3 contribution-savings
+# 2 transactions -> contribution-savings
+# Already contribution-savings: xfer-3
+```
+ The server then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a transaction category that is unknown or archived.
 
 ### `goldman txn-category`
 

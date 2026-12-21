@@ -36,6 +36,9 @@ export function form({ title, description = "", fields, submit = "Save", danger 
   const formElement = $("form", dialog);
   const error = $(".form-error", dialog);
   const button = $("button[type=submit]", dialog);
+  // A confirm with no fields: no empty band, and Enter confirms.
+  const empty = !formElement.querySelector(":scope > :not(.form-error)");
+  formElement.toggleAttribute("data-empty", empty);
   init(dialog);
 
   return new Promise((resolve) => {
@@ -63,6 +66,7 @@ export function form({ title, description = "", fields, submit = "Save", danger 
     });
     dialog.showModal();
     const first = dialog.querySelector("input:not([type=hidden]), select");
+    if (empty) button.focus();
     first?.focus();
     if (first?.value) first.select?.(); // typing replaces what is there
   });

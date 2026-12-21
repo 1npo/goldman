@@ -570,3 +570,40 @@ was cut at the top of this file's Results section, and list any follow-ups.
 - **Follow-ups (not widened):** the banners above every page span the full main column while pages are 56rem wide
   and centred, so on a wide window a banner's edges don't line up with the cards (all views). Settings still uses
   the older `.facts` list; Banks, Balances, and Alerts use `.data-table` and were not touched.
+
+### Phase 3 (branch `feat/bulk-edit`)
+
+- **Endpoint.** `PUT /transactions/category` (`{ids, category_id | category}`, like the single one), all or nothing in
+  one database transaction, at most 500 (`BULK_LIMIT`), refusing an empty list, an archived category (by name or by
+  id), and unknown ids (all named in one 404). Each becomes `Manual`; one already *manually* in that category is
+  skipped (one there by a rule or Jev becomes manual, since the user chose it). Alerts are checked once after, as for
+  one change. The answer carries each change's previous classification.
+- **Undo is real, not cut.** `POST /transactions/category/undo` takes the `changed` list back. It makes the previous
+  classification current again through a new `Tx::restore_classification` (no row is deleted, so history stays and
+  the in-memory store's ids stay unique); with no previous one the transaction goes back to having none (back in the
+  review queue). A transaction changed again since is skipped and named. Tested on both backends (`tests/cases`).
+- **CLI parity.** `goldman categorize ID... CATEGORY` takes several ids (the bulk endpoint); `--rule` takes one.
+- **Other bulk fields: none.** Category is the one the request needs; "mark reviewed" is the same thing here (a
+  category is what takes a row out of review), and a bulk link has no sensible meaning. Nothing else fell out for free.
+- **Selection model.** Opt-in `multiSelect` in `table.js`: checks are separate from the one selected row (the keyboard
+  cursor keeps `aria-selected`; checkboxes carry the checked state for screen readers, and a live region says "N
+  selected"). Checkboxes are shown always: in the screenshot they cost one narrow column and make the feature
+  findable by mouse.
+- **Bulk bar** sits at the end of the toolbar row, beside Filter. First placed as a row under the toolbar: it pushed the
+  table ~50 px down the moment the first box was checked, so a Shift+click aimed at a row hit another. In the toolbar
+  the rows don't move (checked by a pixel diff). Below about 1000 px wide the bar wraps onto its own line and the
+  shift returns; left as is.
+- **Command** `transactions.bulk-category`, `Shift+E`, in the palette only while rows are checked; also in the row's
+  **…** list. The confirm reads "Change 10 transactions to contribution-savings? Now: 7 transfers, 3 without a
+  category." `form.js` with no fields is now a confirm: no empty band, focus on the submit button (Enter confirms).
+  `toast()` takes an `action` (Basecoat puts an inline `onclick` on its action button, which the CSP refuses, so the
+  listener is added to the element).
+- **Cut:** "select all M matching the filters". The list loads at most 500, which is also the bulk cap, so there is
+  never more to offer than `Ctrl+A` already checks.
+- **Verified** in the harness against the sandbox fixture plus 10 seeded `ONLINE TRANSFER TO SAV XXXXXX4821` rows (7
+  `transfers` by Jev, 3 uncategorized) and a `contribution-savings` category: by keyboard only (`/`, search, Enter,
+  `Ctrl+A`, Space to uncheck the manual "TRANSFER TO SAVINGS", `Shift+E`, Enter, Enter): 10 changed, the manual one
+  left alone, the sidebar badge 19 → 16. By mouse (click, Shift+click, Ctrl+click, **Set category…**, **Undo**): all 10
+  back to their previous category and source. Day, dusk, night; 1400 and 900 px.
+- **Harness fix:** `start` now resets the saved pointer extent; a size left by an earlier `resize` made every click
+  land at the wrong height.

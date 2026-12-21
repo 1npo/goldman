@@ -252,6 +252,12 @@ pub const COMMANDS: &[Command] = &[
     ),
     in_view(
         "transactions",
+        "transactions.bulk-category",
+        "Transactions: change the category of the selected rows",
+        &["Shift+E"],
+    ),
+    in_view(
+        "transactions",
         "transactions.link",
         "Transactions: link to a charge",
         &["L"],

@@ -124,6 +124,19 @@ mod the_defaults {
     }
 
     #[test]
+    fn changing_the_category_of_the_selected_rows_has_its_own_key_and_can_be_rebound() {
+        let mut map = Keymap::default();
+        assert_eq!(map.keys("transactions.bulk-category"), ["Shift+E"]);
+        assert_eq!(map.keys("transactions.categorize"), ["E"]);
+        assert_eq!(map.conflicts(), []);
+        map.set("transactions.bulk-category", &["Ctrl+E".to_owned()])
+            .unwrap();
+        let (back, warnings) = Keymap::parse(&map.to_toml());
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(back.keys("transactions.bulk-category"), ["Ctrl+E"]);
+    }
+
+    #[test]
     fn the_next_and_previous_page_have_keys_that_can_be_rebound() {
         let mut map = Keymap::default();
         assert_eq!(map.keys("view.next"), ["Ctrl+PageDown"]);
