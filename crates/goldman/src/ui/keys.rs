@@ -110,7 +110,11 @@ pub const COMMANDS: &[Command] = &[
         "Switch theme (day, dusk, night, auto, system)",
         &["Ctrl+Shift+L"],
     ),
-    global("sidebar.toggle", "Collapse or expand the sidebar", &["Ctrl+B"]),
+    global(
+        "sidebar.toggle",
+        "Collapse or expand the sidebar",
+        &["Ctrl+B"],
+    ),
     global("app.quit", "Quit", &["Ctrl+Q"]),
     in_view(
         "budgets",
