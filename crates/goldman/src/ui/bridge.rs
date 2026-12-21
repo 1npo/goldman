@@ -40,6 +40,8 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Post, "/transaction-categories/rename"),
     (Method::Post, "/transaction-categories/archive"),
     (Method::Post, "/transaction-categories/restore"),
+    (Method::Post, "/classify"),
+    (Method::Post, "/classify/preview"),
     (Method::Get, "/rules"),
     (Method::Post, "/rules"),
     (Method::Put, "/rules/{}"),

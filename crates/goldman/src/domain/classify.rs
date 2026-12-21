@@ -576,6 +576,44 @@ fn describe_txn(txn: &Transaction) -> String {
     )
 }
 
+/// The transactions of `ids` that classifying would decide, with their accounts: still
+/// current, and either unclassified or classified by a source in `redo` (never manual).
+fn eligible(
+    tx: &impl Tx,
+    ids: &[&str],
+    redo: &[ClassificationSource],
+) -> Result<Vec<(Transaction, Account)>> {
+    let mut accounts: BTreeMap<String, Option<Account>> = BTreeMap::new();
+    let mut seen = HashSet::new();
+    let mut todo = Vec::new();
+    for &id in ids {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(txn) = tx.transaction(id)?.filter(|t| t.removed_at.is_none()) else {
+            continue;
+        };
+        // A superseded settlement's details carry the spend; don't ask about it.
+        if tx.is_superseded(id)? {
+            continue;
+        }
+        let may = match tx.current_classification(id)? {
+            None => true,
+            Some(c) => c.source != ClassificationSource::Manual && redo.contains(&c.source),
+        };
+        if !may {
+            continue;
+        }
+        if !accounts.contains_key(&txn.account_id) {
+            accounts.insert(txn.account_id.clone(), tx.account(&txn.account_id)?);
+        }
+        if let Some(account) = accounts[&txn.account_id].clone() {
+            todo.push((txn, account));
+        }
+    }
+    Ok(todo)
+}
+
 /// Classifies the given transactions that are still current and unclassified.
 /// `redo` names sources whose classifications may be replaced (never manual).
 ///
@@ -592,34 +630,7 @@ pub fn classify_transactions<D: Database>(
         let tx = db.begin()?;
         let rules = tx.rules(false)?;
         let categories = tx.transaction_categories(false)?;
-        let mut accounts: BTreeMap<String, Option<Account>> = BTreeMap::new();
-        let mut seen = HashSet::new();
-        let mut todo = Vec::new();
-        for &id in transaction_ids {
-            if !seen.insert(id) {
-                continue;
-            }
-            let Some(txn) = tx.transaction(id)?.filter(|t| t.removed_at.is_none()) else {
-                continue;
-            };
-            // A superseded settlement's details carry the spend; don't ask about it.
-            if tx.is_superseded(id)? {
-                continue;
-            }
-            let eligible = match tx.current_classification(id)? {
-                None => true,
-                Some(c) => c.source != ClassificationSource::Manual && redo.contains(&c.source),
-            };
-            if !eligible {
-                continue;
-            }
-            if !accounts.contains_key(&txn.account_id) {
-                accounts.insert(txn.account_id.clone(), tx.account(&txn.account_id)?);
-            }
-            if let Some(account) = accounts[&txn.account_id].clone() {
-                todo.push((txn, account));
-            }
-        }
+        let todo = eligible(&tx, transaction_ids, redo)?;
         (rules, categories, todo)
     };
     tracing::debug!(
@@ -662,8 +673,17 @@ pub fn classify_transactions<D: Database>(
     let mut tx = db.begin()?;
     for c in decided {
         let current = tx.current_classification(&c.transaction_id)?;
-        if current.is_some_and(|c| c.source == ClassificationSource::Manual) {
+        if current
+            .as_ref()
+            .is_some_and(|c| c.source == ClassificationSource::Manual)
+        {
             tracing::debug!("{}: manual classification made meanwhile", c.transaction_id);
+            continue;
+        }
+        // The classifier failed on a transaction that has a category: keep it.
+        if c.transaction_category_id.is_none()
+            && current.is_some_and(|c| c.transaction_category_id.is_some())
+        {
             continue;
         }
         tx.insert_classification(&c)?;
@@ -690,6 +710,133 @@ fn describe_outcome(c: &Classification, names: &BTreeMap<i64, &str>) -> String {
         .get(&id)
         .map_or_else(|| id.to_string(), ToString::to_string);
     format!("{name} ({source}, {detail})")
+}
+
+// --- Re-categorizing ---------------------------------------------------------------
+
+/// The most changes a re-categorize lists.
+pub const MOVES_LISTED: usize = 20;
+
+/// What running the pipeline again would do, without asking the classifier.
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct RedoPreview {
+    /// Transactions it would look at.
+    pub examined: usize,
+    /// Of those, a rule would move them to another category.
+    pub rule_changes: usize,
+    /// A rule decides them and they stay where they are.
+    pub rule_same: usize,
+    /// No rule matches: the classifier would be asked.
+    pub classifier: usize,
+    /// No rule matches and there is no classifier: left alone.
+    pub left: usize,
+}
+
+/// A transaction whose category a re-categorize changed, by category name.
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Moved {
+    pub name: String,
+    pub date: jiff::civil::Date,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// What a re-categorize did.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Redone {
+    pub summary: ClassifySummary,
+    pub examined: usize,
+    /// Transactions now in another category.
+    pub changed: usize,
+    /// Of those examined, how many have no category afterwards.
+    pub waiting: usize,
+    /// The first [`MOVES_LISTED`] changes, in the order of the ids given.
+    pub moves: Vec<Moved>,
+}
+
+/// What [`redo_transactions`] would do with these.
+pub fn preview_redo(
+    tx: &impl Tx,
+    ids: &[&str],
+    redo: &[ClassificationSource],
+    has_classifier: bool,
+    now: Timestamp,
+) -> Result<RedoPreview> {
+    let rules = tx.rules(false)?;
+    let matchers: Vec<_> = rules.iter().filter_map(|r| Matcher::new(r).ok()).collect();
+    let categories = tx.transaction_categories(false)?;
+    let todo = eligible(tx, ids, redo)?;
+    let mut out = RedoPreview {
+        examined: todo.len(),
+        ..RedoPreview::default()
+    };
+    for (txn, account) in &todo {
+        let current = tx
+            .current_classification(&txn.transaction_id)?
+            .and_then(|c| c.transaction_category_id);
+        match decide(txn, account, &matchers, None, &categories, now) {
+            Some(c) if c.transaction_category_id == current => out.rule_same += 1,
+            Some(_) => out.rule_changes += 1,
+            None if has_classifier => out.classifier += 1,
+            None => out.left += 1,
+        }
+    }
+    Ok(out)
+}
+
+/// [`classify_transactions`] with `redo`, reporting what moved.
+pub fn redo_transactions<D: Database>(
+    db: &D,
+    ids: &[&str],
+    classifier: Option<&dyn Classifier>,
+    clock: &dyn Clock,
+    redo: &[ClassificationSource],
+) -> Result<Redone> {
+    let category_of = |tx: &D::Tx<'_>, id: &str| -> Result<Option<i64>> {
+        Ok(tx
+            .current_classification(id)?
+            .and_then(|c| c.transaction_category_id))
+    };
+    let before = {
+        let tx = db.begin()?;
+        let mut before = Vec::new();
+        for (txn, _) in eligible(&tx, ids, redo)? {
+            let category = category_of(&tx, &txn.transaction_id)?;
+            before.push((txn, category));
+        }
+        before
+    };
+    let summary = classify_transactions(db, ids, classifier, clock, redo)?;
+    let tx = db.begin()?;
+    // Archived ones too: a transaction may be leaving one.
+    let names: BTreeMap<_, _> = tx
+        .transaction_categories(true)?
+        .into_iter()
+        .map(|c| (c.id, c.name))
+        .collect();
+    let mut done = Redone {
+        summary,
+        examined: before.len(),
+        ..Redone::default()
+    };
+    for (txn, from) in before {
+        let to = category_of(&tx, &txn.transaction_id)?;
+        done.waiting += usize::from(to.is_none());
+        if from == to {
+            continue;
+        }
+        done.changed += 1;
+        if done.moves.len() < MOVES_LISTED {
+            let name = |id: Option<i64>| id.and_then(|id| names.get(&id).cloned());
+            done.moves.push(Moved {
+                name: txn.merchant_or_name().to_string(),
+                date: txn.date,
+                from: name(from),
+                to: name(to),
+            });
+        }
+    }
+    Ok(done)
 }
 
 /// Records the user's choice. It sticks: the pipeline never replaces it.

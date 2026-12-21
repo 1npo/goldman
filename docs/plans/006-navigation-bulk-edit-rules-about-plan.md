@@ -503,6 +503,19 @@ was cut at the top of this file's Results section, and list any follow-ups.
 
 (Each phase writes its results here, under its own heading.)
 
+### Summary
+
+All seven items planned here shipped, in five releases: page keys, sidebar key hints, and the Actions column (0.26.0);
+the About page (0.27.0); bulk category changes with undo (0.28.0); the Rules page (0.29.0); re-categorizing from the
+client (0.30.0). Item 8 (themes) was `005` (0.25.0).
+
+**Cut:** "select all matching the filters" (phase 3), a rule's account scope and direction (phase 4), and "move first"
+in the archive dialog (phase 5).
+
+**Follow-ups:** the banners span the whole main column while pages are centred; Settings still uses the old `.facts`
+list; no CHANGELOG exists in the repo, so none of these releases has notes there; a budget category's rename or move
+offers no re-categorize (only transaction categories change what rules and Jev choose).
+
 ### Phase 1 (branch `feat/page-keys`)
 
 - **Keys chosen:** `view.next` = `Ctrl+PageDown`, `view.previous` = `Ctrl+PageUp`. `Alt+ArrowRight`/`Alt+ArrowLeft` were
@@ -648,3 +661,26 @@ was cut at the top of this file's Results section, and list any follow-ups.
   shown twice; disabling a rule unhid disabled rules but left the box checked; page overflowed at 880 px (grid track,
   then a CSS order bug); apply toast listed every name (now "4 were in transfers, 1 had no category").
 - **No CHANGELOG** in the repo still; none written.
+
+### Phase 5 (branch `feat/recategorize`)
+
+- **Where:** as planned (Categories toolbar and prompt, Transactions toolbar, command palette `classify.reclassify`
+  with no default key; `nearly_every_command_has_keys` now lists it as the one unbound command).
+- **Dry run is its own route, `POST /classify/preview`,** not `dry_run` in the body: the server ignores unknown fields,
+  so a newer client would have made an older server re-categorize for real. It tries the rules only (asking Jev costs
+  money), so it says how many go to Jev, not where. CLI: `reclassify --dry-run`.
+- **The answer of `POST /classify`** also carries `examined`, `changed`, `waiting`, and `moves` (first 20, by name).
+- **Source choices** are worded as what they are, which categories to redo (everything automatic, rules', Jev's): the
+  `source` field filters by what chose the current category, not by which engine runs.
+- **Fixed on the way:** a redo where Jev failed replaced a transaction's category with a queued one, emptying it. It now
+  keeps the category.
+- **Prompt:** a toast with a **Re-categorize…** action, 1.5 s after the last change, not repeated while one is up.
+  Offered for transaction category changes (and a new budget category made with one).
+- **Archive dialog:** says how many transactions are in the category. "Move them first" was cut: a re-categorize before
+  archiving would still offer that category, so it could not move them; the prompt after archiving does.
+- **The run is one request,** not a server job: the button reads "Re-categorizing…" and a second start is refused.
+  Closing the dialog doesn't stop it; the toast still reports it.
+- **Verified** in the harness against the sandbox fixture plus one `merchant contains nopa → coffee` rule: preview
+  "rules would move 1", the run moved it and listed `dining → coffee`; the inherited and, after `categorize`, the manual
+  Nopa stayed. Describing a category raised the prompt, whose button opens the dialog. Day, dusk, night. No Jev in the
+  harness, so the Jev path is covered by `tests/cases/classify.rs` only.

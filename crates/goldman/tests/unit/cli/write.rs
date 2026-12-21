@@ -622,6 +622,19 @@ mod reclassify {
     }
 
     #[test]
+    fn a_dry_run_says_what_it_would_do() {
+        let (machine, ops) = with_ops();
+
+        let run = machine.run(&["reclassify", "--dry-run"]);
+
+        assert_eq!(
+            ok(&run),
+            "Would examine 6: 2 moved by a rule, 1 unchanged by a rule, 3 to ask Jev, 0 left alone\n"
+        );
+        assert_eq!(ops.calls(), ["preview None None"]);
+    }
+
+    #[test]
     fn a_bad_date_exits_2() {
         let (machine, _) = with_ops();
 

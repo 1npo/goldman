@@ -13,7 +13,7 @@ let count = 0;
  * message. `danger` styles the submit button as destructive. Resolves with what
  * `save` returned, or null when cancelled.
  */
-export function form({ title, description = "", fields, submit = "Save", danger = false, save, init = () => {} }) {
+export function form({ title, description = "", fields, submit = "Save", cancel = true, danger = false, save, init = () => {} }) {
   const id = `form-${++count}`;
   const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
     <div>
@@ -26,7 +26,7 @@ export function form({ title, description = "", fields, submit = "Save", danger 
         <div class="form-error" role="alert" hidden></div>
       </form>
       <footer>
-        <button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>
+        ${cancel ? html`<button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>` : ""}
         <button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>
       </footer>
       <button type="button" class="btn dialog-close" data-variant="ghost" data-size="icon-sm" data-cancel aria-label="Close">${raw(icon("x"))}</button>
@@ -47,8 +47,8 @@ export function form({ title, description = "", fields, submit = "Save", danger 
       dialog.remove();
       resolve(result);
     });
-    for (const cancel of dialog.querySelectorAll("[data-cancel]")) {
-      cancel.addEventListener("click", () => dialog.close());
+    for (const close of dialog.querySelectorAll("[data-cancel]")) {
+      close.addEventListener("click", () => dialog.close());
     }
     formElement.addEventListener("submit", async (event) => {
       event.preventDefault();

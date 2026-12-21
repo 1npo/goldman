@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 
 use goldman::doctor::Check;
+use goldman::domain::classify::RedoPreview;
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
     AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
@@ -45,6 +46,10 @@ impl Default for ScriptedOps {
             reclassified: Mutex::new(Reclassified {
                 summary: "Classified 0: 0 rule, 0 jev, 0 queued for review".to_owned(),
                 alerts: Some(AlertReport::default()),
+                examined: 0,
+                changed: 0,
+                waiting: 0,
+                moves: Vec::new(),
             }),
             webhooks: Mutex::new(WebhookOutcome {
                 url: "https://relay.example/webhook".to_owned(),
@@ -110,6 +115,21 @@ impl Operations for ScriptedOps {
     ) -> goldman::Result<Reclassified> {
         self.note(format!("reclassify {since:?} {source:?}"))?;
         Ok(self.reclassified.lock().unwrap().clone())
+    }
+
+    fn preview_reclassify(
+        &self,
+        since: Option<Date>,
+        source: Option<RedoSource>,
+    ) -> goldman::Result<RedoPreview> {
+        self.note(format!("preview {since:?} {source:?}"))?;
+        Ok(RedoPreview {
+            examined: 6,
+            rule_changes: 2,
+            rule_same: 1,
+            classifier: 3,
+            left: 0,
+        })
     }
 
     fn link_token(&self, item_id: Option<&str>) -> goldman::Result<String> {

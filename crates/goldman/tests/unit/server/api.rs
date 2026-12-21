@@ -2011,6 +2011,21 @@ impl goldman::server::services::Operations for FakeOps {
         Ok(goldman::server::services::Reclassified {
             summary: "Classified 0".to_owned(),
             alerts: None,
+            examined: 0,
+            changed: 0,
+            waiting: 0,
+            moves: Vec::new(),
+        })
+    }
+    fn preview_reclassify(
+        &self,
+        since: Option<jiff::civil::Date>,
+        source: Option<goldman::server::services::RedoSource>,
+    ) -> goldman::Result<goldman::domain::classify::RedoPreview> {
+        self.note(format!("preview {since:?} {source:?}"))?;
+        Ok(goldman::domain::classify::RedoPreview {
+            examined: 3,
+            ..Default::default()
         })
     }
     fn link_token(&self, item_id: Option<&str>) -> goldman::Result<String> {
@@ -2138,6 +2153,16 @@ fn classify_without_a_body_redoes_everything() {
     assert_eq!(api.post("/classify", &json!({})).0, 200);
 
     assert_eq!(ops.calls.lock().unwrap()[0], "reclassify None None");
+}
+
+#[test]
+fn previewing_classify_runs_nothing() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/classify/preview", &json!({"source": "rule"}));
+
+    assert_eq!((status, &body["examined"]), (200, &json!(3)));
+    assert_eq!(*ops.calls.lock().unwrap(), ["preview None Some(Rule)"]);
 }
 
 #[test]

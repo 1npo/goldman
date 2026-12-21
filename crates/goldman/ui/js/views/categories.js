@@ -8,6 +8,7 @@ import { icon } from "../icons.js";
 import { form } from "../form.js";
 import { choose } from "../picker.js";
 import { showPeriod } from "../period.js";
+import { suggestRecategorize } from "../recategorize.js";
 import { Table } from "../table.js";
 import { money } from "../format.js";
 
@@ -194,6 +195,8 @@ export default {
         <div class="view-actions">
           <label class="show-archived" title="Show archived categories${hint("categories.show-archived")}">
             <input type="checkbox" class="input" id="show-archived" ${this.showArchived ? "checked" : ""}> Show archived${archived ? ` (${archived})` : ""}</label>
+          <button type="button" class="btn" data-variant="outline" data-size="sm" id="recategorize"
+            title="Run rules and Jev again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
           <button type="button" class="btn" data-size="sm" id="add" title="Add a category${hint("categories.add")}">${raw(icon("plus"))} Add a category</button>
         </div>
       </header></div>
@@ -208,6 +211,7 @@ export default {
     if (rows.length) this.table.draw($("#category-table", this.root));
     else this.table.root = null;
     this.stick();
+    $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
     $("#add", this.root).addEventListener("click", () => this.app.run("categories.add"));
     $("#show-archived", this.root).addEventListener("change", () => this.toggleArchived());
   },
@@ -268,8 +272,9 @@ export default {
   },
 
   /** After a change: says so, reloads, and selects the row `key`. */
-  async changed(key, title, description = "") {
+  async changed(key, title, description = "", { affects = true } = {}) {
     toast("success", title, description);
+    if (affects) suggestRecategorize();
     await this.refresh();
     this.table.selectKey(key, true);
   },
@@ -315,6 +320,7 @@ export default {
   },
 
   async addGroup() {
+    let member = false;
     const added = await form({
       title: "Add a budget category",
       fields: html`${nameField()}
@@ -323,11 +329,15 @@ export default {
           <label><input class="input" type="checkbox" name="member" checked> Also add a transaction category of this name</label>
         </fieldset>`,
       submit: "Add",
-      save: (values) => api("POST", "/categories", {
-        name: nameOf(values), counts_toward_spend: "counts" in values, with_transaction_category: "member" in values,
-      }),
+      save: (values) => {
+        member = "member" in values;
+        return api("POST", "/categories", {
+          name: nameOf(values), counts_toward_spend: "counts" in values, with_transaction_category: member,
+        });
+      },
     });
-    if (added) await this.changed(`b${added.id}`, `Added ${added.name}`);
+    // Only a transaction category gives the classifier a new choice.
+    if (added) await this.changed(`b${added.id}`, `Added ${added.name}`, "", { affects: member });
   },
 
   async rename() {
@@ -340,7 +350,7 @@ export default {
       submit: "Rename",
       save: (values) => api("POST", `${pathOf(row)}/rename`, { old, new: nameOf(values) }),
     });
-    if (renamed) await this.changed(row.key, `${old} is now ${renamed.name}`);
+    if (renamed) await this.changed(row.key, `${old} is now ${renamed.name}`, "", { affects: !row.isGroup });
   },
 
   async describe() {
@@ -383,6 +393,9 @@ export default {
     const { name } = row.category;
     let description = "No new transaction goes to it. The ones it has keep it, and their spending still counts. "
       + "Nothing is deleted: you can restore it.";
+    if (!row.isGroup && row.transactions) {
+      description = `${row.transactions === 1 ? "1 transaction is" : `${row.transactions.toLocaleString()} transactions are`} in it. ${description}`;
+    }
     let budget = null;
     if (row.isGroup) {
       const members = this.groups.find((g) => g.category.id === row.category.id).members.filter((m) => !m.archived_at);
@@ -406,7 +419,7 @@ export default {
       danger: true,
       save: () => api("POST", `${pathOf(row)}/archive`, row.isGroup ? { name, force: Boolean(budget) } : { name }),
     });
-    if (archived) await this.changed(row.key, `Archived ${name}`, this.showArchived ? "" : "Show archived lists it, to restore it.");
+    if (archived) await this.changed(row.key, `Archived ${name}`, this.showArchived ? "" : "Show archived lists it, to restore it.", { affects: !row.isGroup });
   },
 
   async restore() {
@@ -414,7 +427,7 @@ export default {
     const { name } = row.category;
     try {
       await api("POST", `${pathOf(row)}/restore`, { name });
-      await this.changed(row.key, `Restored ${name}`);
+      await this.changed(row.key, `Restored ${name}`, "", { affects: !row.isGroup });
     } catch (e) {
       toast("error", `${name} was not restored`, messageOf(e));
     }

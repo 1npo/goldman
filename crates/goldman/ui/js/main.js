@@ -7,6 +7,7 @@ import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from
 import { icon } from "./icons.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
+import { recategorize } from "./recategorize.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
 import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
@@ -153,6 +154,7 @@ const COMMANDS = {
   "view.previous": () => stepPage(-1),
   "app.refresh": () => app.refresh(),
   "server.sync": () => sync(),
+  "classify.reclassify": () => recategorize(),
   "theme.cycle": () => {
     const next = THEMES[(THEMES.indexOf(app.theme()) + 1) % THEMES.length];
     app.setTheme(next);
@@ -179,6 +181,7 @@ function stepPage(by) {
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
   "view.budgets", "view.categories", "view.rules", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.banks", "app.refresh", "server.sync",
+  "classify.reclassify",
 ]);
 
 /** Whether command `id` can run now; a view's commands run only in that view. */

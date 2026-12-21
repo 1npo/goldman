@@ -118,6 +118,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/alerts/check", post(operations::check_alerts::<D>))
         .route("/api/v1/alerts/test", post(operations::alerts_test::<D>))
         .route("/api/v1/classify", post(operations::classify::<D>))
+        .route(
+            "/api/v1/classify/preview",
+            post(operations::preview_classify::<D>),
+        )
         .route("/api/v1/link/token", post(operations::link_token::<D>))
         .route(
             "/api/v1/link/exchange",

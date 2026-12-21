@@ -110,6 +110,17 @@ pub(super) async fn classify<D: Store>(
     Ok(Json(json!(done)))
 }
 
+/// What `classify` would do with the same body. A route of its own, so that a server
+/// without it answers 404 instead of running.
+pub(super) async fn preview_classify<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<ClassifyBody>,
+) -> Result<Json<Value>, ApiError> {
+    let ops = ops(&state)?;
+    let preview = blocking(move || ops.preview_reclassify(b.since, b.source)).await?;
+    Ok(Json(json!(preview)))
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct LinkTokenBody {
     /// An Item to repair (Link's update mode); none links a new one.
