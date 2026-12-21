@@ -201,6 +201,12 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             get(manage::rules::<D>).post(manage::add_rule::<D>),
         )
         .route("/api/v1/rules/init", post(manage::init_rules::<D>))
+        .route("/api/v1/rules/preview", post(manage::preview_rule::<D>))
+        .route(
+            "/api/v1/rules/{id}",
+            axum::routing::put(manage::edit_rule::<D>).delete(manage::delete_rule::<D>),
+        )
+        .route("/api/v1/rules/{id}/apply", post(manage::apply_rule::<D>))
         .route("/api/v1/rules/{id}/enable", post(manage::enable_rule::<D>))
         .route(
             "/api/v1/rules/{id}/disable",

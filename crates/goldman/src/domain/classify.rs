@@ -97,6 +97,19 @@ pub fn add_rule(tx: &mut impl Tx, rule: &Rule) -> Result<Rule> {
     tx.insert_rule(rule)
 }
 
+/// Validates `rule` and replaces the stored rule with its id. Where it came from
+/// (`created_from`) stays as it was.
+pub fn update_rule(tx: &mut impl Tx, rule: &Rule) -> Result<Rule> {
+    validate_rule(rule)?;
+    tx.update_rule(rule)
+}
+
+/// Deletes a rule. The classifications it made stay (as with disabling it); they
+/// stop naming it.
+pub fn delete_rule(tx: &mut impl Tx, id: i64) -> Result<()> {
+    tx.delete_rule(id)
+}
+
 /// A rule ready to match: its regex compiled once.
 struct Matcher<'a> {
     rule: &'a Rule,
@@ -187,6 +200,178 @@ pub fn rule_for_correction(txn: &Transaction, transaction_category_id: i64) -> R
         max_spend: None,
         enabled: true,
     }
+}
+
+// --- Previewing and applying a rule --------------------------------------------------
+
+/// What a rule would do to a transaction its condition matches.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewOutcome {
+    /// It would move to the rule's category.
+    Change,
+    /// The user chose its category (by hand, or inherited from its pending
+    /// transaction): never changed.
+    Manual,
+    /// It is in the rule's category already.
+    Already,
+    /// A rule tried earlier matches it too, and decides it.
+    Earlier,
+}
+
+/// One transaction a rule matches, as a preview shows it.
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+pub struct PreviewItem {
+    pub transaction: Transaction,
+    pub account_name: String,
+    /// Its transaction category now.
+    pub transaction_category_id: Option<i64>,
+    pub source: Option<ClassificationSource>,
+    pub outcome: PreviewOutcome,
+}
+
+/// What a rule would match, counted by outcome, and the newest matches.
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+pub struct RulePreview {
+    pub matches: usize,
+    pub change: usize,
+    pub manual: usize,
+    pub already: usize,
+    pub earlier: usize,
+    pub recent: Vec<PreviewItem>,
+}
+
+/// Every current transaction `rule`'s condition matches, newest first, with what the
+/// rule would do to it. A disabled rule is judged as if it were on. A rule not yet
+/// stored (id 0) is placed where it would go: after those of its priority.
+fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
+    validate_rule(rule)?;
+    let on = Rule {
+        enabled: true,
+        ..rule.clone()
+    };
+    let matcher = Matcher::new(&on)?;
+    let place = (rule.priority, if rule.id == 0 { i64::MAX } else { rule.id });
+    let earlier_rules: Vec<Rule> = tx
+        .rules(false)?
+        .into_iter()
+        .filter(|r| r.id != rule.id && (r.priority, r.id) < place)
+        .collect();
+    let earlier: Vec<Matcher> = earlier_rules
+        .iter()
+        .filter_map(|r| Matcher::new(r).ok())
+        .collect();
+    let accounts: BTreeMap<_, _> = tx
+        .accounts(None, true)?
+        .into_iter()
+        .map(|a| (a.account_id, a.name))
+        .collect();
+    let mut found = Vec::new();
+    for txn in tx.transactions(&TransactionFilter::default())? {
+        let account_name = accounts
+            .get(&txn.account_id)
+            .cloned()
+            .unwrap_or_else(|| txn.account_id.clone());
+        if !matcher.matches(&txn, &account_name, true) {
+            continue;
+        }
+        let current = tx.current_classification(&txn.transaction_id)?;
+        let source = current.as_ref().map(|c| c.source);
+        let category = current.as_ref().and_then(|c| c.transaction_category_id);
+        let outcome = if matches!(
+            source,
+            Some(ClassificationSource::Manual | ClassificationSource::Inherited)
+        ) {
+            PreviewOutcome::Manual
+        } else if category == Some(rule.transaction_category_id) {
+            PreviewOutcome::Already
+        } else if earlier.iter().any(|m| m.matches(&txn, &account_name, true)) {
+            PreviewOutcome::Earlier
+        } else {
+            PreviewOutcome::Change
+        };
+        found.push(PreviewItem {
+            transaction: txn,
+            account_name,
+            transaction_category_id: category,
+            source,
+            outcome,
+        });
+    }
+    Ok(found)
+}
+
+/// What `rule` would do if it were stored (or, stored, applied): counts by outcome,
+/// and the newest `limit` matches.
+pub fn preview_rule(tx: &impl Tx, rule: &Rule, limit: usize) -> Result<RulePreview> {
+    let found = rule_effect(tx, rule)?;
+    let count = |o: PreviewOutcome| found.iter().filter(|p| p.outcome == o).count();
+    Ok(RulePreview {
+        matches: found.len(),
+        change: count(PreviewOutcome::Change),
+        manual: count(PreviewOutcome::Manual),
+        already: count(PreviewOutcome::Already),
+        earlier: count(PreviewOutcome::Earlier),
+        recent: found.into_iter().take(limit).collect(),
+    })
+}
+
+/// A transaction applying a rule moved, and the category it had.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Applied {
+    pub transaction_id: String,
+    pub name: String,
+    pub date: jiff::civil::Date,
+    pub amount: super::Money,
+    pub from: Option<i64>,
+}
+
+/// Runs the stored, enabled rule `id` over the transactions it would change (see
+/// [`preview_rule`]): they get the rule's category, with source `rule`. Manual and
+/// inherited choices, and those an earlier rule decides, stay. Returns what moved,
+/// newest first.
+pub fn apply_rule<D: Database>(db: &D, id: i64, clock: &dyn Clock) -> Result<Vec<Applied>> {
+    let todo: Vec<PreviewItem> = {
+        let tx = db.begin()?;
+        let rule = tx
+            .rule(id)?
+            .ok_or_else(|| Error::NotFound(format!("No rule {id}")))?;
+        if !rule.enabled {
+            return Err(Error::Invalid(format!(
+                "Rule {id} is disabled: enable it first"
+            )));
+        }
+        rule_effect(&tx, &rule)?
+            .into_iter()
+            .filter(|p| p.outcome == PreviewOutcome::Change)
+            .collect()
+    };
+    let ids: Vec<&str> = todo
+        .iter()
+        .map(|p| p.transaction.transaction_id.as_str())
+        .collect();
+    classify_transactions(
+        db,
+        &ids,
+        None,
+        clock,
+        &[ClassificationSource::Rule, ClassificationSource::Jev],
+    )?;
+    let tx = db.begin()?;
+    let mut moved = Vec::new();
+    for p in todo {
+        let now = tx.current_classification(&p.transaction.transaction_id)?;
+        if now.is_some_and(|c| c.rule_id == Some(id)) {
+            moved.push(Applied {
+                transaction_id: p.transaction.transaction_id,
+                name: p.transaction.name,
+                date: p.transaction.date,
+                amount: p.transaction.amount,
+                from: p.transaction_category_id,
+            });
+        }
+    }
+    Ok(moved)
 }
 
 // --- Seeded rules from Plaid's categories ------------------------------------------

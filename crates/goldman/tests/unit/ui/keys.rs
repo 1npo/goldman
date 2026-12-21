@@ -187,6 +187,30 @@ mod the_defaults {
     }
 
     #[test]
+    fn the_rules_view_and_making_a_rule_have_keys_that_can_be_rebound() {
+        let mut map = Keymap::default();
+        for (id, keys) in [
+            ("view.rules", &["G R"][..]),
+            ("rules.search", &["/"]),
+            ("rules.add", &["A"]),
+            ("rules.edit", &["E"]),
+            ("rules.toggle", &["D"]),
+            ("rules.apply", &["R"]),
+            ("rules.delete", &["Delete"]),
+            ("rules.show-disabled", &["V"]),
+            ("rules.show-seeds", &["P"]),
+            ("transactions.make-rule", &["M"]),
+        ] {
+            assert_eq!(map.keys(id), keys, "{id}");
+        }
+        map.set("rules.apply", &["Shift+R".to_owned()]).unwrap();
+        let (back, warnings) = Keymap::parse(&map.to_toml());
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(back.keys("rules.apply"), ["Shift+R"]);
+        assert_eq!(back.conflicts(), []);
+    }
+
+    #[test]
     fn collide_nowhere() {
         assert_eq!(Keymap::default().conflicts(), Vec::new());
     }
@@ -309,6 +333,10 @@ mod changing_keys {
                 Conflict {
                     keys: "G".to_owned(),
                     commands: ["view.categories", "app.refresh"],
+                },
+                Conflict {
+                    keys: "G".to_owned(),
+                    commands: ["view.rules", "app.refresh"],
                 },
                 Conflict {
                     keys: "G".to_owned(),

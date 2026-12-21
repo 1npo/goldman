@@ -415,6 +415,83 @@ mod rules {
         let (machine, _) = groceries();
 
         assert_eq!(machine.run(&["rules", "disable", "9"]).code, 1);
+        assert_eq!(
+            machine.run(&["rules", "edit", "9", "--pattern", "x"]).code,
+            1
+        );
+        assert_eq!(machine.run(&["rules", "delete", "9"]).code, 1);
+        assert_eq!(machine.run(&["rules", "apply", "9"]).code, 1);
+    }
+
+    #[test]
+    fn edit_changes_only_what_is_given() {
+        let (machine, _) = groceries();
+        machine.run(&["rules", "add", "name", "x", "Groceries", "--max", "20"]);
+
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--pattern",
+            "TRADER",
+            "--kind",
+            "contains",
+            "--category",
+            "Dining",
+            "--no-max",
+        ]);
+
+        assert_eq!(
+            ok(&run),
+            "Changed rule 1: name contains 'TRADER' -> Dining\n"
+        );
+        let rule = machine.api().db.begin().unwrap().rule(1).unwrap().unwrap();
+        assert_eq!(
+            (rule.priority, rule.max_spend, rule.enabled),
+            (100, None, true)
+        );
+        let nothing = machine.run(&["rules", "edit", "1"]);
+        assert_eq!(nothing.code, 2, "{nothing:?}");
+    }
+
+    #[test]
+    fn delete_says_what_stays() {
+        let (machine, _) = groceries();
+        machine.run(&["rules", "add", "name", "x", "Groceries"]);
+
+        let run = machine.run(&["rules", "delete", "1"]);
+
+        assert_eq!(
+            ok(&run),
+            "Deleted rule 1. Transactions it categorized keep their category.\n"
+        );
+        assert_eq!(
+            machine.run(&["rules", "list", "--all"]).stdout,
+            "No rules\n"
+        );
+    }
+
+    #[test]
+    fn apply_lists_what_moved() {
+        let (machine, _) = groceries();
+        machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "TRADER",
+            "Groceries",
+            "--kind",
+            "contains",
+        ]);
+
+        let run = machine.run(&["rules", "apply", "1"]);
+        let again = machine.run(&["rules", "apply", "1"]);
+
+        assert_eq!(
+            ok(&run),
+            "Rule 1 moved 1 transaction to Groceries:\n  2026-11-10  TRADER JOES #123  (none before)\n"
+        );
+        assert_eq!(ok(&again), "Rule 1 moved nothing\n");
     }
 }
 

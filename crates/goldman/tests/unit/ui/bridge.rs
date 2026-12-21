@@ -343,6 +343,22 @@ mod the_allow_list {
     }
 
     #[test]
+    fn manages_rules_but_does_not_seed_them() {
+        assert!(allowed(Method::Get, "/rules?include_disabled=true"));
+        assert!(allowed(Method::Post, "/rules"));
+        assert!(allowed(Method::Put, "/rules/12"));
+        assert!(allowed(Method::Delete, "/rules/12"));
+        for action in ["enable", "disable", "apply"] {
+            assert!(allowed(Method::Post, &format!("/rules/12/{action}")));
+        }
+        assert!(allowed(Method::Post, "/rules/preview"));
+        assert!(allowed(Method::Get, "/rules/test?text=Cafe"));
+        assert!(!allowed(Method::Post, "/rules/init"));
+        assert!(!allowed(Method::Post, "/rules/12"));
+        assert!(!allowed(Method::Get, "/rules/12"));
+    }
+
+    #[test]
     fn lists_and_removes_banks_but_links_only_through_the_link_flow() {
         assert!(allowed(Method::Get, "/link/items"));
         assert!(allowed(Method::Get, "/link/status"));

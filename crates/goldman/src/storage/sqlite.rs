@@ -1088,6 +1088,48 @@ impl Tx for SqliteTx {
         )
     }
 
+    fn update_rule(&mut self, r: &Rule) -> Result<Rule> {
+        let changed = self.run(
+            "Changing a rule",
+            "UPDATE rules SET priority = ?, field = ?, pattern = ?, match_kind = ?, \
+             min_cents = ?, max_cents = ?, currency = ?, transaction_category_id = ?, \
+             enabled = ? WHERE rule_id = ?",
+            params![
+                r.priority,
+                r.field.as_str(),
+                r.pattern,
+                r.match_kind.as_str(),
+                cents(r.min_spend),
+                cents(r.max_spend),
+                currency_of(&[r.min_spend, r.max_spend]),
+                r.transaction_category_id,
+                r.enabled,
+                r.id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(Error::NotFound(format!("No rule {}", r.id)));
+        }
+        Ok(self.rule(r.id)?.expect("the row just changed"))
+    }
+
+    fn delete_rule(&mut self, id: i64) -> Result<()> {
+        self.run(
+            "Deleting a rule",
+            "UPDATE classifications SET rule_id = NULL WHERE rule_id = ?",
+            [id],
+        )?;
+        let changed = self.run(
+            "Deleting a rule",
+            "DELETE FROM rules WHERE rule_id = ?",
+            [id],
+        )?;
+        if changed == 0 {
+            return Err(Error::NotFound(format!("No rule {id}")));
+        }
+        Ok(())
+    }
+
     fn set_rule_enabled(&mut self, id: i64, enabled: bool) -> Result<()> {
         let changed = self.run(
             "Updating a rule",

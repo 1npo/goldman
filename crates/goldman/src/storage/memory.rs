@@ -689,6 +689,38 @@ impl Tx for MemoryTx<'_> {
         Ok(rows)
     }
 
+    fn update_rule(&mut self, rule: &Rule) -> Result<Rule> {
+        if !self
+            .work
+            .transaction_categories
+            .contains_key(&rule.transaction_category_id)
+        {
+            return Err(missing("Changing a rule"));
+        }
+        let stored = self
+            .work
+            .rules
+            .get_mut(&rule.id)
+            .ok_or_else(|| Error::NotFound(format!("No rule {}", rule.id)))?;
+        *stored = Rule {
+            created_from: stored.created_from,
+            ..rule.clone()
+        };
+        Ok(stored.clone())
+    }
+
+    fn delete_rule(&mut self, id: i64) -> Result<()> {
+        if self.work.rules.remove(&id).is_none() {
+            return Err(Error::NotFound(format!("No rule {id}")));
+        }
+        for c in &mut self.work.classifications {
+            if c.rule_id == Some(id) {
+                c.rule_id = None;
+            }
+        }
+        Ok(())
+    }
+
     fn set_rule_enabled(&mut self, id: i64, enabled: bool) -> Result<()> {
         self.work
             .rules
