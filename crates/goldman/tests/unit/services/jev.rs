@@ -230,8 +230,8 @@ fn a_bad_request_is_permanent_and_says_why() {
 }
 
 #[test]
-fn rate_limits_and_server_errors_are_retried_twice_then_transient() {
-    for status in [408, 429, 500, 503] {
+fn timeouts_and_server_errors_are_retried_twice_then_transient() {
+    for status in [408, 500, 503] {
         let rig = rig();
         let server = &rig.server;
         server.reply(PATH, [Reply::status(status, "busy")]);
@@ -277,7 +277,47 @@ fn a_wait_the_server_asks_for_replaces_the_backoff() {
 }
 
 #[test]
-fn retries_stop_when_the_next_wait_would_pass_the_thirty_second_budget() {
+fn throttled_requests_are_retried_six_times_with_a_capped_backoff() {
+    for status in [429, 529] {
+        let rig = rig();
+        rig.server.reply(PATH, [Reply::status(status, "slow down")]);
+
+        assert!(ask(&rig).unwrap_err().transient, "{status}");
+
+        assert_eq!(rig.server.received().len(), 7, "{status}");
+        assert_eq!(
+            rig.sleeper.slept(),
+            [500, 1000, 2000, 4000, 8000, 10000].map(Duration::from_millis),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn after_a_throttle_the_next_requests_are_spaced_out_until_successes_close_the_gap() {
+    let rig = rig();
+    rig.server.reply(
+        PATH,
+        [
+            Reply::status(429, "slow down").header("retry-after", "1"),
+            answering("dining"),
+        ],
+    );
+
+    ask(&rig).unwrap();
+    ask(&rig).unwrap();
+    ask(&rig).unwrap();
+
+    // The pause itself, then a turn each: the retry took the first (250 ms spacing),
+    // and each success shrinks the spacing by a tenth.
+    assert_eq!(
+        rig.sleeper.slept(),
+        [1000, 250, 225].map(Duration::from_millis)
+    );
+}
+
+#[test]
+fn retries_stop_when_the_next_wait_would_pass_the_throttle_budget() {
     let rig = rig();
     rig.server.reply(
         PATH,
@@ -287,8 +327,8 @@ fn retries_stop_when_the_next_wait_would_pass_the_thirty_second_budget() {
     let error = ask(&rig).unwrap_err();
 
     assert!(error.transient);
-    assert_eq!(rig.sleeper.slept(), [seconds(20)]);
-    assert_eq!(rig.server.received().len(), 2);
+    assert_eq!(rig.sleeper.slept(), [seconds(20); 5]);
+    assert_eq!(rig.server.received().len(), 6);
 }
 
 #[test]

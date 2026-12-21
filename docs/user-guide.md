@@ -1166,7 +1166,7 @@ goldman reclassify --dry-run
 
 In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only Jev's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
 
-While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or Jev decided and how many Jev failed on, the transaction Jev is being asked about, and Jev's last error. Jev is asked one transaction at a time, so a large run takes a while. Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
+While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or Jev decided and how many Jev failed on, the transactions Jev is being asked about, and Jev's last error. Jev is asked about up to 4 transactions at once. If TypeSafe says to slow down, goldman pauses and says so in the dialog; your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits). Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
 
 ### What is sent to Jev
 

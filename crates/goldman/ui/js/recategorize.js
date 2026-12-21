@@ -71,7 +71,8 @@ function progressView(p, elapsed, waited, note) {
     <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}
       <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
     ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By Jev", p.jev)}${stat("Jev failed", p.failed)}</dl>` : ""}
-    ${p?.current ? html`<p class="small muted redo-current">Now: ${p.current}${waited >= 3 ? ` (waiting ${duration(waited)})` : ""}</p>` : ""}
+    ${p?.current ? html`<p class="small muted redo-current">${p.in_flight > 1 ? `Asking Jev about ${p.in_flight} at once, longest waiting: ` : "Now: "}${p.current}${waited >= 3 ? ` (no answer for ${duration(waited)})` : ""}</p>` : ""}
+    ${p?.notice ? html`<p class="small redo-notice">${p.notice}.</p>` : ""}
     ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction Jev fails on keeps the category it has.</p>` : ""}`;
 }
 

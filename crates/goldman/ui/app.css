@@ -1415,6 +1415,10 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   overflow-wrap: anywhere;
 }
 
+.redo-notice {
+  color: var(--gold);
+}
+
 .redo-error {
   color: var(--bad);
 }
