@@ -513,7 +513,7 @@ client (0.30.0). Item 8 (themes) was `005` (0.25.0).
 in the archive dialog (phase 5).
 
 **Follow-ups:** the banners span the whole main column while pages are centred; Settings still uses the old `.facts`
-list; no CHANGELOG exists in the repo, so none of these releases has notes there; a budget category's rename or move
+list; a budget category's rename or move
 offers no re-categorize (only transaction categories change what rules and Jev choose).
 
 ### Phase 1 (branch `feat/page-keys`)
