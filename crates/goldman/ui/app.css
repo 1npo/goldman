@@ -2604,6 +2604,10 @@ dl.split-list dd {
   margin-top: 1rem;
 }
 
+.auto-hours[hidden] {
+  display: none;
+}
+
 .auto-hours label {
   display: grid;
   gap: 0.25rem;
@@ -2611,7 +2615,7 @@ dl.split-list dd {
   color: var(--muted-foreground);
 }
 
-.auto-hours-note {
+.auto-hours-note:not(:empty) {
   margin-top: 0.5rem;
   font-size: 0.85rem;
 }

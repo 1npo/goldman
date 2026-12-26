@@ -54,12 +54,12 @@ export default {
                 aria-checked="${String(app.theme() === t)}">
                 ${raw(icon(THEME_LABELS[t][0]))} ${THEME_LABELS[t][1]}</button>`)}
           </div>
-          <div class="auto-hours" role="group" aria-label="Auto hours">
+          <div class="auto-hours" role="group" aria-label="Auto hours" ${app.theme() === "auto" ? "" : raw("hidden")}>
             ${HOURS.map(([key, label]) => html`<label>${label}
               <input class="input" type="time" data-hour="${key}" value="${hours[key]}" required></label>`)}
             <button type="button" class="btn" data-variant="outline" data-size="sm" id="reset-hours">Reset to defaults</button>
           </div>
-          <p class="auto-hours-note muted" id="hours-note" role="status">These apply when Auto is chosen.</p>
+          <p class="auto-hours-note muted" id="hours-note" role="status" ${app.theme() === "auto" ? "" : raw("hidden")}></p>
         </section>
       </section>
 
@@ -243,6 +243,10 @@ export default {
     for (const button of $$("[data-theme]", this.root)) {
       button.setAttribute("aria-checked", String(button.dataset.theme === choice));
     }
+    const auto = choice === "auto";
+    $(".auto-hours", this.root).hidden = !auto;
+    // A refused time is said under the fields, so it goes with them.
+    $("#hours-note", this.root).hidden = !auto;
   },
 
   readHours() {
@@ -279,7 +283,7 @@ export default {
     this.app.state.auto_hours = hours;
     setAutoHours(hours);
     this.app.themeChanged();
-    show("These apply when Auto is chosen.", false);
+    show("", false);
   },
 
   fillHours(hours) {

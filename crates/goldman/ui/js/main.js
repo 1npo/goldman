@@ -27,7 +27,7 @@ const VIEWS = { budgets, categories, rules, transactions, analytics, balances, a
 
 /** The sidebar's groups, in order. */
 const NAV = [
-  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules", "institutions"] },
+  { label: "Money", views: ["budgets", "transactions", "balances", "analytics", "alerts", "institutions", "categories", "rules"] },
 ];
 
 /** The pages that are buttons at the bottom of the sidebar, not rows in its list. */
@@ -181,7 +181,7 @@ function stepPage(by) {
 
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
-  "view.budgets", "view.categories", "view.rules", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.institutions", "app.refresh", "server.sync",
+  "view.budgets", "view.categories", "view.rules", "view.transactions", "view.balances", "view.analytics", "view.alerts", "view.institutions", "app.refresh", "server.sync",
   "classify.reclassify",
 ]);
 
