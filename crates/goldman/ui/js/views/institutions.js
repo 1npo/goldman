@@ -44,7 +44,7 @@ function accountsTable(item) {
     className: "account-table",
     header: false,
     columns: [
-      { label: "Account", cell: (a) => html`<span title="${a.name || a.official_name || a.account_id}">${a.name || a.official_name || a.account_id}</span>` },
+      { label: "Account", cell: (a) => html`<span title="${[a.name || a.official_name || a.account_id, a.subtype || a.type].filter(Boolean).join(" · ")}">${a.name || a.official_name || a.account_id}</span>` },
       { label: "Type", cell: (a) => html`<span class="muted">${a.subtype || a.type || ""}</span>` },
       { label: "Mask", cell: (a) => (a.mask ? html`<span class="muted mono">··${a.mask}</span>` : "") },
     ],
@@ -102,10 +102,10 @@ export default {
           key: "actions", fixed: true, className: "row-actions",
           label: html`<span class="sr-only">Actions</span>`,
           cell: () => html`<div class="row-buttons">
-            <button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="fix" data-row-stop tabindex="-1"
-              title="Sign in again${app.keyHint("institutions.fix")}">${raw(icon("refresh-cw"))} Fix login</button>
-            <button type="button" class="btn" data-variant="destructive" data-size="sm" data-row-action="remove" data-row-stop tabindex="-1"
-              title="Remove${app.keyHint("institutions.remove")}">${raw(icon("unlink"))} Remove</button></div>`,
+            <button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="fix" data-row-stop tabindex="-1" aria-label="Fix login"
+              title="Fix login: sign in again${app.keyHint("institutions.fix")}">${raw(icon("refresh-cw"))}<span class="button-word">Fix login</span></button>
+            <button type="button" class="btn" data-variant="destructive" data-size="sm" data-row-action="remove" data-row-stop tabindex="-1" aria-label="Remove"
+              title="Remove${app.keyHint("institutions.remove")}">${raw(icon("unlink"))}<span class="button-word">Remove</span></button></div>`,
         },
       ],
     });
