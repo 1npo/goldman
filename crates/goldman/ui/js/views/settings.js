@@ -47,9 +47,7 @@ export default {
     const { server, auto_hours: hours } = app.state;
     render(this.root, html`<div class="page">
       <section class="card" aria-labelledby="appearance-title">
-        <header><h2 id="appearance-title">Appearance</h2>
-          <p>Auto goes by the time of day: day from ${hours.day}, dusk from ${hours.dusk}, night from ${hours.night}.
-            System follows your desktop: day when it is light, night when it is dark.</p></header>
+        <header><h2 id="appearance-title">Appearance</h2></header>
         <section>
           <div class="segmented" role="radiogroup" aria-label="Theme">
             ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"
@@ -66,13 +64,14 @@ export default {
       </section>
 
       <section class="card" aria-labelledby="server-title">
-        <header><h2 id="server-title">Server</h2>
-          <p>Saved in ${app.state.config_file}.</p></header>
+        <header><h2 id="server-title">Server</h2></header>
         <section>
-          ${server ? html`<dl class="facts">
-              <dt>Address</dt><dd>${server.url}</dd>
-              <dt>Certificate</dt><dd class="mono small">${server.fingerprint}</dd>
-            </dl>` : html`<p class="muted">Not connected.</p>`}
+          ${server ? "" : html`<p class="muted">Not connected.</p>`}
+          <dl class="facts">
+            ${server ? html`<dt>Address</dt><dd>${server.url}</dd>
+              <dt>Certificate</dt><dd class="mono small">${server.fingerprint}</dd>` : ""}
+            <dt>Config</dt><dd class="mono small">${app.state.config_file}</dd>
+          </dl>
         </section>
         <footer><button type="button" class="btn" data-variant="outline" id="reconnect">
           ${raw(icon("plug-zap"))} ${server ? "Connect to another server" : "Connect"}</button></footer>
@@ -81,7 +80,6 @@ export default {
       <section class="card" id="keyboard" aria-labelledby="keyboard-title">
         <header>
           <h2 id="keyboard-title">Keyboard shortcuts</h2>
-          <p>Click a shortcut's <strong>+</strong> and press the keys: one stroke, or two in a row for a chord. Escape cancels.</p>
           <div class="card-action">
             <button type="button" class="btn" data-variant="outline" data-size="sm" id="reset-all">
               ${raw(icon("rotate-ccw"))} Reset all</button>
@@ -148,7 +146,7 @@ export default {
           <button type="button" class="chip-remove" data-remove="${k}" aria-label="Remove ${k}">${raw(icon("x"))}</button></span>`)}
         ${this.capturing?.id === c.id
           ? html`<span class="capture" aria-live="assertive">${this.capturing.first
-              ? html`${raw(keysMarkup(this.capturing.first, escape))} then…` : "Press keys…"}</span>`
+              ? html`${raw(keysMarkup(this.capturing.first, escape))} then…` : "Press keys or chord, ESC to cancel..."}</span>`
           : ""}
       </div></td>
       <td class="key-actions-cell"><div class="key-actions">
@@ -282,9 +280,6 @@ export default {
     setAutoHours(hours);
     this.app.themeChanged();
     show("These apply when Auto is chosen.", false);
-    $("#appearance-title", this.root).closest("section").querySelector("header p").textContent =
-      `Auto goes by the time of day: day from ${hours.day}, dusk from ${hours.dusk}, night from ${hours.night}. `
-      + "System follows your desktop: day when it is light, night when it is dark.";
   },
 
   fillHours(hours) {

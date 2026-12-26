@@ -743,12 +743,6 @@ body[data-sidebar="closed"] #nav-footer .chord {
   height: 1.75rem;
 }
 
-.about-brand > p {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .about-card > .about-empty {
   margin: 0;
   padding: calc(var(--spacing) * 3) var(--about-pad);
@@ -851,8 +845,23 @@ body[data-sidebar="closed"] #nav-footer .chord {
   overflow-wrap: anywhere;
 }
 
-.about-banks th:nth-child(2) { width: 10rem; }
-.about-banks th:nth-child(3) { width: 9.5rem; }
+/* Name and time are as wide as their text, and Status has the rest. */
+.about-table.about-institutions {
+  table-layout: auto;
+}
+
+.about-institutions th:nth-child(-n + 2) { width: 1%; }
+
+.about-institutions th:nth-child(-n + 2), .about-institutions td:nth-child(-n + 2) {
+  padding-right: calc(var(--spacing) * 8);
+}
+
+.about-institutions .institution {
+  display: block;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .about-jobs .col-toggle { width: calc(var(--about-pad) + var(--spacing) * 7); }
 .about-jobs .col-job { width: 8.5rem; }
@@ -900,8 +909,7 @@ body[data-sidebar="closed"] #nav-footer .chord {
     max-width: calc(9.5rem - var(--spacing) * 6);
   }
 
-  .about-banks th:nth-child(2) { width: 8.5rem; }
-  .about-banks th:nth-child(3) { width: 8rem; }
+  .about-institutions .institution { max-width: 10rem; }
 }
 
 /* The disclosure sits in the padding's column, so job names line up with the rows'
@@ -1585,8 +1593,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .page.transactions-page {
   --table-top: 3.5rem;
   gap: 0;
-  min-width: max-content;
-  max-width: 88rem;
+  max-width: 72rem;
 }
 
 /* Sticky offsets count from inside the scroller's padding, which would leave a gap above
@@ -1666,36 +1673,86 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   text-align: center;
 }
 
-/* Descriptions take the width the other columns leave; long names are cut short. */
+/* Transactions cuts text short rather than grow past its width: the description first
+   (it has the width the others leave), then the account and the categories. Date,
+   amount, the checkbox, and the actions are never cut. A row expanded with its arrow
+   wraps everything instead. */
 .data-table td.txn-cell {
-  min-width: 12rem;
+  min-width: 9rem;
 }
 
 .data-table td.name-cell {
-  max-width: 11rem;
+  max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.txn-line {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.txn-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-expand {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.row-expand .icon {
+  transition: transform 0.15s ease;
+}
+
+.row-expand[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.data-table tr.expanded :is(.txn-desc .strong, .txn-sub, td.name-cell, .stacked > div) {
+  height: auto;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+#txn-results {
+  container-type: inline-size;
+}
+
+.link-pill .link-count {
+  display: none;
+}
+
+/* Still too tight: a link pill is its icon and count (its label says the rest). */
+@container (max-width: 62rem) {
+  .link-pill .link-word {
+    display: none;
+  }
+
+  .link-pill .link-count {
+    display: inline;
+  }
+
+  .data-table td.name-cell {
+    max-width: 7rem;
+  }
+}
+
+/* Headings wrap between words. */
+.transactions-page .sticky-header thead th {
+  white-space: normal;
+}
+
+.transactions-page .sticky-header .th-sort {
+  text-align: start;
 }
 
 @media (max-width: 75rem) {
   .transactions-page .table-card > * {
     padding-inline: 0.25rem;
-  }
-
-  .data-table td.txn-cell {
-    min-width: 10rem;
-  }
-
-  .data-table td.name-cell {
-    max-width: 10rem;
-  }
-
-  .sticky-header thead th {
-    white-space: normal;
-  }
-
-  .sticky-header .th-sort {
-    text-align: start;
   }
 }
 
