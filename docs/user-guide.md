@@ -458,9 +458,9 @@ Most views are tables. One row is selected: click it, or move with the arrow key
 Each budget of one period kind against what was spent in a period: the cap, what is spent, what is left, and a bar that turns amber at 80% and red at 100%. In the current period a line on each bar marks how much of the period is gone, so a bar that reaches past it is spending faster than time passes. Above the table are the period's totals (budgets in categories that don't count toward spending are left out of them).
 
 - **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`. Budgets and Analytics show the same period: step to October in one and the other shows October too.
-- **Edit cap** (`E`): a new cap for the selected budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
-- **Add a budget** (`A`): a cap for a category that has no budget of the shown kind.
-- **Transactions** (`T`, or Enter): the category's transactions in the period shown.
+- **Edit cap** (on each row, or `E` for the selected one): a new cap for that budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
+- **Add a budget** (at the top of the table, or `A`): a cap for a category that has no budget of the shown kind.
+- **Transactions** (on each row, or `T` or Enter for the selected one): the category's transactions in the period shown.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 

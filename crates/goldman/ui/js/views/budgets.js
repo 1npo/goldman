@@ -51,9 +51,9 @@ export default {
     "budgets.period.next": (v) => v.step(1),
     "budgets.period.current": (v) => v.show(() => showPeriod(shown.kind, null)),
     "budgets.period.kind": (v) => v.show(nextKind),
-    "budgets.edit-cap": (v) => v.editCap(),
+    "budgets.edit-cap": (v) => v.editCap(v.table.selected()),
     "budgets.add": (v) => v.add(),
-    "budgets.show-transactions": (v) => v.showTransactions(),
+    "budgets.show-transactions": (v) => v.showTransactions(v.table.selected()),
     "budgets.sort": (v) => v.table.pickSort(),
     "budgets.sort.reverse": (v) => v.table.reverse(),
   },
@@ -79,7 +79,7 @@ export default {
     this.table = new Table({
       label: "Budgets",
       key: (s) => String(s.category.id),
-      activate: () => this.showTransactions(),
+      activate: (s) => this.showTransactions(s),
       columns: [
         {
           key: "category", label: "Category", sort: (s) => s.category.name,
@@ -95,6 +95,15 @@ export default {
         {
           key: "fraction", label: "Used", sort: (s) => s.fraction, className: "bar-cell",
           cell: (s) => html`<div class="bar-with-value">${bar(s.fraction, this.marker)}<span class="num">${percent(s.fraction)}</span></div>`,
+        },
+        {
+          key: "actions", fixed: true, className: "row-actions",
+          label: html`<span class="sr-only">Actions</span>`,
+          cell: () => html`<div class="row-buttons">
+            <button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="edit" data-row-stop tabindex="-1"
+              title="Edit the cap${app.keyHint("budgets.edit-cap")}">${raw(icon("pencil"))} Edit cap</button>
+            <button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="transactions" data-row-stop tabindex="-1"
+              title="Show the transactions${app.keyHint("budgets.show-transactions")}">${raw(icon("receipt-text"))} Transactions</button></div>`,
         },
       ],
     });
@@ -150,16 +159,11 @@ export default {
             <small class="muted">the line on each bar</small></div>` : ""}
         </section>
         <section class="card table-card">
-          <div id="budget-table"></div>
-          <footer class="table-actions">
-            <button type="button" class="btn" data-variant="outline" data-size="sm" id="edit" title="Edit the cap${hint("budgets.edit-cap")}">
-              ${raw(icon("pencil"))} Edit cap</button>
-            <button type="button" class="btn" data-variant="outline" data-size="sm" id="transactions" title="Show the transactions${hint("budgets.show-transactions")}">
-              ${raw(icon("receipt-text"))} Transactions</button>
-            <span class="spacer"></span>
+          <header class="table-head">
             <button type="button" class="btn" data-size="sm" id="add" title="Add a budget${hint("budgets.add")}">
               ${raw(icon("plus"))} Add a budget</button>
-          </footer>
+          </header>
+          <div id="budget-table"></div>
         </section>` : html`
         <div class="empty-state">
           ${raw(icon("wallet"))}
@@ -169,10 +173,12 @@ export default {
         </div>`}
     </div>`);
 
-    if (statuses.length) this.table.draw($("#budget-table", this.root));
+    if (statuses.length) {
+      const container = $("#budget-table", this.root);
+      this.table.onRowAction(container, (action, s) => (action === "edit" ? this.editCap(s) : this.showTransactions(s)));
+      this.table.draw(container);
+    }
     bindPeriodHead(this.root, p, () => this.refresh());
-    $("#edit", this.root)?.addEventListener("click", () => this.editCap());
-    $("#transactions", this.root)?.addEventListener("click", () => this.showTransactions());
     $("#add", this.root).addEventListener("click", () => this.add());
   },
 
@@ -198,8 +204,7 @@ export default {
     return budget;
   },
 
-  async editCap() {
-    const s = this.table.selected();
+  async editCap(s) {
     if (!s) return;
     await form({
       title: `Edit the ${s.category.name} cap`,
@@ -247,8 +252,7 @@ export default {
     });
   },
 
-  showTransactions() {
-    const s = this.table.selected();
+  showTransactions(s) {
     if (!s) return;
     const p = this.period;
     this.app.go("transactions", {

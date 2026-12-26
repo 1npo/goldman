@@ -1161,6 +1161,13 @@ body[data-sidebar="closed"] #nav-footer .chord {
   gap: 0.5rem;
 }
 
+/* A table card's own button, above the headings. */
+.table-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem 1rem 0.5rem;
+}
+
 .table-actions .spacer {
   flex: 1;
 }
