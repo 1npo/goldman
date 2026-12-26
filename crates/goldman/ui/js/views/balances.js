@@ -258,7 +258,7 @@ export default {
         </section>`
         : html`<div class="empty-state">
           <h2>No accounts yet</h2>
-          <p>Link a bank with <code>goldman link</code>; its balances appear after the first sync.</p>
+          <p>Link an institution with <code>goldman link</code>; its balances appear after the first sync.</p>
         </div>`}
     </div>`);
     if (!rows.length) return;

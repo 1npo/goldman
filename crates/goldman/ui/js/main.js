@@ -15,19 +15,19 @@ import about from "./views/about.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
 import balances from "./views/balances.js";
-import banks from "./views/banks.js";
 import budgets from "./views/budgets.js";
 import categories from "./views/categories.js";
+import institutions from "./views/institutions.js";
 import rules from "./views/rules.js";
 import connect from "./views/connect.js";
 import settings from "./views/settings.js";
 import transactions from "./views/transactions.js";
 
-const VIEWS = { budgets, categories, rules, transactions, analytics, balances, alerts, banks, settings, about, connect };
+const VIEWS = { budgets, categories, rules, transactions, analytics, balances, alerts, institutions, settings, about, connect };
 
 /** The sidebar's groups, in order. */
 const NAV = [
-  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules", "banks"] },
+  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules", "institutions"] },
 ];
 
 /** The pages that are buttons at the bottom of the sidebar, not rows in its list. */
@@ -146,7 +146,7 @@ const COMMANDS = {
   "view.analytics": () => app.go("analytics"),
   "view.balances": () => app.go("balances"),
   "view.alerts": () => app.go("alerts"),
-  "view.banks": () => app.go("banks"),
+  "view.institutions": () => app.go("institutions"),
   "view.settings": () => app.go("settings"),
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
   "view.about": () => app.go("about"),
@@ -181,7 +181,7 @@ function stepPage(by) {
 
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
-  "view.budgets", "view.categories", "view.rules", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.banks", "app.refresh", "server.sync",
+  "view.budgets", "view.categories", "view.rules", "view.transactions", "view.analytics", "view.balances", "view.alerts", "view.institutions", "app.refresh", "server.sync",
   "classify.reclassify",
 ]);
 
@@ -198,7 +198,7 @@ async function sync() {
   if (syncing) return;
   syncing = true;
   drawChrome();
-  const started = toast("loading", "Syncing with the banks…");
+  const started = toast("loading", "Syncing with the institutions…");
   try {
     const result = await api("POST", "/sync", { refresh: false });
     started?.close?.();
@@ -362,7 +362,7 @@ function drawChrome() {
         ${raw(icon("command"))}<span>Commands</span><kbd class="kbd">${keysOf("palette.open")}</kbd>
       </button>
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
-        title="Sync with the banks now${keyHint("server.sync")}">
+        title="Sync with the institutions now${keyHint("server.sync")}">
         ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span><kbd class="kbd">${keysOf("server.sync")}</kbd>
       </button>` : ""}
       <div class="foot-pair">${FOOT_PAGES.map((id) => {
@@ -403,9 +403,9 @@ function drawChrome() {
   }
   if (attention) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon("triangle-alert"))}
-      <h3>${attention === 1 ? "A bank needs" : `${attention} banks need`} attention</h3>
-      <section><p>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: sign in to the bank again in Banks.</p></section>
-      ${app.view?.id === "banks" ? "" : html`<button type="button" class="btn banner-action" data-variant="outline" data-size="sm" id="go-banks">Fix login</button>`}</div>`);
+      <h3>${attention === 1 ? "An institution needs" : `${attention} institutions need`} attention</h3>
+      <section><p>${app.status.attention.map((i) => i.institution_name ?? i.item_id).join(", ")}: sign in again in Institutions.</p></section>
+      ${app.view?.id === "institutions" ? "" : html`<button type="button" class="btn banner-action" data-variant="outline" data-size="sm" id="go-institutions">Fix login</button>`}</div>`);
   }
   for (const [kind, text] of app.notices) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}
@@ -414,7 +414,7 @@ function drawChrome() {
       <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
   }
   render($("#banners"), html`${banners}`);
-  $("#go-banks")?.addEventListener("click", () => app.go("banks"));
+  $("#go-institutions")?.addEventListener("click", () => app.go("institutions"));
   for (const close of $$("[data-notice]", $("#banners"))) {
     close.addEventListener("click", () => {
       app.notices.delete(close.dataset.notice);
@@ -460,10 +460,10 @@ function serverEvent(name) {
   }, 250);
 }
 
-/** The Link window closed: say what it did, and show the banks as they are now. */
+/** The Link window closed: say what it did, and show the institutions as they are now. */
 function linkFinished({ kind, message, warnings }) {
   toast(kind, message, warnings.join("\n"));
-  if (app.view === banks) banks.refresh().catch((e) => showFailure($("#view"), e));
+  if (app.view === institutions) institutions.refresh().catch((e) => showFailure($("#view"), e));
   loadStatus();
 }
 

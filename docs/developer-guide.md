@@ -516,7 +516,7 @@ Every command but `server` is a client of the API, even on the server's own mach
 2. Plaid's `onSuccess` calls `link_succeeded(publicToken, metadata)`. In update mode that is `POST /link/update-done`. Otherwise `POST /link/duplicates`: with none, `POST /link/exchange`; with some, the page asks (`Step::Ask`), and `link_choose` replaces them (`exchange` with `replaces`), fixes the old Item instead (a new update-mode token, `Step::Reopen`), or cancels.
 3. `onExit` calls `link_exited(error?)`. Closing the window cancels too.
 
-Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Banks and the status. `bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
+Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Institutions and the status. `bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
 
 Errors reach the page as `UiError {kind, message, status, code}`: `not_connected`, `api` (the server's status and code), `unreachable`, `refused` (a call not in `ALLOWED`), `invalid`, `config`.
 

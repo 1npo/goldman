@@ -42,7 +42,7 @@ export function outcomeBadge(r) {
 /** The three-number table for `item_results` from a sync (or a job run's `detail`). */
 export function syncResultTable(results) {
   return resultTable({
-    caption: "What each bank's sync changed",
+    caption: "What each institution's sync changed",
     columns: [
       { label: "Institution", cell: (r) => r.institution },
       { label: "Added", num: true, cell: (r) => delta(r.added, "+") },

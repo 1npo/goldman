@@ -2280,7 +2280,7 @@ dl.split-list dd {
   padding: 0;
 }
 
-/* Result tables: small read-only tables inside toasts and Banks */
+/* Result tables: small read-only tables inside toasts and Institutions */
 
 .result-table {
   width: 100%;
@@ -2327,8 +2327,8 @@ dl.split-list dd {
   flex: 1;
 }
 
-/* The accounts inside a bank's row: no headings of their own (the column's names them),
-   no rules, one line each, in columns that line up from one bank to the next. */
+/* The accounts inside an institution's row: no headings of their own (the column's names them),
+   no rules, one line each, in columns that line up from one institution to the next. */
 .account-table {
   table-layout: fixed;
   font-size: inherit;
@@ -2393,30 +2393,45 @@ dl.split-list dd {
   padding-right: 0.5rem;
 }
 
-/* Banks: the accounts table takes the width the other columns leave, never less than it needs */
+/* Institutions: the accounts take the width the other columns leave, and are what
+   gives it up: their names are cut short (with the full name in a tooltip). */
 
 .data-table td.accounts-cell {
   width: 100%;
-  min-width: 19rem;
+  max-width: 0;
+  min-width: 12rem;
   white-space: normal;
 }
 
-.data-table td.bank-name {
-  max-width: 15rem;
+.data-table td.institution-name {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Every cell starts at the top, level with the first account. */
-.banks-table td {
+.institutions-table td {
   vertical-align: top;
 }
 
-.banks-table td.accounts-cell {
+.institutions-table td.accounts-cell {
   padding-block: 0.5rem;
 }
 
-.banks-table .account-table {
-  max-width: 26rem;
+.institutions-table .account-table {
   margin-block: -0.1875rem;
+}
+
+/* Buttons on each row (Institutions, Budgets): always shown, one line. */
+.data-table td.row-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.row-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.375rem;
 }
 
 /* The controls above a chart that zooms (Balances), and the chart itself. */
