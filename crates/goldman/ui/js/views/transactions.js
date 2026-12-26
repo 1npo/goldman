@@ -62,12 +62,12 @@ const UNDO_TIME = 12000;
 function stacked(rows, nameOf, more, none) {
   const counts = new Map();
   for (const r of rows) counts.set(nameOf(r), (counts.get(nameOf(r)) ?? 0) + 1);
-  return html`<div class="stacked">${[...counts].map(([name, n]) => html`<div>${name ?? none}${
+  return html`<div class="stacked">${[...counts].map(([name, n]) => html`<div title="${name ? `${name}${n > 1 ? ` ×${n}` : ""}` : ""}">${name ?? none}${
     n > 1 ? html` <span class="muted">×${n}</span>` : ""}</div>`)}${
     more ? html`<div class="muted small">and ${more} more</div>` : ""}</div>`;
 }
 
-const NEEDS_CATEGORY = html`<span class="needs-category">${raw(icon("circle-alert"))} Needs a category</span>`;
+const NEEDS_CATEGORY = html`<span class="needs-category" title="Needs a category">${raw(icon("circle-alert"))}<span>Needs a category</span></span>`;
 
 export default {
   id: "transactions",
@@ -76,6 +76,8 @@ export default {
   needsServer: true,
 
   filters: { ...EMPTY_FILTERS },
+  /** The ids of the rows shown in full: kept through sorts, refreshes, and visits. */
+  expanded: new Set(),
 
   commands: {
     "transactions.search": (v) => $("#search", v.root)?.focus(),
@@ -148,7 +150,8 @@ export default {
       multiSelect: true,
       check: (rows) => this.drawBulkBar(rows),
       rowLabel: (r) => titleOf(r.transaction),
-      rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : ""].join(" "),
+      rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : "",
+        this.expanded.has(idOf(r)) ? "expanded" : ""].join(" "),
       columns: [
         { key: "date", label: "Date", sort: (r) => r.transaction.date, cell: (r) => html`<span class="nowrap">${fullDate(r.transaction.date)}</span>` },
         {
@@ -157,7 +160,7 @@ export default {
         },
         {
           // Purchases first, then charges by how many purchases they cover.
-          key: "link", label: "Link", sort: (r) => (r.covers > 0 ? 1 + r.covers : r.linked_to ? 1 : null),
+          key: "link", label: "Link", className: "link-cell", sort: (r) => (r.covers > 0 ? 1 + r.covers : r.linked_to ? 1 : null),
           cell: (r) => this.linkCell(r),
         },
         {
@@ -174,7 +177,8 @@ export default {
           sort: (r) => (r.covered?.length ? r.covered[0].budget_category?.name : r.budget_category?.name) ?? null,
           cell: (r) => (r.covered?.length
             ? stacked(r.covered, (c) => c.budget_category?.name ?? null, r.covered_more, html`<span class="muted">—</span>`)
-            : r.budget_category?.name ?? html`<span class="muted">—</span>`),
+            : r.budget_category ? html`<span title="${r.budget_category.name}">${r.budget_category.name}</span>`
+              : html`<span class="muted">—</span>`),
         },
         {
           key: "amount", label: "Amount", align: "end", sort: (r) => amountOf(r.transaction.amount),
@@ -204,9 +208,13 @@ export default {
   descriptionCell(r) {
     const t = r.transaction;
     const sub = subline(t);
-    return html`<div class="txn-desc"><span class="strong">${describe(t)}</span>${
-      t.pending ? html`<span class="badge" data-variant="outline">pending</span>` : ""}</div>
-      ${sub ? html`<div class="muted small txn-sub">${sub}</div>` : ""}`;
+    const open = this.expanded.has(idOf(r));
+    return html`<div class="txn-line"><div class="txn-text">
+        <div class="txn-desc"><span class="strong" title="${describe(t)}">${describe(t)}</span>${
+          t.pending ? html`<span class="badge" data-variant="outline">pending</span>` : ""}</div>
+        ${sub ? html`<div class="muted small txn-sub" title="${sub}">${sub}</div>` : ""}</div>
+      <button type="button" class="btn row-expand" data-variant="ghost" data-size="icon-xs" data-expand data-row-stop tabindex="-1"
+        aria-expanded="${String(open)}" aria-label="Show ${describe(t)} in full">${raw(icon("chevron-right"))}</button></div>`;
   },
 
   /** A pill for a link; its tooltip (linkTip) says what is at the other end. */
@@ -216,7 +224,8 @@ export default {
     if (!kind) return "";
     const label = r.covers > 0 ? `Covers ${purchases(r.covers)}` : "Linked to the charge that paid for it";
     return html`<button type="button" class="link-pill" data-kind="${kind}" data-link="${idOf(r)}" data-row-stop tabindex="-1"
-      aria-label="${label}; show them together">${raw(icon(glyph))}${text}</button>`;
+      aria-label="${label}; show them together">${raw(icon(glyph))}<span class="link-word">${text}</span>${
+      r.covers > 0 ? html`<span class="link-count">${r.covers}</span>` : ""}</button>`;
   },
 
   linkTip(id) {
@@ -245,7 +254,7 @@ export default {
   categoryCell(r) {
     if (r.covered?.length) return stacked(r.covered, (c) => c.category?.name ?? null, r.covered_more, NEEDS_CATEGORY);
     if (!r.category) return NEEDS_CATEGORY;
-    return html`<span title="${SOURCES[r.source] ?? ""}">${r.category.name}</span>${
+    return html`<span title="${[r.category.name, SOURCES[r.source]].filter(Boolean).join(" · ")}">${r.category.name}</span>${
       r.source === "manual" ? "" : html`<div class="source">${r.source}</div>`}`;
   },
 
@@ -485,15 +494,31 @@ export default {
 
   /** Clicks in the table, which redraws itself (a sort, a moved column). */
   tableClick(event) {
-    const button = event.target.closest("[data-actions], [data-link], [data-columns]");
+    const button = event.target.closest("[data-actions], [data-link], [data-columns], [data-expand]");
     if (!button) return;
     if ("columns" in button.dataset) {
       this.table.pickColumns();
       return;
     }
+    if ("expand" in button.dataset) {
+      this.toggleRow(button);
+      return;
+    }
     this.table.selectKey(button.dataset.actions ?? button.dataset.link);
     if (button.dataset.actions) this.actions();
     else this.showLinked();
+  },
+
+  /** Shows a row's cut text in full, or cuts it again. Changed in place, so the button keeps the focus. */
+  toggleRow(button) {
+    const tr = button.closest("tr[data-key]");
+    const id = tr.dataset.key;
+    this.table.selectKey(id);
+    const open = !this.expanded.has(id);
+    if (open) this.expanded.add(id);
+    else this.expanded.delete(id);
+    tr.classList.toggle("expanded", open);
+    button.setAttribute("aria-expanded", String(open));
   },
 
   /** The actions for the selected row, as a list to pick from. */

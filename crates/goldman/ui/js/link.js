@@ -71,7 +71,7 @@ function open(token, fixing) {
 function ask({ institution_name: name }) {
   render(root, html`<section class="card link-ask">
     <header>
-      <h2>${name ?? "This bank"} is already linked</h2>
+      <h2>${name ?? "This institution"} is already linked</h2>
       <p>Some of the accounts you chose may already come from it. Plaid recommends fixing the existing link instead of linking the same accounts twice. Replacing links the new one and removes the old one.</p>
     </header>
     <footer>

@@ -1,5 +1,5 @@
-// Analytics: five views of a period's spending (Overview, Trends, Spending, Recurring,
-// Anomalies) under a headline strip. The period is the one Budgets shows (period.js).
+// Analytics: six views of a period's spending (Overview, Trends, Spending, Recurring,
+// Largest purchases, First-time merchants) under a headline strip. The period is the one Budgets shows (period.js).
 // The server works out every figure (GET /analytics); this only lays them out. Enter
 // (or T) on a row opens Transactions filtered to it.
 
@@ -20,7 +20,8 @@ const TABS = [
   { id: "trends", label: "Trends" },
   { id: "spending", label: "Spending" },
   { id: "recurring", label: "Recurring" },
-  { id: "anomalies", label: "Anomalies" },
+  { id: "largest", label: "Largest purchases" },
+  { id: "firstTime", label: "First-time merchants" },
 ];
 
 const PACE = {
@@ -39,6 +40,9 @@ const BUCKETS = {
 const CADENCE = {
   weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly", quarterly: "Quarterly", annual: "Yearly",
 };
+
+/** How many rows Largest purchases shows (the server's TOP_TRANSACTIONS). */
+const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -182,7 +186,7 @@ export default {
     </section>`;
   },
 
-  // --- Overview: budgets against the calendar, and the projection -------------------
+  // --- Overview: budgets against the calendar --------------------------------------
 
   overview(panel) {
     const i = this.data.insights;
@@ -195,7 +199,6 @@ export default {
             : "The line is how much of the period is gone: a bar past it is spending faster than time passes."}</p></header>
         ${i.pace.length ? html`<div id="pace"></div>` : html`<p class="card-empty muted">No ${shown.kind}ly budgets. Add one in Budgets.</p>`}
       </section>
-      ${i.projection ? this.projection(i.projection) : ""}
     </div>`);
     if (!i.pace.length) return;
     this.table($("#pace", panel), {
@@ -224,25 +227,6 @@ export default {
     });
   },
 
-  projection(pr) {
-    const rest = cents(centsOf(pr.total) - centsOf(pr.spent) - centsOf(pr.upcoming));
-    const over = pr.budget && amountOf(pr.total) > amountOf(pr.budget);
-    const ofBudget = pr.budget && amountOf(pr.budget) > 0 ? amountOf(pr.total) / amountOf(pr.budget) : null;
-    return html`<section class="card projection">
-      <header class="card-head"><h3>Where the ${shown.kind} is heading</h3>
-        <p class="muted">What is spent, the recurring charges still due, and the last two weeks' daily rate for the days left.</p></header>
-      <dl class="sum">
-        <dt>Spent so far</dt><dd>${money(pr.spent)}</dd>
-        <dt>Recurring still due</dt><dd>${money(pr.upcoming)}</dd>
-        <dt>${money(pr.daily_rate)} a day × ${pr.days_left} ${pr.days_left === 1 ? "day" : "days"} left</dt><dd>${money(rest)}</dd>
-        <dt class="total">Projected</dt><dd class="total ${over ? "negative" : ""}">${money(pr.total)}</dd>
-      </dl>
-      ${ofBudget === null ? "" : html`<div class="budget-bar" data-level="${ofBudget >= 1 ? "over" : ofBudget >= 0.8 ? "near" : "ok"}" role="presentation">
-          <span data-width="${(Math.min(ofBudget, 1) * 100).toFixed(1)}"></span></div>
-        <p class="muted small">${percent(ofBudget)} of the ${money(pr.budget)} budgeted${over ? html` · <span class="negative">${money(cents(centsOf(pr.total) - centsOf(pr.budget)))} over</span>` : ""}</p>`}
-    </section>`;
-  },
-
   // --- Trends: twelve months, categories, the split, and year over year --------------
 
   trends(panel) {
@@ -250,6 +234,8 @@ export default {
     const anchor = i.trend_anchor;
     const months = i.months.map((m, n) => ({ ...m, net: cents(centsOf(m.income) - centsOf(m.spend)), cumulative: i.cumulative[n] }));
     render(panel, html`<div class="analytics-grid">
+      ${this.split(i.split)}
+      ${this.yearOverYear(i.year_over_year)}
       <section class="card span-2">
         <header class="card-head"><h3>Twelve months to ${periodName(anchor)}</h3>
           <p class="muted">Income and spending each month. Click a month for its transactions.</p></header>
@@ -264,8 +250,6 @@ export default {
         <header class="card-head"><h3>Month by month</h3></header>
         <div id="months"></div>
       </section>
-      ${this.split(i.split)}
-      ${this.yearOverYear(i.year_over_year)}
     </div>`);
 
     chart($("#months-chart", panel), {
@@ -360,15 +344,6 @@ export default {
     const total = d.by_category.reduce((sum, c) => sum + centsOf(c.spend), 0);
     const monthDays = Math.round((new Date(`${p.end}T00:00:00Z`) - new Date(`${p.start}T00:00:00Z`)) / 86400000) <= 31;
     render(panel, html`<div class="analytics-grid">
-      <section class="card table-card">
-        <header class="card-head"><h3>By category</h3></header>
-        ${d.by_category.length ? html`<div id="by-category"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
-      </section>
-      <section class="card table-card">
-        <header class="card-head"><h3>Top merchants</h3>
-          <p class="muted">Against the ${shown.kind} before.</p></header>
-        ${i.merchants.length ? html`<div id="merchants"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
-      </section>
       <section class="card">
         <header class="card-head"><h3>By day of the week</h3></header>
         <canvas class="chart-short" id="weekday-chart"></canvas>
@@ -377,6 +352,15 @@ export default {
         <header class="card-head"><h3>By day of the month</h3>
           ${monthDays ? "" : html`<p class="muted">Every month of the ${shown.kind} together.</p>`}</header>
         <canvas class="chart-short" id="month-day-chart"></canvas>
+      </section>
+      <section class="card table-card">
+        <header class="card-head"><h3>By category</h3></header>
+        ${d.by_category.length ? html`<div id="by-category"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
+      </section>
+      <section class="card table-card">
+        <header class="card-head"><h3>Top merchants</h3>
+          <p class="muted">Against the ${shown.kind} before.</p></header>
+        ${i.merchants.length ? html`<div id="merchants"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
       </section>
     </div>`);
 
@@ -433,7 +417,7 @@ export default {
     });
   },
 
-  // --- Recurring and anomalies ----------------------------------------------------
+  // --- Recurring, largest, first-time ----------------------------------------------------
 
   recurring(panel) {
     const rows = this.data.insights.recurring;
@@ -474,31 +458,45 @@ export default {
     });
   },
 
-  anomalies(panel) {
-    const rows = this.data.insights.anomalies;
-    const flagged = rows.filter((a) => a.flagged).length;
+  largest(panel) {
+    // The server's list is biggest first, then smaller first-time purchases.
+    this.purchases(panel, {
+      id: "largest",
+      title: `The ${shown.kind}'s largest purchases`,
+      label: "Largest purchases",
+      rows: this.data.insights.anomalies.slice(0, LARGEST),
+      empty: `No purchases in this ${shown.kind}.`,
+    });
+  },
+
+  firstTime(panel) {
+    this.purchases(panel, {
+      id: "first-time",
+      title: "First-time merchants",
+      subtitle: "$100 or more at a merchant not paid before.",
+      label: "First-time merchants",
+      rows: this.data.insights.anomalies.filter((a) => a.first_time),
+      empty: `No first-time merchants in this ${shown.kind}.`,
+    });
+  },
+
+  /** A card with a table of purchases. */
+  purchases(panel, { id, title, subtitle, label, rows, empty }) {
     render(panel, html`<section class="card table-card">
-      <header class="card-head"><h3>The ${shown.kind}'s largest purchases</h3>
-        <p class="muted">Flagged when at least 2.5 times the usual purchase in its category (three earlier ones needed), or $100 or more at a merchant not paid before. ${flagged ? `${flagged} flagged.` : "None flagged."}</p></header>
-      ${rows.length ? html`<div id="anomalies"></div>` : html`<p class="card-empty muted">No purchases in this ${shown.kind}.</p>`}
+      <header class="card-head"><h3>${title}</h3>${subtitle ? html`<p class="muted">${subtitle}</p>` : ""}</header>
+      ${rows.length ? html`<div id="${id}"></div>` : html`<p class="card-empty muted">${empty}</p>`}
     </section>`);
     if (!rows.length) return;
-    this.table($("#anomalies", panel), {
-      label: "Largest purchases",
+    this.table($(`#${id}`, panel), {
+      label,
       rows,
       key: (a) => a.entry.txn.transaction_id,
       activate: () => this.showTransactions(),
-      rowClass: (a) => (a.flagged ? "flagged" : ""),
       columns: [
         { key: "date", label: "Date", sort: (a) => a.entry.txn.date, cell: (a) => html`<span class="nowrap">${day(a.entry.txn.date)}</span>` },
         { key: "merchant", label: "Merchant", sort: (a) => a.merchant, cell: (a) => html`<span class="strong">${a.merchant}</span>` },
         { key: "category", label: "Category", sort: (a) => a.entry.category, cell: (a) => a.entry.category ?? html`<span class="muted">none</span>` },
         { key: "spend", label: "Amount", align: "end", sort: (a) => amountOf(a.spend), cell: (a) => money(a.spend) },
-        { key: "typical", label: "Usual", align: "end", sort: (a) => amountOf(a.typical), cell: (a) => money(a.typical) },
-        {
-          key: "flag", label: "", sort: (a) => (a.flagged ? 1 : 0),
-          cell: (a) => (a.flagged ? html`<span class="badge" data-variant="destructive">${raw(icon("triangle-alert"))} ${a.flag}</span>` : ""),
-        },
       ],
       text: (a) => a.merchant,
       dates: (a) => ({ since: a.entry.txn.date, until: a.entry.txn.date }),

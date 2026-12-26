@@ -386,7 +386,7 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `GET /transactions/{id}/linked` | The transaction, its charge, and that charge's other details. |
 | `GET /transactions/{id}/link-candidates?limit=` | Charges within 10 days that a detail could be linked to: same amount first, then nearest. |
 | `GET /transactions/{id}/rule-options?category_id=` | `[{"label", "rule"}]`, "No rule" first: the rules worth offering after a correction. |
-| `GET /analytics?kind=&date=` | `{"period", "by_category", "trend", "merchants", "insights"}` for the Analytics view. `insights` is `domain::insights::Insights` plus what its methods derive (`api::analytics::insights_json`): `pace[].gap`, `projection.total`, `trends[].delta`, `recurring[].annual` and `.increase`, `anomalies[].merchant`, `.flagged`, and `.flag`, `merchants[].average` and `.change`, `year_over_year.change` and `.ytd_change`. |
+| `GET /analytics?kind=&date=` | `{"period", "by_category", "trend", "merchants", "insights"}` for the Analytics view. `insights` is `domain::insights::Insights` plus what its methods derive (`api::analytics::insights_json`): `pace[].gap`, `projection.total`, `trends[].delta`, `recurring[].annual` and `.increase`, `anomalies[].merchant` and `.flagged`, `merchants[].average` and `.change`, `year_over_year.change` and `.ytd_change`. |
 | `GET /balances` | `{"rows", "net_worth", "series"}`: each live account with its newest balance, what it adds to net worth (`worth`), and whether it is a liability; net worth now and per day (`{assets, liabilities, net}`). |
 | `GET /reports?kind=&date=` | The data of a report. Without `date`, the report that is due (the period that just ended). |
 | `GET /rules?include_disabled=` | Rules in the order they are tried. |
@@ -516,7 +516,7 @@ Every command but `server` is a client of the API, even on the server's own mach
 2. Plaid's `onSuccess` calls `link_succeeded(publicToken, metadata)`. In update mode that is `POST /link/update-done`. Otherwise `POST /link/duplicates`: with none, `POST /link/exchange`; with some, the page asks (`Step::Ask`), and `link_choose` replaces them (`exchange` with `replaces`), fixes the old Item instead (a new update-mode token, `Step::Reopen`), or cancels.
 3. `onExit` calls `link_exited(error?)`. Closing the window cancels too.
 
-Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Banks and the status. `bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
+Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Institutions and the status. `bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
 
 Errors reach the page as `UiError {kind, message, status, code}`: `not_connected`, `api` (the server's status and code), `unreachable`, `refused` (a call not in `ALLOWED`), `invalid`, `config`.
 

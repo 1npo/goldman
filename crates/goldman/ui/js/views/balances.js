@@ -245,20 +245,18 @@ export default {
             <small class="muted" id="worth-moved">${this.moved()}</small></div>
         </section>
         <section class="card">
-          <header class="card-head"><h3>Net worth over time</h3>
-            <p class="muted">At the end of each day a sync read balances; accounts not read that day count at their latest reading.</p></header>
+          <header class="card-head"><h3>Net worth over time</h3></header>
           ${series.length > 1 ? html`${this.zoomControls()}
-            <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>
-            <p class="hint">Scroll to zoom in time, or with Shift in dollars. Drag to pan, or along an axis to zoom to what you select.</p>`
+            <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>`
             : html`<p class="card-empty muted">The line starts after a second day of syncs.</p>`}
         </section>
         <section class="card table-card">
+          <header class="card-head"><h3>Overview</h3></header>
           <div id="accounts"></div>
-          <footer class="table-actions"><p class="muted small">The balances the banks last gave Plaid, read at each sync; not live. Accounts in other currencies are left out of the totals.</p></footer>
         </section>`
         : html`<div class="empty-state">
           <h2>No accounts yet</h2>
-          <p>Link a bank with <code>goldman link</code>; its balances appear after the first sync.</p>
+          <p>Link an institution with <code>goldman link</code>; its balances appear after the first sync.</p>
         </div>`}
     </div>`);
     if (!rows.length) return;

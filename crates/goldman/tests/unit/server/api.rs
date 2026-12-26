@@ -971,10 +971,7 @@ fn analytics_carries_the_figures_derived_from_the_insights() {
         "the name, without a merchant"
     );
     assert_eq!(biggest["spend"], money("40.00"));
-    assert_eq!(
-        (&biggest["flagged"], &biggest["flag"]),
-        (&json!(false), &json!(""))
-    );
+    assert_eq!(biggest["flagged"], false);
     let cafe = insights["merchants"]
         .as_array()
         .unwrap()

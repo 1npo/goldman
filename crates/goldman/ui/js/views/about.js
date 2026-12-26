@@ -1,11 +1,11 @@
 // About: this app's version and the server's, the API version, this device, and how
-// the server is doing (the webhook loop, each bank's last sync and status, the latest
+// the server is doing (the webhook loop, each institution's last sync and status, the latest
 // jobs).
 //
 // One layout for the whole page: every card has the same header and is made of rows
 // with a hairline between them, whether the rows are facts (`.about-facts`: a fixed
 // label column) or a table (`.about-table`). No table sits inside another: a sync job's
-// banks are rows of the jobs table, under the job, in the same columns.
+// institutions are rows of the jobs table, under the job, in the same columns.
 
 import { api } from "../tauri.js";
 import { html, raw, render, messageOf, $$ } from "../dom.js";
@@ -21,7 +21,7 @@ const WEBHOOKS = {
   stopped: ["bad", "Stopped"],
 };
 
-const BANK = {
+const INSTITUTION = {
   ok: ["ok", "Connected"],
   login_required: ["bad", "Needs login"],
   pending_disconnect: ["warn", "Log in soon"],
@@ -53,7 +53,7 @@ function jobName(job) {
   return job ? `${job[0].toUpperCase()}${job.slice(1)}` : job;
 }
 
-/** What one bank's sync changed, in words. */
+/** What one institution's sync changed, in words. */
 function changes(r) {
   const parts = [];
   if (r.added) parts.push(`${r.added} added`);
@@ -62,7 +62,7 @@ function changes(r) {
   return parts.join(", ");
 }
 
-/** One line for a sync: the banks that changed or failed, then how many didn't change. */
+/** One line for a sync: the institutions that changed or failed, then how many didn't change. */
 function syncSummary(detail) {
   const changed = detail.filter((r) => r.outcome === "ok" && changes(r));
   const quiet = detail.filter((r) => r.outcome === "ok" && !changes(r)).length;
@@ -72,8 +72,8 @@ function syncSummary(detail) {
     ...changed.map((r) => html`<span class="part">${r.institution}: ${changes(r)}</span>`),
   ];
   if (quiet) {
-    const banks = quiet === 1 ? "1 bank" : `${quiet} banks`;
-    parts.push(html`<span class="part muted">${parts.length ? `${quiet} unchanged` : `No changes at ${banks}`}</span>`);
+    const unchanged = quiet === 1 ? "1 institution" : `${quiet} institutions`;
+    parts.push(html`<span class="part muted">${parts.length ? `${quiet} unchanged` : `No changes at ${unchanged}`}</span>`);
   }
   return parts.map((p, i) => html`${i ? html`<span class="sep" aria-hidden="true"> · </span>` : ""}${p}`);
 }
@@ -87,7 +87,7 @@ export default {
   mount(root, app) {
     this.root = root;
     this.app = app;
-    // Which jobs' banks are shown, by job and start, so a refresh keeps them.
+    // Which jobs' institutions are shown, by job and start, so a refresh keeps them.
     this.open = new Map();
     root.addEventListener("click", (e) => {
       const button = e.target.closest("[data-toggle]");
@@ -100,7 +100,7 @@ export default {
     const open = button.getAttribute("aria-expanded") !== "true";
     this.open.set(button.dataset.toggle, open);
     button.setAttribute("aria-expanded", String(open));
-    button.setAttribute("aria-label", `${open ? "Hide" : "Show"} each bank's sync`);
+    button.setAttribute("aria-label", `${open ? "Hide" : "Show"} each institution's sync`);
     for (const row of $$(`#${button.getAttribute("aria-controls")} .sub-row`, this.root)) row.hidden = !open;
   },
 
@@ -122,10 +122,10 @@ export default {
     render(this.root, html`<div class="page about-page">
       ${this.identity(about)}
       ${error ? html`<div class="alert" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${error}</section></div>` : ""}
-      ${status ? html`${this.server(status)}${this.banks(status)}${this.jobs(jobs)}`
+      ${status ? html`${this.server(status)}${this.institutions(status)}${this.jobs(jobs)}`
         : !app.state.server ? html`<section class="card about-card">
           <header><h2>Server</h2></header>
-          <p class="about-empty muted">Not connected. Connect to a server to see its banks and jobs.</p>
+          <p class="about-empty muted">Not connected. Connect to a server to see its institutions and jobs.</p>
         </section>` : ""}
     </div>`);
   },
@@ -136,13 +136,11 @@ export default {
       <header class="about-brand">
         <span class="logo" aria-hidden="true"></span>
         <h2 id="about-goldman">goldman</h2>
-        <p class="muted">Personal finance on a home server.</p>
       </header>
       <dl class="about-facts">
-        <div><dt>Client</dt><dd>${state.app_version}</dd></div>
-        <div><dt>Server</dt><dd>${about ? about.app_version : html`<span class="muted">—</span>`}${about && about.app_version !== state.app_version
+        <div><dt>Client</dt><dd>${state.app_version} (API v${state.api_version})</dd></div>
+        <div><dt>Server</dt><dd>${about ? `${about.app_version} (API v${about.api_version})` : html`<span class="muted">—</span>`}${about && about.app_version !== state.app_version
           ? html` ${chip(["warn", "Differs from the client"])}` : ""}</dd></div>
-        <div><dt>API</dt><dd>v${state.api_version}${about ? html` <span class="muted">(server v${about.api_version})</span>` : ""}</dd></div>
         <div><dt>This device</dt><dd>${about?.device ?? html`<span class="muted">—</span>`}</dd></div>
         <div><dt>Server address</dt><dd>${state.server?.url ? html`<span class="mono">${state.server.url}</span>` : html`<span class="muted">Not connected</span>`}</dd></div>
       </dl>
@@ -163,24 +161,24 @@ export default {
     </section>`;
   },
 
-  banks(status) {
-    const banks = status.last_sync;
-    const troubled = banks.filter((b) => b.status && b.status !== "ok").length;
-    return html`<section class="card about-card" aria-labelledby="about-banks">
-      <header><h2 id="about-banks">Banks</h2>
-        ${banks.length ? html`<p class="card-meta">${troubled
+  institutions(status) {
+    const institutions = status.last_sync;
+    const troubled = institutions.filter((b) => b.status && b.status !== "ok").length;
+    return html`<section class="card about-card" aria-labelledby="about-institutions">
+      <header><h2 id="about-institutions">Institutions</h2>
+        ${institutions.length ? html`<p class="card-meta">${troubled
           ? chip(["bad", troubled === 1 ? "1 needs attention" : `${troubled} need attention`])
-          : html`<span class="muted">${banks.length === 1 ? "1 bank" : `${banks.length} banks`}</span>`}</p>` : ""}
+          : html`<span class="muted">${institutions.length === 1 ? "1 institution" : `${institutions.length} institutions`}</span>`}</p>` : ""}
       </header>
-      ${banks.length ? html`<table class="about-table about-banks">
-        <caption class="sr-only">When each bank last synced, and whether it needs attention</caption>
-        <thead><tr><th scope="col">Bank</th><th scope="col">Last synced</th><th scope="col">Status</th></tr></thead>
-        <tbody>${banks.map((b) => html`<tr>
-          <td class="cut" title="${b.institution}">${b.institution}</td>
+      ${institutions.length ? html`<table class="about-table about-institutions">
+        <caption class="sr-only">When each institution last synced, and whether it needs attention</caption>
+        <thead><tr><th scope="col">Institution</th><th scope="col">Last synced</th><th scope="col">Status</th></tr></thead>
+        <tbody>${institutions.map((b) => html`<tr>
+          <td><span class="institution" title="${b.institution}">${b.institution}</span></td>
           <td class="time">${b.last_synced_at ? whenShort(b.last_synced_at) : html`<span class="muted">Never</span>`}</td>
-          <td>${chip(BANK[b.status] ?? ["neutral", b.status ?? "—"])}</td>
+          <td>${chip(INSTITUTION[b.status] ?? ["neutral", b.status ?? "—"])}</td>
         </tr>`)}</tbody>
-      </table>` : html`<p class="about-empty muted">No bank is linked yet.</p>`}
+      </table>` : html`<p class="about-empty muted">No institution is linked yet.</p>`}
     </section>`;
   },
 
@@ -191,8 +189,8 @@ export default {
         ${runs.length ? html`<p class="card-meta muted">The last ${runs.length === 1 ? "run" : `${runs.length} runs`}</p>` : ""}
       </header>
       ${runs.length ? html`<table class="about-table about-jobs">
-        <caption class="sr-only">The latest scheduled jobs; a sync lists each bank beneath it</caption>
-        <thead><tr><th scope="col" class="col-toggle"><span class="sr-only">Banks</span></th><th scope="col" class="col-job">Job</th>
+        <caption class="sr-only">The latest scheduled jobs; a sync lists each institution beneath it</caption>
+        <thead><tr><th scope="col" class="col-toggle"><span class="sr-only">Institutions</span></th><th scope="col" class="col-job">Job</th>
           <th scope="col" class="col-time time">Started</th><th scope="col" class="col-status">Result</th><th scope="col">Message</th></tr></thead>
         ${runs.map((r, i) => this.run(r, i))}
       </table>` : html`<p class="about-empty muted">No job has run yet.</p>`}
@@ -204,7 +202,7 @@ export default {
     const detail = r.detail?.length ? r.detail : parseSyncSummary(r.message);
     const key = `${r.job}@${r.started_at}`;
     const id = `job-${i}`;
-    // Collapsed, unless a bank had a problem.
+    // Collapsed, unless an institution had a problem.
     const open = this.open.get(key) ?? Boolean(detail?.some((d) => d.outcome !== "ok"));
     return html`<tbody id="${id}">
       <tr>
@@ -223,7 +221,7 @@ export default {
         <td>${chip(OUTCOME[d.outcome] ?? ["neutral", d.outcome], d.error ?? "")}</td>
         <td class="msg-cell">${d.outcome === "ok"
           ? changes(d) || html`<span class="muted">No changes</span>`
-          : d.error ?? (d.outcome === "needs_login" ? "Log in again in Banks" : "Failed")}</td>
+          : d.error ?? (d.outcome === "needs_login" ? "Log in again in Institutions" : "Failed")}</td>
       </tr>`)}
     </tbody>`;
   },

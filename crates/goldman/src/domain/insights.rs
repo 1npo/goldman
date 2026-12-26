@@ -29,8 +29,6 @@ pub const TREND_MONTHS: usize = 12;
 pub const HISTORY_MONTHS: usize = 6;
 pub const TOP_MERCHANTS: usize = 10;
 pub const TOP_TRANSACTIONS: usize = 15;
-/// A transaction this many times its category's typical size is flagged.
-pub const ANOMALY_RATIO: f64 = 2.5;
 /// A first-time merchant is flagged from this much, in cents.
 pub const FIRST_TIME_MIN: i64 = 10_000;
 /// A budget this far ahead of the calendar is flagged as running hot.
@@ -692,73 +690,32 @@ pub fn detect_recurring(entries: &[Entry], today: Date) -> Vec<Recurring> {
 pub struct Anomaly {
     pub entry: Entry,
     pub spend: Money,
-    /// The median size of the category's earlier transactions.
-    pub typical: Option<Money>,
-    pub ratio: Option<f64>,
     pub first_time: bool,
 }
 
 impl Anomaly {
     #[must_use]
     pub fn flagged(&self) -> bool {
-        self.first_time || self.ratio.unwrap_or(0.0) >= ANOMALY_RATIO
-    }
-
-    /// Why it is flagged, such as `3.5x typical, first-time merchant`.
-    #[must_use]
-    pub fn flag(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(r) = self.ratio
-            && r >= ANOMALY_RATIO
-        {
-            parts.push(format!("{r:.1}x typical"));
-        }
-        if self.first_time {
-            parts.push("first-time merchant".to_owned());
-        }
-        parts.join(", ")
+        self.first_time
     }
 }
 
-/// The period's largest purchases, plus any smaller one that is out of character,
-/// biggest first. A purchase is out of character at 2.5x its category's median
-/// earlier purchase (three needed), or at $100 from a merchant not seen before.
+/// The period's largest purchases, plus any smaller one from a new merchant,
+/// biggest first. A merchant is new when it was not seen before the period, and its
+/// purchase counts from $100.
 #[must_use]
 pub fn anomalies(entries: &[Entry], period: &Period) -> Vec<Anomaly> {
-    let earlier: Vec<&Entry> = entries
-        .iter()
-        .filter(|e| e.day() < period.start() && e.spend_cents() > 0)
-        .collect();
-    let mut sizes: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
-    for e in &earlier {
-        sizes
-            .entry(e.category_name())
-            .or_default()
-            .push(e.spend_cents());
-    }
-    let seen: BTreeSet<String> = entries
-        .iter()
-        .filter(|e| e.day() < period.start())
-        .map(|e| lower(e.merchant()))
-        .collect();
+    let before = || entries.iter().filter(|e| e.day() < period.start());
+    let any_earlier = before().any(|e| e.spend_cents() > 0);
+    let seen: BTreeSet<String> = before().map(|e| lower(e.merchant())).collect();
     let mut rows: Vec<Anomaly> = within(entries, period)
         .filter(|e| e.spend_cents() > 0)
-        .map(|e| {
-            let history = sizes.get(e.category_name()).map_or(&[][..], Vec::as_slice);
-            let typical = (history.len() >= 3).then(|| Money::usd(round_cents(median(history))));
-            let ratio = typical
-                .filter(|t| t.cents() > 0)
-                .map(|t| ratio(e.spend_cents(), t.cents()));
-            let first_time = !earlier.is_empty()
+        .map(|e| Anomaly {
+            entry: e.clone(),
+            spend: e.txn.spend(),
+            first_time: any_earlier
                 && !seen.contains(&lower(e.merchant()))
-                && e.spend_cents() >= FIRST_TIME_MIN;
-            Anomaly {
-                entry: e.clone(),
-                spend: e.txn.spend(),
-                typical,
-                ratio,
-                first_time,
-            }
+                && e.spend_cents() >= FIRST_TIME_MIN,
         })
         .collect();
     rows.sort_by(|a, b| {

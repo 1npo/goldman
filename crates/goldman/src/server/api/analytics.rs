@@ -58,7 +58,7 @@ pub(super) async fn analytics<D: Store>(
 
 /// The insights with the figures derived from them, so clients don't redo the
 /// arithmetic: the projected total, each trend's change against its average, each
-/// recurring charge's annual cost and rise, why an anomaly is flagged, and each
+/// recurring charge's annual cost and rise, each anomaly's merchant, and each
 /// merchant's average and change.
 fn insights_json(insights: &Insights) -> Value {
     let mut v = json!(insights);
@@ -78,7 +78,6 @@ fn insights_json(insights: &Insights) -> Value {
     for (i, a) in insights.anomalies.iter().enumerate() {
         v["anomalies"][i]["merchant"] = json!(a.entry.merchant());
         v["anomalies"][i]["flagged"] = json!(a.flagged());
-        v["anomalies"][i]["flag"] = json!(a.flag());
     }
     for (i, m) in insights.merchants.iter().enumerate() {
         v["merchants"][i]["average"] = json!(m.average());

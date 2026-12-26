@@ -27,7 +27,7 @@
   - [The Categories view](#the-categories-view)
   - [The Rules view](#the-rules-view)
   - [The Alerts view](#the-alerts-view)
-  - [The Banks view](#the-banks-view)
+  - [The Institutions view](#the-institutions-view)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Change a shortcut](#change-a-shortcut)
   - [Theme](#theme)
@@ -181,7 +181,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, alerts, and linked banks, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
+The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, alerts, and linked institutions, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
 
 ## Installation
 
@@ -420,7 +420,7 @@ The server's configuration decides the rest: its Plaid environment, database, ti
 
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Rules, Alerts, Banks (linking accounts through Plaid), settings, and keyboard shortcuts.
+`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Rules, Alerts, Institutions (linking accounts through Plaid), settings, and keyboard shortcuts.
 
 ### Open it
 
@@ -444,10 +444,10 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The app's name and version (the window's title shows them too), then the views, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is red). |
+| Sidebar | The app's name with the version under it (the window's title shows them too), then the views under **Money**, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row (**Settings** and **About** show theirs when you point at them); **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, then **Settings** and **About** side by side, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is blue). |
 | Page title | The name of the view. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
-| Banners | A server problem (such as webhooks that can't be pulled), a bank that needs you to log in again (**Fix login** opens Banks), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
-| About | Four cards. **goldman**: the client's version, the server's, the API version, this device's name, and the server's address. **Server**: the webhook loop's state (with its last error), how many transactions wait for a category, and the Plaid environment. **Banks**: when each bank last synced and whether it is connected or needs a new login. **Latest jobs**: the last five scheduled jobs, when each started, its result, and its message; a sync says which banks changed and which failed, and its arrow (or Tab to it and Enter) shows each bank's own result beneath it. A sync where a bank failed starts open. |
+| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
+| About | Four cards. **goldman**: the client's version and the server's (each with its API version), this device's name, and the server's address. **Server**: the webhook loop's state (with its last error), how many transactions wait for a category, and the Plaid environment. **Institutions**: when each institution last synced and whether it is connected or needs a new login. **Latest jobs**: the last five scheduled jobs, when each started, its result, and its message; a sync says which institutions changed and which failed, and its arrow (or Tab to it and Enter) shows each one's own result beneath it. A sync where an institution failed starts open. |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
@@ -458,15 +458,15 @@ Most views are tables. One row is selected: click it, or move with the arrow key
 Each budget of one period kind against what was spent in a period: the cap, what is spent, what is left, and a bar that turns amber at 80% and red at 100%. In the current period a line on each bar marks how much of the period is gone, so a bar that reaches past it is spending faster than time passes. Above the table are the period's totals (budgets in categories that don't count toward spending are left out of them).
 
 - **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`. Budgets and Analytics show the same period: step to October in one and the other shows October too.
-- **Edit cap** (`E`): a new cap for the selected budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
-- **Add a budget** (`A`): a cap for a category that has no budget of the shown kind.
-- **Transactions** (`T`, or Enter): the category's transactions in the period shown.
+- **Edit cap** (on each row, or `E` for the selected one): a new cap for that budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
+- **Add a budget** (at the top of the table, or `A`): a cap for a category that has no budget of the shown kind.
+- **Transactions** (on each row, or `T` or Enter for the selected one): the category's transactions in the period shown.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 
 ### The Transactions view
 
-The newest transactions first, up to 500 (narrow the filters to see older ones): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll.
+The newest transactions first, up to 500 (narrow the filters to see older ones): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
@@ -485,15 +485,16 @@ The newest transactions first, up to 500 (narrow the filters to see older ones):
 
 ### The Analytics view
 
-Five views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only). The period works as in [Budgets](#the-budgets-view) (`[`, `]`, `.`, `K`). **Overview**, **Trends**, **Spending**, **Recurring**, and **Anomalies** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
+Six views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only: what is spent, plus recurring charges still due, plus the last two weeks' daily rate, without recurring merchants, for the days left). The period works as in [Budgets](#the-budgets-view) (`[`, `]`, `.`, `K`). **Overview**, **Trends**, **Spending**, **Recurring**, **Largest purchases**, and **First-time merchants** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
 
 | View | Shows |
 |---|---|
-| Overview | Each budget of the period's kind against the calendar: spent, cap, and a bar with a line for how much of the period is gone, and its pace: **On pace**, **A little ahead** (spending faster than time passes), **Ahead of pace** (more than 10 points faster), **Over the cap**. Furthest ahead first. In the current period, **Where the month is heading**: what is spent, plus recurring charges still due, plus the last two weeks' daily rate (without recurring merchants) for the days left, against the total of the budgets. |
-| Trends | Income and spending for the twelve months to the period's month, as a chart (click a month for its transactions) and month by month with the net, the share saved, and the running net. Each category's spending that month against the month before and the average of the three before that, with the change and a six-month line; new categories first, then the biggest change. The period's spending split into fixed (housing, utilities, subscriptions, health), variable (groceries, transport, and any other category), and discretionary (dining, entertainment, shopping, travel). Year over year: the period and the year to date against a year earlier, once there is a year of history. |
-| Spending | Spending by category with each one's share; the top 10 merchants with visits, average, and change from the period before (**new** when there was nothing then); spending by day of the week and day of the month. |
+| Overview | Each budget of the period's kind against the calendar: spent, cap, and a bar with a line for how much of the period is gone, and its pace: **On pace**, **A little ahead** (spending faster than time passes), **Ahead of pace** (more than 10 points faster), **Over the cap**. Furthest ahead first. |
+| Trends | The period's spending split into fixed (housing, utilities, subscriptions, health), variable (groceries, transport, and any other category), and discretionary (dining, entertainment, shopping, travel). Year over year: the period and the year to date against a year earlier, once there is a year of history. Then income and spending for the twelve months to the period's month, as a chart (click a month for its transactions); each category's spending that month against the month before and the average of the three before that, with the change and a six-month line, new categories first, then the biggest change; and the twelve months one by one with the net, the share saved, and the running net. |
+| Spending | Spending by day of the week and day of the month; spending by category with each one's share; the top 10 merchants with visits, average, and change from the period before (**new** when there was nothing then). |
 | Recurring | Merchants that charge on a steady cadence (weekly, every 2 weeks, monthly, quarterly, yearly) at a steady amount, found in the last two years of transactions: the latest amount, the last and next dates, and the cost a year, with how many there are and their yearly total. A charge higher than the one before is marked with the rise. A merchant needs three charges (two for a yearly one), and the latest recent enough to look active. This is worked out from your own transactions, so it can differ from `goldman recurring`, which asks Plaid. |
-| Anomalies | The period's largest purchases. One is flagged when it is at least 2.5 times the usual (median) earlier purchase in its category, with three or more to compare, or when it is $100 or more at a merchant you have not paid before. Flagged smaller purchases are listed too. |
+| Largest purchases | The period's 15 largest purchases. |
+| First-time merchants | Purchases of $100 or more at a merchant you have not paid before the period. |
 
 **Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
 
@@ -542,20 +543,21 @@ Jev and categories with clear descriptions stay the main way transactions are so
 
 The budget and large-charge alerts the server has emailed (see [Alerts](#alerts)), newest first, as `goldman alerts list` shows them: when, the kind (**Budget** or **Charge**), what it was about, and whether it was sent or is still being sent. With no `[email]` in the server's `config.toml`, no alerts are sent and the list stays empty.
 
-### The Banks view
+### The Institutions view
 
-The banks and cards the server syncs (its Items, see [Linking accounts](#linking-accounts)), with the server's Plaid environment (`sandbox` or `production`): each bank's accounts (name, last four digits, kind), the day it was linked, and its status, which the app asks Plaid for each time the view opens:
+The institutions the server syncs (its Items, see [Linking accounts](#linking-accounts)), with the server's Plaid environment (`sandbox` or `production`): each institution's accounts (name, last four digits, kind), the day it was linked, and its status, which the app asks Plaid for each time the view opens:
 
 | Status | Means |
 |---|---|
-| **Connected** | Plaid can read the bank. |
-| **Needs your login** | The bank wants you to sign in again: **Fix login**. |
-| **Bank unavailable** | The bank isn't answering Plaid; try again later. |
-| **Not at Plaid** | Plaid no longer knows this link: remove it and link the bank again. |
-| **Problem** | Another error; the row's footer names it. |
+| **Connected** | Plaid can read the institution. |
+| **Needs your login** | The institution wants you to sign in again: **Fix login**. |
+| **Institution unavailable** | The institution isn't answering Plaid; try again later. |
+| **Not at Plaid** | Plaid no longer knows this link: remove it and link the institution again. |
+| **Problem** | Another error; hovering over the badge names it. |
 
-- **Link an account** (`A`): opens Plaid Link in a window of its own. Pick the bank, sign in, and choose the accounts, as in [Link an account](#link-an-account); when it is done the window closes and the app says what happened. A bank that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on. If the bank is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
-- **Fix login** (`F`): Plaid Link for the selected bank, to sign in again or change which accounts it shares.
+- **Link an account** (`A`): opens Plaid Link in a window of its own. Pick the institution, sign in, and choose the accounts, as in [Link an account](#link-an-account); when it is done the window closes and the app says what happened. An institution that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on. If the institution is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
+- Each row ends with **Fix login** and **Remove** buttons, which act on that row's institution; the keys act on the selected row.
+- **Fix login** (`F`): Plaid Link for the selected institution, to sign in again or change which accounts it shares.
 - **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](#remove-an-account)). Its transactions stay.
 
 Closing the Link window cancels: nothing is linked or changed. Importing Items stays in [`goldman link import`](#import-items-from-the-plaid-quickstart).
@@ -572,7 +574,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | 3, or G then N | Go to Analytics | `view.analytics` |
 | 4, or G then W | Go to Balances | `view.balances` |
 | 5, or G then L | Go to Alerts | `view.alerts` |
-| 6, or G then I | Go to Banks | `view.banks` |
+| 6, or G then I | Go to Institutions | `view.institutions` |
 | G then Y | Go to Categories | `view.categories` |
 | G then R | Go to Rules | `view.rules` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
@@ -582,7 +584,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+PageDown | Go to the next page | `view.next` |
 | Ctrl+PageUp | Go to the previous page | `view.previous` |
 | Ctrl+R, F5 | Refresh | `app.refresh` |
-| Ctrl+Shift+R | Sync with the banks now | `server.sync` |
+| Ctrl+Shift+R | Sync with the institutions now | `server.sync` |
 | Ctrl+Shift+L | Switch theme (day, dusk, night, auto, system) | `theme.cycle` |
 | Ctrl+B | Collapse or expand the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
@@ -630,10 +632,10 @@ These work only in their view:
 | R | Rules: apply to existing transactions | `rules.apply` |
 | Delete | Rules: delete | `rules.delete` |
 | V, P | Rules: show or hide disabled ones, those from Plaid's categories | `rules.show-disabled`, `rules.show-seeds` |
-| A | Banks: link an account | `banks.link` |
-| F | Banks: fix the login | `banks.fix` |
-| Delete | Banks: remove | `banks.remove` |
-| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Banks: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `banks.sort`, and `.reverse` |
+| A | Institutions: link an account | `institutions.link` |
+| F | Institutions: fix the login | `institutions.fix` |
+| Delete | Institutions: remove | `institutions.remove` |
+| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `institutions.sort`, and `.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 
@@ -669,7 +671,7 @@ Old files with `theme = "light"` or `"dark"` still work: they read as day and ni
 
 ## Linking accounts
 
-goldman reads your accounts through [Plaid](https://plaid.com). Each bank or card login you link becomes an Item. Link from the desktop app's [Banks view](#the-banks-view), or from a small web page that `goldman link` serves on the machine you run it on, at `127.0.0.1`, so nothing is exposed to your network. The page talks to the server, which holds the Plaid secrets and stores the new Item.
+goldman reads your accounts through [Plaid](https://plaid.com). Each bank or card login you link becomes an Item. Link from the desktop app's [Institutions view](#the-institutions-view), or from a small web page that `goldman link` serves on the machine you run it on, at `127.0.0.1`, so nothing is exposed to your network. The page talks to the server, which holds the Plaid secrets and stores the new Item.
 
 ### Before you start
 

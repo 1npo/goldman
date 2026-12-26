@@ -558,6 +558,23 @@ export class Table {
     this.onSelect(this.selected());
   }
 
+  /**
+   * Runs `run(action, row)` for a click in `container` on a button marked
+   * data-row-action. A button acts on its own row, which is selected too, never on
+   * the row that was selected before; nothing runs if that row is gone. One listener
+   * on the container, so it survives the table's redraws.
+   */
+  onRowAction(container, run) {
+    container.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-row-action]");
+      const k = button?.closest("tr[data-key]")?.dataset.key;
+      const row = this.order.find((r) => this.key(r) === k);
+      if (!row) return;
+      this.selectKey(k);
+      run(button.dataset.rowAction, row);
+    });
+  }
+
   /** Puts the keyboard focus on the selected row. */
   focus() {
     const tr = this.root && $(`tbody tr[tabindex="0"]`, this.root);
