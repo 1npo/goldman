@@ -344,11 +344,11 @@ mod changing_keys {
                 },
                 Conflict {
                     keys: "G".to_owned(),
-                    commands: ["view.analytics", "app.refresh"],
+                    commands: ["view.balances", "app.refresh"],
                 },
                 Conflict {
                     keys: "G".to_owned(),
-                    commands: ["view.balances", "app.refresh"],
+                    commands: ["view.analytics", "app.refresh"],
                 },
                 Conflict {
                     keys: "G".to_owned(),

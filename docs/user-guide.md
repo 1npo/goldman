@@ -571,8 +571,8 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+K | Open the command palette | `palette.open` |
 | 1, or G then B | Go to Budgets | `view.budgets` |
 | 2, or G then T | Go to Transactions | `view.transactions` |
-| 3, or G then N | Go to Analytics | `view.analytics` |
-| 4, or G then W | Go to Balances | `view.balances` |
+| 3, or G then W | Go to Balances | `view.balances` |
+| 4, or G then N | Go to Analytics | `view.analytics` |
 | 5, or G then L | Go to Alerts | `view.alerts` |
 | 6, or G then I | Go to Institutions | `view.institutions` |
 | G then Y | Go to Categories | `view.categories` |
@@ -665,7 +665,7 @@ The app has three themes: **day** (light), **dusk** (dimmed and warm), and **nig
 
 Pick one with the five buttons above the connection status in the sidebar (hover over **Auto** or **System** to see the theme they give now), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
 
-To change when Auto switches, set **Day from**, **Dusk from**, and **Night from** under **Settings**, **Appearance** (or **Reset to defaults**). The times are local time and must come in that order within one day: a dusk that runs past midnight isn't possible. A change that breaks the order is refused under the fields and the saved times stay as they were. They are saved as `auto_day_from`, `auto_dusk_from`, and `auto_night_from` in `[client]`. Your system may show the time fields in 12-hour form; they are saved as 24-hour `HH:MM`.
+To change when Auto switches, set **Day from**, **Dusk from**, and **Night from** under **Settings**, **Appearance** (or **Reset to defaults**); they are shown while **Auto** is chosen. The times are local time and must come in that order within one day: a dusk that runs past midnight isn't possible. A change that breaks the order is refused under the fields and the saved times stay as they were. They are saved as `auto_day_from`, `auto_dusk_from`, and `auto_night_from` in `[client]`. Your system may show the time fields in 12-hour form; they are saved as 24-hour `HH:MM`.
 
 Old files with `theme = "light"` or `"dark"` still work: they read as day and night, and are rewritten as such the next time you choose a theme.
 
