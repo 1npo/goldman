@@ -2211,17 +2211,6 @@ dl.sum dd {
   font-variant-numeric: tabular-nums;
 }
 
-dl.sum .total {
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--border);
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-dl.sum .total.negative {
-  color: var(--bad);
-}
-
 dl.yoy dd {
   display: flex;
   gap: 0.5rem;
@@ -2297,10 +2286,6 @@ dl.split-list dt i {
 dl.split-list dd {
   text-align: end;
   font-variant-numeric: tabular-nums;
-}
-
-.projection .budget-bar {
-  flex: none;
 }
 
 .data-table tbody tr.flagged td:first-child {

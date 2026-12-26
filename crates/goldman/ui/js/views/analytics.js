@@ -182,7 +182,7 @@ export default {
     </section>`;
   },
 
-  // --- Overview: budgets against the calendar, and the projection -------------------
+  // --- Overview: budgets against the calendar --------------------------------------
 
   overview(panel) {
     const i = this.data.insights;
@@ -195,7 +195,6 @@ export default {
             : "The line is how much of the period is gone: a bar past it is spending faster than time passes."}</p></header>
         ${i.pace.length ? html`<div id="pace"></div>` : html`<p class="card-empty muted">No ${shown.kind}ly budgets. Add one in Budgets.</p>`}
       </section>
-      ${i.projection ? this.projection(i.projection) : ""}
     </div>`);
     if (!i.pace.length) return;
     this.table($("#pace", panel), {
@@ -224,25 +223,6 @@ export default {
     });
   },
 
-  projection(pr) {
-    const rest = cents(centsOf(pr.total) - centsOf(pr.spent) - centsOf(pr.upcoming));
-    const over = pr.budget && amountOf(pr.total) > amountOf(pr.budget);
-    const ofBudget = pr.budget && amountOf(pr.budget) > 0 ? amountOf(pr.total) / amountOf(pr.budget) : null;
-    return html`<section class="card projection">
-      <header class="card-head"><h3>Where the ${shown.kind} is heading</h3>
-        <p class="muted">What is spent, the recurring charges still due, and the last two weeks' daily rate for the days left.</p></header>
-      <dl class="sum">
-        <dt>Spent so far</dt><dd>${money(pr.spent)}</dd>
-        <dt>Recurring still due</dt><dd>${money(pr.upcoming)}</dd>
-        <dt>${money(pr.daily_rate)} a day × ${pr.days_left} ${pr.days_left === 1 ? "day" : "days"} left</dt><dd>${money(rest)}</dd>
-        <dt class="total">Projected</dt><dd class="total ${over ? "negative" : ""}">${money(pr.total)}</dd>
-      </dl>
-      ${ofBudget === null ? "" : html`<div class="budget-bar" data-level="${ofBudget >= 1 ? "over" : ofBudget >= 0.8 ? "near" : "ok"}" role="presentation">
-          <span data-width="${(Math.min(ofBudget, 1) * 100).toFixed(1)}"></span></div>
-        <p class="muted small">${percent(ofBudget)} of the ${money(pr.budget)} budgeted${over ? html` · <span class="negative">${money(cents(centsOf(pr.total) - centsOf(pr.budget)))} over</span>` : ""}</p>`}
-    </section>`;
-  },
-
   // --- Trends: twelve months, categories, the split, and year over year --------------
 
   trends(panel) {
@@ -250,6 +230,8 @@ export default {
     const anchor = i.trend_anchor;
     const months = i.months.map((m, n) => ({ ...m, net: cents(centsOf(m.income) - centsOf(m.spend)), cumulative: i.cumulative[n] }));
     render(panel, html`<div class="analytics-grid">
+      ${this.split(i.split)}
+      ${this.yearOverYear(i.year_over_year)}
       <section class="card span-2">
         <header class="card-head"><h3>Twelve months to ${periodName(anchor)}</h3>
           <p class="muted">Income and spending each month. Click a month for its transactions.</p></header>
@@ -264,8 +246,6 @@ export default {
         <header class="card-head"><h3>Month by month</h3></header>
         <div id="months"></div>
       </section>
-      ${this.split(i.split)}
-      ${this.yearOverYear(i.year_over_year)}
     </div>`);
 
     chart($("#months-chart", panel), {
@@ -360,15 +340,6 @@ export default {
     const total = d.by_category.reduce((sum, c) => sum + centsOf(c.spend), 0);
     const monthDays = Math.round((new Date(`${p.end}T00:00:00Z`) - new Date(`${p.start}T00:00:00Z`)) / 86400000) <= 31;
     render(panel, html`<div class="analytics-grid">
-      <section class="card table-card">
-        <header class="card-head"><h3>By category</h3></header>
-        ${d.by_category.length ? html`<div id="by-category"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
-      </section>
-      <section class="card table-card">
-        <header class="card-head"><h3>Top merchants</h3>
-          <p class="muted">Against the ${shown.kind} before.</p></header>
-        ${i.merchants.length ? html`<div id="merchants"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
-      </section>
       <section class="card">
         <header class="card-head"><h3>By day of the week</h3></header>
         <canvas class="chart-short" id="weekday-chart"></canvas>
@@ -377,6 +348,15 @@ export default {
         <header class="card-head"><h3>By day of the month</h3>
           ${monthDays ? "" : html`<p class="muted">Every month of the ${shown.kind} together.</p>`}</header>
         <canvas class="chart-short" id="month-day-chart"></canvas>
+      </section>
+      <section class="card table-card">
+        <header class="card-head"><h3>By category</h3></header>
+        ${d.by_category.length ? html`<div id="by-category"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
+      </section>
+      <section class="card table-card">
+        <header class="card-head"><h3>Top merchants</h3>
+          <p class="muted">Against the ${shown.kind} before.</p></header>
+        ${i.merchants.length ? html`<div id="merchants"></div>` : html`<p class="card-empty muted">No spending in this ${shown.kind}.</p>`}
       </section>
     </div>`);
 
