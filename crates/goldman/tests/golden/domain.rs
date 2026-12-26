@@ -191,8 +191,7 @@ fn insights_json(v: &Insights) -> Value {
             r.last.to_string(), r.next.to_string(), money(r.annual()), opt_money(r.increase())
         ])).collect::<Vec<_>>(),
         "anomalies": v.anomalies.iter().map(|a| json!([
-            a.entry.txn.transaction_id, money(a.spend), opt_money(a.typical), a.ratio,
-            a.first_time, a.flag()
+            a.entry.txn.transaction_id, money(a.spend), a.first_time
         ])).collect::<Vec<_>>(),
         "weekday": v.weekday,
         "month_day": v.month_day,

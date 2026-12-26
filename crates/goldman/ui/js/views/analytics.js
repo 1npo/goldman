@@ -1,5 +1,5 @@
-// Analytics: five views of a period's spending (Overview, Trends, Spending, Recurring,
-// Anomalies) under a headline strip. The period is the one Budgets shows (period.js).
+// Analytics: six views of a period's spending (Overview, Trends, Spending, Recurring,
+// Largest purchases, First-time merchants) under a headline strip. The period is the one Budgets shows (period.js).
 // The server works out every figure (GET /analytics); this only lays them out. Enter
 // (or T) on a row opens Transactions filtered to it.
 
@@ -20,7 +20,8 @@ const TABS = [
   { id: "trends", label: "Trends" },
   { id: "spending", label: "Spending" },
   { id: "recurring", label: "Recurring" },
-  { id: "anomalies", label: "Anomalies" },
+  { id: "largest", label: "Largest purchases" },
+  { id: "firstTime", label: "First-time merchants" },
 ];
 
 const PACE = {
@@ -39,6 +40,9 @@ const BUCKETS = {
 const CADENCE = {
   weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly", quarterly: "Quarterly", annual: "Yearly",
 };
+
+/** How many rows Largest purchases shows (the server's TOP_TRANSACTIONS). */
+const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -413,7 +417,7 @@ export default {
     });
   },
 
-  // --- Recurring and anomalies ----------------------------------------------------
+  // --- Recurring, largest, first-time ----------------------------------------------------
 
   recurring(panel) {
     const rows = this.data.insights.recurring;
@@ -454,31 +458,45 @@ export default {
     });
   },
 
-  anomalies(panel) {
-    const rows = this.data.insights.anomalies;
-    const flagged = rows.filter((a) => a.flagged).length;
+  largest(panel) {
+    // The server's list is biggest first, then smaller first-time purchases.
+    this.purchases(panel, {
+      id: "largest",
+      title: `The ${shown.kind}'s largest purchases`,
+      label: "Largest purchases",
+      rows: this.data.insights.anomalies.slice(0, LARGEST),
+      empty: `No purchases in this ${shown.kind}.`,
+    });
+  },
+
+  firstTime(panel) {
+    this.purchases(panel, {
+      id: "first-time",
+      title: "First-time merchants",
+      subtitle: "$100 or more at a merchant not paid before.",
+      label: "First-time merchants",
+      rows: this.data.insights.anomalies.filter((a) => a.first_time),
+      empty: `No first-time merchants in this ${shown.kind}.`,
+    });
+  },
+
+  /** A card with a table of purchases. */
+  purchases(panel, { id, title, subtitle, label, rows, empty }) {
     render(panel, html`<section class="card table-card">
-      <header class="card-head"><h3>The ${shown.kind}'s largest purchases</h3>
-        <p class="muted">Flagged when at least 2.5 times the usual purchase in its category (three earlier ones needed), or $100 or more at a merchant not paid before. ${flagged ? `${flagged} flagged.` : "None flagged."}</p></header>
-      ${rows.length ? html`<div id="anomalies"></div>` : html`<p class="card-empty muted">No purchases in this ${shown.kind}.</p>`}
+      <header class="card-head"><h3>${title}</h3>${subtitle ? html`<p class="muted">${subtitle}</p>` : ""}</header>
+      ${rows.length ? html`<div id="${id}"></div>` : html`<p class="card-empty muted">${empty}</p>`}
     </section>`);
     if (!rows.length) return;
-    this.table($("#anomalies", panel), {
-      label: "Largest purchases",
+    this.table($(`#${id}`, panel), {
+      label,
       rows,
       key: (a) => a.entry.txn.transaction_id,
       activate: () => this.showTransactions(),
-      rowClass: (a) => (a.flagged ? "flagged" : ""),
       columns: [
         { key: "date", label: "Date", sort: (a) => a.entry.txn.date, cell: (a) => html`<span class="nowrap">${day(a.entry.txn.date)}</span>` },
         { key: "merchant", label: "Merchant", sort: (a) => a.merchant, cell: (a) => html`<span class="strong">${a.merchant}</span>` },
         { key: "category", label: "Category", sort: (a) => a.entry.category, cell: (a) => a.entry.category ?? html`<span class="muted">none</span>` },
         { key: "spend", label: "Amount", align: "end", sort: (a) => amountOf(a.spend), cell: (a) => money(a.spend) },
-        { key: "typical", label: "Usual", align: "end", sort: (a) => amountOf(a.typical), cell: (a) => money(a.typical) },
-        {
-          key: "flag", label: "", sort: (a) => (a.flagged ? 1 : 0),
-          cell: (a) => (a.flagged ? html`<span class="badge" data-variant="destructive">${raw(icon("triangle-alert"))} ${a.flag}</span>` : ""),
-        },
       ],
       text: (a) => a.merchant,
       dates: (a) => ({ since: a.entry.txn.date, until: a.entry.txn.date }),

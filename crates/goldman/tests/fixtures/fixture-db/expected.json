@@ -715,10 +715,7 @@
       150000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n11",
@@ -726,10 +723,7 @@
       61200,
       "USD"
      ],
-     null,
-     null,
-     true,
-     "first-time merchant"
+     true
     ],
     [
      "p3",
@@ -737,10 +731,7 @@
       30000,
       "USD"
      ],
-     null,
-     null,
-     true,
-     "first-time merchant"
+     true
     ],
     [
      "n1",
@@ -748,10 +739,7 @@
       21000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n2",
@@ -759,10 +747,7 @@
       13055,
       "USD"
      ],
-     null,
-     null,
-     true,
-     "first-time merchant"
+     true
     ],
     [
      "n4",
@@ -770,10 +755,7 @@
       6400,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "p2",
@@ -781,10 +763,7 @@
       6100,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "amazon:333-3:B05:1",
@@ -792,10 +771,7 @@
       4400,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n12",
@@ -803,10 +779,7 @@
       4200,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "amazon:444-4:B06:1",
@@ -814,10 +787,7 @@
       3300,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n10",
@@ -825,10 +795,7 @@
       3120,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "c-amzn-1",
@@ -836,10 +803,7 @@
       2550,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "pp-1",
@@ -847,10 +811,7 @@
       2335,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "f-1",
@@ -858,10 +819,7 @@
       2335,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n9",
@@ -869,10 +827,7 @@
       1999,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ]
    ],
    "weekday": [
@@ -1455,10 +1410,7 @@
       150000,
       "USD"
      ],
-     null,
-     null,
-     true,
-     "first-time merchant"
+     true
     ],
     [
      "o1",
@@ -1466,10 +1418,7 @@
       9145,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "o2",
@@ -1477,10 +1426,7 @@
       4500,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ]
    ],
    "weekday": [
@@ -2074,10 +2020,7 @@
       61200,
       "USD"
      ],
-     null,
-     null,
-     true,
-     "first-time merchant"
+     true
     ],
     [
      "p3",
@@ -2085,13 +2028,7 @@
       30000,
       "USD"
      ],
-     [
-      1299,
-      "USD"
-     ],
-     23.094688221709006,
-     true,
-     "23.1x typical, first-time merchant"
+     true
     ],
     [
      "n4",
@@ -2099,10 +2036,7 @@
       6400,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "p2",
@@ -2110,10 +2044,7 @@
       6100,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n12",
@@ -2121,10 +2052,7 @@
       4200,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n10",
@@ -2132,10 +2060,7 @@
       3120,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "pp-1",
@@ -2143,10 +2068,7 @@
       2335,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "f-1",
@@ -2154,10 +2076,7 @@
       2335,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n3",
@@ -2165,10 +2084,7 @@
       650,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ]
    ],
    "weekday": [
@@ -2847,10 +2763,7 @@
       150000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n8",
@@ -2858,10 +2771,7 @@
       150000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "s2",
@@ -2869,10 +2779,7 @@
       120000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n11",
@@ -2880,10 +2787,7 @@
       61200,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "p3",
@@ -2891,10 +2795,7 @@
       30000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n1",
@@ -2902,10 +2803,7 @@
       21000,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n2",
@@ -2913,10 +2811,7 @@
       13055,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "o1",
@@ -2924,10 +2819,7 @@
       9145,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "s1",
@@ -2935,10 +2827,7 @@
       8410,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n4",
@@ -2946,10 +2835,7 @@
       6400,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "p2",
@@ -2957,10 +2843,7 @@
       6100,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "o2",
@@ -2968,10 +2851,7 @@
       4500,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "amazon:333-3:B05:1",
@@ -2979,10 +2859,7 @@
       4400,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "n12",
@@ -2990,10 +2867,7 @@
       4200,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ],
     [
      "amazon:444-4:B06:1",
@@ -3001,10 +2875,7 @@
       3300,
       "USD"
      ],
-     null,
-     null,
-     false,
-     ""
+     false
     ]
    ],
    "weekday": [

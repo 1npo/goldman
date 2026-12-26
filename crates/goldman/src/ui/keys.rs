@@ -104,7 +104,11 @@ pub const COMMANDS: &[Command] = &[
     global("view.next", "Go to the next page", &["Ctrl+PageDown"]),
     global("view.previous", "Go to the previous page", &["Ctrl+PageUp"]),
     global("app.refresh", "Refresh", &["Ctrl+R", "F5"]),
-    global("server.sync", "Sync with the institutions now", &["Ctrl+Shift+R"]),
+    global(
+        "server.sync",
+        "Sync with the institutions now",
+        &["Ctrl+Shift+R"],
+    ),
     global(
         "theme.cycle",
         "Switch theme (day, dusk, night, auto, system)",
@@ -426,15 +430,30 @@ pub const COMMANDS: &[Command] = &[
         "Alerts: reverse the sort",
         &["Shift+S"],
     ),
-    in_view("institutions", "institutions.link", "Institutions: link an account", &["A"]),
-    in_view("institutions", "institutions.fix", "Institutions: fix the login", &["F"]),
+    in_view(
+        "institutions",
+        "institutions.link",
+        "Institutions: link an account",
+        &["A"],
+    ),
+    in_view(
+        "institutions",
+        "institutions.fix",
+        "Institutions: fix the login",
+        &["F"],
+    ),
     in_view(
         "institutions",
         "institutions.remove",
         "Institutions: remove",
         &["Delete"],
     ),
-    in_view("institutions", "institutions.sort", "Institutions: sort by…", &["S"]),
+    in_view(
+        "institutions",
+        "institutions.sort",
+        "Institutions: sort by…",
+        &["S"],
+    ),
     in_view(
         "institutions",
         "institutions.sort.reverse",

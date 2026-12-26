@@ -332,14 +332,12 @@ fn history() -> Vec<Entry> {
 }
 
 #[test]
-fn anomaly_flags_a_purchase_far_above_the_categorys_typical_size() {
+fn a_purchase_far_above_the_categorys_usual_size_is_not_flagged() {
     let mut entries = history();
-    entries.push(spend_at(day(2026, 11, 3), "70.00", "Cafe1"));
+    entries.push(spend_at(day(2026, 11, 3), "700.00", "Cafe1"));
     let rows = ins::anomalies(&entries, &nov());
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].typical, Some(Money::usd(2000)));
-    near(rows[0].ratio.unwrap(), 3.5);
-    assert_eq!(rows[0].flag(), "3.5x typical");
+    assert!(!rows[0].flagged());
 }
 
 #[test]
@@ -347,8 +345,7 @@ fn anomaly_flags_a_large_first_time_merchant() {
     let mut entries = history();
     entries.push(spend_at(day(2026, 11, 3), "250.00", "Brand New"));
     let rows = ins::anomalies(&entries, &nov());
-    assert!(rows[0].first_time);
-    assert!(rows[0].flag().contains("first-time merchant"));
+    assert!(rows[0].first_time && rows[0].flagged());
 }
 
 #[test]
@@ -368,11 +365,11 @@ fn anomalies_list_the_largest_first_and_keep_small_flagged_ones() {
         "housing",
         true,
     ));
-    entries.push(spend_at(day(2026, 11, 3), "60.00", "Cafe2"));
+    entries.push(spend_at(day(2026, 11, 3), "100.00", "New Cafe"));
     for n in 0..20 {
         entries.push(spend_full(
             day(2026, 11, 4),
-            &format!("{}.00", 100 + n),
+            &format!("{}.00", 101 + n),
             &format!("Big{n}"),
             "housing",
             true,
@@ -383,7 +380,7 @@ fn anomalies_list_the_largest_first_and_keep_small_flagged_ones() {
     assert!(amounts.windows(2).all(|w| w[0] >= w[1]));
     assert!(
         rows.iter()
-            .any(|a| a.entry.merchant() == "Cafe2" && a.flagged())
+            .any(|a| a.entry.merchant() == "New Cafe" && a.flagged())
     );
     assert!(rows.len() <= ins::TOP_TRANSACTIONS * 2);
 }
