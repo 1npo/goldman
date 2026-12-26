@@ -105,9 +105,11 @@ code {
 
 .app-name {
   white-space: nowrap;
+  line-height: 1.15;
 }
 
 .app-name small {
+  display: block;
   font-size: 0.75rem;
   font-weight: 400;
   color: var(--muted-foreground);
@@ -191,6 +193,18 @@ code {
   margin-left: auto;
 }
 
+/* Settings and About: one row, split in two. */
+.foot-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.375rem;
+}
+
+.foot-button[aria-current="page"] {
+  background: var(--sidebar-accent);
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+
 /* The theme buttons: five icons that share the sidebar's width. */
 .theme-picker {
   display: flex;
@@ -267,6 +281,12 @@ code {
   flex-shrink: 0;
 }
 
+/* The real accounts, in blue. */
+.badge.env-pill[data-environment="production"] {
+  background: color-mix(in oklab, var(--link-hue) 14%, transparent);
+  color: var(--link-hue);
+}
+
 /* Collapsed, the sidebar is a narrow rail of the same controls, as icons. */
 body[data-sidebar="closed"] {
   --sidebar-width: 3.75rem;
@@ -304,6 +324,10 @@ body[data-sidebar="closed"] .sidebar .nav-badge {
 body[data-sidebar="closed"] #nav-footer {
   align-items: center;
   padding-inline: 0;
+}
+
+body[data-sidebar="closed"] .foot-pair {
+  grid-template-columns: auto;
 }
 
 body[data-sidebar="closed"] .foot-button {

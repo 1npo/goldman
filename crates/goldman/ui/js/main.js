@@ -27,10 +27,11 @@ const VIEWS = { budgets, categories, rules, transactions, analytics, balances, a
 
 /** The sidebar's groups, in order. */
 const NAV = [
-  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules"] },
-  { label: "Plaid", views: ["banks"] },
-  { label: "goldman", views: ["settings", "about"] },
+  { label: "Money", views: ["budgets", "transactions", "analytics", "balances", "alerts", "categories", "rules", "banks"] },
 ];
+
+/** The pages that are buttons at the bottom of the sidebar, not rows in its list. */
+const FOOT_PAGES = ["settings", "about"];
 
 const app = {
   /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
@@ -167,7 +168,7 @@ const COMMANDS = {
 };
 
 /** The sidebar's pages in the order it shows them: the one order next and previous walk. */
-const PAGES = NAV.flatMap((group) => group.views);
+const PAGES = [...NAV.flatMap((group) => group.views), ...FOOT_PAGES];
 
 /** Goes `by` pages on (negative: back) in the sidebar's order, wrapping, skipping pages that can't open now. */
 function stepPage(by) {
@@ -364,19 +365,28 @@ function drawChrome() {
         title="Sync with the banks now${keyHint("server.sync")}">
         ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span><kbd class="kbd">${keysOf("server.sync")}</kbd>
       </button>` : ""}
+      <div class="foot-pair">${FOOT_PAGES.map((id) => {
+        const view = VIEWS[id];
+        return html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="${id}"
+          title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}>
+          ${raw(icon(view.icon))}<span>${view.title}</span></button>`;
+      })}</div>
     </div>
     ${themePicker()}
     <button type="button" class="connection" data-state="${kind}" id="connection"
       title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}">
       <span class="dot" aria-hidden="true"></span>
       <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
-      ${environment ? html`<span class="badge env-pill" data-variant="${environment === "production" ? "destructive" : "secondary"}"
+      ${environment ? html`<span class="badge env-pill" data-variant="secondary" data-environment="${environment}"
         title="The Plaid environment the server runs in">${environment}</span>` : ""}
     </button>`);
   $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
   wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
+  for (const button of $$("[data-view]", $("#nav-footer"))) {
+    button.addEventListener("click", () => app.go(button.dataset.view));
+  }
 
   $("#app-version").textContent = app.state.app_version;
   $("#view-title").textContent = app.view?.title ?? "";
