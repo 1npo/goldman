@@ -67,7 +67,7 @@ function stacked(rows, nameOf, more, none) {
     more ? html`<div class="muted small">and ${more} more</div>` : ""}</div>`;
 }
 
-const NEEDS_CATEGORY = html`<span class="needs-category">${raw(icon("circle-alert"))} Needs a category</span>`;
+const NEEDS_CATEGORY = html`<span class="needs-category" title="Needs a category">${raw(icon("circle-alert"))}<span>Needs a category</span></span>`;
 
 export default {
   id: "transactions",

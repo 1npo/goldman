@@ -1289,6 +1289,7 @@ body[data-sidebar="closed"] #nav-footer .chord {
 }
 
 .needs-category {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -1738,6 +1739,55 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
   .data-table td.name-cell {
     max-width: 7rem;
+  }
+}
+
+.name-cell .needs-category > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table tr.expanded .needs-category > span {
+  white-space: normal;
+}
+
+/* The narrowest window: smaller text and less room between columns, so that the date
+   and the amount still show whole. */
+@container (max-width: 46rem) {
+  #txn-results .data-table {
+    font-size: 0.75rem;
+  }
+
+  #txn-results .data-table :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+
+  #txn-results .data-table :is(th:first-child, td:first-child) {
+    padding-inline-start: 0.5rem;
+  }
+
+  #txn-results .data-table td.txn-cell {
+    min-width: 6rem;
+  }
+
+  /* "pending" goes under the name rather than squeeze it away. */
+  #txn-results .txn-desc {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  #txn-results .txn-line {
+    gap: 0;
+  }
+
+  #txn-results .data-table td.name-cell {
+    max-width: 3.5rem;
+  }
+
+  #txn-results .needs-category .icon {
+    width: 0.75rem;
+    height: 0.75rem;
   }
 }
 
@@ -2470,6 +2520,11 @@ dl.split-list dd {
 .institutions-table .account-table {
   margin-block: -0.1875rem;
 }
+
+/* Type and mask are short, so the names get the rest. */
+.institutions-table .account-table td:nth-child(1) { width: auto; }
+.institutions-table .account-table td:nth-child(2) { width: 6rem; }
+.institutions-table .account-table td:nth-child(3) { width: 3.5rem; }
 
 /* Buttons on each row (Institutions, Budgets): always shown, one line. */
 .data-table td.row-actions {
