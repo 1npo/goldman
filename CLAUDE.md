@@ -7,7 +7,7 @@
   how this repository is pushed, in every checkout and worktree. Push with `git push`, not
   through `gh`.
 - Before pushing, check that the key is loaded: `ssh-add -l` lists it (its comment is
-  `github-1npo` on stargate). If it doesn't, stop and ask the user to load the key into the
+  `github-1npo` on stargate, `portal` on portal). If it doesn't, stop and ask the user to load the key into the
   agent. Don't try another key, remote, or URL. If `origin` is some other URL, ask before
   changing it.
 - `gh` is logged in as `1npo` on stargate (since 2026-12-17). Use it for what git can't do:
@@ -62,6 +62,7 @@ scope with `MemoryMax=<cap>`, `MemorySwapMax=0`, and `nice -n 19`. The cap is
 |---|---|---|---|
 | globule (the server; first dev machine) | Celeron J3455, 4 cores, 3.7 GiB RAM, `/tmp` on tmpfs | 2000M (the default; no `.build-mem-max`) | `jobs = 1` and `RUST_TEST_THREADS = "1"` in its `~/.cargo/config.toml` |
 | stargate | 16 cores, 61 GiB RAM | 16000M in `.build-mem-max` (agreed 2026-12-16) | no `~/.cargo/config.toml` |
+| portal (second Debian machine with a GUI) | 12 cores, 31 GiB RAM | 8000M in `.build-mem-max` (2026-12-26) | no `~/.cargo/config.toml` |
 
 globule's desktop uses about 1.6 GiB, and uncapped `cargo test` runs froze it, once for an
 hour; that is why the default is low. On a machine not in the table, check `hostname`,
