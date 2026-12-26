@@ -282,7 +282,7 @@ code {
 }
 
 /* The real accounts, in blue. */
-.badge.env-pill[data-environment="production"] {
+#nav-footer .env-pill[data-environment="production"] {
   background: color-mix(in oklab, var(--link-hue) 14%, transparent);
   color: var(--link-hue);
 }
@@ -485,6 +485,10 @@ body[data-sidebar="closed"] #nav-footer .chord {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 0.6rem 1.5rem;
+}
+
+p + .facts {
+  margin-top: 0.6rem;
 }
 
 .facts dt {
