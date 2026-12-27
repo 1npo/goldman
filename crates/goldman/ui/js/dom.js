@@ -101,6 +101,13 @@ export function toast(kind, title, description = "", duration, action) {
   return shown;
 }
 
+/** Closes the toasts that are up, except one that says something is still going on. Whether there was one. */
+export function closeToasts() {
+  const up = $$('#toaster .toast:not([aria-hidden="true"], [data-category="loading"])');
+  for (const shown of up) shown.close?.();
+  return up.length > 0;
+}
+
 /** A message for an error from the bridge, or anything thrown. */
 export function messageOf(error) {
   return error?.message ?? String(error);

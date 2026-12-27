@@ -237,6 +237,31 @@ mod versions {
     }
 
     #[test]
+    fn each_answer_carries_its_own_notes() {
+        let transport = ScriptedTransport::default();
+        transport
+            .answer(Answer::versions(200, "1", "9.9.9", "1"))
+            .answer(Answer::versions(200, "2", "9.9.9", "1"))
+            .answer(Answer::json(200, "3"));
+        let c = client(&transport);
+        let note = Some(format!(
+            "note: the server runs goldman 9.9.9 and this client {}",
+            env!("CARGO_PKG_VERSION")
+        ));
+
+        // Not taken between the calls, as when several are under way at once.
+        let answers: Vec<_> = (0..3)
+            .map(|_| c.answer(Method::Get, "/about", None::<&Value>).unwrap())
+            .collect();
+
+        assert_eq!(
+            answers,
+            [(json!(1), note.clone()), (json!(2), note), (json!(3), None)]
+        );
+        assert_eq!(c.take_notice(), None);
+    }
+
+    #[test]
     fn the_same_app_version_says_nothing() {
         let transport = ScriptedTransport::default();
         transport.answer(Answer::json(200, "{}"));

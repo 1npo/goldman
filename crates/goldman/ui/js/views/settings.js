@@ -75,14 +75,14 @@ export default {
         <header><h2 id="paydays-title">Paydays</h2></header>
         <section>
           <div class="payday-fields">
-            <label><span>How often</span> <select class="select" id="pay-every" disabled>
+            <label><span>Frequency</span> <select class="select" id="pay-every" disabled>
               ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
-            <label><span>Any one payday</span> <input class="input" type="date" id="pay-day" required disabled></label>
+            <label><span>Payday</span> <input class="input" type="date" id="pay-day" required disabled></label>
             <div class="payday-early">
               <label for="pay-early">Early deposits</label>
               <span class="payday-early-choice"><input class="input" type="checkbox" role="switch" id="pay-early" disabled>
-            <span id="pay-early-days-row">up to <select class="select" id="pay-early-days" aria-label="How many days early" disabled>
-              ${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === DEFAULT_EARLY_DAYS ? "selected" : ""}>${n} ${n === 1 ? "day" : "days"}</option>`)}</select> before the payday</span></span>
+            <select class="select" id="pay-early-days" aria-label="Days early" disabled>
+              ${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === DEFAULT_EARLY_DAYS ? "selected" : ""}>${n} ${n === 1 ? "day" : "days"}</option>`)}</select></span>
             </div>
           </div>
           <div id="pay-next" role="status"></div>
@@ -144,7 +144,7 @@ export default {
       field.disabled = false;
       // A date field fires `change` as each part is typed: save once the typing pauses.
       field.addEventListener("change", () => {
-        if (field.id === "pay-early") $("#pay-early-days-row", this.root).hidden = !field.checked;
+        if (field.id === "pay-early") $("#pay-early-days", this.root).hidden = !field.checked;
         clearTimeout(this.paydayTimer);
         this.paydayTimer = setTimeout(() => this.savePaydays(), field.id === "pay-day" ? 800 : 0);
       });
@@ -160,12 +160,11 @@ export default {
     // A server older than this app has no choice about early deposits.
     $(".payday-early", this.root).hidden = !windows;
     $("#pay-early", this.root).checked = early > 0;
-    $("#pay-early-days-row", this.root).hidden = !(early > 0);
+    $("#pay-early-days", this.root).hidden = !(early > 0);
     if (early > 0 && windows) $("#pay-early-days", this.root).value = early;
-    render($("#pay-next", this.root), html`<h3>What these settings mean</h3>
-      <div class="sum-card"><table class="ledger paydays">
+    render($("#pay-next", this.root), html`<div class="sum-card"><table class="ledger paydays" aria-label="Upcoming paydays">
       <thead><tr><th scope="col">Upcoming payday</th>
-        ${windows ? html`<th scope="col">Deposit expected</th>` : ""}<th scope="col">Counts in</th></tr></thead>
+        ${windows ? html`<th scope="col">Deposit window</th>` : ""}<th scope="col">Budget month</th></tr></thead>
       <tbody>${next.map((d, i) => html`<tr><th scope="row">${raw(icon("calendar"))}${weekdayDate(d)}</th>
         ${windows ? html`<td>${weekdayDate(windows[i].from)} – ${weekdayDate(windows[i].until)}</td>` : ""}
         <td><span class="badge" data-variant="secondary">${monthName(d)}</span></td></tr>`)}</tbody>
@@ -198,12 +197,10 @@ export default {
       for (const id of c.commands) conflicted.set(`${id} ${c.keys}`, c);
     }
     const title = (id) => bindings.commands.find((c) => c.id === id)?.title ?? id;
-    render($("#key-notes", this.root), html`
-      ${bindings.conflicts.length ? html`<div class="alert" data-variant="destructive" role="alert">
+    render($("#key-notes", this.root), html`${bindings.conflicts.length ? html`<div class="alert" data-variant="destructive" role="alert">
         ${raw(icon("triangle-alert"))}<h3>Some shortcuts collide</h3>
         <section><ul>${bindings.conflicts.map((c) => html`<li>${raw(keysMarkup(c.keys, escape))}:
-          ${title(c.commands[0])} and ${title(c.commands[1])}</li>`)}</ul></section></div>` : ""}
-      ${bindings.warnings.length ? html`<div class="alert" role="status">
+          ${title(c.commands[0])} and ${title(c.commands[1])}</li>`)}</ul></section></div>` : ""}${bindings.warnings.length ? html`<div class="alert" role="status">
         ${raw(icon("circle-alert"))}<h3>Parts of keybindings.toml were ignored</h3>
         <section><ul>${bindings.warnings.map((w) => html`<li>${w}</li>`)}</ul></section></div>` : ""}`);
     render($("#key-rows", this.root), html`${rows.map((c) => html`<tr data-id="${c.id}">

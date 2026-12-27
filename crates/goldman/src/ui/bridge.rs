@@ -389,17 +389,9 @@ impl Bridge {
         let client = self.client()?;
         let empty = Value::Object(serde_json::Map::new());
         let body = body.unwrap_or(&empty);
-        let data = match method {
-            Method::Get => client.get(path),
-            Method::Post => client.post(path, body),
-            Method::Put => client.put(path, body),
-            Method::Delete => client.delete(path),
-        };
-        let notice = client.take_notice();
-        Ok(Answer {
-            data: data?,
-            notice,
-        })
+        let body = matches!(method, Method::Post | Method::Put).then_some(body);
+        let (data, notice) = client.answer(method, path, body)?;
+        Ok(Answer { data, notice })
     }
 
     /// The server's event stream, open until dropped.

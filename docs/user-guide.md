@@ -497,7 +497,7 @@ goldman expects income to keep arriving as it has: anything under the `income` c
 
 #### Paydays
 
-A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. Under **What these settings mean**, a table works out an example from what you entered: your next three paydays, the days the paycheck for each may be deposited, and the month it counts in. A monthly payday on a day some months don't have is the last day of those months.
+A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: **Frequency** (every week, every two weeks, or every month) and **Payday**, any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. The table shows your next three paydays, the days the paycheck for each may be deposited (**Deposit window**), and the month it counts in (**Budget month**). A monthly payday on a day some months don't have is the last day of those months.
 
 Some banks pay a paycheck out before the payday. **Early deposits** says so, and how many days before (1 to 5; at first it is on, with 2). Weekends don't count as days: with 2, a paycheck for a Friday can come from Wednesday on, and one for a Monday from Thursday on. Turn it off if your bank never pays early.
 
@@ -607,7 +607,7 @@ Closing the Link window cancels: nothing is linked or changed. Importing Items s
 
 ### System
 
-Opened with **System** at the bottom of the sidebar, or with G then A. It works without a server too, with only the cards about the app. The cards are in three sections: **Client and server**, **Syncing and jobs**, and **Diagnostics**.
+Opened with **System** at the bottom of the sidebar, or with G then S. It works without a server too, with only the cards about the app. The cards are in three sections: **Client and server**, **Syncing and jobs**, and **Diagnostics**.
 
 | Card | What it shows |
 |---|---|
@@ -637,9 +637,9 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | 6, or G then I | Go to Institutions | `view.institutions` |
 | G then Y | Go to Categories | `view.categories` |
 | G then R | Go to Rules | `view.rules` |
-| Ctrl+, or G then S | Open settings | `view.settings` |
+| Ctrl+, | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
-| G then A | Go to System | `view.system` |
+| G then S | Go to System | `view.system` |
 | G then C | Connect to a server | `view.connect` |
 | Ctrl+PageDown | Go to the next page | `view.next` |
 | Ctrl+PageUp | Go to the previous page | `view.previous` |
@@ -699,7 +699,7 @@ These work only in their view:
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 
-"G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog.
+"G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog, or the notices at the corner of the window when no dialog is open.
 
 ### Change a shortcut
 
