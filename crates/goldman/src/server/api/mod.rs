@@ -103,6 +103,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             "/api/v1/budgets",
             get(budgets::list::<D>).put(budgets::set::<D>),
         )
+        .route("/api/v1/budgets/plan", get(budgets::plan::<D>))
         .route("/api/v1/budgets/end", post(budgets::end::<D>))
         .route("/api/v1/period", get(budgets::period::<D>))
         .route("/api/v1/events", get(events::stream::<D>))
@@ -185,6 +186,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
             post(manage::archive_category::<D>),
         )
         .route(
+            "/api/v1/categories/contribution",
+            post(manage::contribution::<D>),
+        )
+        .route(
             "/api/v1/categories/restore",
             post(manage::restore_category::<D>),
         )
@@ -253,6 +258,14 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/balances", get(analytics::balances::<D>))
         .route("/api/v1/transactions", get(transactions::list::<D>))
         .route("/api/v1/transactions/{id}/linked", get(links::linked::<D>))
+        .route(
+            "/api/v1/transactions/{id}/refund-candidates",
+            get(links::refund_candidates::<D>),
+        )
+        .route(
+            "/api/v1/transactions/{id}/refund",
+            axum::routing::put(links::link_refund::<D>).delete(links::unlink_refund::<D>),
+        )
         .route(
             "/api/v1/transactions/{id}/link-candidates",
             get(links::candidates::<D>),

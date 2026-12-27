@@ -12,8 +12,8 @@ use super::sqlite::status;
 use super::tx::{Database, TransactionFilter, Tx, trend_months};
 use crate::domain::{
     Account, BalanceSnapshot, Budget, BudgetStatus, Category, CategorySpend, Classification, Item,
-    ItemStatus, LinkMethod, Money, MonthSpend, Period, Rule, SentLogEntry, SentLogKey, SentStatus,
-    SyncCursor, Transaction, TransactionCategory, TransactionLink, UNCLASSIFIED,
+    ItemStatus, LinkMethod, Money, MonthSpend, Period, RefundLink, Rule, SentLogEntry, SentLogKey,
+    SentStatus, SyncCursor, Transaction, TransactionCategory, TransactionLink, UNCLASSIFIED,
 };
 use crate::error::{Error, Result};
 
@@ -26,6 +26,7 @@ struct State {
     transactions: BTreeMap<String, Transaction>,
     links: BTreeMap<String, TransactionLink>,
     rejections: BTreeSet<(String, String)>,
+    refund_links: BTreeMap<String, RefundLink>,
     categories: BTreeMap<i64, Category>,
     transaction_categories: BTreeMap<i64, TransactionCategory>,
     /// In id order: a budget's id is its index + 1.
@@ -133,15 +134,25 @@ impl MemoryTx<'_> {
         self.work.categories.get(&tc.budget_category_id)
     }
 
+    /// The live purchase a refund is linked to.
+    fn refunded_purchase(&self, refund_id: &str) -> Option<&Transaction> {
+        let link = self.work.refund_links.get(refund_id)?;
+        self.work
+            .transactions
+            .get(&link.purchase_id)
+            .filter(|p| p.removed_at.is_none())
+    }
+
     /// Transactions that count toward spend in `[start, end)`, with their category.
     fn counted(&self, start: Date, end: Date) -> Vec<(&Transaction, Option<&Category>)> {
         self.work
             .transactions
             .values()
             .filter(|t| t.removed_at.is_none() && !self.superseded(&t.transaction_id))
-            .filter(|t| (start..end).contains(&t.period_date()))
             .filter(|t| self.work.accounts.contains_key(&t.account_id))
-            .map(|t| (t, self.budget_category(&t.transaction_id)))
+            .map(|t| (t, self.refunded_purchase(&t.transaction_id).unwrap_or(t)))
+            .filter(|(_, counts_as)| (start..end).contains(&counts_as.period_date()))
+            .map(|(t, counts_as)| (t, self.budget_category(&counts_as.transaction_id)))
             .filter(|(_, c)| c.is_none_or(|c| c.counts_toward_spend))
             .collect()
     }
@@ -410,6 +421,30 @@ impl Tx for MemoryTx<'_> {
             .filter(|(d, _)| detail_ids.contains(&d.as_str()))
             .map(|(_, s)| s.clone())
             .collect())
+    }
+
+    fn add_refund_link(&mut self, link: &RefundLink) -> Result<()> {
+        link.validate()?;
+        if !self.has_transaction(&link.refund_id) || !self.has_transaction(&link.purchase_id) {
+            return Err(missing("Saving a refund link"));
+        }
+        self.work
+            .refund_links
+            .insert(link.refund_id.clone(), link.clone());
+        if link.method == LinkMethod::Manual {
+            self.work
+                .rejections
+                .remove(&(link.refund_id.clone(), link.purchase_id.clone()));
+        }
+        Ok(())
+    }
+
+    fn remove_refund_link(&mut self, refund_id: &str) -> Result<bool> {
+        Ok(self.work.refund_links.remove(refund_id).is_some())
+    }
+
+    fn refund_links(&self) -> Result<Vec<RefundLink>> {
+        Ok(self.work.refund_links.values().cloned().collect())
     }
 
     fn insert_category(&mut self, category: &Category) -> Result<Category> {

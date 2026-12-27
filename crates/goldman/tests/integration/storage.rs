@@ -9,7 +9,15 @@ use goldman::storage::{self, MIGRATIONS, Migration};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 
-const LATEST: u32 = 9;
+const LATEST: u32 = 10;
+
+/// The last version the Python build had, which the fixtures go up to.
+const PYTHON: u32 = 9;
+
+/// The migrations the Python build had.
+fn python_migrations() -> &'static [Migration] {
+    &MIGRATIONS[..PYTHON as usize]
+}
 
 fn fixture(version: u32) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -133,9 +141,6 @@ fn a_new_file_is_created_and_fully_migrated() {
 
     assert_eq!(versions, (0, LATEST));
     assert_eq!(user_version(&conn), LATEST);
-    let python = Connection::open_in_memory().unwrap();
-    load_dump(&python, LATEST);
-    assert_eq!(schema(&conn), schema(&python));
     assert!(rows(&conn).is_empty());
     #[cfg(unix)]
     {
@@ -163,15 +168,19 @@ fn opening_again_is_a_no_op() {
 fn every_python_version_migrates_to_what_python_migrates_it_to() {
     let dir = tempfile::tempdir().unwrap();
     let python = Connection::open_in_memory().unwrap();
-    load_dump(&python, LATEST);
+    load_dump(&python, PYTHON);
     let expected = contents(&python);
+    let mut new = Connection::open_in_memory().unwrap();
+    storage::migrate(&mut new, python_migrations()).unwrap();
+    assert_eq!(schema(&new), expected.0);
 
-    for version in 1..=LATEST {
+    for version in 1..=PYTHON {
         let path = python_db(dir.path(), version);
+        let mut conn = storage::connect(&path).unwrap();
 
-        let (conn, versions) = storage::open(&path).unwrap();
+        let versions = storage::migrate(&mut conn, python_migrations()).unwrap();
 
-        assert_eq!(versions, (version, LATEST));
+        assert_eq!(versions, (version, PYTHON));
         let got = contents(&conn);
         let (schema_diff, rows_diff) = (
             difference(&got.0, &expected.0),
@@ -182,6 +191,58 @@ fn every_python_version_migrates_to_what_python_migrates_it_to() {
             "migrating from version {version}: schema {schema_diff:#?}\nrows {rows_diff:#?}"
         );
     }
+}
+
+#[test]
+fn a_python_database_gains_contributions_and_refund_links_and_keeps_its_spending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = python_db(dir.path(), PYTHON);
+    let views = [
+        "v_spend_by_category_month",
+        "v_spend_by_transaction_category_month",
+    ];
+    let read = |conn: &Connection| -> Vec<Vec<String>> {
+        views
+            .iter()
+            .map(|view| {
+                let sql = format!("SELECT * FROM {view} ORDER BY 1, 2");
+                let mut stmt = conn.prepare(&sql).unwrap();
+                let columns = stmt.column_count();
+                stmt.query_map([], |r| {
+                    let values: Vec<String> = (0..columns)
+                        .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                        .collect();
+                    Ok(values.join("|"))
+                })
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+            })
+            .collect()
+    };
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO categories (name, counts_toward_spend) VALUES ('Contributions', 1)",
+    )
+    .unwrap();
+    let before = read(&conn);
+    assert!(before.iter().all(|rows| !rows.is_empty()));
+    drop(conn);
+
+    let (conn, versions) = storage::open(&path).unwrap();
+
+    assert_eq!(versions, (PYTHON, LATEST));
+    assert_eq!(read(&conn), before);
+    let marked: String = conn
+        .query_row(
+            "SELECT group_concat(name) FROM categories WHERE is_contribution = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(marked, "Contributions");
+    conn.query_row("SELECT count(*) FROM v_budget_status", [], |_| Ok(()))
+        .unwrap();
 }
 
 #[test]
@@ -320,7 +381,7 @@ fn rows_written_by_python_read_back_and_rust_writes_the_same_formats() {
     use goldman::storage::{Database, SqliteDb, TransactionFilter, Tx};
 
     let dir = tempfile::tempdir().unwrap();
-    let path = python_db(dir.path(), LATEST);
+    let path = python_db(dir.path(), PYTHON);
     let db = SqliteDb::open(&path).unwrap();
     let mut tx = db.begin().unwrap();
     assert_eq!(tx.items().unwrap().len(), 2);

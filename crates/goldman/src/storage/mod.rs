@@ -56,6 +56,7 @@ pub static MIGRATIONS: &[Migration] = migrations![
     7 "007_link_rejections.sql",
     8 "008_transaction_categories.sql",
     9 "009_drop_suggestions.sql",
+    10 "010_contributions_and_refunds.sql",
 ];
 
 /// Opens `path` (creating it, and its directory with mode 0700, if needed) and

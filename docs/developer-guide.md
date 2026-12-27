@@ -185,6 +185,7 @@ Schema (the files in [`crates/goldman/migrations/`](../crates/goldman/migrations
 | `classifications` | `id` PK, `transaction_id` FK, `transaction_category_id` FK to `transaction_categories` (NULL = needs review: the classifier failed), `source` (`rule`, `jev`, `manual`, `inherited`), `confidence`, `rule_id`, `model`, `is_current`; a partial unique index allows one current row per transaction. Migration 009 dropped the suggested category. |
 | `rules` | `rule_id` PK, `priority`, `field`, `pattern`, `match_kind`, `min_cents`/`max_cents` and `currency` (bounds on spend), `transaction_category_id` FK, `created_from`, `enabled`. |
 | `transaction_links` | (migration 006) `detail_id` PK and FK, `settlement_id` FK (indexed), `method` (`auto`, `manual`), `confidence`, `created_at`; a transaction can't link to itself. |
+| `refund_links` | (migration 010) `refund_id` PK and FK, `purchase_id` FK (indexed), `method` (`auto`, `manual`), `created_at`. Hides neither side. Undone automatic links are kept in `transaction_link_rejections`. |
 | `transaction_link_rejections` | (migration 007) (`detail_id`, `settlement_id`) PK, both FKs, `created_at`: pairs the user unlinked, which reconciliation never offers again. |
 | `sync_cursors` | `item_id` PK and FK, `cursor`, `last_synced_at`. |
 | `balance_snapshots` | (migration 005) `snapshot_id` PK, `account_id` FK, `taken_at`, `current_cents`, `available_cents`, `limit_cents` (each nullable, as Plaid reports them: on credit and loan accounts `current` is what is owed, positive), `currency`. Insert-only; one row per live account per sync. Index on (`account_id`, `taken_at`). |
@@ -252,6 +253,10 @@ Amazon is an Item (`AMAZON_ITEM_ID`, `amazon`, `source = 'amazon'`) with one acc
 | Default start | the oldest `period_date` on any non-Amazon account (`orders::default_since`); `--since DAY` or `--all` overrides it |
 
 A merchant rule never matches an Amazon account's transactions by merchant: `classify.rs` matches it against the product name, so lines reach Jev instead of one rule swallowing them all.
+
+**Plan.** [`domain/plan.rs`](../crates/goldman/src/domain/plan.rs) is the Budgets view's model. `BudgetStatus::standing` judges a budget: over only past its cap, and for a category with `is_contribution` (migration 010) short under its target and met from it on. `upcoming_income` finds each income stream's cadence (an account and merchant: weekly, biweekly, or monthly) and projects it into a period; a late paycheck doesn't shift the ones after it.
+
+**Refunds.** [`domain/refunds.rs`](../crates/goldman/src/domain/refunds.rs) links refunds to purchases. A linked refund counts under the purchase's category and day everywhere: the `v_spend` view and `MemoryDb::counted` for the storage totals, `counted_transactions` for reports and insights. A new total must read one of these, not `v_transactions`. `link_refunds` runs after classifying (`classify_synced`, `import_orders`) and in `POST /reconcile`. Tests: `tests/cases/plan.rs`.
 
 **Links.** `transaction_links` says a settlement (a bank or card charge) is explained by detail transactions (order lines, PayPal payments). A settlement with a link whose detail is not removed is superseded: `v_transactions` and `Tx::transactions` leave it out unless `TransactionFilter { include_superseded: true, .. }`. A link to a removed detail is ignored, and removing the link restores the settlement. The `Tx` methods are `add_link` (replaces the detail's link; a manual one also clears a rejection of the pair), `remove_link`, `link_for_detail`, `links_for_settlement`, `settlements_with_links`, `reject_link`, `rejected_for`, and `is_superseded`. `domain::reconcile` creates links (next section); the plumbing is also tested with hand-made ones in `tests/cases/conformance.rs`.
 
@@ -380,10 +385,12 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `GET /categories?include_archived=` | Budget categories by name. |
 | `GET /transaction-categories?include_archived=&counts=` | Transaction categories by name; each names its `budget_category_id`. With `counts=true` each also has `transactions`: how many `/transactions?txn_category_id=` lists without a limit. |
 | `GET /budgets?kind=&date=` | `[{"category", "budget", "spent", "remaining", "fraction"}]` for the budgets of one kind. |
+| `GET /budgets/plan?date=` | The month holding the day: `income`, `expected_income`, `upcoming`, `allocated`, `unallocated`, `spent`, `spending_cap`, `contributed`, `contribution_target`, `left`, `budgets` (as `GET /budgets`, each with a `standing`: `ok`, `near`, `over`, `short`, `met`), and `unbudgeted`. |
 | `GET /budgets/history?category=` | Every version of the category's budget, oldest first. |
 | `GET /period?kind=&date=` | `{"kind", "start", "end"}`: the period holding the day, so a client can name it and step to the next (`end`) or previous (`start` − 1 day) without knowing `week_start`. |
 | `GET /transactions` | Rows `{"transaction", "account_name", "category", "source", "budget_category", "is_detail", "linked_to", "linked", "covers", "covered", "covered_more"}`, newest first. `linked` is the charge that paid for a detail (`{"transaction_id", "name", "merchant_name", "amount", "date", "account_name"}`, else null); `covered` lists a charge's live details, up to 20, in the same shape plus `category` and `budget_category`, and `covered_more` counts the rest. Filters: `text` (merchant, description, or the name of a category the row shows, ignoring case; a charge with live details shows theirs), `category_id` (a budget category), `txn_category_id` (a transaction category), `linked` (`true`: with a link, `false`: without), `account_id`, `since` and `until` (inclusive days), `review_only`, `only_ids` (comma-separated), `limit` (default 500). `covers` > 0 means live details pay for the charge: it is superseded, and `review_only` leaves it out. |
 | `GET /transactions/{id}/linked` | The transaction, its charge, and that charge's other details. |
+| `GET /transactions/{id}/refund-candidates?limit=` | Purchases a refund could be for, likeliest first, each with its `likeness`. |
 | `GET /transactions/{id}/link-candidates?limit=` | Charges within 10 days that a detail could be linked to: same amount first, then nearest. |
 | `GET /transactions/{id}/rule-options?category_id=` | `[{"label", "rule"}]`, "No rule" first: the rules worth offering after a correction. |
 | `GET /analytics?kind=&date=` | `{"period", "by_category", "trend", "merchants", "insights"}` for the Analytics view. `insights` is `domain::insights::Insights` plus what its methods derive (`api::analytics::insights_json`): `pace[].gap`, `projection.total`, `trends[].delta`, `recurring[].annual` and `.increase`, `anomalies[].merchant` and `.flagged`, `merchants[].average` and `.change`, `year_over_year.change` and `.ytd_change`. |
@@ -404,6 +411,7 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `POST /categories/init` | `{"with_transaction_categories"?}`; answers with the categories it created, none when run again. |
 | `POST /categories/rename` | `{"old", "new"}` |
 | `POST /categories/archive` | `{"name", "force"?}`; `force` ends its budget first. |
+| `POST /categories/contribution` | `{"name", "contribution"}`: whether the budget is a target. 422 for a category that doesn't count toward spending. |
 | `POST /categories/restore` | `{"name"}`; undoes the archive. A budget the archive ended stays ended. |
 | `POST /transaction-categories` | `{"name", "budget_category", "hint"?}` |
 | `POST /transaction-categories/rename`, `/assign`, `/describe`, `/archive`, `/restore` | `{"old", "new"}`, `{"name", "budget_category"}`, `{"name", "hint"?}`, `{"name"}`, `{"name"}`. `/restore` is refused while its budget category is archived. `/assign` answers `{"category", "alerts"}`: moving a category moves its spending, so the server sends the alerts that came due (`alerts` as `/alerts/check` answers; `null` on a server without mail). |
@@ -419,6 +427,8 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 | `POST /transactions/category/undo` | `{"changes"}`, the `changed` list as the bulk change answered it (only `transaction_id`, `classification_id`, and `previous.id` are read). `undo_corrections` makes each `previous` current again (`Tx::restore_classification`: no row is deleted; with no previous, the transaction has no current classification, as before), unless the transaction's current classification is no longer the one the change made. Answers `{"restored", "skipped", "alerts"}`. |
 | `PUT /transactions/{id}/link` | `{"settlement_id"}`: a manual link, whatever the amounts. Both transactions must exist (404). |
 | `POST /rules/init` | none; a rule for each Plaid category that maps to an existing default transaction category: `{"created": [Rule], "missing": [name]}`. |
+| `PUT /transactions/{id}/refund` | `{"purchase_id"}`: links a refund to its purchase by hand. Both must be posted (422). |
+| `DELETE /transactions/{id}/refund` | Undoes a refund's link, or every refund link of a purchase: `{"removed"}`. |
 | `DELETE /transactions/{id}/link` | Undoes the links of a detail, or of every detail of a charge: `{"removed"}`. An automatic link that is undone is remembered. |
 | `POST /reconcile` | `{"since"?, "dry_run"?}`; answers what it linked and what it could not. |
 | `POST /import/amazon?since=&all=&dry_run=` | The export zip as the raw request body (up to 256 MiB). Answers `{"rows_read", "skipped": {reason: count}, "since", "applied", "reconciled", "waiting"}`; classifies with Jev when the server has it. |

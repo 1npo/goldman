@@ -14,6 +14,7 @@ use crate::domain::categories::{
     find_active, init_categories as init_budget_categories,
     rename_category as rename_budget_category, rename_transaction_category as rename_tc,
     restore_category as restore_budget_category, restore_transaction_category as restore_tc,
+    set_contribution,
 };
 use crate::domain::classify::{
     DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, add_rule as store_rule, apply_rule as run_rule,
@@ -143,6 +144,23 @@ pub(super) async fn restore_category<D: Store>(
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::CategoriesChanged, move |tx, _| {
         restore_budget_category(tx, &b.name)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub(super) struct Contribution {
+    name: String,
+    contribution: bool,
+}
+
+/// Makes a category's budget a target to reach, or a limit again.
+pub(super) async fn contribution<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(b): Body<Contribution>,
+) -> Result<Json<Value>, ApiError> {
+    change(state, Event::CategoriesChanged, move |tx, _| {
+        set_contribution(tx, &b.name, b.contribution)
     })
     .await
 }

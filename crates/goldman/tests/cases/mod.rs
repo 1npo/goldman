@@ -12,6 +12,7 @@ mod classify;
 mod conformance;
 mod notify;
 mod orders;
+mod plan;
 mod reconcile;
 mod reports;
 mod sync;

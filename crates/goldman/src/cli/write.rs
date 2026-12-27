@@ -166,6 +166,29 @@ pub(super) fn category_restore(ctx: &mut Ctx<'_, '_>, name: &str) -> Result<()> 
     Ok(())
 }
 
+pub(super) fn category_contribution(
+    ctx: &mut Ctx<'_, '_>,
+    name: &str,
+    contribution: bool,
+) -> Result<()> {
+    let category: Category = ctx.call(|c| {
+        c.post(
+            "/categories/contribution",
+            &json!({"name": name, "contribution": contribution}),
+        )
+    })?;
+    ctx.print(&format!(
+        "The {} budget is a {}\n",
+        category.name,
+        if contribution {
+            "target to reach"
+        } else {
+            "limit"
+        }
+    ));
+    Ok(())
+}
+
 /// When a new budget starts: the next period (the default), now, or a day.
 pub(super) enum Starting {
     Next,

@@ -61,6 +61,7 @@
   - [Set up categories](#set-up-categories)
   - [Set and change a budget](#set-and-change-a-budget)
   - [See where you stand](#see-where-you-stand)
+  - [Refunds](#refunds)
   - [End a budget or archive a category](#end-a-budget-or-archive-a-category)
 - [Categorizing transactions](#categorizing-transactions)
   - [Two levels: transaction categories and budget categories](#two-levels-transaction-categories-and-budget-categories)
@@ -455,12 +456,30 @@ Most views are tables. One row is selected: click it, or move with the arrow key
 
 ### The Budgets view
 
-Each budget of one period kind against what was spent in a period: the cap, what is spent, what is left, and a bar that turns amber at 80% and red at 100%. In the current period a line on each bar marks how much of the period is gone, so a bar that reaches past it is spending faster than time passes. Above the table are the period's totals (budgets in categories that don't count toward spending are left out of them).
+Where a month's income goes. The idea is that every dollar of it is allocated to a budget: spending less than a budget is fine, spending more is not, and what is left over goes to contributions (savings, donations), whose budget is a target to reach rather than a limit.
 
-- **Period**: the arrows (or `[` and `]`) step to the previous and next period, **This month** (or `.`) comes back, and **Week**, **Month**, **Quarter**, **Year** (or `K`) switch the kind. Weeks start on the server's `week_start`. Budgets and Analytics show the same period: step to October in one and the other shows October too.
-- **Edit cap** (on each row, or `E` for the selected one): a new cap for that budget, from the start of the period shown or of the next one. The server keeps the earlier cap for the periods before.
-- **Add a budget** (at the top of the table, or `A`): a cap for a category that has no budget of the shown kind.
-- **Transactions** (on each row, or `T` or Enter for the selected one): the category's transactions in the period shown.
+Five figures are at the top:
+
+| Figure | Meaning |
+|---|---|
+| **Income** | What has come in this month, of what is [expected](#expected-income). Point at it to see what is still to come. |
+| **Spent** | Everything spent outside contributions, of the budgets for it. Red when it is more. |
+| **Contributed** | What went to contributions, of the target. Red under the target, green at it or past it. |
+| **Left** | Expected income less what was spent and contributed. Green at exactly zero, when every dollar went somewhere. |
+| **Unallocated** | Expected income less all your budgets: what you can still give a budget. Negative when the budgets add up to more than should come in. |
+
+Each budget then has a row with what was spent, what is left, and a bar. The bar is red, with a warning sign, only past the budget; exactly at it is fine. It is amber from 80% while the month is running. A contribution's bar is red under its target and green, with a check mark, from the target on, and **Left** shows how far past it is (`+$700.00`). In the current month a line on each bar marks how much of the month is gone. Spending in a category without a budget, or with no category yet (`unclassified`), is listed last, so no spending is missing.
+
+- **Month**: the arrows (or `[` and `]`) step to the previous and next month, and **This month** (or `.`) comes back. Budgets are shown by the month; weekly, quarterly, and yearly ones are in Analytics and `goldman budget status`.
+- **Edit** (on each row, or `E` for the selected one): a new amount for that budget, from the start of the month shown or of the next one. The server keeps the earlier amount for the months before. On a row without a budget, **Set a budget** adds one.
+- **Add a budget** (at the top of the table, or `A`): an amount for a category that has no monthly budget.
+- **Transactions** (on each row, or `T` or Enter for the selected one): the category's transactions in the month shown.
+
+To make a category's budget a target, choose **Make its budget a target (contributions)** in its **…** list in [Categories](#the-categories-view), or run `goldman budget category contribution NAME`. A category named `contributions` already is one.
+
+#### Expected income
+
+goldman expects income to keep arriving as it has: anything under the `income` category that came every week, every two weeks, or every month. It counts the paydays in the month, so a month with three brings three paychecks. A paycheck is expected to be what the last one was, and monthly income such as interest, the average of the last three. What came only now and then (an ATM fee paid back) counts once it arrives, and income more than five days late is no longer expected.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 
@@ -468,7 +487,7 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 The newest transactions first, up to 500 (narrow the filters to see older ones): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
-- **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together.
+- **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
 - **Filter** (`F`): a panel with the budget category (`C`), the transaction category (`T`), the account (`A`), the dates (`D`), linked or not, and only those that need a category (`R` switches this without the panel). Each change applies at once; Escape, **Done**, or a click outside closes the panel. The button counts the filters in use, and each is a chip under the search: **×** removes it, **Clear all** (`X`) removes every one and the search. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
 - **Columns** (`O`, or the button at the right of the headings): move, hide, or show a column, or go back to the default ones. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
@@ -478,6 +497,7 @@ The newest transactions first, up to 500 (narrow the filters to see older ones):
 - **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and Jev again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
 - **Make a rule from this** (`M`, in the row's **…** list, or **Make a rule…** in the bar when the checked rows share a merchant or a description): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
+- **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
 - **Re-categorize…** (at the right of the toolbar, hidden while rows are checked): the [re-categorize dialog](#run-the-pipeline-again).
@@ -498,7 +518,7 @@ Six views of the period's spending, under a strip of four figures: what is spent
 
 **Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
 
-Income is money in under a category named `income`. Categories that don't count toward spending are left out, as in Budgets.
+Income is money in under a category named `income`. Categories that don't count toward spending are left out, as in Budgets. The savings rate counts contributions as saved, not spent.
 
 ### The Balances view
 
@@ -520,6 +540,7 @@ Your budget categories, each followed by its transaction categories (see [Two le
 
 - **Add** (`A`): a budget category, or a transaction category under one. Whether a budget category counts toward spending is chosen here and can't be changed afterwards, as in the command line.
 - **Rename** (`R`) and **Edit description** (`D`).
+- **Make its budget a target (contributions)**, or a limit again, in a budget category's **…** list: see [Budgets](#the-budgets-view).
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
 - **Re-categorize…**: runs your rules and Jev again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
@@ -594,9 +615,8 @@ These work only in their view:
 
 | Keys | Command | Name |
 |---|---|---|
-| [, ] | Budgets: previous, next period | `budgets.period.previous`, `budgets.period.next` |
-| . | Budgets: this period | `budgets.period.current` |
-| K | Budgets: switch period (week, month, quarter, year) | `budgets.period.kind` |
+| [, ] | Budgets: previous, next month | `budgets.period.previous`, `budgets.period.next` |
+| . | Budgets: this month | `budgets.period.current` |
 | E | Budgets: edit the cap | `budgets.edit-cap` |
 | A | Budgets: add a budget | `budgets.add` |
 | T | Budgets: show the category's transactions | `budgets.show-transactions` |
@@ -610,6 +630,7 @@ These work only in their view:
 | Shift+C | Transactions: re-categorize the selected rows | `transactions.bulk-recategorize` |
 | M | Transactions: make a rule from this | `transactions.make-rule` |
 | L | Transactions: link to a charge | `transactions.link` |
+| Shift+L | Transactions: link a refund to its purchase | `transactions.link-refund` |
 | U | Transactions: unlink | `transactions.unlink` |
 | V | Transactions: show what it is linked with | `transactions.show-linked` |
 | O | Transactions: move, show, or hide columns | `transactions.columns` |
@@ -1021,6 +1042,12 @@ goldman budget status
 
 The tables are plain aligned text. `list`, `history`, and `status` take `--json` for scripts, with amounts as integer cents.
 
+### Refunds
+
+A refund linked to its purchase takes back what the purchase added to its budget. Say `shopping` is at $100 and you spend $15 at Amazon: it goes to $115. Return the item, and once the refund is linked `shopping` is at $100 again. The refund counts in the purchase's month, even if the money came back later, and no longer counts as income, whatever its own category is.
+
+goldman links a refund by itself, after each sync and import, when there is no doubt: an Amazon refund to the line of its order, or a refund to the only purchase from the same merchant for the same amount in the 90 days before it. Link the others in the desktop app (`Shift+L` in [Transactions](#the-transactions-view)), and undo a link with `U`; a link undone is not made again. Both must have posted. A refund that isn't linked counts under its own category.
+
 ### End a budget or archive a category
 
 ```sh
@@ -1269,6 +1296,7 @@ Pending charges are included and can still change.
 ```
 
 - **Pending charges count.** You hear about a purchase when the bank first reports it, not days later when it posts. When it posts at a different amount, goldman alerts only if the new amount reaches a threshold not yet alerted.
+- **Contributions never alert.** Their budget is a target ([Budgets](#the-budgets-view)).
 - **One email per jump.** If one purchase takes a budget from 40% to 85%, you get one alert naming 80%, and goldman also records 50% as sent.
 - **Once per threshold per period.** A refund that drops spend below a threshold and a later purchase that crosses it again send nothing new. The next period starts fresh.
 - **Refunds never alert.** They only lower spend.
@@ -1656,6 +1684,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 |---|---|---|
 | `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. |
 | `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
+| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
 | `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
 | `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses SQLite's local time on the machine running the query. A budget change dated mid-month applies from the next month. |
@@ -2284,6 +2313,7 @@ Creates the default budget categories that don't exist yet. `--with-txn-categori
 | `category add NAME [--no-spend] [--with-txn-category]` | Adds a budget category. `--no-spend` leaves it out of spending (like income). `--with-txn-category` also adds a transaction category of the same name under it. Exits 1 if the name exists. |
 | `category rename OLD NEW` | Renames a category. Its budgets and transactions follow it. |
 | `category archive NAME [--force]` | Archives a category. Exits 1 if it has a budget, unless `--force` ends the budget first, or if transaction categories still belong to it. |
+| `category contribution NAME [--off]` | Makes the category's budget a target to reach (savings, donations) instead of a limit: past it is good, and it sends no budget alerts. `--off` makes it a limit again. Exits 1 if the category doesn't count toward spending. |
 | `category restore NAME` | Restores an archived category. A budget that archiving ended stays ended; set a new one. Its archived transaction categories stay archived. |
 
 ### `goldman budget set`

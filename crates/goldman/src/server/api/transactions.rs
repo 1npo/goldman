@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::{ApiError, AppState, Params, Store, blocking};
 use crate::domain::categories::budget_categories_by_transaction_category;
 use crate::domain::reconcile::is_detail_account;
+use crate::domain::refunds::refunded_purchases;
 use crate::domain::{Account, Category, Classification, Transaction, TransactionCategory};
 use crate::error::Result;
 use crate::storage::{TransactionFilter, Tx};
@@ -37,8 +38,8 @@ pub(super) struct ListParams {
     /// Only transactions that still need a category.
     #[serde(default)]
     review_only: bool,
-    /// Only transactions with a link (a detail of a charge, or a charge with live
-    /// details), or only those without.
+    /// Only transactions with a link (a detail of a charge, a charge with live details,
+    /// a refund, or a refunded purchase), or only those without.
     linked: Option<bool>,
     /// Comma-separated transaction ids: show just these.
     only_ids: Option<String>,
@@ -112,8 +113,39 @@ impl Names {
     }
 }
 
+/// Refunds and purchases that are linked, both live, by each one's id.
+#[derive(Default)]
+struct Refunds {
+    purchase_of: BTreeMap<String, Transaction>,
+    refunds_of: BTreeMap<String, Vec<Transaction>>,
+}
+
+impl Refunds {
+    fn load(tx: &impl Tx) -> Result<Self> {
+        let mut all = Self::default();
+        for (refund_id, purchase) in refunded_purchases(tx)? {
+            let Some(refund) = tx
+                .transaction(&refund_id)?
+                .filter(|r| r.removed_at.is_none())
+            else {
+                continue;
+            };
+            all.refunds_of
+                .entry(purchase.transaction_id.clone())
+                .or_default()
+                .push(refund);
+            all.purchase_of.insert(refund_id, purchase);
+        }
+        for refunds in all.refunds_of.values_mut() {
+            refunds.sort_by(|a, b| (a.date, &a.transaction_id).cmp(&(b.date, &b.transaction_id)));
+        }
+        Ok(all)
+    }
+}
+
 fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
     let names = Names::load(tx)?;
+    let refunds = Refunds::load(tx)?;
     let found = tx.transactions(&TransactionFilter {
         since: params.since,
         until: params.until.and_then(|d| d.tomorrow().ok()),
@@ -137,10 +169,11 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
             continue; // its details carry the spend
         }
         let link = tx.link_for_detail(&txn.transaction_id)?;
-        if params
-            .linked
-            .is_some_and(|wanted| wanted != (link.is_some() || !details.is_empty()))
-        {
+        let refund_of = refunds.purchase_of.get(&txn.transaction_id);
+        let refunded_by = refunds.refunds_of.get(&txn.transaction_id);
+        let is_linked =
+            link.is_some() || !details.is_empty() || refund_of.is_some() || refunded_by.is_some();
+        if params.linked.is_some_and(|wanted| wanted != is_linked) {
             continue;
         }
         let current = tx.current_classification(&txn.transaction_id)?;
@@ -185,6 +218,12 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
             "is_detail": names.accounts.get(&txn.account_id).is_some_and(is_detail_account),
             "linked_to": link.map(|l| l.settlement_id),
             "linked": linked,
+            "refund_of": refund_of.map(|t| names.brief(t)),
+            "refunds": refunded_by
+                .into_iter()
+                .flatten()
+                .map(|t| names.brief(t))
+                .collect::<Vec<_>>(),
             "covers": covered.len(),
             "covered": covered.iter().take(COVERED_LIMIT).map(|(detail, current)| {
                 let (category, budget) = names.of(current.as_ref());

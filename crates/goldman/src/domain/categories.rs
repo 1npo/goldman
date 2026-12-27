@@ -85,6 +85,17 @@ pub fn rename_category(tx: &mut impl Tx, old: &str, new: &str) -> Result<Categor
     Ok(category)
 }
 
+/// Says whether the category's budget is a target to reach (savings, donations) rather
+/// than a limit. Only a category that counts toward spending can be one.
+pub fn set_contribution(tx: &mut impl Tx, name: &str, contribution: bool) -> Result<Category> {
+    let category = Category {
+        is_contribution: contribution,
+        ..find_category(tx, name)?
+    };
+    tx.update_category(&category)?;
+    Ok(category)
+}
+
 /// Archives a category. Refuses while it has unarchived transaction categories, or a
 /// budget unless `force`, which first ends the budget from the start of the current
 /// period (or from its newest version's date, if that is later).

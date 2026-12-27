@@ -374,6 +374,14 @@ enum BudgetCategoryCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Make a category's budget a target to reach (savings), not a limit.
+    Contribution {
+        /// Category name.
+        name: String,
+        /// Make it a limit again.
+        #[arg(long)]
+        off: bool,
+    },
     /// Restore an archived category. A budget that archiving ended stays ended.
     Restore {
         /// Category name.
@@ -1188,6 +1196,9 @@ fn budget_command(ctx: &mut Ctx<'_, '_>, command: &BudgetCommand) -> Result<()> 
             } => write::category_add(ctx, name, *no_spend, *with_txn_category),
             BudgetCategoryCommand::Archive { name, force } => {
                 write::category_archive(ctx, name, *force)
+            }
+            BudgetCategoryCommand::Contribution { name, off } => {
+                write::category_contribution(ctx, name, !*off)
             }
             BudgetCategoryCommand::Restore { name } => write::category_restore(ctx, name),
             BudgetCategoryCommand::List { all } => read::category_list(ctx, *all),

@@ -22,8 +22,8 @@ use jiff::civil::Date;
 
 use crate::domain::{
     Account, BalanceSnapshot, Budget, BudgetStatus, Category, CategorySpend, Classification, Item,
-    ItemStatus, MonthSpend, Period, Rule, SentLogEntry, SentLogKey, SyncCursor, Transaction,
-    TransactionCategory, TransactionLink,
+    ItemStatus, MonthSpend, Period, RefundLink, Rule, SentLogEntry, SentLogKey, SyncCursor,
+    Transaction, TransactionCategory, TransactionLink,
 };
 use crate::error::Result;
 
@@ -146,6 +146,17 @@ pub trait Tx {
     /// Settlements rejected for any of the details.
     fn rejected_for(&self, detail_ids: &[&str]) -> Result<BTreeSet<String>>;
 
+    // --- Links from refunds to the purchase they refund ---------------------------
+
+    /// Stores `link`, replacing the refund's existing one. A manual link also clears a
+    /// rejection of the pair (see [`Tx::reject_link`], which refunds share).
+    fn add_refund_link(&mut self, link: &RefundLink) -> Result<()>;
+    /// Deletes the refund's link. False if it had none.
+    fn remove_refund_link(&mut self, refund_id: &str) -> Result<bool>;
+    /// Every refund link, ordered by refund id, including those whose purchase or
+    /// refund was removed (they do nothing).
+    fn refund_links(&self) -> Result<Vec<RefundLink>>;
+
     // --- Budget categories -------------------------------------------------------
 
     /// Stores a new category and returns it with its id.
@@ -250,7 +261,8 @@ pub trait Tx {
     // transaction's category is the budget category of its current classification's
     // transaction category; spend is `-amount`, so refunds reduce it; categories that
     // don't count toward spend are left out, while transactions with no category yet
-    // count, under `category_id: None` and the name `unclassified`.
+    // count, under `category_id: None` and the name `unclassified`. A refund linked to a
+    // live purchase has the purchase's category and `period_date` instead of its own.
 
     /// Spend per category for transactions with `period_date` in `period`, one row
     /// per category that has any, largest spend first (ties by name).

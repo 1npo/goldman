@@ -2366,3 +2366,60 @@ fn operation_errors_map_to_statuses() {
         );
     }
 }
+
+// --- The month's plan and refunds ----------------------------------------------------
+
+#[test]
+fn the_plan_judges_each_budget_and_a_category_can_become_a_contribution() {
+    let api = Api::start();
+    api.category("Savings");
+    api.put(
+        "/budgets",
+        &json!({"category": "Savings", "kind": "month", "cap": "100", "effective": "now"}),
+    );
+    let (status, body) = api.get("/budgets/plan");
+    assert_eq!(status, 200);
+    assert_eq!(body["budgets"][0]["standing"], "ok");
+    assert_eq!(body["period"]["start"], "2026-11-01");
+
+    let (status, body) = api.post(
+        "/categories/contribution",
+        &json!({"name": "savings", "contribution": true}),
+    );
+    assert_eq!((status, &body["is_contribution"]), (200, &json!(true)));
+    let (_, body) = api.get("/budgets/plan");
+    assert_eq!(body["budgets"][0]["standing"], "short");
+    assert_eq!(body["contribution_target"], money("100.00"));
+}
+
+#[test]
+fn a_refund_is_linked_shown_on_both_rows_and_unlinked() {
+    let api = Api::start();
+    let mut tx = api.db.begin().unwrap();
+    seed_account(&mut tx);
+    tx.upsert_transaction(&txn("buy", "15.00", day(2026, 11, 3)))
+        .unwrap();
+    tx.upsert_transaction(&txn("back", "-15.00", day(2026, 11, 9)))
+        .unwrap();
+    tx.commit().unwrap();
+
+    let (_, body) = api.get("/transactions/back/refund-candidates");
+    assert_eq!(body[0]["transaction"]["transaction_id"], "buy");
+    assert_eq!(body[0]["likeness"], "same_merchant_and_amount");
+
+    let (status, _) = api.put("/transactions/back/refund", &json!({"purchase_id": "buy"}));
+    assert_eq!(status, 200);
+    let (_, rows) = api.get("/transactions?linked=true");
+    assert_eq!(rows[0]["refund_of"]["transaction_id"], "buy");
+    assert_eq!(rows[1]["refunds"][0]["transaction_id"], "back");
+    assert_eq!(
+        api.get("/transactions/buy/linked").1,
+        json!(["buy", "back"])
+    );
+
+    let (_, body) = api.delete("/transactions/buy/refund");
+    assert_eq!(body, json!({"removed": 1}));
+    assert_eq!(api.get("/transactions?linked=true").1, json!([]));
+    let (status, _) = api.put("/transactions/buy/refund", &json!({"purchase_id": "back"}));
+    assert_eq!(status, 422);
+}

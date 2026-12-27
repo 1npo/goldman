@@ -13,13 +13,13 @@ use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 
-use super::categories::budget_categories_by_transaction_category;
 use super::model::{
     Account, BalanceSnapshot, BudgetStatus, Transaction, UNCLASSIFIED, is_liability,
 };
+use super::refunds::counted_transactions;
 use super::{Money, Period, PeriodKind};
 use crate::error::Result;
-use crate::storage::{TransactionFilter, Tx};
+use crate::storage::Tx;
 
 pub const INCOME_CATEGORY: &str = "income";
 
@@ -95,6 +95,8 @@ pub struct Entry {
     pub category: Option<String>,
     /// Whether the category counts toward spend (true when unclassified).
     pub counts: bool,
+    /// Whether the category is a contribution: spend that is money kept, not used up.
+    pub contribution: bool,
 }
 
 impl Entry {
@@ -104,6 +106,7 @@ impl Entry {
             txn,
             category: category.map(str::to_owned),
             counts,
+            contribution: false,
         }
     }
 
@@ -127,6 +130,16 @@ impl Entry {
         }
     }
 
+    /// Net spend, leaving out contributions.
+    #[must_use]
+    pub fn used_cents(&self) -> i64 {
+        if self.contribution {
+            0
+        } else {
+            self.spend_cents()
+        }
+    }
+
     #[must_use]
     pub fn income_cents(&self) -> i64 {
         let is_income = self
@@ -143,28 +156,18 @@ impl Entry {
     }
 }
 
-/// The transactions dated in `[since, until)`, each with its current category's name.
+/// The transactions dated in `[since, until)`, each with its current category's name. A
+/// refund linked to a purchase has the purchase's day and category.
 pub fn entries(tx: &impl Tx, since: Date, until: Date) -> Result<Vec<Entry>> {
-    let budget_of = budget_categories_by_transaction_category(tx)?;
-    let filter = TransactionFilter {
-        since: Some(since),
-        until: Some(until),
-        ..TransactionFilter::default()
-    };
-    tx.transactions(&filter)?
+    Ok(counted_transactions(tx, since, until)?
         .into_iter()
-        .map(|txn| {
-            let category = tx
-                .current_classification(&txn.transaction_id)?
-                .and_then(|c| c.transaction_category_id)
-                .and_then(|id| budget_of.get(&id));
-            Ok(Entry {
-                counts: category.is_none_or(|c| c.counts_toward_spend),
-                category: category.map(|c| c.name.clone()),
-                txn,
-            })
+        .map(|(txn, category)| Entry {
+            counts: category.as_ref().is_none_or(|c| c.counts_toward_spend),
+            contribution: category.as_ref().is_some_and(|c| c.is_contribution),
+            category: category.map(|c| c.name),
+            txn,
         })
-        .collect()
+        .collect())
 }
 
 fn within<'a>(entries: &'a [Entry], period: &'a Period) -> impl Iterator<Item = &'a Entry> {
@@ -181,7 +184,8 @@ pub fn income_total(entries: &[Entry], period: &Period) -> Money {
     Money::usd(within(entries, period).map(Entry::income_cents).sum())
 }
 
-/// The share of income kept; `None` when there was no income.
+/// The share of income kept, given what was used up (contributions are kept); `None`
+/// when there was no income.
 #[must_use]
 pub fn savings_rate(income: Money, spend: Money) -> Option<f64> {
     (income.cents() > 0).then(|| ratio(income.cents() - spend.cents(), income.cents()))
@@ -212,7 +216,7 @@ pub enum PaceLevel {
     Watch,
     /// More than 10 points faster.
     Ahead,
-    /// The cap is reached.
+    /// The cap is passed.
     Over,
 }
 
@@ -264,7 +268,9 @@ pub fn pace(statuses: &[BudgetStatus], period: &Period, today: Date) -> Vec<Pace
     let mut lines: Vec<PaceLine> = statuses
         .iter()
         .map(|s| {
-            let level = if s.fraction >= 1.0 {
+            let level = if s.category.is_contribution {
+                PaceLevel::Ok // a target: ahead of it is good
+            } else if s.spent.cents() > s.budget.cap.map_or(0, |c| c.cents()) {
                 PaceLevel::Over
             } else if s.fraction - elapsed > PACE_SLACK {
                 PaceLevel::Ahead
@@ -310,22 +316,25 @@ impl CashFlow {
 pub fn cashflow(entries: &[Entry], months: &[Period]) -> Vec<CashFlow> {
     let mut income: BTreeMap<String, i64> = BTreeMap::new();
     let mut spend: BTreeMap<String, i64> = BTreeMap::new();
+    let mut used: BTreeMap<String, i64> = BTreeMap::new();
     for e in entries {
         let key = Period::containing(PeriodKind::Month, e.day(), Weekday::Monday).label();
         *income.entry(key.clone()).or_default() += e.income_cents();
-        *spend.entry(key).or_default() += e.spend_cents();
+        *spend.entry(key.clone()).or_default() += e.spend_cents();
+        *used.entry(key).or_default() += e.used_cents();
     }
     months
         .iter()
         .map(|m| {
             let label = m.label();
+            let used = Money::usd(used.get(&label).copied().unwrap_or(0));
             let income = Money::usd(income.get(&label).copied().unwrap_or(0));
             let spend = Money::usd(spend.get(&label).copied().unwrap_or(0));
             CashFlow {
                 month: *m,
                 income,
                 spend,
-                savings_rate: savings_rate(income, spend),
+                savings_rate: savings_rate(income, used),
             }
         })
         .collect()
@@ -1115,7 +1124,10 @@ pub fn build_insights(
         today,
         spent,
         income,
-        savings_rate: savings_rate(income, spent),
+        savings_rate: savings_rate(
+            income,
+            Money::usd(within(entries, period).map(Entry::used_cents).sum()),
+        ),
         budget_remaining: remaining,
         pace: pace(statuses, period, today),
         projection: project(entries, period, today, &recurring, caps),

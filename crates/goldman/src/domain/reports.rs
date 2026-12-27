@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
 
-use crate::domain::categories::budget_categories_by_transaction_category;
 use crate::domain::classify::review_queue;
+use crate::domain::refunds::counted_transactions;
 use crate::domain::{ItemStatus, Money, Period, PeriodKind, Transaction, UNCLASSIFIED};
 use crate::error::Result;
-use crate::storage::{TransactionFilter, Tx};
+use crate::storage::Tx;
 
 /// Report names, as typed on the command line, and the period each one covers.
 pub const REPORT_KINDS: [(&str, PeriodKind); 5] = [
@@ -210,29 +210,22 @@ pub fn build_report(tx: &impl Tx, period: Period) -> Result<ReportData> {
         }
     }
 
-    let budget_of = budget_categories_by_transaction_category(tx)?;
     let accounts: HashMap<_, _> = tx
         .accounts(None, true)?
         .into_iter()
         .map(|a| (a.account_id, a.name))
         .collect();
-    let transactions = tx.transactions(&TransactionFilter {
-        since: Some(period.start()),
-        until: Some(period.end()),
-        ..TransactionFilter::default()
-    })?;
+    let transactions = counted_transactions(tx, period.start(), period.end())?;
     let mut counted: Vec<(&Transaction, &str)> = Vec::new();
     let mut money_in = Vec::new();
-    for t in &transactions {
-        let budget = tx
-            .current_classification(&t.transaction_id)?
-            .and_then(|c| c.transaction_category_id)
-            .and_then(|id| budget_of.get(&id));
-        let counts = budget.is_none_or(|b| b.counts_toward_spend);
+    for (t, budget) in &transactions {
+        let counts = budget.as_ref().is_none_or(|b| b.counts_toward_spend);
         if counts {
-            counted.push((t, budget.map_or(UNCLASSIFIED, |b| b.name.as_str())));
+            counted.push((t, budget.as_ref().map_or(UNCLASSIFIED, |b| b.name.as_str())));
         }
-        let is_income = budget.is_some_and(|b| b.name.to_lowercase() == INCOME_CATEGORY);
+        let is_income = budget
+            .as_ref()
+            .is_some_and(|b| b.name.to_lowercase() == INCOME_CATEGORY);
         if t.amount.cents() > 0 && (counts || is_income) {
             money_in.push(t.amount.cents());
         }

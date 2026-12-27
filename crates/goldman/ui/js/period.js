@@ -1,6 +1,7 @@
-// The period Budgets and Analytics show: one for both, so stepping to October in one
-// shows October in the other. Each view renders `periodHead` and calls `bindPeriodHead`;
-// the four period commands go through `stepPeriod` and `showPeriod`.
+// Stepping through periods. Analytics shows a period of any kind (`shown`); Budgets always
+// shows a month (`shownMonth`). Each view renders `periodHead` and calls `bindPeriodHead`;
+// the period commands go through `stepPeriod` and `showPeriod`. Functions take the period
+// to act on last, `shown` unless given.
 
 import { $$, html, raw } from "./dom.js";
 import { icon } from "./icons.js";
@@ -9,23 +10,26 @@ import { addDays, dayOf, periodDays, periodName, today } from "./format.js";
 export const KINDS = ["week", "month", "quarter", "year"];
 const KIND_LABELS = { week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
 
-/** The kind of period shown, and a day in it (null: today's). */
+/** The kind of period Analytics shows, and a day in it (null: today's). */
 export const shown = { kind: "month", date: null };
 
+/** The month Budgets shows. */
+export const shownMonth = { kind: "month", date: null };
+
 /** The query naming the shown period: `kind=month&date=…`. */
-export function periodQuery() {
-  return `kind=${shown.kind}${shown.date ? `&date=${shown.date}` : ""}`;
+export function periodQuery(of = shown) {
+  return `kind=${of.kind}${of.date ? `&date=${of.date}` : ""}`;
 }
 
 /** Shows the period of `kind` holding `date` (null: today's). */
-export function showPeriod(kind, date) {
-  shown.kind = kind;
-  shown.date = date;
+export function showPeriod(kind, date, of = shown) {
+  of.kind = kind;
+  of.date = date;
 }
 
 /** Steps from period `p` to the one before (-1) or after (1). */
-export function stepPeriod(p, direction) {
-  showPeriod(shown.kind, direction < 0 ? addDays(p.start, -1) : p.end);
+export function stepPeriod(p, direction, of = shown) {
+  showPeriod(of.kind, direction < 0 ? addDays(p.start, -1) : p.end, of);
 }
 
 /** The next kind of period, after the shown one, from its current period. */
@@ -42,10 +46,10 @@ export function elapsed(p) {
 }
 
 /**
- * The period's name with arrows to step, a way back to the current one, and the
- * kinds. `prefix` names the view's commands (`budgets`, `analytics`) for the tooltips.
+ * The period's name with arrows to step, a way back to the current one, and, for
+ * `shown`, the kinds. `prefix` names the view's commands (`budgets`, `analytics`) for the tooltips.
  */
-export function periodHead(p, prefix, hint) {
+export function periodHead(p, prefix, hint, of = shown) {
   const isCurrent = elapsed(p) !== null;
   return html`<div class="period-nav">
       <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="-1"
@@ -57,20 +61,20 @@ export function periodHead(p, prefix, hint) {
       <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="1"
         aria-label="Next period" title="Next period${hint(`${prefix}.period.next`)}">${raw(icon("chevron-right"))}</button>
       ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-step="0"
-        title="Back to this ${shown.kind}${hint(`${prefix}.period.current`)}">${raw(icon("rotate-ccw"))} This ${shown.kind}</button>`}
+        title="Back to this ${of.kind}${hint(`${prefix}.period.current`)}">${raw(icon("rotate-ccw"))} This ${of.kind}</button>`}
     </div>
-    <div class="segmented" role="radiogroup" aria-label="Period" title="Switch period${hint(`${prefix}.period.kind`)}">
+    ${of !== shown ? "" : html`<div class="segmented" role="radiogroup" aria-label="Period" title="Switch period${hint(`${prefix}.period.kind`)}">
       ${KINDS.map((k) => html`<button type="button" role="radio" data-kind="${k}" aria-checked="${String(k === shown.kind)}">${KIND_LABELS[k]}</button>`)}
-    </div>`;
+    </div>`}`;
 }
 
 /** Wires the head's buttons: `changed()` reloads the view after the period moves. */
-export function bindPeriodHead(root, p, changed) {
+export function bindPeriodHead(root, p, changed, of = shown) {
   for (const b of $$("[data-step]", root)) {
     b.addEventListener("click", () => {
       const step = Number(b.dataset.step);
-      if (step) stepPeriod(p, step);
-      else showPeriod(shown.kind, null);
+      if (step) stepPeriod(p, step, of);
+      else showPeriod(of.kind, null, of);
       changed();
     });
   }
