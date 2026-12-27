@@ -356,7 +356,7 @@ body[data-sidebar="closed"] .sidebar .brand {
   border-top: 1px solid var(--sidebar-border, var(--border));
 }
 
-/* Sync, Commands, and Settings: the same row, an icon and a name at the start, the keys at the end. */
+/* System, Sync, and Commands: the same row, an icon and a name at the start, the keys at the end. */
 .foot-actions {
   display: flex;
   flex-direction: column;
