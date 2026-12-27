@@ -79,7 +79,7 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .spin { animation-duration: 3s; }
-  .mirage { --speed: 6s; }
+  .dot-pulse { --speed: 3s; }
   * { transition-duration: 0s !important; }
 }
 
@@ -97,14 +97,21 @@ code {
    controls, as icons. Its width slides between the two, and nothing in it is taken away or
    moved to another layout, which would jump: every icon stays where it is, the words fade
    and are clipped as the room for them goes. The insets put every icon in the middle of the
-   rail. The page beside it slides along (Basecoat's transition on its margin). */
+   rail. The page beside it slides along (Basecoat's transition on its margin).
+   The rail's width is set on the two elements that have it, not as --sidebar-width on
+   <body>: a change to a variable that everything inherits restyles every element, which
+   takes half a second on a page of 500 transactions, and the slide is over by then. */
 
 .sidebar {
   --slide: 0.3s var(--ease-in-out, ease-in-out);
 }
 
-body[data-sidebar="closed"] {
-  --sidebar-width: 3.75rem;
+body[data-sidebar="closed"] .sidebar > nav {
+  width: 3.75rem;
+}
+
+body[data-sidebar="closed"] .sidebar + #main {
+  margin-left: 3.75rem;
 }
 
 .sidebar > nav {
@@ -500,42 +507,41 @@ body[data-sidebar="closed"] .connection {
   margin: 0 auto;
 }
 
-/* While a page loads (mirage.js): the center of the window. A page that is there at once
-   shows no flash of it. */
+/* While a page loads (dot-pulse.js): the center of #main, the area beside the sidebar. */
 .page-loading {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
-  animation: appear 0.15s 0.1s both;
 }
 
-@keyframes appear {
-  from { opacity: 0; }
+/* Only transforms move, each dot on a layer of its own, so the compositor can keep the
+   dots going while the page is being built. */
+.dot-pulse {
+  --speed: 1.3s;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100px;
+  height: 24px;
 }
 
-.mirage {
-  --speed: 2.5s;
-  overflow: visible;
-  fill: var(--foreground);
+.dot-pulse i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--foreground);
+  will-change: transform;
+  animation: dot-pulse var(--speed) ease-in-out calc(var(--speed) * -0.375) infinite both;
 }
 
-.mirage circle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mirage var(--speed) linear infinite both;
-}
+.dot-pulse i:nth-child(2) { animation-delay: calc(var(--speed) * -0.25); }
+.dot-pulse i:nth-child(3) { animation-delay: calc(var(--speed) * -0.125); }
 
-.mirage circle:nth-child(2) { animation-delay: calc(var(--speed) * -0.2); }
-.mirage circle:nth-child(3) { animation-delay: calc(var(--speed) * -0.4); }
-.mirage circle:nth-child(4) { animation-delay: calc(var(--speed) * -0.6); }
-.mirage circle:nth-child(5) { animation-delay: calc(var(--speed) * -0.8); }
-
-@keyframes mirage {
-  0%, 100% { transform: translateX(0) scale(0); }
-  50% { transform: translateX(75px) scale(1); }
-  99.999% { transform: translateX(150px) scale(0); }
+@keyframes dot-pulse {
+  0%, 100% { transform: scale(0); }
+  50% { transform: scale(1); }
 }
 
 .loading {

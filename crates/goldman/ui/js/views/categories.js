@@ -224,7 +224,12 @@ export default {
     const bar = $(".sticky-bar", this.root);
     const page = $(".sticky-page", this.root);
     this.sized?.disconnect();
-    this.sized = new ResizeObserver(() => page.style.setProperty("--table-top", `${bar.offsetHeight}px`));
+    let top = null; // set only when it changes: it restyles the whole table
+    this.sized = new ResizeObserver(() => {
+      if (top === bar.offsetHeight) return;
+      top = bar.offsetHeight;
+      page.style.setProperty("--table-top", `${top}px`);
+    });
     this.sized.observe(bar);
     this.markStuck();
   },

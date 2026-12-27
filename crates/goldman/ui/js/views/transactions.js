@@ -411,11 +411,18 @@ export default {
     const bar = $(".sticky-bar", this.root);
     const page = $(".transactions-page", this.root);
     this.sized?.disconnect();
-    this.sized = new ResizeObserver(() => {
+    let top = null;
+    // --view-width goes on the bar alone, and --table-top is set only when it changes: each
+    // restyles all that inherits it, and as the sidebar slides this runs at every frame.
+    const size = () => {
       const { paddingLeft, paddingRight } = getComputedStyle(this.root);
-      page.style.setProperty("--view-width", `${this.root.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)}px`);
-      page.style.setProperty("--table-top", `${bar.offsetHeight}px`);
-    });
+      bar.style.setProperty("--view-width", `${this.root.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)}px`);
+      if (top === bar.offsetHeight) return;
+      top = bar.offsetHeight;
+      page.style.setProperty("--table-top", `${top}px`);
+    };
+    size(); // now, before there are rows to restyle
+    this.sized = new ResizeObserver(size);
     this.sized.observe(bar);
     this.sized.observe(this.root);
     this.markStuck();
