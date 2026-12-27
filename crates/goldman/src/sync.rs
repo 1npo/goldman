@@ -563,7 +563,16 @@ pub fn sync_items(
     let mut outcomes = Vec::with_capacity(items.len());
     for item in items {
         let result = match sync_item(db, plaid, item, clock, sleep) {
-            Ok(result) => Ok(result),
+            Ok(result) => {
+                tracing::info!(
+                    "synced {} +{} ~{} -{}",
+                    item.label(),
+                    result.added,
+                    result.modified,
+                    result.removed
+                );
+                Ok(result)
+            }
             Err(Error::Plaid(e)) if e.is_login_required() => {
                 tracing::warn!("{} needs a new login: {e}", item.label());
                 mark_login_required(db, item, &e, clock.now().timestamp())?;

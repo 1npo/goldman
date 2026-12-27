@@ -1,4 +1,4 @@
-// Transactions: newest first, up to the server's 500, with one search and one filter
+// Transactions: every one, newest first, with one search and one filter
 // panel (transaction-filters.js) in a bar that stays in view, as the headings do. Change
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
 // PayPal purchase) to the charge that paid for it, or a refund to its purchase, unlink, and show what a row is linked
@@ -17,10 +17,13 @@ import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
+import { waiting } from "../spinner.js";
 import { offerApply, previewText, ruleDialog } from "../rules.js";
 
-/** The server's limit, when no `limit` is given. */
-const LIMIT = 500;
+/** How many of the newest load first, so that the page opens at once; the rest follow. */
+const FIRST = 500;
+/** More than anyone has: the server answers its newest 500 when it is given no limit. */
+const ALL = 1_000_000_000;
 
 const SOURCES = {
   rule: "Set by a rule",
@@ -150,6 +153,7 @@ export default {
     this.panel = null;
     this.mounted?.abort();
     this.mounted = new AbortController();
+    this.whole = null; // the filters whose transactions are all here
     const { signal } = this.mounted;
     tooltips(root, "[data-link]", (pill) => this.linkTip(pill.dataset.link), { signal });
     root.addEventListener("click", (e) => this.tableClick(e), { signal });
@@ -295,20 +299,54 @@ export default {
     if (f.until) query.set("until", f.until);
     if (f.review_only) query.set("review_only", "true");
     if (f.only_ids) query.set("only_ids", f.only_ids.join(","));
+    const get = (limit) => api("GET", `/transactions?${query}${query.size ? "&" : ""}limit=${limit}`);
+    // Once all are here, a refresh brings all: the list never gets shorter in between.
+    const first = this.whole === f ? ALL : FIRST;
+    const load = this.loading = Symbol("load");
     const [rows, categories, txnCategories, accounts] = await Promise.all([
-      api("GET", `/transactions?${query}`),
+      get(first),
       api("GET", "/categories"),
       api("GET", "/transaction-categories"),
       api("GET", "/accounts"),
     ]);
     // The filters changed, or another view was opened, while this was loading.
-    if (f !== this.filters || signal.aborted) return;
+    if (f !== this.filters || signal.aborted || load !== this.loading) return;
+    this.whole = first === ALL || rows.length < FIRST ? f : null;
     this.rows = rows;
     this.categories = categories;
     this.txnCategories = txnCategories;
     this.accounts = accounts;
     this.table.setRows(rows);
     this.draw();
+    if (this.whole !== f) this.loadRest(() => get(ALL), f, load, signal);
+  },
+
+  /** The older transactions, after the first are on screen: these stay where they are. */
+  async loadRest(get, f, load, signal) {
+    let rows = null;
+    let failure = null;
+    try {
+      rows = await get();
+    } catch (e) {
+      failure = messageOf(e);
+    }
+    if (f !== this.filters || signal.aborted || load !== this.loading) return;
+    if (failure) {
+      const end = $("#more", this.root);
+      render(end, html`<span class="negative">The older transactions did not load: ${failure}</span>
+        <button type="button" class="btn" data-variant="link" data-size="sm">Try again</button>`);
+      $("button", end).addEventListener("click", () => {
+        render(end, waiting("Loading older transactions…"));
+        this.loadRest(get, f, load, signal);
+      });
+      return;
+    }
+    this.whole = f;
+    this.rows = rows;
+    this.table.setRows(rows);
+    const focused = $("#txn-table", this.root)?.contains(document.activeElement);
+    this.draw();
+    if (focused) this.table.focus();
   },
 
   /** Changes some filters and reloads; the search keeps its focus. Clears the checks. */
@@ -493,7 +531,9 @@ export default {
           <p class="muted small table-end" id="more"></p>`);
       }
       this.table.draw($("#txn-table", results));
-      $("#more", results).textContent = count >= LIMIT ? "Narrow the filters to see older transactions." : "";
+      render($("#more", results), this.whole === f
+        ? html`${count.toLocaleString()} ${count === 1 ? "transaction" : "transactions"}`
+        : waiting("Loading older transactions…"));
     } else {
       const done = f.review_only && chips.length === 1 && !f.text.trim();
       this.table.root = null;

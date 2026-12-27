@@ -3,7 +3,7 @@
 // GOLDMAN_UI_SPEED_CHECK set, which loads this, and fails on a value past its limit.
 
 import { $, $$ } from "./dom.js";
-import { invoke } from "./tauri.js";
+import { api, invoke } from "./tauri.js";
 
 const TIMES = 7;
 
@@ -73,12 +73,72 @@ async function scroll(view, table) {
   return found;
 }
 
+/** Goes to `page`: whether the old page was ever seen after the new title, or a frame flashed back. */
+async function change(app, page) {
+  const view = $("#view");
+  const title = $("#view-title").textContent;
+  const old = view.firstElementChild;
+  let mixed = 0, back = 0, last = 1, fading = "out";
+  let done = false;
+  const going = app.go(page).then(() => { done = true; });
+  for (let end = performance.now() + 1500, rest = 12; performance.now() < end && rest; done && rest--) {
+    await frame();
+    const seen = Number(getComputedStyle(view).opacity);
+    const swapped = $("#view-title").textContent !== title;
+    if (swapped === (old === view.firstElementChild) && seen > 0.02) mixed++;
+    if (swapped && fading === "out") [fading, last] = ["in", 0];
+    if (fading === "out" ? seen > last + 0.02 : seen < last - 0.02) back++;
+    last = seen;
+  }
+  await going;
+  return { mixed, back };
+}
+
 async function check(app) {
+  // Twice around: the first time each page's code and texts are new.
+  let mixed = 0, back = 0;
+  await app.go("system");
+  await wait(300);
+  for (const page of ["budgets", "transactions", "budgets", "transactions", "system", "transactions"]) {
+    const found = await change(app, page);
+    mixed += found.mixed;
+    back += found.back;
+  }
+  await report("page-change-frames-of-both", mixed, 0);
+  await report("page-change-flashes", back, 0);
+  // The last page asked for wins, however fast.
+  app.go("budgets");
+  app.go("system");
   await app.go("transactions");
   await wait(1500);
-  const { table } = app.view;
+  await report("last-page-asked-for-not-shown", app.view.id === "transactions" && $("#view-title").textContent === "Transactions" ? 0 : 1, 0);
+
+  // Every transaction is there: the newest come first, then the rest under them.
+  const { view } = app, { table } = view;
+  const all = await api("GET", "/transactions?limit=1000000000");
+  const total = all.length;
+  await report("rows-never-loaded", total - table.order.length, 0);
+  // As while the older ones are on their way, with the reader already far down the first.
+  table.setRows(all.slice(0, 500));
+  view.draw();
+  $("#view").scrollTop = 6000;
+  await wait(300);
+  const early = rows().find((tr) => topOf(tr) > 300);
+  const [key, was] = [early.dataset.key, topOf(early)];
+  await view.loadRest(async () => all, view.filters, view.loading, view.mounted.signal);
+  await wait(200);
+  await report("older-rows-moved-page-px", Math.abs(topOf($(`#txn-table tr[data-key="${CSS.escape(key)}"]`)) - was), 2);
+  // Scrolled to the end as a person does it, the oldest is there.
+  for (let i = 0; i < 20; i++) {
+    $("#view").scrollTop = $("#view").scrollHeight;
+    await frame();
+  }
+  await wait(100);
+  await report("oldest-not-at-the-end", rows().at(-1).dataset.key === table.key(table.order.at(-1)) && bottomOf(rows().at(-1)) <= bottomOf($("#view")) ? 0 : 1, 0);
+  $("#view").scrollTop = 0;
+  await wait(300);
   await say(`window ${innerWidth}x${innerHeight}, ${table.order.length} transactions, ${document.querySelectorAll("*").length} elements`);
-  await report("rows-short-of-500", 500 - table.order.length, 0);
+  await report("rows-short-of-2000", Math.max(0, 2000 - table.order.length), 0);
   await report("rows-in-page", rows().length, 80);
 
   const slide = await many(() => app.setSidebar(!app.sidebarOpen), 280);
@@ -120,6 +180,18 @@ async function check(app) {
     moved = Math.max(moved, Math.abs($("#log-lines").getBoundingClientRect().top - place));
   }
   await report("system-refresh-moved-px", moved, 2);
+  // While a card is read, its section's title is at the top and its own right beneath.
+  let loose = 0;
+  for (const title of $$(".about-card > header")) {
+    const heading = title.closest(".about-section").querySelector("h2");
+    const card = title.parentElement.getBoundingClientRect();
+    if (card.height < 200) continue;
+    page.scrollTop += card.top - topOf(page) + 60;
+    await wait(50);
+    if (page.scrollTop + page.clientHeight >= page.scrollHeight - 1) continue; // as far as it goes
+    loose = Math.max(loose, Math.abs(topOf(heading) - topOf(page)), Math.abs(topOf(title) - bottomOf(heading)));
+  }
+  await report("titles-off-their-place-px", loose, 1.5);
   let longest = 0;
   for (let last = await frame(), i = 0; i < 50; i++) {
     const entries = Array.from({ length: 40 }, (_, k) => ({ time: new Date().toISOString(), level: "DEBUG", message: `line ${i}.${k} of a busy log` }));

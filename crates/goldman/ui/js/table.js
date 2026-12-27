@@ -358,6 +358,12 @@ export class Table {
       return;
     }
     this.window.before(root);
+    const view = root.closest("#view");
+    const at = view?.scrollTop;
+    const edge = view?.getBoundingClientRect().top;
+    const topOf = (tr) => tr.getBoundingClientRect().top;
+    const read = at > 0 && $$("tbody tr[data-key]", root).find((tr) => topOf(tr) >= edge);
+    const [readKey, readAt] = read ? [read.dataset.key, topOf(read)] : [];
     const sortIcon = (c) => {
       if (this.sort?.key !== c.key) return "";
       return raw(icon(this.sort.descending ? "arrow-down" : "arrow-up", "sort-icon"));
@@ -378,6 +384,13 @@ export class Table {
       <tbody data-rows></tbody>
     </table></div>`);
     this.window.start($(".table-container", root), $("tbody", root));
+    // Without its rows the page was short for a moment, and may have scrolled up for it.
+    if (view && view.scrollTop !== at) view.scrollTop = at;
+    // The row at the top stays where it was, if it is still about there: the room above it
+    // is partly a guess, and is guessed anew.
+    const moved = read && $(`tbody tr[data-key="${CSS.escape(readKey)}"]`, root);
+    const by = moved ? topOf(moved) - readAt : 0;
+    if (by && Math.abs(by) < view.clientHeight) view.scrollTop += by;
     for (const button of $$("[data-sort]", root)) {
       button.addEventListener("click", () => this.sortBy(button.dataset.sort));
     }

@@ -595,27 +595,6 @@ body[data-sidebar="closed"] .connection {
   pointer-events: none;
 }
 
-/* From one page to the next (transition.js): #main fades from the old page to the new, and
-   nothing else takes part, so the sidebar stays still. */
-:root {
-  view-transition-name: none;
-}
-
-#main {
-  view-transition-name: page;
-}
-
-::view-transition {
-  pointer-events: none;
-}
-
-::view-transition-group(page),
-::view-transition-old(page),
-::view-transition-new(page) {
-  animation-duration: 120ms;
-  animation-timing-function: ease-out;
-}
-
 /* A shadow under whatever is at the top while the page passes beneath it (scrolling.js):
    the page's title bar, or the card title stuck under it. */
 #view::before {
@@ -950,6 +929,7 @@ p + .facts {
   --about-pad: calc(var(--spacing) * 4);
   --about-row: calc(var(--spacing) * 10);
   --about-label: 11rem;
+  --about-heading: calc(var(--spacing) * 11);
   gap: calc(var(--spacing) * 5);
   padding-bottom: calc(var(--spacing) * 2);
 }
@@ -1040,11 +1020,34 @@ p + .facts {
   gap: calc(var(--spacing) * 4);
 }
 
+.page .about-card > header {
+  top: calc(var(--about-heading) - var(--view-top));
+}
+
+.about-section > h2[data-stuck]::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 8px;
+  background: linear-gradient(var(--sticky-shadow), transparent);
+  pointer-events: none;
+}
+
 .about-section + .about-section {
   margin-top: calc(var(--spacing) * 5);
 }
 
+/* The section's title stays at the top while any of the section is below it, and the title
+   of the card being read stays right beneath it. */
 .about-section > h2 {
+  position: sticky;
+  top: calc(-1 * var(--view-top));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  height: var(--about-heading);
+  margin-block: calc(var(--spacing) * -2);
+  background: var(--background);
   font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.4;
@@ -1267,7 +1270,6 @@ p + .facts {
 .about-clients th:nth-child(6) { width: 8.25rem; }
 .about-clients th:nth-child(7) { width: 5.5rem; }
 .about-clients td:first-child, .about-clients td.time { white-space: normal; }
-.about-clients + .about-clients { border-top: 1px solid var(--border); }
 
 .about-schedule th:nth-child(1) { width: 40%; }
 
