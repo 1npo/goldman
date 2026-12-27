@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -33,6 +34,7 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/config"),
     (Method::Get, "/doctor"),
     (Method::Get, "/schedule"),
+    (Method::Put, "/schedule"),
     (Method::Get, "/accounts"),
     (Method::Get, "/categories"),
     (Method::Post, "/categories"),
@@ -189,6 +191,8 @@ pub struct State {
     pub config_file: String,
     /// This machine's name, for `goldman server token add <name>` on the Connect card.
     pub hostname: String,
+    /// Whether the page should time itself and log the results (`scripts/ui-speed.sh`).
+    pub speed_check: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -304,6 +308,7 @@ impl Bridge {
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
             hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
+            speed_check: self.env.get("GOLDMAN_UI_SPEED_CHECK").is_some(),
         })
     }
 
@@ -398,8 +403,16 @@ impl Bridge {
     }
 
     /// The server's event stream, open until dropped.
-    pub fn events(&self) -> UiResult<EventStream> {
-        Ok(self.client()?.events()?)
+    pub fn events(&self, connected_for: Duration) -> UiResult<EventStream> {
+        Ok(self.client()?.events(connected_for)?)
+    }
+
+    /// The server's log as it is written.
+    pub fn follow_logs(&self, level: &str, limit: usize) -> UiResult<EventStream> {
+        if !["DEBUG", "INFO", "WARNING", "ERROR"].contains(&level) {
+            return Err(UiError::new("invalid", format!("No such level: {level}")));
+        }
+        Ok(self.client()?.follow_logs(level, limit)?)
     }
 
     /// Saves `[client] theme`.

@@ -103,6 +103,14 @@ mod state {
     }
 
     #[test]
+    fn follows_the_log_only_at_a_level_there_is() {
+        let refused = Setup::connected().bridge.follow_logs("INFO&limit=9", 5);
+        assert_eq!(refused.err().unwrap().kind, "invalid");
+        let nowhere = Setup::new().bridge.follow_logs("INFO", 5);
+        assert_eq!(nowhere.err().unwrap().kind, "not_connected");
+    }
+
+    #[test]
     fn names_this_machine_for_the_connect_instructions() {
         let state = Setup::new().bridge.state().unwrap();
         assert!(!state.hostname.trim().is_empty());

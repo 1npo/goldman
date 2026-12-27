@@ -24,7 +24,16 @@ struct Running {
 
 impl Running {
     fn start() -> Self {
+        Self::start_with_log(None)
+    }
+
+    /// With `log`, a server that keeps a log, and has these lines in it already.
+    fn start_with_log(log: Option<&str>) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        if let Some(lines) = log {
+            std::fs::create_dir(dir.path().join("logs")).unwrap();
+            std::fs::write(dir.path().join("logs").join("server.jsonl"), lines).unwrap();
+        }
         let db = SqliteDb::open(&dir.path().join("goldman.db")).unwrap();
         let events = Bus::new();
         let server = RunningServer::start(&ServerOptions {
@@ -44,7 +53,7 @@ impl Running {
             config_text: Some("# served\n".to_owned()),
             schedule_file: None,
             schedule_table: toml::Table::new(),
-            keep: None,
+            keep: log.map(|_| Arc::new(goldman::system::OsFs) as Arc<dyn goldman::system::Fs>),
         })
         .unwrap();
         let token = DeviceStore::new(dir.path()).add("laptop").unwrap();
@@ -131,7 +140,10 @@ fn nothing_listening_is_a_connection_error() {
 #[test]
 fn the_event_stream_follows_the_server() {
     let server = Running::start();
-    let mut events = server.client(server.server.fingerprint()).events().unwrap();
+    let mut events = server
+        .client(server.server.fingerprint())
+        .events(std::time::Duration::from_secs(90))
+        .unwrap();
 
     assert_eq!(events.next().unwrap().unwrap().name, "hello");
     server.events.send(Event::BudgetChanged);
@@ -142,10 +154,41 @@ fn the_event_stream_follows_the_server() {
 }
 
 #[test]
+fn the_log_stream_starts_with_what_the_server_kept() {
+    let line = r#"{"time":"2026-12-16T07:00:00Z","level":"ERROR","message":"disk full"}"#;
+    let server = Running::start_with_log(Some(&format!("{line}\n")));
+    let client = server.client(server.server.fingerprint());
+
+    let start = client
+        .follow_logs("ERROR", 10)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(start.name, "start");
+    let data: Value = serde_json::from_str(&start.data).unwrap();
+    assert_eq!(data["entries"][0]["message"], "disk full");
+    // Reading the log is not being connected: only `/events` is.
+    let clients: Value = client.get("/clients").unwrap();
+    assert!(clients["clients"][0]["connected_since"].is_null());
+}
+
+#[test]
+fn a_server_that_keeps_no_log_has_none_to_follow() {
+    let server = Running::start();
+    let followed = server
+        .client(server.server.fingerprint())
+        .follow_logs("INFO", 10);
+
+    assert!(followed.err().unwrap().to_string().contains("keeps no log"));
+}
+
+#[test]
 fn the_server_knows_who_is_connected_from_where_and_with_what() {
     let server = Running::start();
     let client = server.client(server.server.fingerprint());
-    let mut events = client.events().unwrap();
+    let mut events = client.events(std::time::Duration::from_secs(90)).unwrap();
     events.next().unwrap().unwrap();
 
     let answer: Value = client.get("/clients").unwrap();
@@ -156,6 +199,7 @@ fn the_server_knows_who_is_connected_from_where_and_with_what() {
     assert_eq!(me["program"], "cli");
     assert_eq!(me["version"], env!("CARGO_PKG_VERSION"));
     assert!(me["connected_since"].is_string());
+    assert_eq!(me["connected_since_known"], true);
     let facts: Value = client.get("/server").unwrap();
     assert_eq!(
         facts["address"].as_str().unwrap(),

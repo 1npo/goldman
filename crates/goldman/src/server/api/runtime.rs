@@ -1,13 +1,21 @@
 //! The server about itself: the job history, the log, the schedule, and the health of
 //! the webhook loop.
 
+use std::convert::Infallible;
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::sse::{self, Sse};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
 
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
+use crate::server::runtime::NewEntries;
 
 /// The newest runs of scheduled jobs, newest first: `{"runs": [JobRun]}`.
 #[derive(Deserialize)]
@@ -41,21 +49,74 @@ pub(super) async fn logs<D: Store>(
     State(state): State<AppState<D>>,
     Params(query): Params<LogsQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let level = query
-        .level
-        .unwrap_or_else(|| "INFO".to_owned())
-        .to_uppercase();
-    if !["ERROR", "WARNING", "INFO", "DEBUG"].contains(&level.as_str()) {
-        return Err(ApiError::bad_request(
-            "level must be ERROR, WARNING, INFO, or DEBUG",
-        ));
-    }
+    let level = level(query.level)?;
     let limit = query.limit.unwrap_or(100).min(5000);
     let Some(book) = state.runtime.log.clone() else {
         return Ok(Json(json!({"entries": []})));
     };
     let entries = blocking(move || Ok(book.query(limit, &level, query.since, query.until))).await?;
     Ok(Json(json!({"entries": entries})))
+}
+
+fn level(asked: Option<String>) -> Result<String, ApiError> {
+    let level = asked.unwrap_or_else(|| "INFO".to_owned()).to_uppercase();
+    if ["ERROR", "WARNING", "INFO", "DEBUG"].contains(&level.as_str()) {
+        return Ok(level);
+    }
+    Err(ApiError::bad_request(
+        "level must be ERROR, WARNING, INFO, or DEBUG",
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct FollowQuery {
+    /// How many of the newest entries to start with, as for `GET /logs`.
+    limit: Option<usize>,
+    level: Option<String>,
+}
+
+/// How often new entries are looked for; those of one look are one event.
+const LOOK: Duration = Duration::from_millis(100);
+/// The longest silence: an event without entries then tells both ends that the other is
+/// still there.
+const SILENCE: Duration = Duration::from_secs(5);
+
+/// The server's log as it is written, as Server-Sent Events: `start` with the newest
+/// entries kept, then `lines` with new ones, each `{"entries": [...], "missed": 0}`.
+pub(super) async fn follow_logs<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(query): Params<FollowQuery>,
+) -> Result<Sse<impl tokio_stream::Stream<Item = Result<sse::Event, Infallible>>>, ApiError> {
+    let level = level(query.level)?;
+    let limit = query.limit.unwrap_or(100).min(5000);
+    let Some(book) = state.runtime.log.clone() else {
+        let message = "This server keeps no log";
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", message));
+    };
+    let (send, events) = mpsc::channel(4);
+    let (entries, mut tail) = blocking(move || Ok(book.follow(limit, &level))).await?;
+    tokio::spawn(async move {
+        let frame = |name: &str, new: &NewEntries| {
+            Ok(sse::Event::default()
+                .event(name)
+                .json_data(new)
+                .expect("log entries are JSON"))
+        };
+        let start = NewEntries { entries, missed: 0 };
+        let mut open = send.send(frame("start", &start)).await.is_ok();
+        let mut quiet = Duration::ZERO;
+        // Ends when the client is gone, which sending finds out.
+        while open {
+            tokio::time::sleep(LOOK).await;
+            quiet += LOOK;
+            let new = tail.take();
+            if !new.is_empty() || quiet >= SILENCE {
+                quiet = Duration::ZERO;
+                open = send.send(frame("lines", &new)).await.is_ok();
+            }
+        }
+    });
+    Ok(Sse::new(ReceiverStream::new(events)))
 }
 
 /// `[schedule]`: each key, its value, whether that is the default, and when its job

@@ -1,19 +1,23 @@
-// System: the app and the server in detail. The versions, this client and its files, the
-// server and its files, who is connected to it, the institutions, the schedule, the job
-// history (each run opens on its institutions and its part of the log), both logs, the
-// server's health checks, and its configuration.
+// System: the app and the server in detail, in three sections: the two ends of the
+// connection and who else is connected; what the server does by itself (the institutions,
+// the job history, the schedule); and what to look at when something is wrong (health
+// checks, both logs, the configuration).
 //
 // Every card has the same header and is made of rows with a hairline between them, whether
-// the rows are facts (`.about-facts`: a fixed label column) or a table (`.about-table`). No
-// table sits inside another: a sync job's institutions are rows of the jobs table, under the
+// the rows are facts (`.about-facts`: a fixed label column) or a table (`.about-table`).
+// Groups of facts have a heading like a table's, and come in the same order in every card:
+// the connection, the program, its files, then what is its own. No table sits inside
+// another: a sync job's institutions are rows of the jobs table, under the
 // job, in the same columns. The cards are drawn one by one, so that an update from the server
 // leaves the log where it was scrolled to.
 
-import { api, invoke } from "../tauri.js";
-import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
+import { api, invoke, listen } from "../tauri.js";
+import { $, $$, fragment, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { duration, size, whenExact, whenShort } from "../format.js";
 import { parseSyncSummary } from "../results.js";
+import { JOBS, describeWhen, editSchedule } from "../schedule.js";
+import { waiting } from "../spinner.js";
 
 const WEBHOOKS = {
   off: ["neutral", "Off"],
@@ -80,27 +84,18 @@ function syncSummary(detail) {
   return parts.map((p, i) => html`${i ? html`<span class="sep" aria-hidden="true"> · </span>` : ""}${p}`);
 }
 
-/** Each `[schedule]` key: what it does, and how its value reads. */
-const SCHEDULE = {
-  "sync-every-hours": ["Sync", (v) => (v === "off" ? "Off" : `Every ${v} hours`)],
-  refresh: ["Refresh at the banks, then sync", (v) => v],
-  "report-daily": ["Daily report", (v) => v],
-  "report-weekly": ["Weekly report", (v) => v],
-  "report-monthly": ["Monthly report", (v) => v],
-  "report-quarterly": ["Quarterly report", (v) => v],
-  "report-annual": ["Annual report", (v) => v],
-  backup: ["Backup", (v) => v],
-};
-
 const CHECK = { ok: ["ok", "OK"], warn: ["warn", "Warning"], fail: ["bad", "Failed"], skip: ["neutral", "Skipped"] };
 
-const PROGRAM = { app: "App", cli: "Command line" };
+const PROGRAM = { app: "App", cli: "CLI" };
 
 const LEVELS = [["DEBUG", "Everything"], ["INFO", "Info and worse"], ["WARNING", "Warnings and errors"], ["ERROR", "Errors only"]];
 
 /** How many runs show before "Show all", and how many log lines load at first and at most. */
 const RUNS = 5;
 const LINES = 500;
+
+/** How soon after the server starts the clients it had are connected again (they try every 30 s at most). */
+const RECONNECTED_WITHIN = 60_000;
 const MOST_LINES = 5000;
 
 const NONE = html`<span class="muted">—</span>`;
@@ -109,12 +104,28 @@ const mono = (text) => (text ? html`<span class="mono">${text}</span>` : NONE);
 
 const since = (instant) => (instant ? html`${whenShort(instant)} <span class="muted">(${duration(Date.now() - new Date(instant))} ago)</span>` : NONE);
 
-/** The rows of a facts card, without those that have nothing to say (null). */
+/** The rows of facts, without those that have nothing to say (null). */
 const facts = (rows) => html`<dl class="about-facts">${rows.filter(([, value]) => value !== null && value !== undefined)
   .map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
 
+/** Facts under headings: `[heading, rows]` each. */
+const grouped = (groups) => html`${groups.map(([heading, rows]) => html`<h4 class="about-group">${heading}</h4>${facts(rows)}`)}`;
+
+const computer = (hostname, os, arch) => html`${hostname ?? "—"} <span class="muted">(${os} ${arch})</span>`;
+
+const running = (startedAt, pid) => html`${since(startedAt)} <span class="muted">· process ${pid}</span>`;
+
+const byName = (key) => (a, b) => a[key].localeCompare(b[key], undefined, { sensitivity: "base", numeric: true });
+
+/** The page's sections, and the cards in each. */
+const SECTIONS = [
+  ["Client and server", ["goldman", "client", "server", "clients"]],
+  ["Syncing and jobs", ["institutions", "jobs", "schedule"]],
+  ["Diagnostics", ["checks", "log", "config"]],
+];
+
 const card = (id, title, body, meta = "") => html`<section class="card about-card" aria-labelledby="system-${id}">
-  <header><h2 id="system-${id}">${title}</h2>${meta ? html`<div class="card-meta">${meta}</div>` : ""}</header>${body}</section>`;
+  <header><h3 id="system-${id}">${title}</h3>${meta ? html`<div class="card-meta">${meta}</div>` : ""}</header>${body}</section>`;
 
 /** An API answer, or null from a server too old to have the endpoint. */
 async function ifThere(path) {
@@ -125,6 +136,10 @@ async function ifThere(path) {
     throw e;
   }
 }
+
+/** Numbers the log followers, on from those of a page loaded before this one. */
+let follower = Date.now();
+let listening = null;
 
 /** Log entries as lines: when, how bad, what. */
 const logLines = (entries) => html`${entries.map((e) => html`<div class="log-line" data-level="${e.level}"><time>${whenExact(e.time)}</time><b>${
@@ -149,22 +164,43 @@ export default {
     this.allRuns = false;
     this.checks = null;
     this.entries = null;
+    this.behind = 0;
+    this.drawn = false;
     if (!app.state.server) this.log.source = "client";
     render(root, html`<div class="page about-page">
-      ${["error", "goldman", "client", "server", "clients", "institutions", "jobs", "schedule", "checks", "log", "config"]
-        .map((id) => html`<div class="system-slot" data-slot="${id}"></div>`)}</div>`);
+      <div class="system-slot" data-slot="error"></div>
+      ${SECTIONS.map(([title, slots], i) => html`<section class="about-section" aria-labelledby="system-section-${i}">
+        <h2 id="system-section-${i}">${title}</h2>
+        ${slots.map((id) => html`<div class="system-slot" data-slot="${id}"></div>`)}</section>`)}</div>`);
     // On the page, not on #view, which outlives it.
     $(".about-page", root).addEventListener("click", (e) => this.click(e));
+    listening ??= listen("log-lines", (more) => this.hearLog(more));
     this.drawLog();
     this.drawChecks();
     this.drawConfig();
+    this.followLog();
     await this.refresh();
-    this.loadLog();
   },
 
+  unmount() {
+    follower++;
+    invoke("follow_log", { id: follower, source: "", level: "", limit: 0 }).catch(() => {});
+  },
+
+  /** Draws a card. What is on screen stays where it is when one above it changes height. */
   slot(id, markup) {
     const slot = $(`[data-slot="${id}"]`, this.root);
-    if (slot) render(slot, markup);
+    if (!slot) return;
+    const view = $("#view");
+    const before = slot.getBoundingClientRect();
+    // An empty slot takes no room, and measures as if it were at the top of the window.
+    const above = before.height > 0 && before.bottom <= view.getBoundingClientRect().top;
+    const at = view.scrollTop;
+    render(slot, markup);
+    // Set even when nothing changed height: WebKit's scroll anchoring moves the page by the
+    // height of a card it saw replaced.
+    const to = at + (above ? slot.getBoundingClientRect().height - before.height : 0);
+    if (view.scrollTop !== to) view.scrollTop = to;
   },
 
   click(e) {
@@ -178,15 +214,12 @@ export default {
     } else if ("check" in button.dataset) this.runChecks();
     else if ("moreLog" in button.dataset) {
       this.log.limit = MOST_LINES;
-      this.loadLog();
+      this.followLog();
     } else if ("copyLog" in button.dataset) this.copyLog();
     else if ("reloadLog" in button.dataset) this.loadLog();
-    else if (button.dataset.source) {
-      this.log.source = button.dataset.source;
-      this.log.limit = LINES;
-      this.drawLog();
-      this.loadLog();
-    }
+    else if ("latestLog" in button.dataset) this.setFollowing(true);
+    else if ("editSchedule" in button.dataset) this.changeSchedule();
+    else if (button.dataset.source) this.pickLog(button.dataset.source);
   },
 
   async refresh() {
@@ -206,14 +239,18 @@ export default {
       }
     }
     if (visit !== this.visit || app.view !== this) return; // left, or opened again, meanwhile
-    this.runs = jobs?.runs ?? [];
     this.slot("error", error ? html`<div class="alert" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${error}</section></div>` : html``);
-    this.slot("goldman", this.identity(about));
     this.slot("client", this.client(details, latency));
+    // The server went away: what it said last stays, and so does the place on the page.
+    if (error && this.drawn) return;
+    this.drawn = !error;
+    this.slot("goldman", this.identity(about));
     this.slot("server", this.server(status, server));
-    this.slot("clients", clients ? this.clients(clients, about) : html``);
+    this.slot("clients", clients ? this.clients(clients, about, server) : html``);
     this.slot("institutions", status ? this.institutions(status) : html``);
     this.slot("schedule", schedule ? this.schedule(schedule.entries) : html``);
+    this.entriesNow = schedule?.entries ?? null;
+    this.runs = jobs?.runs ?? [];
     if (jobs) this.drawJobs();
     else this.slot("jobs", html``);
   },
@@ -221,7 +258,7 @@ export default {
   identity(about) {
     const state = this.app.state;
     return html`<section class="card about-card" aria-labelledby="system-goldman">
-      <header class="about-brand"><span class="logo" aria-hidden="true"></span><h2 id="system-goldman">goldman</h2></header>
+      <header class="about-brand"><span class="logo" aria-hidden="true"></span><h3 id="system-goldman">goldman</h3></header>
       ${facts([
         ["Client", `${state.app_version} (API v${state.api_version})`],
         ["Server", about ? html`${about.app_version} (API v${about.api_version})${about.app_version !== state.app_version
@@ -235,14 +272,20 @@ export default {
     const { server } = app.state;
     const [tone, label] = { live: ["ok", "Live"], lost: ["warn", "Reconnecting"], connecting: ["neutral", "Connecting"], none: ["neutral", "Not connected"] }[
       server ? app.connection : "none"];
-    return card("client", "This client", facts([
-      ["Connection", html`${chip([tone, label])}${latency === null ? "" : html` <span class="muted">answers in ${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms</span>`}
-        ${app.connectionMessage ? html`<p class="fact-note muted">${app.connectionMessage}</p>` : ""}`],
-      ["Computer", `${d.hostname} (${d.os} ${d.arch})`],
-      ["Running since", html`${since(d.started_at)} <span class="muted">· process ${d.pid}</span>`],
-      ["Web engine", d.webview],
-      ["Configuration", mono(d.config_file)],
-      ["Shortcuts", mono(d.keybindings_file)],
+    return card("client", "Client", grouped([
+      ["Connection", [
+        ["Status", html`${chip([tone, label])}${latency === null ? "" : html` <span class="muted">answers in ${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms</span>`}
+          ${app.connectionMessage ? html`<p class="fact-note muted">${app.connectionMessage}</p>` : ""}`],
+      ]],
+      ["Program", [
+        ["Computer", computer(d.hostname, d.os, d.arch)],
+        ["Running since", running(d.started_at, d.pid)],
+        ["Web engine", d.webview],
+      ]],
+      ["Files", [
+        ["Configuration", mono(d.config_file)],
+        ["Shortcuts", mono(d.keybindings_file)],
+      ]],
     ]));
   },
 
@@ -256,54 +299,86 @@ export default {
     }
     const hooks = status?.webhooks;
     const review = status?.review_count;
-    return card("server", "Server", facts([
-      ["Address", mono(saved.url)],
-      ["Certificate", html`<span class="mono fact-hash">${saved.fingerprint}</span>`],
+    return card("server", "Server", grouped([
+      ["Connection", [
+        ["Address", mono(saved.url)],
+        ["Listens on", server && mono(server.address)],
+        ["Certificate", html`<span class="mono fact-hash">${saved.fingerprint}</span>`],
+      ]],
       ...(server ? [
-        ["Computer", `${server.hostname ?? "—"} (${server.os} ${server.arch})`],
-        ["Running since", html`${since(server.started_at)} <span class="muted">· process ${server.pid}</span>`],
-        ["Listens on", mono(server.address)],
-        ["Time zone", server.time_zone],
-        ["Database", html`${mono(server.database.path)}${server.database.bytes === null ? "" : html` <span class="muted">${size(server.database.bytes)}</span>`}`],
-        ["Data folder", mono(server.data_dir)],
-        ["Log file", server.log_file && mono(server.log_file)],
+        ["Program", [
+          ["Computer", computer(server.hostname, server.os, server.arch)],
+          ["Running since", running(server.started_at, server.pid)],
+          ["Time zone", server.time_zone],
+        ]],
+        ["Files", [
+          ["Data folder", mono(server.data_dir)],
+          ["Database", html`${mono(server.database.path)}${server.database.bytes === null ? "" : html` <span class="muted">(${size(server.database.bytes)})</span>`}`],
+          ["Log", server.log_file && mono(server.log_file)],
+        ]],
       ] : []),
-      ...(status ? [
+      ...(status ? [["Transactions", [
         ["Plaid environment", status.environment && (ENVIRONMENT[status.environment] ?? status.environment)],
         ["Webhooks", html`${chip(WEBHOOKS[hooks?.state] ?? ["neutral", hooks?.state ?? "—"])}${
           hooks?.since ? html` <span class="muted">since ${whenShort(hooks.since)}</span>` : ""}
           ${hooks?.message ? html`<p class="fact-note muted">${hooks.message}</p>` : ""}`],
         ["Waiting for a category", review ? `${review} transaction${review === 1 ? "" : "s"}` : html`<span class="muted">None</span>`],
-      ] : []),
+      ]]] : []),
     ]), button);
   },
 
-  clients({ clients, devices }, about) {
-    const connected = clients.filter((c) => c.connected_since).length;
-    const called = new Set(clients.map((c) => c.device));
-    const quiet = devices.filter((d) => !called.has(d.name));
+  /** Those connected now, then everyone else with a token, in the same columns. */
+  clients({ clients, devices }, about, server) {
     const { app_version: ours } = this.app.state;
-    return card("clients", "Clients", html`<table class="about-table about-clients">
-      <caption class="sr-only">The clients connected to the server, those that called it since it started, and the other devices with a token</caption>
-      <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col" class="num">Requests</th></tr></thead>
-      <tbody>${clients.map((c) => html`<tr>
-          <td class="cut" title="${c.device}">${c.device}${c.device === about?.device ? html` <span class="muted">(this device)</span>` : ""}</td>
-          <td class="cut" title="${[c.version, c.platform].filter(Boolean).join(" · ")}">${PROGRAM[c.program] ?? c.program ?? (c.version ? "goldman" : "Other")}${
-            c.version ? html` <span class="${c.version === ours ? "muted" : ""}">${c.version}</span>` : ""}${c.platform ? html`<small class="muted">${c.platform}</small>` : ""}</td>
-          <td class="cut mono">${c.address ?? NONE}</td>
-          <td>${c.connected_since ? html`${chip(["ok", "Connected"])}<small class="muted">since ${whenShort(c.connected_since)}</small>`
-            : html`<span class="muted">Last call ${whenShort(c.last_seen)}</span>`}</td>
-          <td class="num">${c.requests.toLocaleString()}</td></tr>`)}
-        ${quiet.map((d) => html`<tr><td class="cut" title="${d.name}">${d.name}</td><td>${NONE}</td><td>${NONE}</td>
-          <td class="muted">No call since the server started<small>token from ${whenShort(d.created_at)}</small></td><td class="num">0</td></tr>`)}</tbody>
-    </table>`, html`<span class="muted">${connected} connected</span>`);
+    const own = (c) => c.device === about?.device;
+    const sorted = [...clients].sort((a, b) => own(b) - own(a) || byName("device")(a, b));
+    const connected = sorted.filter((c) => c.connected_since);
+    const called = new Set(clients.map((c) => c.device));
+    const others = [
+      ...sorted.filter((c) => !c.connected_since),
+      ...devices.filter((d) => !called.has(d.name)).sort(byName("name")).map((d) => ({ device: d.name, requests: 0, created_at: d.created_at })),
+    ];
+    const program = (c) => {
+      if (!c.program && !c.version) return c.last_seen ? "Other" : NONE;
+      return html`${PROGRAM[c.program] ?? c.program ?? "goldman"} <span class="${c.version === ours ? "muted" : ""}">${c.version}</span>`;
+    };
+    const platform = (c) => c.platform ?? html`<span class="muted" title="${c.version ? "Clients from before 0.36 don't say what they run on" : ""}">—</span>`;
+    const table = (rows, caption, when, at, status) => html`<table class="about-table about-clients">
+      <caption class="sr-only">${caption}</caption>
+      <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Platform</th><th scope="col">Address</th>
+        <th scope="col">Status</th><th scope="col">${when}</th><th scope="col" class="num">Requests</th></tr></thead>
+      <tbody>${rows.map((c) => html`<tr>
+        <td class="cut" title="${c.device}">${c.device}${own(c) ? html` <span class="muted">(this device)</span>` : ""}</td>
+        <td class="cut">${program(c)}</td>
+        <td class="cut">${platform(c)}</td>
+        <td class="cut mono">${c.address ?? NONE}</td>
+        <td>${chip(status)}</td>
+        <td class="time">${at(c)}</td>
+        <td class="num">${c.requests.toLocaleString()}</td></tr>`)}</tbody></table>`;
+    return card("clients", "Connected clients", html`
+      ${connected.length ? table(connected, "The clients connected to the server now", "Connected at", (c) => this.connectedAt(c, server), ["ok", "Connected"]) : ""}
+      ${others.length ? table(others, "The other clients that called the server since it started, and the other devices with a token", "Last call",
+        (c) => (c.last_seen ? whenShort(c.last_seen) : html`<span class="muted" title="Its token is from ${whenShort(c.created_at)}">None since the start</span>`),
+        ["neutral", "Offline"]) : ""}`,
+    html`<span class="muted">${connected.length} connected</span>`);
+  },
+
+  /**
+   * When a client connected. One that doesn't say how long it has been connected, and came
+   * back as the server started, was most likely connected before that.
+   */
+  connectedAt(c, server) {
+    const at = whenShort(c.connected_since);
+    const started = server && new Date(c.connected_since) - new Date(server.started_at);
+    if (c.connected_since_known || !server || started > RECONNECTED_WITHIN) return at;
+    return html`<span class="muted" title="It connected again when the server started. This version of goldman doesn't say when it first connected.">Before ${at}</span>`;
   },
 
   institutions(status) {
-    const institutions = status.last_sync;
+    const institutions = [...status.last_sync].sort(byName("institution"));
     const troubled = institutions.filter((b) => b.status && b.status !== "ok").length;
     return html`<section class="card about-card" aria-labelledby="system-institutions">
-      <header><h2 id="system-institutions">Institutions</h2>
+      <header><h3 id="system-institutions">Institutions</h3>
         ${institutions.length ? html`<p class="card-meta">${troubled
           ? chip(["bad", troubled === 1 ? "1 needs attention" : `${troubled} need attention`])
           : html`<span class="muted">${institutions.length === 1 ? "1 institution" : `${institutions.length} institutions`}</span>`}</p>` : ""}
@@ -321,18 +396,25 @@ export default {
   },
 
   schedule(entries) {
-    // When in the hour Sync runs belongs to its own row.
-    const minute = entries.find((e) => e.key === "sync-minute")?.value;
+    const values = Object.fromEntries(entries.map((e) => [e.key, e.value]));
+    const jobs = JOBS.map(([key, name]) => [name, entries.find((e) => e.key === key)]).filter(([, e]) => e);
     return card("schedule", "Schedule", html`<table class="about-table about-schedule">
       <caption class="sr-only">The jobs the server runs by itself, and when each runs next</caption>
       <thead><tr><th scope="col">Job</th><th scope="col">When</th><th scope="col">Next run</th></tr></thead>
-      <tbody>${entries.filter((e) => e.key !== "sync-minute").map((e) => {
-        const [name, read] = SCHEDULE[e.key] ?? [e.key, (v) => v];
-        const at = e.key === "sync-every-hours" && e.value !== "off" && minute !== undefined ? `, at :${String(minute).padStart(2, "0")}` : "";
-        const value = `${read(e.value)}${at}`;
-        return html`<tr><td title="schedule.${e.key}">${name}</td><td>${value === "off" ? "Off" : value}${e.default ? html` <span class="muted">(default)</span>` : ""}</td>
-          <td class="time">${e.next ? whenShort(e.next) : NONE}</td></tr>`;
-      })}</tbody></table>`, html`<span class="muted">Change it with <code>goldman schedule set</code></span>`);
+      <tbody>${jobs.map(([name, e]) => html`<tr><td title="schedule.${e.key}">${name}</td>
+        <td>${describeWhen(e.key, values)}${e.default ? html` <span class="muted">(default)</span>` : ""}</td>
+        <td class="time">${e.next ? whenShort(e.next) : NONE}</td></tr>`)}</tbody></table>`,
+    html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-edit-schedule>${raw(icon("pencil"))} Change the schedule</button>`);
+  },
+
+  async changeSchedule() {
+    const { visit } = this;
+    if (!this.entriesNow) return;
+    const entries = await editSchedule(this.entriesNow);
+    if (!entries || entries === this.entriesNow || visit !== this.visit || this.app.view !== this) return;
+    this.entriesNow = entries;
+    this.slot("schedule", this.schedule(entries));
+    toast("success", "Schedule changed");
   },
 
   drawJobs() {
@@ -386,7 +468,7 @@ export default {
 
   jobLog(key) {
     const lines = this.jobLogs.get(key);
-    if (lines === null || lines === undefined) return html`<span class="muted">Loading the log…</span>`;
+    if (lines === null || lines === undefined) return html`<span class="muted">${waiting("Loading the log…")}</span>`;
     if (typeof lines === "string") return html`<span class="negative">${lines}</span>`;
     return lines.length ? logLines(lines) : html`<span class="muted">The server no longer has this run's log.</span>`;
   },
@@ -424,7 +506,7 @@ export default {
   drawChecks() {
     if (!this.app.state.server) return;
     const { checks } = this;
-    const body = checks === "running" ? html`<p class="about-empty muted">Checking…</p>`
+    const body = checks === "running" ? html`<p class="about-empty muted">${waiting("Checking…")}</p>`
       : typeof checks === "string" ? html`<p class="about-empty negative">${checks}</p>`
       : checks ? html`<table class="about-table about-checks"><caption class="sr-only">What the server checked</caption>
         <tbody>${checks.map((c) => html`<tr><td>${c.name}</td><td>${chip(CHECK[c.status] ?? ["neutral", c.status])}</td><td class="msg-cell">${c.detail}</td></tr>`)}</tbody></table>`
@@ -448,11 +530,11 @@ export default {
     this.drawChecks();
   },
 
-  /** The log card's controls; the lines come with loadLog. */
+  /** The log card's controls; the lines come with followLog. */
   drawLog() {
     const { log } = this;
-    const sources = [["server", "Server"], ["client", "This client"]].filter(([id]) => id === "client" || this.app.state.server);
-    this.slot("log", card("log", "Log", html`
+    const sources = [["server", "Server"], ["client", "Client"]].filter(([id]) => id === "client" || this.app.state.server);
+    this.slot("log", card("log", "Logs", html`
       <div class="log-controls">
         <div class="segmented" role="radiogroup" aria-label="Whose log">${sources.map(([id, name]) => html`<button type="button" role="radio"
           data-source="${id}" aria-checked="${String(id === log.source)}">${name}</button>`)}</div>
@@ -460,13 +542,25 @@ export default {
           ${value === log.level ? "selected" : ""}>${name}</option>`)}</select>
         <input class="input" type="search" id="log-text" placeholder="Filter" aria-label="Filter the lines" value="${log.text}" autocomplete="off" spellcheck="false">
       </div>
-      <div class="log-lines log-box scrollbar" id="log-lines" tabindex="0" role="log" aria-live="off" aria-label="Log lines"></div>
+      <div class="log-lines log-box scrollbar" id="log-lines" tabindex="0" role="log" aria-live="off" aria-label="Log lines">${waiting("Loading the log…")}</div>
       <p class="log-foot muted" id="log-foot"></p>`,
-    html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reload-log>${raw(icon("refresh-cw"))} Reload</button>`));
+    html`<label class="log-follow"><input class="input" type="checkbox" role="switch" id="log-follow" checked> Follow</label>
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reload-log hidden>${raw(icon("refresh-cw"))} Reload</button>`));
+    $("#log-follow", this.root).addEventListener("change", (e) => this.setFollowing(e.target.checked));
+    const box = $("#log-lines", this.root);
+    box.addEventListener("scroll", () => {
+      // The reader scrolled away from the newest line, or back to it. A box that shows
+      // everything, or that has just been filled, was not scrolled.
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+      const up = box.scrollTop < this.lastTop;
+      this.lastTop = box.scrollTop;
+      if (this.following && up && !atEnd) this.setFollowing(false);
+      else if (!this.following && !up && atEnd) this.setFollowing(true);
+    }, { passive: true });
     $("#log-level", this.root).addEventListener("change", (e) => {
       log.level = e.target.value;
-      this.loadLog();
+      this.followLog();
     });
     $("#log-text", this.root).addEventListener("input", (e) => {
       log.text = e.target.value;
@@ -474,13 +568,113 @@ export default {
     });
   },
 
+  /** Shows the other log in the same box: the card stays as it is, and so does the page. */
+  pickLog(source) {
+    const { log } = this;
+    if (source === log.source) return;
+    log.source = source;
+    log.limit = LINES;
+    for (const b of $$("[data-source]", this.root)) b.setAttribute("aria-checked", String(b.dataset.source === source));
+    this.followLog();
+  },
+
+  /** Has the log's lines sent here from now on, the ones there are first. */
+  followLog() {
+    const { source, level, limit } = this.log;
+    follower++;
+    this.lost = null;
+    this.setLive(true);
+    this.setFollowing(true);
+    invoke("follow_log", { id: follower, source, level, limit }).catch((e) => {
+      this.entries = messageOf(e);
+      this.drawLines();
+    });
+  },
+
+  /** Whether the lines come by themselves: not from a server from before 0.37. */
+  setLive(live) {
+    const toggle = $(".log-follow", this.root), reload = $("[data-reload-log]", this.root);
+    if (toggle) toggle.hidden = !live;
+    if (reload) reload.hidden = live;
+    this.live = live;
+  },
+
+  /** Whether the newest line stays in sight. Lines come either way. */
+  setFollowing(on) {
+    this.following = on;
+    const toggle = $("#log-follow", this.root), box = $("#log-lines", this.root);
+    if (toggle) toggle.checked = on;
+    if (on && box) {
+      this.behind = 0;
+      box.scrollTop = box.scrollHeight;
+      this.lastTop = box.scrollTop;
+    }
+    if (Array.isArray(this.entries)) this.drawFoot();
+  },
+
+  /** What the app sends of the log (`log-lines`; see app.rs). */
+  hearLog({ id, kind, entries, missed, message, status }) {
+    if (id !== follower || this.app.view !== this) return;
+    if (kind === "failed" && status === 404) {
+      this.setLive(false);
+      this.loadLog();
+    } else if (kind === "failed") {
+      this.entries = message;
+      this.drawLines();
+    } else if (kind === "lost") {
+      this.lost = message ?? "";
+      if (Array.isArray(this.entries)) this.drawFoot();
+      else if (message) {
+        this.entries = message;
+        this.drawLines();
+      }
+    } else if (kind === "start") {
+      this.lost = null;
+      this.entries = entries;
+      this.drawLines();
+    } else {
+      if (missed) {
+        entries.push({ time: new Date().toISOString(), level: "WARNING",
+          message: `${missed.toLocaleString()} ${missed === 1 ? "line" : "lines"} came too fast to show. Load the log again to see them.` });
+      }
+      this.addLines(entries);
+    }
+  },
+
+  /** Puts new lines under the ones shown, and takes as many off the top once there are plenty. */
+  addLines(entries) {
+    const box = $("#log-lines", this.root);
+    if (!box || !Array.isArray(this.entries)) return;
+    const matches = this.matcher();
+    const shown = this.entries.some(matches);
+    this.entries.push(...entries);
+    // Read back through old lines, they stay where they are, up to a point.
+    const most = this.following ? this.log.limit : 2 * MOST_LINES;
+    const gone = this.entries.splice(0, Math.max(0, this.entries.length - most));
+    const added = entries.filter(matches);
+    if (!shown || entries.length >= most) {
+      this.drawLines(); // in place of "No lines", or of every line
+      return;
+    }
+    for (let n = gone.filter(matches).length; n > 0; n--) box.firstElementChild?.remove();
+    box.append(fragment(logLines(added)));
+    if (this.following) {
+      box.scrollTop = box.scrollHeight;
+      this.lastTop = box.scrollTop;
+    } else {
+      this.behind += added.length;
+    }
+    this.drawFoot();
+  },
+
+
+  /** The server's log as it is now, from a server that can't send it as it is written. */
   async loadLog() {
     const { log, visit } = this;
     const { source, level, limit } = log;
     let entries;
     try {
-      entries = source === "client" ? await invoke("client_log", { level })
-        : (await api("GET", `/logs?level=${level}&limit=${limit}`)).entries;
+      entries = (await api("GET", `/logs?level=${level}&limit=${limit}`)).entries;
     } catch (e) {
       entries = messageOf(e);
     }
@@ -490,10 +684,15 @@ export default {
     this.drawLines();
   },
 
+  /** Whether a line matches the filter. */
+  matcher() {
+    const words = this.log.text.toLowerCase().split(/\s+/).filter(Boolean);
+    return (e) => words.every((w) => `${e.level} ${e.message}`.toLowerCase().includes(w));
+  },
+
   /** The loaded lines that match the filter. */
   matching() {
-    const words = this.log.text.toLowerCase().split(/\s+/).filter(Boolean);
-    return this.entries.filter((e) => words.every((w) => `${e.level} ${e.message}`.toLowerCase().includes(w)));
+    return this.entries.filter(this.matcher());
   },
 
   drawLines() {
@@ -504,14 +703,23 @@ export default {
       render(foot, html``);
       return;
     }
-    // The newest is last: stay with it, unless the reader has scrolled up.
-    const atEnd = !box.childElementCount || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const lines = this.matching();
     render(box, lines.length ? logLines(lines) : html`<span class="muted">${this.log.text.trim() ? "No line matches." : "No lines."}</span>`);
-    if (atEnd) box.scrollTop = box.scrollHeight;
+    this.behind = 0;
+    if (this.following) box.scrollTop = box.scrollHeight;
+    this.lastTop = box.scrollTop;
+    this.drawFoot(lines.length);
+  },
+
+  drawFoot(count = this.matching().length) {
+    const foot = $("#log-foot", this.root);
+    if (!foot) return;
     const more = this.log.source === "server" && this.log.limit < MOST_LINES && this.entries.length >= this.log.limit;
-    render(foot, html`${lines.length.toLocaleString()} ${lines.length === 1 ? "line" : "lines"}, the newest last${
-      more ? html` · <button type="button" class="btn" data-variant="link" data-size="sm" data-more-log>Load older lines</button>` : ""}`);
+    const link = (name, text) => html` · <button type="button" class="btn" data-variant="link" data-size="sm" ${raw(name)}>${text}</button>`;
+    render(foot, html`${count.toLocaleString()} ${count === 1 ? "line" : "lines"}, the newest last${
+      this.behind ? link("data-latest-log", `${this.behind.toLocaleString()} new`) : ""}${
+      more ? link("data-more-log", "Load older lines") : ""}${
+      this.lost === null ? "" : html` · ${waiting("Reconnecting…")}`}`);
   },
 
   async copyLog() {
@@ -529,8 +737,8 @@ export default {
   drawConfig() {
     if (!this.app.state.server) return;
     this.slot("config", html`<details class="card about-card about-config">
-      <summary>${raw(icon("chevron-right"))}<h2>Server configuration</h2><span class="card-meta muted">Secrets are left out</span></summary>
-      <pre class="log-lines" id="server-config">Loading…</pre></details>`);
+      <summary>${raw(icon("chevron-right"))}<h3>Server configuration</h3><span class="card-meta muted">Secrets are left out</span></summary>
+      <pre class="log-lines" id="server-config">${waiting("Loading…")}</pre></details>`);
     const details = $(".about-config", this.root);
     details.addEventListener("toggle", async () => {
       if (!details.open || details.dataset.loaded) return;
@@ -547,6 +755,6 @@ export default {
   onServerEvent(name) {
     if (!["job_finished", "hello", "clients_changed", "schedule_changed"].includes(name)) return;
     this.refresh().catch(() => {}); // the banner says the server is gone
-    if (this.log.source === "server") this.loadLog();
+    if (!this.live) this.loadLog(); // else its lines come by themselves
   },
 };

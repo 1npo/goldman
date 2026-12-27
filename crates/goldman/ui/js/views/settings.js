@@ -75,15 +75,15 @@ export default {
         <header><h2 id="paydays-title">Paydays</h2></header>
         <section>
           <div class="payday-fields">
-            <label>How often <select class="select" id="pay-every" disabled>
+            <label><span>How often</span> <select class="select" id="pay-every" disabled>
               ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
-            <label>Any one payday <input class="input" type="date" id="pay-day" required disabled></label>
-          </div>
-          <div class="payday-early">
-            <label><input class="input" type="checkbox" role="switch" id="pay-early" disabled> Early deposits</label>
+            <label><span>Any one payday</span> <input class="input" type="date" id="pay-day" required disabled></label>
+            <div class="payday-early">
+              <label for="pay-early">Early deposits</label>
+              <span class="payday-early-choice"><input class="input" type="checkbox" role="switch" id="pay-early" disabled>
             <span id="pay-early-days-row">up to <select class="select" id="pay-early-days" aria-label="How many days early" disabled>
-              ${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === DEFAULT_EARLY_DAYS ? "selected" : ""}>${n} ${n === 1 ? "day" : "days"}</option>`)}</select> before the payday</span>
-            <p class="hint">Turn this on if your bank pays you before your payday. Weekends don't count as days.</p>
+              ${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === DEFAULT_EARLY_DAYS ? "selected" : ""}>${n} ${n === 1 ? "day" : "days"}</option>`)}</select> before the payday</span></span>
+            </div>
           </div>
           <div id="pay-next" role="status"></div>
         </section>
@@ -163,8 +163,6 @@ export default {
     $("#pay-early-days-row", this.root).hidden = !(early > 0);
     if (early > 0 && windows) $("#pay-early-days", this.root).value = early;
     render($("#pay-next", this.root), html`<h3>What these settings mean</h3>
-      <p class="hint">An example, worked out from what you entered above: your next ${next.length} paydays, ${
-        windows ? "when the paycheck for each could reach your account, " : ""}and the month whose budget it counts in.</p>
       <div class="sum-card"><table class="ledger paydays">
       <thead><tr><th scope="col">Upcoming payday</th>
         ${windows ? html`<th scope="col">Deposit expected</th>` : ""}<th scope="col">Counts in</th></tr></thead>

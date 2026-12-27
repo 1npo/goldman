@@ -8,7 +8,7 @@
 const COMMANDS: &[&str] = &[
     "state",
     "details",
-    "client_log",
+    "follow_log",
     "browse",
     "probe",
     "connect",

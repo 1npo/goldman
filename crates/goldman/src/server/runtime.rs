@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast::{self, error::TryRecvError};
 
 use super::schedule::{self, History, Schedule};
 use crate::config::edit::inline;
@@ -316,17 +317,43 @@ pub trait LogStore: Send + Sync {
 /// The server's log, kept so clients can read it (`GET /logs`).
 pub struct LogBook {
     store: Box<dyn LogStore>,
+    /// Hands each new entry to those who follow the log.
+    new: broadcast::Sender<LogEntry>,
+    /// Held while an entry is kept and handed on, and while a follower starts, so that a
+    /// follower gets every entry once: with those kept so far, or as a new one.
+    turn: Mutex<()>,
 }
+
+/// How many entries a follower may fall behind before it misses some.
+const BACKLOG: usize = 2048;
 
 impl LogBook {
     #[must_use]
     pub fn new(store: Box<dyn LogStore>) -> Self {
-        Self { store }
+        Self {
+            store,
+            new: broadcast::channel(BACKLOG).0,
+            turn: Mutex::new(()),
+        }
     }
 
     pub fn record(&self, entry: &LogEntry) {
         let line = serde_json::to_string(entry).expect("a log entry is JSON");
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         self.store.append(&line);
+        let _ = self.new.send(entry.clone()); // an error is that nobody follows
+    }
+
+    /// The newest `limit` entries at `min_level` or worse, oldest first, and every one
+    /// after them.
+    #[must_use]
+    pub fn follow(&self, limit: usize, min_level: &str) -> (Vec<LogEntry>, LogTail) {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let tail = LogTail {
+            new: self.new.subscribe(),
+            floor: severity(min_level),
+        };
+        (self.query(limit, min_level, None, None), tail)
     }
 
     /// The newest `limit` entries at `min_level` or worse, from `since` to `until` (both
@@ -357,6 +384,42 @@ impl LogBook {
             kept.push_back(entry);
         }
         kept.into()
+    }
+}
+
+/// The entries a follower has yet to read.
+pub struct LogTail {
+    new: broadcast::Receiver<LogEntry>,
+    floor: u8,
+}
+
+/// What came since a follower last looked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewEntries {
+    pub entries: Vec<LogEntry>,
+    /// How many came too fast to be kept for this follower, at any level.
+    pub missed: u64,
+}
+
+impl NewEntries {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.missed == 0
+    }
+}
+
+impl LogTail {
+    /// Everything that has come, without waiting.
+    pub fn take(&mut self) -> NewEntries {
+        let mut found = NewEntries::default();
+        loop {
+            match self.new.try_recv() {
+                Ok(entry) if severity(&entry.level) >= self.floor => found.entries.push(entry),
+                Ok(_) => {}
+                Err(TryRecvError::Lagged(n)) => found.missed += n,
+                Err(TryRecvError::Empty | TryRecvError::Closed) => return found,
+            }
+        }
     }
 }
 
