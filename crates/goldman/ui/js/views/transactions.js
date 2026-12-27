@@ -20,8 +20,9 @@ import { FilterPanel } from "./transaction-filters.js";
 import { waiting } from "../spinner.js";
 import { offerApply, previewText, ruleDialog } from "../rules.js";
 
-/** How many of the newest load first, so that the page opens at once; the rest follow. */
-const FIRST = 500;
+/** How many of the newest load first, so that the page opens at once (a screen has about 30);
+    the rest follow. */
+const FIRST = 100;
 /** More than anyone has: the server answers its newest 500 when it is given no limit. */
 const ALL = 1_000_000_000;
 

@@ -4,8 +4,8 @@
 // background never changes. (The View Transitions API fades pictures of the two pages over
 // each other, and WebKitGTK flashes as it swaps the pictures for the page.)
 
-const OUT_MS = 70;
-const IN_MS = 120;
+const OUT_MS = 40;
+const IN_MS = 80;
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const still = () => reduced.matches || document.visibilityState !== "visible";
