@@ -1,15 +1,19 @@
-// Settings: the theme, the server this app is connected to, and the keybindings
+// Settings: the theme, the paydays, the server this app is connected to, and the keybindings
 // (rebind by pressing the keys, see conflicts, reset to the defaults). Keybindings
-// are saved in keybindings.toml beside config.toml, the theme in [client] theme.
+// are saved in keybindings.toml beside config.toml, the theme in [client] theme, and the
+// paydays on the server, for every device.
 
-import { invoke } from "../tauri.js";
+import { api, invoke } from "../tauri.js";
 import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
+import { isDay, weekdayDate } from "../format.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
 import { setAutoHours, THEMES } from "../theme.js";
 
 const HOURS = [["day", "Day from"], ["dusk", "Dusk from"], ["night", "Night from"]];
 const DEFAULT_HOURS = { day: "07:00", dusk: "18:00", night: "21:00" };
+
+const PAY_EVERY = [["week", "Every week"], ["two_weeks", "Every two weeks"], ["month", "Every month"]];
 
 const THEME_LABELS = {
   day: ["sun", "Day"],
@@ -39,6 +43,7 @@ export default {
 
   unmount() {
     clearTimeout(this.hoursTimer);
+    clearTimeout(this.paydayTimer);
     this.stopCapture();
   },
 
@@ -62,6 +67,18 @@ export default {
           <p class="auto-hours-note muted" id="hours-note" role="status" ${app.theme() === "auto" ? "" : raw("hidden")}></p>
         </section>
       </section>
+
+      ${server ? html`<section class="card" aria-labelledby="paydays-title">
+        <header><h2 id="paydays-title">Paydays</h2></header>
+        <section>
+          <div class="payday-fields">
+            <label>Paid <select class="select" id="pay-every" disabled>
+              ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
+            <label>A payday <input class="input" type="date" id="pay-day" required disabled></label>
+          </div>
+          <p class="muted payday-next" id="pay-next" role="status"></p>
+        </section>
+      </section>` : ""}
 
       <section class="card" aria-labelledby="server-title">
         <header><h2 id="server-title">Server</h2></header>
@@ -96,6 +113,7 @@ export default {
       </section>
     </div>`);
     this.drawKeys();
+    if (server) this.loadPaydays();
     for (const button of $$("[data-theme]", this.root)) {
       button.addEventListener("click", () => this.setTheme(button.dataset.theme));
     }
@@ -117,6 +135,48 @@ export default {
       this.filter = e.target.value;
       this.drawKeys();
     });
+  },
+
+  async loadPaydays() {
+    const fields = [$("#pay-every", this.root), $("#pay-day", this.root)];
+    try {
+      this.showPaydays(await api("GET", "/paydays"));
+    } catch (e) {
+      const note = $("#pay-next", this.root);
+      if (note) note.textContent = messageOf(e);
+      return;
+    }
+    for (const field of fields) {
+      field.disabled = false;
+      // A date field fires `change` as each part is typed: save once the typing pauses.
+      field.addEventListener("change", () => {
+        clearTimeout(this.paydayTimer);
+        this.paydayTimer = setTimeout(() => this.savePaydays(), field.id === "pay-day" ? 800 : 0);
+      });
+    }
+  },
+
+  showPaydays(paydays) {
+    if (!$("#pay-every", this.root)) return; // the view was left meanwhile
+    this.paydays = paydays;
+    $("#pay-every", this.root).value = paydays.every;
+    $("#pay-day", this.root).value = paydays.day;
+    $("#pay-next", this.root).textContent = `Next: ${paydays.next.map(weekdayDate).join(" · ")}. `
+      + "A paycheck deposited early counts on its payday.";
+  },
+
+  async savePaydays() {
+    const every = $("#pay-every", this.root).value, payday = $("#pay-day", this.root).value;
+    if (!isDay(payday)) {
+      this.showPaydays(this.paydays);
+      return;
+    }
+    try {
+      this.showPaydays(await api("PUT", "/paydays", { every, day: payday }));
+    } catch (e) {
+      toast("error", "Paydays not saved", messageOf(e));
+      this.showPaydays(this.paydays);
+    }
   },
 
   drawKeys() {

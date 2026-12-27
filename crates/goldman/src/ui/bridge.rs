@@ -60,6 +60,8 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/budgets/history"),
     (Method::Get, "/period"),
     (Method::Put, "/budgets"),
+    (Method::Get, "/paydays"),
+    (Method::Put, "/paydays"),
     (Method::Get, "/transactions"),
     (Method::Get, "/transactions/{}/linked"),
     (Method::Get, "/transactions/{}/link-candidates"),

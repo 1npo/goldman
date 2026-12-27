@@ -4,8 +4,9 @@ use crate::backends::backend_cases;
 use crate::support::*;
 use goldman::domain::alerts::{Alert, AlertSettings, evaluate_alerts};
 use goldman::domain::categories::set_contribution;
-use goldman::domain::insights::entries;
-use goldman::domain::plan::{MonthPlan, Standing, month_plan, upcoming_income};
+use goldman::domain::insights::{cashflow, entries};
+use goldman::domain::paydays::{PayEvery, Paydays};
+use goldman::domain::plan::{MonthPlan, SourceKind, Standing, month_plan, upcoming_income};
 use goldman::domain::refunds::{
     Likeness, link_refund, link_refunds, refund_candidates, unlink_refunds,
 };
@@ -53,13 +54,15 @@ fn cap(tx: &mut impl Tx, category: i64, cents: i64) {
 
 /// The transaction categories of the seeded data.
 struct Seeded {
+    saving: i64,
     shopping: i64,
     income: i64,
     transfers: i64,
 }
 
-/// Paychecks of $3,000 every other Wednesday (one posted a day late), interest near
-/// $300 on the 10th, and budgets: shopping $500, housing $2,000, contributions $1,000.
+/// Paychecks of $3,000 every other Wednesday (one posted a day late), for a payday on
+/// the Friday after it, which is the default; other income, near
+/// $300 on the 10th; and budgets: shopping $500, housing $2,000, contributions $1,000.
 /// December so far: $100 of shopping, $2,000 of rent, and $1,200 contributed.
 fn seed(tx: &mut impl Tx) -> Seeded {
     seed_account(tx);
@@ -125,10 +128,26 @@ fn seed(tx: &mut impl Tx) -> Seeded {
     cap(tx, housing.id, 200_000);
     cap(tx, saving.id, 100_000);
     Seeded {
+        saving: saving_tc.id,
         shopping: shopping_tc.id,
         income,
         transfers,
     }
+}
+
+/// Money into savings that Plaid files under `pfc`.
+fn into_savings(tx: &mut impl Tx, s: &Seeded, id: &str, spend: &str, on: Date, pfc: &str) {
+    put(tx, id, spend, on, "Vault", s.saving);
+    let mut t = tx.transaction(id).unwrap().unwrap();
+    t.pfc_primary = Some(pfc.to_owned());
+    tx.upsert_transaction(&t).unwrap();
+}
+
+/// The plan's paychecks: received and expected, in cents.
+fn paychecks(plan: &MonthPlan) -> (i64, i64) {
+    let source = plan.sources[0];
+    assert_eq!(source.kind, SourceKind::Paychecks);
+    (source.money.received.cents(), source.money.expected.cents())
 }
 
 fn plan(tx: &impl Tx) -> MonthPlan {
@@ -161,15 +180,16 @@ backend_cases! {
         seed(&mut tx);
         let p = plan(&tx);
         assert_eq!(p.income, Money::usd(631_000));
-        // A third payday, 30 December, is still to come.
-        let coming: Vec<_> = p.upcoming.iter().map(|u| (u.name.as_str(), u.date, u.amount.cents())).collect();
-        assert_eq!(coming, [("Employer", day(2026, 12, 30), 300_000)]);
-        assert_eq!(p.expected_income, Money::usd(931_000));
+        // The next payday is 1 January, though its paycheck comes on 30 December.
+        assert_eq!(p.upcoming, []);
+        assert_eq!(p.expected_income, Money::usd(631_000));
+        let sources: Vec<_> = p.sources.iter().map(|s| (s.kind, s.money.received.cents(), s.money.expected.cents())).collect();
+        assert_eq!(sources, [(SourceKind::Paychecks, 600_000, 600_000), (SourceKind::Other, 31_000, 31_000)]);
         assert_eq!(p.allocated, Money::usd(350_000));
-        assert_eq!(p.unallocated, Money::usd(581_000));
+        assert_eq!(p.unallocated, Money::usd(281_000));
         assert_eq!((p.spent, p.spending_cap), (Money::usd(210_000), Money::usd(250_000)));
         assert_eq!((p.contributed, p.contribution_target), (Money::usd(120_000), Money::usd(100_000)));
-        assert_eq!(p.left, Money::usd(601_000));
+        assert_eq!(p.left, Money::usd(301_000));
         assert!(p.unbudgeted.is_empty());
     }
 
@@ -277,6 +297,100 @@ backend_cases! {
         assert!(soon.iter().all(|u| u.name != "ATM"));
         let after = upcoming_income(&history, &month(2027, 2), day(2027, 2, 1));
         assert_eq!(after, [], "nothing came for a month");
+    }
+
+    // --- Paydays ---------------------------------------------------------------------
+
+    fn a_paycheck_deposited_early_is_income_of_its_paydays_month(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        put(&mut tx, "early", "-3000.00", day(2026, 12, 30), "Employer", s.income);
+        let on = day(2026, 12, 31);
+
+        assert_eq!(paychecks(&month_plan(&tx, month(2026, 12), on).unwrap()), (600_000, 600_000));
+        let january = month_plan(&tx, month(2027, 1), on).unwrap();
+        assert_eq!(paychecks(&january), (300_000, 900_000), "1, 15 and 29 January");
+        let dates: Vec<_> = january.upcoming.iter().filter(|u| u.name == "Employer").map(|u| u.date).collect();
+        assert_eq!(dates, [day(2027, 1, 15), day(2027, 1, 29)]);
+    }
+
+    fn a_paycheck_deposited_after_the_month_counts_on_its_payday_too(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        Paydays { every: PayEvery::TwoWeeks, day: day(2026, 12, 31) }.save(&mut tx).unwrap();
+        put(&mut tx, "late", "-3000.00", day(2027, 1, 2), "Employer", s.income);
+        let on = day(2027, 1, 3);
+        assert_eq!(paychecks(&month_plan(&tx, month(2026, 12), on).unwrap()).0, 900_000);
+        assert_eq!(paychecks(&month_plan(&tx, month(2027, 1), on).unwrap()).0, 0);
+    }
+
+    fn income_that_does_not_come_on_the_paydays_keeps_its_own_days(db) {
+        let mut tx = db.begin().unwrap();
+        seed(&mut tx);
+        for other in [
+            Paydays { every: PayEvery::TwoWeeks, day: day(2027, 1, 8) },
+            Paydays { every: PayEvery::Month, day: day(2027, 1, 1) },
+        ] {
+            other.save(&mut tx).unwrap();
+            let p = plan(&tx);
+            let dates: Vec<_> = p.upcoming.iter().map(|u| u.date).collect();
+            assert_eq!(dates, [day(2026, 12, 30)], "{other:?}");
+            assert_eq!(paychecks(&p), (600_000, 900_000), "{other:?}");
+        }
+    }
+
+    fn monthly_pay_counts_on_its_payday(db) {
+        let mut tx = db.begin().unwrap();
+        seed_account(&mut tx);
+        let (_, income) = seed_category(&mut tx, "income");
+        for (i, on) in [day(2026, 9, 29), day(2026, 10, 30), day(2026, 11, 27), day(2026, 12, 30)].into_iter().enumerate() {
+            put(&mut tx, &format!("pay{i}"), "-5000.00", on, "Employer", income.id);
+        }
+        Paydays { every: PayEvery::Month, day: day(2026, 1, 1) }.save(&mut tx).unwrap();
+        let on = day(2026, 12, 31);
+        let got = |y, m| paychecks(&month_plan(&tx, month(y, m), on).unwrap());
+        assert_eq!(got(2026, 12), (500_000, 500_000), "deposited on 27 November");
+        assert_eq!(got(2027, 1), (500_000, 500_000), "deposited on 30 December");
+        assert_eq!(got(2027, 2), (0, 500_000));
+    }
+
+    // --- Interest on contributions ---------------------------------------------------
+
+    fn interest_adds_to_contributions_and_pays_for_part_of_the_target(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        for m in [10, 11, 12] {
+            into_savings(&mut tx, &s, &format!("i{m}"), "-50.00", day(2026, m, 9), "INCOME");
+        }
+        let p = plan(&tx);
+        assert_eq!(p.contributed, Money::usd(125_000));
+        assert_eq!((p.interest.received, p.interest.expected), (Money::usd(5_000), Money::usd(5_000)));
+        assert_eq!(p.income, Money::usd(631_000), "not income");
+        assert_eq!(p.unallocated, Money::usd(286_000));
+        assert_eq!(p.left, Money::usd(301_000), "it came in and was put away");
+        assert_eq!(spent(&tx, month(2026, 12), "saving"), 125_000);
+
+        let january = month_plan(&tx, month(2027, 1), today()).unwrap();
+        assert_eq!((january.interest.received, january.interest.expected), (Money::usd(0), Money::usd(5_000)));
+
+        let history = entries(&tx, day(2026, 12, 1), day(2027, 1, 1)).unwrap();
+        let flow = &cashflow(&history, &[month(2026, 12)])[0];
+        assert_eq!(flow.spend, Money::usd(335_000));
+        assert_eq!(flow.net(), p.left);
+        let trend = tx.monthly_trend(1, today()).unwrap();
+        assert_eq!(trend[0].spend, flow.spend);
+    }
+
+    fn money_taken_back_out_of_savings_reduces_contributions(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        into_savings(&mut tx, &s, "out", "-200.00", day(2026, 12, 9), "TRANSFER_IN");
+        into_savings(&mut tx, &s, "i1", "-50.00", day(2026, 12, 10), "INCOME");
+        into_savings(&mut tx, &s, "i2", "10.00", day(2026, 12, 11), "INCOME"); // interest corrected
+        let p = plan(&tx);
+        assert_eq!(p.contributed, Money::usd(104_000));
+        assert_eq!(p.interest.received, Money::usd(4_000));
+        assert_eq!(spent(&tx, month(2026, 12), "saving"), 104_000);
     }
 
     // --- Refunds ---------------------------------------------------------------------

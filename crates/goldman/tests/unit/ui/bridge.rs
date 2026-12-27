@@ -324,6 +324,8 @@ mod the_allow_list {
         assert!(!allowed(Method::Get, "/transactions/%2e%2e/linked"));
         assert!(!allowed(Method::Get, "/transactions/a/b/linked"));
         assert!(!allowed(Method::Post, "/budgets"));
+        assert!(allowed(Method::Get, "/paydays"));
+        assert!(allowed(Method::Put, "/paydays"));
     }
 
     #[test]

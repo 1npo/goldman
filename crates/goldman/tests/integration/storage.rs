@@ -9,7 +9,7 @@ use goldman::storage::{self, MIGRATIONS, Migration};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 
-const LATEST: u32 = 10;
+const LATEST: u32 = 11;
 
 /// The last version the Python build had, which the fixtures go up to.
 const PYTHON: u32 = 9;

@@ -74,6 +74,18 @@ fn key(kind: &str) -> SentLogKey {
 }
 
 backend_cases! {
+    fn a_setting_is_none_until_stored_and_then_replaced(db) {
+        let mut tx = db.begin().unwrap();
+        assert_eq!(tx.setting("color").unwrap(), None);
+        tx.set_setting("color", "1").unwrap();
+        tx.set_setting("color", "2").unwrap();
+        tx.set_setting("size", "3").unwrap();
+        tx.commit().unwrap();
+        let tx = db.begin().unwrap();
+        assert_eq!(tx.setting("color").unwrap().as_deref(), Some("2"));
+        assert_eq!(tx.setting("size").unwrap().as_deref(), Some("3"));
+    }
+
     // --- Items and accounts ------------------------------------------------------
 
     fn upserting_an_item_twice_replaces_its_fields(db) {

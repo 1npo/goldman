@@ -326,6 +326,10 @@ function wireThemePicker(refocus) {
 /** The sidebar, the top bar, and the banners: everything around the view. */
 function drawChrome() {
   const keysOf = (id) => app.bindings.commands.find((c) => c.id === id)?.keys[0] ?? "";
+  const keysIn = (id) => {
+    const keys = keysOf(id);
+    return keys ? html`<span class="nav-keys">${raw(keysMarkup(keys, escapeHtml))}</span>` : "";
+  };
   const current = app.view?.id;
   const server = app.state.server;
   const review = app.status?.review_count ?? 0;
@@ -335,10 +339,9 @@ function drawChrome() {
     <ul>${group.views.map((id) => {
       const view = VIEWS[id];
       const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
-      const keys = keysOf(`view.${id}`);
       return html`<li><a href="#" data-view="${id}" title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}
         ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
-        ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keys ? html`<span class="nav-keys">${raw(keysMarkup(keys, escapeHtml))}</span>` : ""}</a></li>`;
+        ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keysIn(`view.${id}`)}</a></li>`;
     })}</ul></div>`)}`);
   for (const link of $$("[data-view]", $("#nav"))) {
     link.addEventListener("click", (e) => {
@@ -352,34 +355,34 @@ function drawChrome() {
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
-  // From the top: the pending chord, the two actions (Commands, Sync) as matching rows,
-  // then the status of the connection with the environment at its end.
+  // From the top: the pending chord, the status of the connection with the environment at
+  // its end, then the actions (Sync, Commands) and the pages (Settings, About) as matching rows.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
-      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="open-palette"
-        title="Open the command palette${keyHint("palette.open")}">
-        ${raw(icon("command"))}<span>Commands</span><kbd class="kbd">${keysOf("palette.open")}</kbd>
+      <button type="button" class="connection" data-state="${kind}" id="connection"
+        title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
+        ${environment ? html`<span class="badge env-pill" data-variant="secondary" data-environment="${environment}"
+          title="The Plaid environment the server runs in">${environment}</span>` : ""}
       </button>
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
-        ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span><kbd class="kbd">${keysOf("server.sync")}</kbd>
+        ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
       </button>` : ""}
-      <div class="foot-pair">${FOOT_PAGES.map((id) => {
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="open-palette"
+        title="Open the command palette${keyHint("palette.open")}">
+        ${raw(icon("command"))}<span>Commands</span>${keysIn("palette.open")}
+      </button>
+      ${FOOT_PAGES.map((id) => {
         const view = VIEWS[id];
         return html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="${id}"
           title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}>
-          ${raw(icon(view.icon))}<span>${view.title}</span></button>`;
-      })}</div>
+          ${raw(icon(view.icon))}<span>${view.title}</span>${keysIn(`view.${id}`)}</button>`;
+      })}
     </div>
-    ${themePicker()}
-    <button type="button" class="connection" data-state="${kind}" id="connection"
-      title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}">
-      <span class="dot" aria-hidden="true"></span>
-      <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
-      ${environment ? html`<span class="badge env-pill" data-variant="secondary" data-environment="${environment}"
-        title="The Plaid environment the server runs in">${environment}</span>` : ""}
-    </button>`);
+    ${themePicker()}`);
   $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
   wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());

@@ -18,7 +18,7 @@ use super::{AppState, Store};
 pub enum Event {
     /// The first event of every stream: the stream is open.
     Hello,
-    /// A budget was set or ended.
+    /// A budget was set or ended, or the paydays changed.
     BudgetChanged,
     /// A link between a detail and a charge was made or undone.
     LinkChanged,

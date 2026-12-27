@@ -2393,6 +2393,32 @@ fn the_plan_judges_each_budget_and_a_category_can_become_a_contribution() {
 }
 
 #[test]
+fn the_paydays_are_read_changed_and_kept() {
+    let api = Api::start();
+    let (status, body) = api.get("/paydays");
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({"every": "two_weeks", "day": "2027-01-01", "next": ["2026-12-04", "2026-12-18", "2027-01-01"]})
+    );
+
+    let (status, body) = api.put("/paydays", &json!({"every": "month", "day": "2026-01-15"}));
+    assert_eq!((status, &body["next"][0]), (200, &json!("2026-12-15")));
+    assert_eq!(api.get("/paydays").1, body);
+
+    for bad in [
+        json!({"every": "daily", "day": "2026-01-15"}),
+        json!({"every": "month", "day": "soon"}),
+        json!({"every": "month"}),
+        json!({"every": "month", "day": "0001-01-01"}),
+    ] {
+        let (status, _) = api.put("/paydays", &bad);
+        assert!((400..500).contains(&status), "{bad}: {status}");
+    }
+    assert_eq!(api.get("/paydays").1, body);
+}
+
+#[test]
 fn a_refund_is_linked_shown_on_both_rows_and_unlinked() {
     let api = Api::start();
     let mut tx = api.db.begin().unwrap();

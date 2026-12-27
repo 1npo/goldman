@@ -1,5 +1,5 @@
-// Budgets: where a month's income goes. Each budget against what was spent, the month's
-// income (arrived and expected) and what of it is left, and spending that has no budget.
+// Budgets: where a month's income goes. The Overview card (overview.js) sums up the
+// month; the table has each budget against what was spent, and spending with no budget.
 // A contribution's budget is a target: under it is red, at it or past it is green. The
 // server judges each budget (`standing`). Step through months, edit a cap, add a budget,
 // and open a category's transactions for the month.
@@ -8,8 +8,9 @@ import { api } from "../tauri.js";
 import { $, html, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
+import { overview } from "../overview.js";
 import { Table } from "../table.js";
-import { addDays, amountOf, day, fullDate, money, percent } from "../format.js";
+import { addDays, amountOf, fullDate, money, percent } from "../format.js";
 import {
   bindPeriodHead, elapsed, periodHead, periodQuery, showPeriod, shownMonth, stepPeriod,
 } from "../period.js";
@@ -46,13 +47,6 @@ function leftCell(s) {
     return html`<span class="positive">${left < 0 ? "+" : ""}${money(past)}</span>`;
   }
   return html`<span class="${left < 0 ? "negative" : ""}">${money(s.remaining)}</span>`;
-}
-
-/** "positive" or "negative" for a contribution against its target; "" with no target. */
-function contributionTone(plan) {
-  const target = amountOf(plan.contribution_target);
-  if (!target) return "";
-  return amountOf(plan.contributed) >= target ? "positive" : "negative";
 }
 
 export default {
@@ -118,10 +112,11 @@ export default {
           key: "actions", fixed: true, className: "row-actions",
           label: html`<span class="sr-only">Actions</span>`,
           cell: (s) => html`<div class="row-buttons">
-            ${s.category.id === null ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="edit" data-row-stop tabindex="-1"
-              title="${s.budget ? "Edit the budget" : "Set a budget"}${app.keyHint("budgets.edit-cap")}">${s.budget ? html`${raw(icon("pencil"))} Edit` : html`${raw(icon("plus"))} Set a budget`}</button>`}
-            <button type="button" class="btn" data-variant="outline" data-size="sm" data-row-action="transactions" data-row-stop tabindex="-1"
-              title="Show the transactions${app.keyHint("budgets.show-transactions")}">${raw(icon("receipt-text"))} Transactions</button></div>`,
+            ${s.category.id === null ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-row-action="edit" data-row-stop tabindex="-1"
+              aria-label="${s.budget ? "Edit the budget" : "Set a budget"}" title="${s.budget ? "Edit the budget" : "Set a budget"}${app.keyHint("budgets.edit-cap")}">${raw(icon(s.budget ? "pencil" : "plus"))}</button>`}
+            <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-row-action="transactions" data-row-stop tabindex="-1"
+              aria-label="Show the transactions"
+              title="Show the transactions${app.keyHint("budgets.show-transactions")}">${raw(icon("receipt-text"))}</button></div>`,
         },
       ],
     });
@@ -130,6 +125,10 @@ export default {
 
   async refresh() {
     const plan = await api("GET", `/budgets/plan?${periodQuery(shownMonth)}`);
+    // A server older than this app sends no sources or interest.
+    if (!plan.sources || !plan.interest) {
+      throw new Error("This page needs a newer goldman on the server. Upgrade the server, then try again.");
+    }
     this.plan = plan;
     this.period = plan.period;
     this.statuses = plan.budgets;
@@ -151,40 +150,20 @@ export default {
     return this.show(() => stepPeriod(this.period, direction, shownMonth));
   },
 
-  /** The month's income and where it went. */
-  totals() {
-    const plan = this.plan;
-    const coming = plan.upcoming.map((u) => `${day(u.date)}: ${u.name}, ${money(u.amount)}`).join("\n");
-    const over = amountOf(plan.spent) > amountOf(plan.spending_cap);
-    return html`<section class="stats" aria-label="Totals">
-      <div class="stat" title="${coming ? `Still expected\n${coming}` : ""}"><span>Income</span><strong>${money(plan.income)}</strong>
-        <small class="muted">${coming ? `of ${money(plan.expected_income)} expected` : "received"}</small></div>
-      <div class="stat"><span>Spent</span><strong class="${over ? "negative" : ""}">${money(plan.spent)}</strong>
-        <small class="muted">of ${money(plan.spending_cap)} budgeted</small></div>
-      <div class="stat"><span>Contributed</span><strong class="${contributionTone(plan)}">${money(plan.contributed)}</strong>
-        <small class="muted">of ${money(plan.contribution_target)} target</small></div>
-      <div class="stat"><span>Left</span><strong class="${amountOf(plan.left) === 0 ? "positive" : ""}">${money(plan.left)}</strong>
-        <small class="muted">of ${coming ? "expected income" : "income"}</small></div>
-      <div class="stat"><span>Unallocated</span><strong>${money(plan.unallocated)}</strong>
-        <small class="muted">${money(plan.allocated)} allocated</small></div>
-    </section>`;
-  },
-
   draw() {
     const p = this.period;
     const statuses = this.table.rows;
     const hint = (id) => this.app.keyHint(id);
 
     render(this.root, html`<div class="page wide">
-      <header class="view-head">${periodHead(p, "budgets", hint, shownMonth)}</header>
+      <header class="view-head">${periodHead(p, "budgets", hint, shownMonth)}
+        ${statuses.length ? html`<button type="button" class="btn" data-size="sm" id="add" title="Add a budget${hint("budgets.add")}">
+          ${raw(icon("plus"))} Add a budget</button>` : ""}</header>
 
       ${statuses.length ? html`
-        ${this.totals()}
+        ${overview(this.plan, mark)}
         <section class="card table-card">
-          <header class="table-head">
-            <button type="button" class="btn" data-size="sm" id="add" title="Add a budget${hint("budgets.add")}">
-              ${raw(icon("plus"))} Add a budget</button>
-          </header>
+          <header class="table-head"><h3>Categories</h3></header>
           <div id="budget-table"></div>
         </section>` : html`
         <div class="empty-state">
