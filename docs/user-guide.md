@@ -607,19 +607,19 @@ Closing the Link window cancels: nothing is linked or changed. Importing Items s
 
 ### System
 
-Opened from the connection at the bottom of the sidebar, or with G then A. It works without a server too, with only the cards about the app.
+Opened from the connection at the bottom of the sidebar, or with G then A. It works without a server too, with only the cards about the app. The cards are in three sections: **Client and server**, **Syncing and jobs**, and **Diagnostics**.
 
 | Card | What it shows |
 |---|---|
 | goldman | The client's version and the server's, each with its API version. |
-| This client | The connection and how fast the server answers, this computer, when the app started, and where its configuration and shortcuts are saved. |
+| Client | The connection and how fast the server answers, this computer, when the app started, its web engine, and where its configuration and shortcuts are saved. |
 | Server | Its address and certificate, computer, time zone, database, data folder, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions wait for a category. **Connect to another server** is here. |
-| Clients | Every device that has called the server since it started: the program and its version, its address, whether it is connected now or when it last called, and how many requests it made. Devices that have a token but haven't called follow. "Connected" means an open desktop app; the command line only calls and leaves. |
+| Connected clients | The clients connected now, this device first: the program (**App**, or **CLI** for the command line) and its version, its platform, its address, when it connected, and how many requests it has made since the server started. A client that lost the server for less than five minutes (while it restarted for an upgrade, say) keeps the time it first connected. Versions up to 0.36 don't report that, so theirs reads **Before** the time they came back when the server has restarted since; versions before 0.36 don't report a platform. Below them, as **Offline**, are the others that have called since the server started, with their last call, and the devices that have a token but haven't called. Only an open desktop app stays connected; the command line calls and leaves. |
 | Institutions | When each last synced, and whether it is connected or needs a new login. |
 | Latest jobs | The last five jobs, or all the server remembers with **Show all**. A sync says which institutions changed and which failed. A job's arrow opens what each institution did, the exact times, and everything the server logged while it ran. A sync where an institution failed starts open. |
-| Schedule | What the server runs by itself, and when each runs next (see `goldman schedule`). |
+| Schedule | What the server runs by itself, and when each runs next. **Change the schedule** sets how often it syncs and when the other jobs run, or turns one off, as `goldman schedule set` does; it takes effect at once. |
 | Health checks | **Run the checks** runs `goldman doctor` on the server. |
-| Log | The server's log, or this app's since it started, from the level you pick; type in **Filter** to narrow it, **Copy** copies the lines shown. The server keeps debug lines only when it runs with `--log-level DEBUG`. |
+| Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. A server from before 0.37 can't send its log as it is written: there, **Reload** takes the place of Follow. |
 | Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
 
 ### Keyboard shortcuts

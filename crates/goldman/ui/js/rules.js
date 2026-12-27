@@ -5,6 +5,7 @@
 
 import { api } from "./tauri.js";
 import { $, html, raw, render, messageOf, toast } from "./dom.js";
+import { spinner } from "./spinner.js";
 import { icon } from "./icons.js";
 import { form } from "./form.js";
 import { choose } from "./picker.js";
@@ -177,7 +178,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
         : html`<p class="muted">Choose its category to see what the rule would catch.</p>`);
       return;
     }
-    render(box, html`<p class="muted">${raw(icon("loader-circle", "spin"))} Checking…</p>`);
+    render(box, html`<p class="muted">${spinner()} Checking…</p>`);
     try {
       const p = await api("POST", "/rules/preview", { ...(rule ? { id: rule.id } : {}), rule: body });
       if (n !== asked) return;

@@ -147,9 +147,19 @@ impl Client {
         read_all(response.body)
     }
 
-    /// The server's event stream, open until dropped.
-    pub fn events(&self) -> Result<EventStream> {
-        let response = self.call(Method::Get, "/events", None, None)?;
+    /// The server's event stream, open until dropped, for a client that has been connected
+    /// for `connected_for` over earlier streams.
+    pub fn events(&self, connected_for: Duration) -> Result<EventStream> {
+        let path = format!("/events?connected_for={}", connected_for.as_secs());
+        let response = self.call(Method::Get, &path, None, None)?;
+        Ok(EventStream::new(response.body))
+    }
+
+    /// The server's log as it is written: the newest `limit` entries at `level` or worse in
+    /// a `start` event, then new ones in `lines` events. Open until dropped.
+    pub fn follow_logs(&self, level: &str, limit: usize) -> Result<EventStream> {
+        let path = format!("/logs/stream?level={level}&limit={limit}");
+        let response = self.call(Method::Get, &path, None, None)?;
         Ok(EventStream::new(response.body))
     }
 

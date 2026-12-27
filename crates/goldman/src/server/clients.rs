@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -39,8 +40,17 @@ struct Record {
     first_seen: Timestamp,
     last_seen: Timestamp,
     requests: u64,
-    /// When each open event stream was opened, by its number.
-    streams: BTreeMap<u64, Timestamp>,
+    /// Each open event stream, by its number.
+    streams: BTreeMap<u64, Stream>,
+    /// Whether it ever opened one, as only the app does.
+    followed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Stream {
+    since: Timestamp,
+    /// Whether the client said how long it had been connected already.
+    told: bool,
 }
 
 /// A client as the API shows it.
@@ -48,13 +58,17 @@ struct Record {
 pub struct ClientInfo {
     pub device: String,
     pub address: Option<IpAddr>,
-    /// `app` or `cli`, the version, and the platform, from the client's `User-Agent`;
-    /// absent for a client that doesn't say.
+    /// `app` or `cli`, the version, and the platform, from the client's `User-Agent`.
+    /// Clients from before 0.36 send only a version: whether one is the app is known from
+    /// what it does, and its platform is absent. All are absent for other programs.
     pub program: Option<String>,
     pub version: Option<String>,
     pub platform: Option<String>,
-    /// When its event stream opened; absent when it is not connected.
+    /// When it connected; absent when it is not connected.
     pub connected_since: Option<Timestamp>,
+    /// Whether that is the client's word, which holds across restarts of the server. If
+    /// not, it is when its event stream opened: it may have been connected before.
+    pub connected_since_known: bool,
     pub first_seen: Timestamp,
     pub last_seen: Timestamp,
     pub requests: u64,
@@ -90,20 +104,28 @@ impl Clients {
                 last_seen: now,
                 requests: 0,
                 streams: BTreeMap::new(),
+                followed: false,
             });
             record.last_seen = now;
             record.requests += 1;
         });
     }
 
-    /// `who` opened an event stream; answers its number, for [`Clients::closed`].
+    /// `who` opened an event stream, having been connected for `connected_for` over earlier
+    /// ones, if it says; answers the stream's number, for [`Clients::closed`].
     #[must_use]
-    pub fn opened(&self, who: &ClientId, now: Timestamp) -> u64 {
+    pub fn opened(&self, who: &ClientId, connected_for: Option<Duration>, now: Timestamp) -> u64 {
+        let since = connected_for.and_then(|d| now.checked_sub(d).ok());
+        let stream = Stream {
+            since: since.unwrap_or(now),
+            told: since.is_some(),
+        };
         self.with(|inner| {
             inner.next_stream += 1;
             let number = inner.next_stream;
             if let Some(record) = inner.clients.get_mut(who) {
-                record.streams.insert(number, now);
+                record.streams.insert(number, stream);
+                record.followed = true;
             }
             number
         })
@@ -128,13 +150,17 @@ impl Clients {
                 .iter()
                 .map(|(id, r)| {
                     let (program, version, platform) = parse_agent(&id.agent);
+                    let does = if r.followed { "app" } else { "cli" };
+                    let program = program.or_else(|| version.as_ref().map(|_| does.to_owned()));
+                    let stream = r.streams.values().min();
                     ClientInfo {
                         device: id.device.clone(),
                         address: id.address,
                         program,
                         version,
                         platform,
-                        connected_since: r.streams.values().min().copied(),
+                        connected_since: stream.map(|s| s.since),
+                        connected_since_known: stream.is_some_and(|s| s.told),
                         first_seen: r.first_seen,
                         last_seen: r.last_seen,
                         requests: r.requests,

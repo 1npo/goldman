@@ -11,15 +11,21 @@
 // every row, and Escape clears. The checks are separate from the selected row (that is
 // where the keys are), and stay through new rows and sorting, for the rows still there.
 //
+// A long table has in the page only the rows on screen and a few on either side, and swaps
+// them as it scrolls (row-window.js): what is on the page costs time whenever anything on it
+// changes, wherever that is. All the rows stay loaded, and everything here (sorting, the
+// checks, a range, the moving keys) works on `order`, not on the rows in the page.
+//
 // A `reorderable` table also lets the user arrange its columns: drag a heading, press
 // Alt+Left or Alt+Right on one, or use pickColumns(). The arrangement is saved under
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
 // Tauri's own file-drop handler swallows on Windows.
 
-import { $, $$, html, raw, render } from "./dom.js";
+import { $, $$, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
 import { choose } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
+import { RowWindow } from "./row-window.js";
 
 const PAGE = 10;
 
@@ -78,6 +84,7 @@ export class Table {
     this.reversed = false; // the default order, backwards
     this.selectedKey = null;
     this.root = null;
+    this.window = new RowWindow(this);
   }
 
   /**
@@ -322,10 +329,35 @@ export class Table {
     return this.order.find((r) => this.key(r) === this.selectedKey) ?? null;
   }
 
+  /** The cells of `row`, each with its column's classes. */
+  cells(row, content = (c) => c.cell(row)) {
+    return this.columns.map((c) => html`<td class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}">${content(c)}</td>`);
+  }
+
+  /** The rows from `from` up to, not including, `to`, as elements to put in the page. */
+  rowElements(from, to) {
+    const rows = fragment(html`${this.order.slice(from, to).map((row, i) => {
+      const k = this.key(row);
+      const selected = k === this.selectedKey;
+      const checked = this.checked.has(k);
+      return html`<tr data-key="${k}" tabindex="${selected ? "0" : "-1"}" aria-selected="${String(selected)}" aria-rowindex="${from + i + 2}"
+        class="${this.rowClass(row)}" ${checked ? "data-checked" : ""}>
+        ${this.multiSelect ? html`<td class="check-cell"><input type="checkbox" class="input" data-check="${k}" tabindex="-1"
+          aria-label="Select ${this.rowLabel(row)}" ${checked ? "checked" : ""}></td>` : ""}${this.cells(row)}
+      </tr>`;
+    })}`);
+    for (const e of rows.querySelectorAll('tr[aria-selected="true"] [data-row-stop]')) e.tabIndex = 0;
+    return rows;
+  }
+
   /** Draws the table into `root` (the first time, or again after a change). */
   draw(root = this.root) {
     this.root = root;
-    if (!root) return;
+    if (!root) {
+      this.window.stop();
+      return;
+    }
+    this.window.before(root);
     const sortIcon = (c) => {
       if (this.sort?.key !== c.key) return "";
       return raw(icon(this.sort.descending ? "arrow-down" : "arrow-up", "sort-icon"));
@@ -336,23 +368,16 @@ export class Table {
     if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
     const multi = this.multiSelect;
     const n = this.checked.size;
-    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}">
+    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}" aria-rowcount="${this.order.length + 1}">
       <thead><tr>${multi ? html`<th scope="col" class="check-cell"><input type="checkbox" class="input" data-check-all
           aria-label="Select all ${this.order.length} loaded rows" ${n && n === this.order.length ? "checked" : ""}></th>` : ""}${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
         ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
           tabindex="${movable(c) && c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
       </th>`)}</tr></thead>
-      <tbody>${this.order.map((row) => {
-        const k = this.key(row);
-        const selected = k === this.selectedKey;
-        const checked = this.checked.has(k);
-        return html`<tr data-key="${k}" tabindex="${selected ? "0" : "-1"}" aria-selected="${String(selected)}" class="${this.rowClass(row)}" ${checked ? "data-checked" : ""}>
-          ${multi ? html`<td class="check-cell"><input type="checkbox" class="input" data-check="${k}" tabindex="-1"
-            aria-label="Select ${this.rowLabel(row)}" ${checked ? "checked" : ""}></td>` : ""}${this.columns.map((c) => html`<td class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}">${c.cell(row)}</td>`)}
-        </tr>`;
-      })}</tbody>
+      <tbody data-rows></tbody>
     </table></div>`);
+    this.window.start($(".table-container", root), $("tbody", root));
     for (const button of $$("[data-sort]", root)) {
       button.addEventListener("click", () => this.sortBy(button.dataset.sort));
     }
@@ -391,8 +416,10 @@ export class Table {
       const tr = e.target.closest("tr[data-key]");
       if (tr && !e.target.closest("button, a, input")) this.activate(this.selected());
     });
-    body.addEventListener("keydown", (e) => this.keydown(e));
-    for (const e of $$('tr[aria-selected="true"] [data-row-stop]', body)) e.tabIndex = 0;
+    // On the container, which has the focus while the selected row is not in the page.
+    $(".table-container", root).addEventListener("keydown", (e) => {
+      if (!e.target.closest("thead")) this.keydown(e);
+    });
     // A redraw drops the focus (the old rows are gone): give it back to the table.
     const active = document.activeElement;
     if (!active || active === document.body || !active.isConnected) this.focus();
@@ -541,7 +568,8 @@ export class Table {
   selectKey(k, focus = false) {
     this.selectedKey = k;
     if (!this.root) return;
-    for (const tr of $$("tbody tr", this.root)) {
+    if (focus) this.window.bring(this.order.findIndex((r) => this.key(r) === k));
+    for (const tr of $$("tbody tr[data-key]", this.root)) {
       const on = tr.dataset.key === k;
       tr.setAttribute("aria-selected", String(on));
       tr.tabIndex = on ? 0 : -1;
@@ -555,6 +583,7 @@ export class Table {
         if (view) view.scrollLeft = left;
       }
     }
+    this.window.focusable();
     this.onSelect(this.selected());
   }
 
@@ -577,7 +606,7 @@ export class Table {
 
   /** Puts the keyboard focus on the selected row. */
   focus() {
-    const tr = this.root && $(`tbody tr[tabindex="0"]`, this.root);
-    tr?.focus({ preventScroll: true });
+    const row = this.root && ($('tbody tr[tabindex="0"]', this.root) ?? $(".table-container[tabindex]", this.root));
+    row?.focus({ preventScroll: true });
   }
 }

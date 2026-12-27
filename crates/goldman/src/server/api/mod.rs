@@ -119,6 +119,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/events", get(events::stream::<D>))
         .route("/api/v1/jobs", get(runtime::jobs::<D>))
         .route("/api/v1/logs", get(runtime::logs::<D>))
+        .route("/api/v1/logs/stream", get(runtime::follow_logs::<D>))
         .route("/api/v1/server", get(runtime::server::<D>))
         .route("/api/v1/clients", get(runtime::clients::<D>))
         .route(

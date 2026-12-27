@@ -4,6 +4,7 @@
 
 import { api } from "./tauri.js";
 import { $, html, raw, render, messageOf, toast } from "./dom.js";
+import { spinner } from "./spinner.js";
 import { icon } from "./icons.js";
 import { form } from "./form.js";
 import { fullDate } from "./format.js";
@@ -65,7 +66,7 @@ function progressView(p, elapsed, waited, note) {
   const left = counting && p.done > 2 && p.done < p.total ? (elapsed / p.done) * (p.total - p.done) : null;
   const stat = (label, value) => html`<div><dt>${label}</dt><dd>${value.toLocaleString()}</dd></div>`;
   return html`
-    <p class="redo-stage">${raw(icon("loader-circle", "spin"))} ${p ? STAGES[p.stage] ?? p.stage : note}</p>
+    <p class="redo-stage">${spinner()} ${p ? STAGES[p.stage] ?? p.stage : note}</p>
     ${counting ? html`<progress max="${p.total}" value="${p.done}" aria-label="Transactions done"></progress>`
       : html`<progress aria-label="Working"></progress>`}
     <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}

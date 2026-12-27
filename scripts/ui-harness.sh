@@ -9,7 +9,8 @@
 #                                                     (HARNESS_FRESH=1: no saved connection, so Connect shows)
 #                                                     (HARNESS_SQL=FILE: more rows, run after the fixture loads)
 #                                                     (HARNESS_JOBS=FILE: the server's job history, a jobs.json)
-#   scripts/ui-harness.sh shot NAME                   screenshot to $DIR/shots/NAME.png
+#                                                     (HARNESS_WIDTH, HARNESS_HEIGHT: the window; HARNESS_RENDERER=gles2: the GPU)
+#   scripts/ui-harness.sh shot NAME                  screenshot to $DIR/shots/NAME.png
 #   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
 #   scripts/ui-harness.sh move X Y | click [right] | drag X1 Y1 X2 Y2 | scroll N | hscroll N
 #   scripts/ui-harness.sh resize W H                  output size
@@ -28,7 +29,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${GOLDMAN_HARNESS_DIR:-/tmp/goldman-harness-$(id -u)}"
 BIN="${GOLDMAN_BIN:-$root/target/debug/goldman}"
-W0=1400 H0=900
+W0="${HARNESS_WIDTH:-1400}" H0="${HARNESS_HEIGHT:-900}"
 
 pid_of() { [ -f "$DIR/$1.pid" ] && cat "$DIR/$1.pid" || true; }
 alive() { local p; p="$(pid_of "$1")"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
@@ -54,7 +55,7 @@ start_sway() {
     local before; before="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' || true)"
     (
         unset SWAYSOCK I3SOCK
-        export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman WAYLAND_DISPLAY=
+        export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER="${HARNESS_RENDERER:-pixman}" WAYLAND_DISPLAY=
         exec sway -c "$DIR/sway.conf" > "$DIR/sway.log" 2>&1
     ) < /dev/null > /dev/null 2>&1 &
     echo $! > "$DIR/sway.pid"
@@ -206,5 +207,5 @@ stop)
     ;;
 status)
     for n in sway server app vptr; do if alive $n; then echo "$n: running ($(pid_of $n))"; else echo "$n: stopped"; fi; done ;;
-*) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

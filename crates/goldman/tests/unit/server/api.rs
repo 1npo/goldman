@@ -1671,6 +1671,35 @@ fn logs_answers_entries_at_the_level_and_worse_oldest_first() {
     assert_eq!(until["entries"].as_array().unwrap().len(), 1);
 }
 
+#[test]
+fn the_log_stream_starts_with_the_newest_entries_and_goes_on_with_new_ones() {
+    let api = Api::start();
+    let book = api.server.log.clone().unwrap();
+    let line = |level, message| log_line("2026-12-16T07:00:00Z", level, message);
+    book.record(&line("INFO", "older"));
+    book.record(&line("INFO", "old"));
+
+    let mut log = api.stream("/logs/stream?limit=1");
+    let (name, start) = log.next();
+    assert_eq!(name, "start");
+    assert_eq!(start["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(start["entries"][0]["message"], "old");
+
+    book.record(&line("DEBUG", "noise"));
+    book.record(&line("INFO", "new"));
+    book.record(&line("ERROR", "bad"));
+    let (name, more) = log.next();
+    assert_eq!(name, "lines");
+    assert_eq!(more["missed"], 0);
+    let messages: Vec<_> = more["entries"].as_array().unwrap().iter().collect();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["message"], "new");
+    assert_eq!(messages[1]["message"], "bad");
+
+    let (status, _) = api.get("/logs/stream?level=loud");
+    assert_eq!(status, 400);
+}
+
 // --- The server and its clients -------------------------------------------------------
 
 #[test]

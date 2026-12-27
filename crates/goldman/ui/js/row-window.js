@@ -1,150 +1,281 @@
-// Keeps a long table quick while the page's width changes at every frame (the sidebar
-// sliding). Laying out hundreds of rows each time takes far longer than a frame, so for the
-// slide only the rows on screen are in the table, between two spacers as tall as the rest;
-// afterwards the rest return a few at a time, so that no frame is long then either.
+// The rows of a long table that are in the page: those on screen and a few on either side,
+// swapped as the page scrolls. Above and below them is room as tall as the rows left out, so
+// the page scrolls as if all were there. When it scrolls faster than rows can be made, the
+// room shows, with a spinner in it, until they are.
+//
+// Rows differ in height, so the room is worked out from the heights seen so far and an
+// average for the rest. The rows in the page never jump: when a height turns out different,
+// the room above gives or takes the difference.
+//
+// The columns must not change width with the rows that happen to be in the page. The rows
+// with the longest texts, one set per column, stay in the table with no height
+// (`.table-widths`), so the browser always sizes the columns from them.
 
-import { $$ } from "./dom.js";
+import { fragment, html, textLength } from "./dom.js";
+import { spinner } from "./spinner.js";
 
-/** How many rows return in one frame. */
-const BATCH = 12;
+/** Tables up to this long are put in the page whole. */
+const WHOLE = 60;
+/** How many rows are made beyond the screen on either side, and how few may be left there. */
+const BEYOND = 8;
+const LEFT = 3;
+/** A row's height (px) until one has been seen. */
+const GUESS = 48;
+/** How many of each column's longest texts size it. */
+const LONGEST = 4;
+/** How long after the last scroll the spinner stops (ms). */
+const RESTED = 250;
 
-const MODIFIERS = ["Control", "Shift", "Alt", "Meta"];
-
-const heightOf = (rows, boxes) => (rows.length ? boxes.get(rows.at(-1)).bottom - boxes.get(rows[0]).top : 0);
-
-function spacer(columns) {
-  const tr = document.createElement("tr");
-  const td = document.createElement("td");
-  tr.setAttribute("aria-hidden", "true");
-  td.className = "slide-spacer";
-  td.colSpan = columns;
-  tr.append(td);
-  return tr;
-}
+const heightOf = (element) => element.getBoundingClientRect().height;
 
 export class RowWindow {
-  /** `keeps(event)`: whether a key press may leave rows away (the sidebar's own key). */
-  constructor(scroller, keeps) {
-    this.scroller = scroller;
-    this.keeps = keeps;
-    this.away = null;
+  constructor(table) {
+    this.table = table;
+    this.heights = new Map(); // by row key, those seen at this width
+    this.listening = null;
   }
 
-  /** Takes away the rows that are off the screen. */
-  start(table) {
-    cancelAnimationFrame(this.frame);
-    if (this.away?.top.isConnected) return; // they are still coming back from the last slide
-    this.stop();
-    const view = this.scroller.getBoundingClientRect();
-    const rows = $$("tbody tr[data-key]", table);
-    // Some more than is on screen: rows get shorter as the page gets wider.
-    const boxes = new Map(rows.map((tr) => [tr, tr.getBoundingClientRect()]));
-    const near = rows.filter((tr) => boxes.get(tr).bottom > view.top - view.height / 4 && boxes.get(tr).top < view.bottom + view.height / 4);
-    if (!near.length || rows.length - near.length < 2 * BATCH) return;
-    const above = rows.slice(0, rows.indexOf(near[0])), below = rows.slice(rows.indexOf(near.at(-1)) + 1);
-    // The columns stay as wide as all the rows made them; the widest cell takes the rest.
-    // They keep these widths until the table is next drawn: undoing them would lay it all out.
-    const headings = $$("thead th", table);
-    const widths = headings.map((th) => th.getBoundingClientRect().width);
-    const wide = [...near[0].children].findIndex((td) => td.classList.contains("wide-cell"));
-    const top = spacer(headings.length), bottom = spacer(headings.length);
-    const away = { above, below, top, bottom, focused: document.activeElement,
-      topHeight: heightOf(above, boxes), bottomHeight: heightOf(below, boxes),
-      anchor: near.find((tr) => boxes.get(tr).top >= view.top) ?? near[0], listening: new AbortController() };
-    headings.forEach((th, i) => { th.style.width = i === wide ? "auto" : `${widths[i]}px`; });
-    table.classList.add("fixed-columns");
-    this.away = away;
-    // The engine would keep the reading place too, and the two corrections would add up.
-    this.scroller.style.overflowAnchor = "none";
-    this.size();
-    // The spacers first: taking away the focused row lays the page out at once, and a table
-    // without them would be too short to stay scrolled.
-    near[0].before(top);
-    near.at(-1).after(bottom);
-    for (const tr of [...above, ...below]) tr.remove();
-    // The engine's last correction, from before it was told not to, is undone.
-    this.hold(boxes.get(away.anchor).top);
-    // Whatever is done to the table meanwhile finds every row.
-    const { signal } = away.listening;
-    document.addEventListener("keydown", (e) => {
-      if (!MODIFIERS.includes(e.key) && !this.keeps(e)) this.finish();
-    }, { capture: true, signal });
-    table.addEventListener("pointerdown", () => this.finish(), { capture: true, signal });
+  /** Whether some rows are left out of the page. */
+  get on() {
+    return Boolean(this.listening);
   }
 
-  /** Brings the rows back, a batch in each frame. */
-  end() {
-    if (!this.away) return;
-    cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(() => {
-      this.bring(BATCH);
-      this.end();
-    });
+  count() {
+    return this.table.order.length;
   }
 
-  /** Brings all of them back now. */
-  finish() {
-    cancelAnimationFrame(this.frame);
-    if (this.away) this.bring(Infinity);
+  keyAt(i) {
+    return this.table.key(this.table.order[i]);
   }
 
-  /** Forgets them: the table is gone, or drawn anew. */
+  heightAt(i) {
+    return this.heights.get(this.keyAt(i)) ?? this.average;
+  }
+
+  /** The height of the rows from `from` up to `to`. */
+  span(from, to) {
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += this.heightAt(i);
+    return sum;
+  }
+
+  /** Notes the heights of the rows in the page. */
+  measure() {
+    if (!this.on || !this.body.isConnected) return;
+    for (const tr of this.body.children) this.heights.set(tr.dataset.key, heightOf(tr));
+    let sum = 0;
+    for (const h of this.heights.values()) sum += h;
+    this.average = this.heights.size ? sum / this.heights.size : GUESS;
+  }
+
+  /**
+   * Before the table in `root` is drawn again: where the page is scrolled to in it. Asked
+   * while the old rows are still there, as the page would scroll up without them.
+   */
+  before(root) {
+    this.measure();
+    const view = root.closest("#view");
+    if (!view) return;
+    const start = this.on && this.body.isConnected ? this.body.getBoundingClientRect().top - this.room : root.getBoundingClientRect().top;
+    this.top = Math.max(0, view.getBoundingClientRect().top - start);
+    this.tall = view.clientHeight;
+  }
+
   stop() {
-    cancelAnimationFrame(this.frame);
-    if (!this.away) return;
-    this.away.listening.abort();
-    this.away = null;
-    // Once the last rows have been laid out.
-    this.frame = requestAnimationFrame(() => {
-      this.frame = requestAnimationFrame(() => { this.scroller.style.overflowAnchor = ""; });
+    this.listening?.abort();
+    this.listening = null;
+  }
+
+  /** Fills `body`, the empty body of the table in `container`. */
+  start(container, body) {
+    this.stop();
+    this.container = container;
+    this.body = body;
+    this.average ??= GUESS;
+    const view = container.closest("#view");
+    if (this.count() <= WHOLE || !view) {
+      this.first = 0;
+      this.end = this.count();
+      body.append(this.table.rowElements(0, this.end));
+      return;
+    }
+    this.view = view;
+    const columns = this.table.columns.length + (this.table.multiSelect ? 1 : 0);
+    const room = () => fragment(html`<tbody class="table-room" aria-hidden="true"><tr><td colspan="${columns}"><div>${spinner(true)}</div></td></tr></tbody>`).firstElementChild;
+    this.above = room();
+    this.below = room();
+    body.before(this.above);
+    body.after(this.below);
+    this.below.after(this.widths());
+    container.dataset.windowed = "";
+
+    this.listening = new AbortController();
+    const { signal } = this.listening;
+    this.queued = false;
+    view.addEventListener("scroll", () => this.scrolled(), { signal, passive: true });
+    this.width = null;
+    const resized = new ResizeObserver(() => {
+      const width = container.clientWidth;
+      if (this.width !== null && width !== this.width) this.heights.clear(); // text wraps elsewhere now
+      this.width = width;
+      this.tall = view.clientHeight;
+      this.queue();
     });
+    resized.observe(view);
+    resized.observe(body);
+    signal.addEventListener("abort", () => resized.disconnect());
+
+    // Nothing here may have the page laid out before the rows and the room are in it.
+    const { first, end } = this.around(0, this.top);
+    this.first = first;
+    this.end = end;
+    this.room = this.span(0, first);
+    body.append(this.table.rowElements(first, end));
+    this.makeRoom();
+    this.focusable();
+    this.queue();
   }
 
-  size() {
-    const { top, bottom, topHeight, bottomHeight } = this.away;
-    top.firstChild.style.height = `${topHeight}px`;
-    bottom.firstChild.style.height = `${bottomHeight}px`;
+  /** The longest texts of each column, side by side in rows without height. */
+  widths() {
+    const { columns, multiSelect, rows, order } = this.table;
+    if (this.sized?.rows === rows && this.sized.columns === columns) return this.sized.body;
+    const longest = columns.map((c) => order
+      .map((row) => {
+        const cell = c.cell(row);
+        return { cell, length: textLength(cell) };
+      })
+      .sort((a, b) => b.length - a.length)
+      .slice(0, LONGEST));
+    const body = fragment(html`<tbody class="table-widths" aria-hidden="true">${Array.from({ length: LONGEST }, (_, i) => html`<tr>
+      ${multiSelect ? html`<td class="check-cell"></td>` : ""}${this.table.cells(null, (c) => html`<div>${longest[columns.indexOf(c)][i].cell}</div>`)}</tr>`)}</tbody>`).firstElementChild;
+    body.inert = true;
+    this.sized = { rows, columns, body };
+    return body;
   }
 
-  /** Scrolls so that the row being read is at `top` again. */
-  hold(top) {
-    // Scrolling is by whole pixels: the rest is kept for the next time, or it would add up.
-    const by = this.away.anchor.getBoundingClientRect().top - top + (this.away.rest ?? 0);
-    this.scroller.scrollTop += Math.round(by);
-    this.away.rest = by - Math.round(by);
+  /** The rows to have in the page when the one `offset` px below row `from`'s top is the first on screen. */
+  around(from, offset) {
+    const n = this.count();
+    let i = Math.min(from, n - 1);
+    let y = offset;
+    while (y < 0 && i > 0) y += this.heightAt(--i);
+    while (i < n - 1 && y >= this.heightAt(i)) y -= this.heightAt(i++);
+    const seen = i;
+    let left = this.tall + y;
+    while (i < n && left > 0) left -= this.heightAt(i++);
+    return { seen, unseen: i, first: Math.max(0, seen - BEYOND), end: Math.min(n, i + BEYOND) };
   }
 
-  bring(count) {
-    const { away } = this;
-    const { above, below, top, bottom, anchor, focused } = away;
-    if (!top.isConnected) {
+  makeRoom() {
+    const set = (room, height) => {
+      room.hidden = height < 0.5;
+      room.querySelector("div").style.height = `${height}px`;
+    };
+    set(this.above, this.room);
+    set(this.below, this.span(this.end, this.count()));
+  }
+
+  scrolled() {
+    if (!this.container.isConnected) {
       this.stop();
       return;
     }
-    if (below.length) {
-      away.bottomHeight *= 1 - Math.min(count, below.length) / below.length;
-      bottom.before(...below.splice(0, count));
-      if (count !== Infinity) {
-        this.size();
-        return;
-      }
+    if (!("scrolling" in this.container.dataset)) this.container.dataset.scrolling = "";
+    clearTimeout(this.resting);
+    this.resting = setTimeout(() => delete this.container.dataset.scrolling, RESTED);
+    this.queue();
+  }
+
+  queue() {
+    if (this.queued) return;
+    this.queued = true;
+    requestAnimationFrame(() => {
+      this.queued = false;
+      if (this.on && this.container.isConnected) this.update();
+    });
+  }
+
+  /** Swaps rows if too few are left beyond the screen. */
+  update() {
+    this.measure();
+    const top = this.view.getBoundingClientRect().top - this.body.getBoundingClientRect().top;
+    const { seen, unseen, first, end } = this.around(this.first, top);
+    const enough = this.first <= Math.max(0, seen - LEFT) && this.end >= Math.min(this.count(), unseen + LEFT);
+    if (!enough) this.show(first, end);
+  }
+
+  /** Puts the rows from `first` up to `end` in the page, and leaves those that stay in place. */
+  show(first, end) {
+    const { body, table } = this;
+    const before = { first: this.first, end: this.end };
+    const stay = Math.max(first, before.first) < Math.min(end, before.end);
+    const removed = [];
+    [...body.children].forEach((tr, i) => {
+      if (before.first + i < first || before.first + i >= end) removed.push(tr);
+    });
+    // The focus would go to <body>, and the table's keys with it.
+    const focused = removed.some((tr) => tr.contains(document.activeElement));
+    if (focused) {
+      this.container.tabIndex = -1;
+      this.container.focus({ preventScroll: true });
     }
-    // Above what is being read: it must not move.
-    const before = anchor.getBoundingClientRect().top;
-    if (above.length) {
-      away.topHeight *= 1 - Math.min(count, above.length) / above.length;
-      top.after(...above.splice(-Math.min(count, above.length)));
+    for (const tr of removed) tr.remove();
+    const added = [];
+    const add = (from, to, put) => {
+      const rows = table.rowElements(from, to);
+      added.push(...rows.children);
+      put(rows);
+    };
+    if (!stay) {
+      add(first, end, (rows) => body.append(rows));
+    } else {
+      if (first < before.first) add(first, before.first, (rows) => body.prepend(rows));
+      if (end > before.end) add(before.end, end, (rows) => body.append(rows));
     }
-    this.size();
-    const done = !above.length && !below.length;
-    if (done) {
-      top.remove();
-      bottom.remove();
+    this.first = first;
+    this.end = end;
+    // What stood above the rows that stay is now part room, part rows.
+    if (first < before.first) this.room -= this.span(first, before.first);
+    else this.room += this.span(before.first, first);
+    this.makeRoom();
+
+    // The new rows above may be taller or shorter than thought.
+    const guessed = stay && first < before.first ? this.span(first, before.first) : 0;
+    this.measure();
+    if (guessed) this.room += guessed - this.span(first, before.first);
+    // At the top there is no room to give or take (nor when it has run low): the page
+    // scrolls by the difference.
+    const thought = this.span(0, first);
+    const wrong = first === 0 || this.room < thought / 2 ? this.room - thought : 0;
+    if (wrong) {
+      this.room -= wrong;
+      this.makeRoom();
+      this.view.scrollTop -= Math.round(wrong);
+    } else {
+      this.makeRoom();
     }
-    this.hold(before);
-    if (!done) return;
-    // A selected row that was off the screen lost the keyboard focus with its place.
-    if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
-    this.stop();
+    this.focusable();
+  }
+
+  /** Has row `i` in the page, to be scrolled to. */
+  bring(i) {
+    if (!this.on || i < 0 || (i >= this.first && i < this.end)) return;
+    this.measure();
+    const rows = Math.ceil(this.tall / this.average) + BEYOND;
+    this.show(Math.max(0, i - rows), Math.min(this.count(), i + rows));
+  }
+
+  /**
+   * Tab stops at the table itself while the selected row is not in the page, and the row
+   * takes the focus back from it once it is.
+   */
+  focusable() {
+    if (!this.on) return;
+    const row = this.body.querySelector('tr[tabindex="0"]');
+    const held = document.activeElement === this.container;
+    if (row && held) row.focus({ preventScroll: true });
+    if (row) this.container.removeAttribute("tabindex");
+    else this.container.tabIndex = 0;
   }
 }

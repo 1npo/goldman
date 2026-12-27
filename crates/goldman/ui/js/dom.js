@@ -1,6 +1,8 @@
 // Small helpers for building the page safely: every interpolated value is escaped
 // unless it is marked as markup with raw().
 
+import { spinner } from "./spinner.js";
+
 const RAW = Symbol("raw");
 
 /** Markup that html`` inserts as is: icons and fragments it built itself. */
@@ -35,8 +37,25 @@ export function html(strings, ...values) {
  */
 export function render(element, markup) {
   element.innerHTML = markup[RAW];
-  for (const e of element.querySelectorAll("[data-width]")) e.style.width = `${e.dataset.width}%`;
-  for (const e of element.querySelectorAll("[data-left]")) e.style.left = `${e.dataset.left}%`;
+  setSizes(element);
+}
+
+function setSizes(root) {
+  for (const e of root.querySelectorAll("[data-width]")) e.style.width = `${e.dataset.width}%`;
+  for (const e of root.querySelectorAll("[data-left]")) e.style.left = `${e.dataset.left}%`;
+}
+
+/** The elements of `markup`, sized as `render` does, to be put somewhere. */
+export function fragment(markup) {
+  const template = document.createElement("template");
+  template.innerHTML = markup[RAW];
+  setSizes(template.content);
+  return template.content;
+}
+
+/** How many characters of text `markup` shows. */
+export function textLength(markup) {
+  return piece(markup).replace(/<[^>]*>|\s+/g, "").length;
 }
 
 /** One element from markup. */
@@ -64,6 +83,7 @@ export function toast(kind, title, description = "", duration, action) {
     options.html = true;
   }
   if (duration) options.duration = duration;
+  if (kind === "loading") options.icon = spinner()[RAW];
   // Basecoat would put an onclick attribute on the button, which the CSP refuses.
   if (action) options.action = { label: action.label };
   const shown = toaster.toast(options);

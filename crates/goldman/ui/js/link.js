@@ -4,6 +4,7 @@
 
 import { invoke } from "./tauri.js";
 import { $, html, raw, render, messageOf } from "./dom.js";
+import { spinner } from "./spinner.js";
 import { icon } from "./icons.js";
 import { setAutoHours, setTheme } from "./theme.js";
 
@@ -25,7 +26,7 @@ function loadPlaid() {
 }
 
 function busy(text) {
-  render(root, html`<div class="loading" role="status">${raw(icon("loader-circle", "spin"))} ${text}</div>`);
+  render(root, html`<div class="loading" role="status">${spinner()} ${text}</div>`);
 }
 
 /** Something failed: say what, and close (the main window hears it too). */

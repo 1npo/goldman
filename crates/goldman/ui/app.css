@@ -69,17 +69,70 @@ code {
   white-space: nowrap;
 }
 
-.spin {
-  animation: spin 0.9s linear infinite;
+/* The app's loading animation (spinner.js), as large as an icon, or as --size says. Only
+   transforms and opacity change, so the compositor keeps it going while the page is busy. */
+.dot-spinner {
+  --size: 1rem;
+  --speed: 0.9s;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  vertical-align: -0.15em;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.dot-spinner.large {
+  --size: 2.75rem;
+}
+
+.dot-spinner i {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+}
+
+.dot-spinner i::before {
+  content: "";
+  width: 20%;
+  height: 20%;
+  border-radius: 50%;
+  background: currentColor;
+  transform: scale(0);
+  opacity: 0.5;
+  animation: dot-spinner calc(var(--speed) * 1.111) ease-in-out infinite;
+}
+
+.dot-spinner i:nth-child(2) { transform: rotate(45deg); }
+.dot-spinner i:nth-child(2)::before { animation-delay: calc(var(--speed) * -0.875); }
+.dot-spinner i:nth-child(3) { transform: rotate(90deg); }
+.dot-spinner i:nth-child(3)::before { animation-delay: calc(var(--speed) * -0.75); }
+.dot-spinner i:nth-child(4) { transform: rotate(135deg); }
+.dot-spinner i:nth-child(4)::before { animation-delay: calc(var(--speed) * -0.625); }
+.dot-spinner i:nth-child(5) { transform: rotate(180deg); }
+.dot-spinner i:nth-child(5)::before { animation-delay: calc(var(--speed) * -0.5); }
+.dot-spinner i:nth-child(6) { transform: rotate(225deg); }
+.dot-spinner i:nth-child(6)::before { animation-delay: calc(var(--speed) * -0.375); }
+.dot-spinner i:nth-child(7) { transform: rotate(270deg); }
+.dot-spinner i:nth-child(7)::before { animation-delay: calc(var(--speed) * -0.25); }
+.dot-spinner i:nth-child(8) { transform: rotate(315deg); }
+.dot-spinner i:nth-child(8)::before { animation-delay: calc(var(--speed) * -0.125); }
+
+@keyframes dot-spinner {
+  0%, 100% { transform: scale(0); opacity: 0.5; }
+  50% { transform: scale(1); opacity: 1; }
+}
+
+.waiting {
+  display: inline-flex;
+  vertical-align: bottom;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin { animation-duration: 3s; }
-  .dot-stream { --speed: 6s; }
+  .dot-spinner { --speed: 3s; }
   #palette[open], #palette[open]::backdrop, #palette[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
@@ -98,7 +151,8 @@ code {
    controls, as icons. Its width slides between the two, and nothing in it is taken away or
    moved to another layout, which would jump: every icon stays where it is, the words fade
    and are clipped as the room for them goes. The insets put every icon in the middle of the
-   rail. The page beside it slides along (Basecoat's transition on its margin).
+   rail. The page beside it is laid out once, in its new place, and moved there (slide.js):
+   its margin must not slide too, which would lay the page out at every frame.
    The rail's width is set on the two elements that have it, not as --sidebar-width on
    <body>: a change to a variable that everything inherits restyles every element, which
    takes half a second on a page of 500 transactions, and the slide is over by then. */
@@ -113,6 +167,10 @@ body[data-sidebar="closed"] .sidebar > nav {
 
 body[data-sidebar="closed"] .sidebar + #main {
   margin-left: 3.75rem;
+}
+
+.sidebar + #main {
+  transition: none;
 }
 
 .sidebar > nav {
@@ -305,6 +363,7 @@ body[data-sidebar="closed"] .sidebar .brand {
 .theme-picker {
   display: flex;
   width: 100%;
+  border: 1px solid var(--input);
 }
 
 .segmented.theme-picker button {
@@ -319,16 +378,13 @@ body[data-sidebar="closed"] .sidebar .brand {
 .connection {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.6rem;
   width: 100%;
   height: 2.1875rem;
   padding: 0 0.6rem;
   overflow: hidden;
-  border: 1px solid var(--sidebar-border, var(--border));
-  border-radius: var(--radius-md, 0.5rem);
-  background: var(--background);
   text-align: left;
-  cursor: pointer;
   transition: height var(--slide);
 }
 
@@ -360,9 +416,6 @@ body[data-sidebar="closed"] .sidebar .brand {
   opacity: 1;
 }
 
-.connection:hover {
-  background: var(--sidebar-accent);
-}
 
 .connection .conn-text {
   display: flex;
@@ -533,44 +586,13 @@ body[data-sidebar="closed"] .connection {
   margin: 0 auto;
 }
 
-/* While a page loads (dot-stream.js): the center of #main, the area beside the sidebar. */
+/* While a page loads (spinner.js): the center of #main, the area beside the sidebar. */
 .page-loading {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
-}
-
-/* Only transforms move, each dot on a layer of its own, so the compositor can keep the
-   dots going while the page is being built. */
-.dot-stream {
-  --speed: 2.5s;
-  position: relative;
-  width: 150px;
-  height: 27px;
-}
-
-.dot-stream i {
-  position: absolute;
-  left: -13.5px;
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
-  background: var(--foreground);
-  will-change: transform;
-  animation: dot-stream var(--speed) linear infinite both;
-}
-
-.dot-stream i:nth-child(2) { animation-delay: calc(var(--speed) * -0.2); }
-.dot-stream i:nth-child(3) { animation-delay: calc(var(--speed) * -0.4); }
-.dot-stream i:nth-child(4) { animation-delay: calc(var(--speed) * -0.6); }
-.dot-stream i:nth-child(5) { animation-delay: calc(var(--speed) * -0.8); }
-
-@keyframes dot-stream {
-  0%, 100% { transform: translateX(0) scale(0); }
-  50% { transform: translateX(75px) scale(1); }
-  99.999% { transform: translateX(150px) scale(0); }
 }
 
 /* From one page to the next (transition.js): #main fades from the old page to the new, and
@@ -946,7 +968,7 @@ p + .facts {
   border-bottom: 1px solid var(--border);
 }
 
-.about-card > header > h2 {
+.about-card > header > h3 {
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.25;
@@ -969,7 +991,7 @@ p + .facts {
   height: 1.75rem;
 }
 
-.about-card > .about-brand > h2 {
+.about-card > .about-brand > h3 {
   color: var(--gold);
 }
 
@@ -995,6 +1017,42 @@ p + .facts {
 
 .about-facts > div + div {
   border-top: 1px solid var(--border);
+}
+
+/* A heading over a group of facts, like a table's. */
+.about-group {
+  padding: calc(var(--spacing) * 2) var(--about-pad);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.about-facts + .about-group {
+  border-top: 1px solid var(--border);
+}
+
+.about-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 4);
+}
+
+.about-section + .about-section {
+  margin-top: calc(var(--spacing) * 5);
+}
+
+.about-section > h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Without a server a section may have nothing to show. */
+.about-section:not(:has(> .system-slot:not(:empty))) {
+  display: none;
 }
 
 .about-facts dt {
@@ -1201,11 +1259,15 @@ p + .facts {
   line-height: 1rem;
 }
 
-.about-clients th:nth-child(1) { width: 26%; }
-.about-clients th:nth-child(2) { width: 22%; }
-.about-clients th:nth-child(3) { width: 19%; }
-.about-clients th:last-child { width: 6rem; }
-.about-clients td { white-space: normal; }
+/* The device has the room the others leave. */
+.about-clients th:nth-child(2) { width: 6.5rem; }
+.about-clients th:nth-child(3) { width: 7rem; }
+.about-clients th:nth-child(4) { width: 7.5rem; }
+.about-clients th:nth-child(5) { width: 6.75rem; }
+.about-clients th:nth-child(6) { width: 8.25rem; }
+.about-clients th:nth-child(7) { width: 5.5rem; }
+.about-clients td:first-child, .about-clients td.time { white-space: normal; }
+.about-clients + .about-clients { border-top: 1px solid var(--border); }
 
 .about-schedule th:nth-child(1) { width: 40%; }
 
@@ -1273,7 +1335,22 @@ p + .facts {
   min-width: 10rem;
 }
 
+.log-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.log-follow[hidden], [data-reload-log][hidden] {
+  display: none;
+}
+
+/* Its size is fixed, so lines that come don't lay out the page around it. */
 .about-card > .log-box {
+  contain: strict;
   height: 26rem;
   padding: calc(var(--spacing) * 3) var(--about-pad);
   border-block: 1px solid var(--border);
@@ -1283,6 +1360,7 @@ p + .facts {
 
 .about-card > .log-foot {
   margin: 0;
+  min-height: calc(var(--spacing) * 8.5);
   padding: calc(var(--spacing) * 2) var(--about-pad);
   font-size: 0.75rem;
 }
@@ -1303,7 +1381,7 @@ p + .facts {
   list-style: none;
 }
 
-.about-config > summary > h2 {
+.about-config > summary > h3 {
   font-size: 0.9375rem;
   font-weight: 600;
 }
@@ -1656,7 +1734,7 @@ p + .facts {
   outline: none;
 }
 
-.data-table tbody tr:hover {
+.data-table tbody tr[data-key]:hover {
   background: color-mix(in oklab, var(--muted) 50%, transparent);
 }
 
@@ -1696,9 +1774,46 @@ p + .facts {
   text-decoration: line-through;
 }
 
-/* The columns' widths are set on the headings (row-window.js). */
-.data-table.fixed-columns {
-  table-layout: fixed;
+/* A long table with only some of its rows in the page (row-window.js): the room above and
+   below them, with a spinner in the middle of the screen for a scroll that outruns the
+   rows, and the rows without height that size the columns. The page must not anchor its
+   scrolling to a row, as the room makes up for rows that come and go. */
+.table-container[data-windowed] {
+  overflow-anchor: none;
+}
+
+.table-container:focus {
+  outline: none;
+}
+
+.table-room[hidden] {
+  display: none;
+}
+
+.data-table tbody.table-room :is(tr, tr:hover, td), .data-table tbody.table-widths :is(tr, td) {
+  height: 0;
+  padding-block: 0;
+  border: 0;
+  background: none;
+}
+
+.table-room .dot-spinner {
+  position: sticky;
+  top: 40vh;
+  display: block;
+  margin-inline: auto;
+  color: var(--muted-foreground);
+}
+
+/* Only while the page scrolls: a dot at rest is not seen. */
+.table-container:not([data-scrolling]) .table-room .dot-spinner i::before {
+  animation: none;
+}
+
+.table-widths td > div {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .data-table td.wide-cell {
@@ -2341,12 +2456,6 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   margin-inline-start: auto;
 }
 
-/* Stands for the rows that are away while the sidebar slides (row-window.js). */
-.data-table td.slide-spacer {
-  padding: 0;
-  border: 0;
-}
-
 .toolbar-end[hidden] {
   display: none;
 }
@@ -2385,11 +2494,6 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   align-items: center;
   gap: 0.5rem;
   font-weight: 500;
-}
-
-.redo-stage svg {
-  width: 1rem;
-  height: 1rem;
 }
 
 .redo-progress progress {
@@ -3551,55 +3655,93 @@ dl.split-list dd {
   color: var(--muted-foreground);
 }
 
+/* One label above each field, the fields on one line, all the same height. */
 .payday-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 14rem));
-  gap: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
 }
 
-.payday-fields label {
+.payday-fields > * {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.5rem;
   font-weight: 500;
 }
 
-.payday-early {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
-  margin-top: 1rem;
+.payday-fields > label {
+  width: 11rem;
 }
 
 .payday-early[hidden], .payday-early [hidden] {
   display: none;
 }
 
-.payday-early > label {
+.payday-early-choice, #pay-early-days-row {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-weight: 500;
+  min-height: 2rem;
+  font-weight: 400;
 }
 
-.payday-early > .hint {
-  flex-basis: 100%;
+#pay-early-days-row > .select {
+  width: 6rem;
 }
 
 #pay-next:not(:empty) {
   margin-top: 1.25rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
 }
 
 #pay-next > h3 {
+  margin-bottom: 0.5rem;
   font-weight: 500;
 }
 
-#pay-next > .hint {
-  margin: 0.25rem 0 0.75rem;
+/* As wide as its text, so that a row reads across. */
+#pay-next > .sum-card {
+  width: max-content;
+  max-width: 100%;
+}
+
+/* The schedule dialog: a job, then when it runs. */
+.form-dialog:has(.schedule-fields) > div {
+  max-width: 36rem;
+}
+
+.schedule-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+}
+
+.schedule-when, .schedule-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  white-space: nowrap;
+}
+
+.schedule-when > *, .schedule-time > * {
+  flex: none;
+}
+
+.schedule-time[hidden] {
+  display: none;
+}
+
+.schedule-when .input[type="number"] {
+  width: 4.5rem;
+}
+
+.schedule-when .input[type="time"] {
+  width: 7.5rem;
+}
+
+.schedule-when .select {
+  width: 8.5rem;
 }
 
 .ledger.paydays tr > * {

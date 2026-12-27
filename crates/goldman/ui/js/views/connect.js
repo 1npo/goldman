@@ -4,6 +4,7 @@
 
 import { invoke } from "../tauri.js";
 import { $, html, raw, render, messageOf, toast } from "../dom.js";
+import { spinner } from "../spinner.js";
 import { icon } from "../icons.js";
 
 export default {
@@ -52,7 +53,7 @@ export default {
     const found = s.found ?? [];
     let list;
     if (s.searching) {
-      list = html`<p class="muted searching">${raw(icon("loader-circle", "spin"))} Looking for goldman servers on the LAN…</p>`;
+      list = html`<p class="muted searching">${spinner()} Looking for goldman servers on the LAN…</p>`;
     } else if (s.found && !found.length) {
       list = html`<p class="muted">No server answered on the LAN. Give its address below.</p>`;
     } else {
@@ -125,7 +126,7 @@ export default {
         <footer class="actions">
           <button type="button" class="btn" data-variant="outline" id="back">Back</button>
           <button type="submit" class="btn" id="connect" ${this.step.busy ? "disabled" : ""}>
-            ${this.step.busy ? raw(icon("loader-circle", "spin")) : ""} Connect</button>
+            ${this.step.busy ? spinner() : ""} Connect</button>
         </footer>
       </form>`;
   },

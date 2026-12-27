@@ -4,7 +4,8 @@
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
 import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from "./dom.js";
-import { dotStream } from "./dot-stream.js";
+import { pageLoader, spinner } from "./spinner.js";
+import { slide } from "./slide.js";
 import { icon } from "./icons.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
@@ -98,7 +99,7 @@ const app = {
       if (this.view?.unmount) this.view.unmount();
       this.view = view;
       drawChrome();
-      render(root, dotStream());
+      render(root, pageLoader());
       root.scrollTop = 0;
       mounted = (async () => view.mount(root, this, options))();
       // A page that loads quickly fades in at once; for a slow one the loader does.
@@ -130,16 +131,10 @@ const app = {
     this.sidebarOpen = open;
     setPref("sidebar", open);
     hideTooltip(); // it would stay where the button was
-    // A long table is laid out again at every step of the slide, so the view may keep only
-    // what is on screen until it is over.
-    this.view?.sliding?.(true);
     document.body.classList.add("sidebar-moving");
     clearTimeout(this.sidebarTimer);
-    this.sidebarTimer = setTimeout(() => {
-      document.body.classList.remove("sidebar-moving");
-      this.view?.sliding?.(false);
-    }, SLIDE_MS + 30);
-    applySidebar();
+    this.sidebarTimer = setTimeout(() => document.body.classList.remove("sidebar-moving"), SLIDE_MS + 30);
+    slide($("#main"), applySidebar, SLIDE_MS, getComputedStyle($(".sidebar > nav")).transitionTimingFunction);
   },
 
   /** After Connect saved a server: reload the state and show the budgets. */
@@ -390,7 +385,7 @@ function drawChrome() {
     <div class="foot-actions">
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
-        ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
+        ${syncing ? spinner() : raw(icon("download"))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
       </button>` : ""}
       <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="open-palette"
         title="Open the command palette${keyHint("palette.open")}">
@@ -399,7 +394,7 @@ function drawChrome() {
       <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="settings"
         title="${settings.title}${keyHint("view.settings")}" ${current === "settings" ? raw('aria-current="page"') : ""}>
         ${raw(icon(settings.icon))}<span>${settings.title}</span>${keysIn("view.settings")}</button>
-      <button type="button" class="connection" data-state="${kind}" id="connection" ${current === (server ? "system" : "connect") ? raw('aria-current="page"') : ""}
+      <button type="button" class="btn connection" data-variant="outline" data-state="${kind}" id="connection" ${current === (server ? "system" : "connect") ? raw('aria-current="page"') : ""}
         title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}${keyHint(server ? "view.system" : "view.connect")}">
         <span class="dot" aria-hidden="true"></span>
         <span class="conn-text"><span class="conn-line"><strong>${label}</strong>${keysIn(server ? "view.system" : "view.connect")}</span>
@@ -547,6 +542,7 @@ async function start() {
   await app.go(app.state.server ? "budgets" : "connect");
   loadStatus();
   invoke("ready");
+  if (app.state.speed_check) (await import("./speed-check.js")).speedCheck(app);
 }
 
 start().catch((e) => {

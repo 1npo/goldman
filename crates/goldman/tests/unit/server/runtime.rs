@@ -319,8 +319,8 @@ mod clients {
     fn a_client_is_connected_while_any_stream_of_its_is_open() {
         let clients = Clients::default();
         clients.seen(&who("laptop"), ts("2026-12-16T07:00:00Z"));
-        let first = clients.opened(&who("laptop"), ts("2026-12-16T07:00:00Z"));
-        let second = clients.opened(&who("laptop"), ts("2026-12-16T07:05:00Z"));
+        let first = clients.opened(&who("laptop"), None, ts("2026-12-16T07:00:00Z"));
+        let second = clients.opened(&who("laptop"), None, ts("2026-12-16T07:05:00Z"));
         let since = || clients.list()[0].connected_since;
 
         assert_eq!(since(), Some(ts("2026-12-16T07:00:00Z")));
@@ -343,16 +343,57 @@ mod clients {
         assert_eq!(list[0].version.as_deref(), Some("0.36.0"));
         assert_eq!(list[0].platform.as_deref(), Some("linux x86_64"));
         assert_eq!(list[0].address, Some("192.168.1.7".parse().unwrap()));
-        assert_eq!(list[1].program, None);
+        assert_eq!(list[1].platform, None);
         assert_eq!(list[1].version.as_deref(), Some("0.35.1"));
         assert!(agent("cli").contains(" (cli; "), "{}", agent("cli"));
+    }
+
+    #[test]
+    fn a_client_from_before_programs_were_named_is_known_by_what_it_does() {
+        let clients = Clients::default();
+        let old = ClientId::new("old".to_owned(), None, "goldman/0.35.1");
+        let other = ClientId::new("other".to_owned(), None, "curl/8.0");
+        clients.seen(&old, ts("2026-12-16T07:00:00Z"));
+        clients.seen(&other, ts("2026-12-16T06:00:00Z"));
+        let programs = || {
+            let list = clients.list();
+            list.into_iter().map(|c| c.program).collect::<Vec<_>>()
+        };
+
+        assert_eq!(programs(), [Some("cli".to_owned()), None]);
+        let _stream = clients.opened(&old, None, ts("2026-12-16T07:00:00Z"));
+        assert_eq!(programs(), [Some("app".to_owned()), None]);
+    }
+
+    #[test]
+    fn a_client_says_how_long_it_was_connected_before_the_server_restarted() {
+        let clients = Clients::default();
+        let now = ts("2026-12-16T07:00:00Z");
+        clients.seen(&who("laptop"), now);
+        let first = || {
+            let c = clients.list().remove(0);
+            (c.connected_since, c.connected_since_known)
+        };
+
+        let silent = clients.opened(&who("laptop"), None, now);
+        assert_eq!(first(), (Some(now), false));
+        clients.closed(&who("laptop"), silent, now);
+
+        let hour = std::time::Duration::from_hours(1);
+        let told = clients.opened(&who("laptop"), Some(hour), now);
+        assert_eq!(first(), (Some(ts("2026-12-16T06:00:00Z")), true));
+        clients.closed(&who("laptop"), told, now);
+
+        // Longer than time itself: not believed.
+        let _stream = clients.opened(&who("laptop"), Some(std::time::Duration::MAX), now);
+        assert_eq!(first(), (Some(now), false));
     }
 
     #[test]
     fn a_connected_client_is_never_forgotten() {
         let clients = Clients::default();
         clients.seen(&who("laptop"), ts("2026-12-16T07:00:00Z"));
-        let _stream = clients.opened(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        let _stream = clients.opened(&who("laptop"), None, ts("2026-12-16T07:00:00Z"));
         for i in 0..150 {
             clients.seen(&who(&format!("d{i}")), ts("2026-12-16T08:00:00Z"));
         }
@@ -360,6 +401,74 @@ mod clients {
         let list = clients.list();
         assert_eq!(list.len(), 100);
         assert_eq!(list[0].device, "laptop");
+    }
+}
+
+mod following {
+    use goldman::server::runtime::{NewEntries, RecentLog};
+
+    use super::*;
+
+    fn write(book: &LogBook, level: &str, message: &str) {
+        book.record(&LogEntry {
+            time: ts("2026-12-27T12:00:00Z"),
+            level: level.to_owned(),
+            message: message.to_owned(),
+        });
+    }
+
+    fn messages(new: &NewEntries) -> Vec<&str> {
+        new.entries.iter().map(|e| e.message.as_str()).collect()
+    }
+
+    #[test]
+    fn a_follower_gets_what_is_kept_then_only_what_is_new_at_its_level() {
+        let book = LogBook::new(Box::new(RecentLog::new(10)));
+        for message in ["a", "b", "c"] {
+            write(&book, "INFO", message);
+        }
+
+        let (kept, mut tail) = book.follow(2, "INFO");
+        assert_eq!(
+            kept.iter().map(|e| e.message.as_str()).collect::<Vec<_>>(),
+            ["b", "c"]
+        );
+        assert!(tail.take().is_empty());
+
+        write(&book, "ERROR", "d");
+        write(&book, "DEBUG", "noise");
+        write(&book, "INFO", "e");
+        assert_eq!(messages(&tail.take()), ["d", "e"]);
+        assert!(tail.take().is_empty());
+    }
+
+    #[test]
+    fn a_follower_that_falls_behind_hears_how_many_it_missed() {
+        let book = LogBook::new(Box::new(RecentLog::new(10)));
+        let (_, mut tail) = book.follow(10, "DEBUG");
+        for i in 0..2050 {
+            write(&book, "DEBUG", &i.to_string());
+        }
+
+        let new = tail.take();
+        assert_eq!(new.missed, 2);
+        assert_eq!(new.entries.len(), 2048);
+        assert_eq!(new.entries[0].message, "2");
+    }
+
+    #[test]
+    fn nothing_is_lost_or_repeated_when_a_follower_starts_amid_writing() {
+        let book = std::sync::Arc::new(LogBook::new(Box::new(RecentLog::new(1000))));
+        let writer = std::thread::spawn({
+            let book = std::sync::Arc::clone(&book);
+            move || (0..500).for_each(|i| write(&book, "INFO", &i.to_string()))
+        });
+        let (mut all, mut tail) = book.follow(1000, "INFO");
+        writer.join().unwrap();
+        all.extend(tail.take().entries);
+
+        let numbers: Vec<usize> = all.iter().map(|e| e.message.parse().unwrap()).collect();
+        assert_eq!(numbers, (0..500).collect::<Vec<_>>());
     }
 }
 

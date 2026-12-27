@@ -343,9 +343,14 @@ impl Api {
 
     /// The server-sent events, one `(event, data)` pair at a time.
     pub fn events(&self) -> Events {
+        self.stream("/events")
+    }
+
+    /// As [`Api::events`], for the stream at `path`.
+    pub fn stream(&self, path: &str) -> Events {
         let response = self.call(
             Request::builder()
-                .uri("/api/v1/events")
+                .uri(format!("/api/v1{path}"))
                 .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
                 .body(Body::empty())
                 .unwrap(),

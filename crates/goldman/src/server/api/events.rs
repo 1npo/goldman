@@ -3,16 +3,17 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Extension;
 use axum::extract::State;
 use axum::response::sse::{self, KeepAlive, Sse};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::BroadcastStream;
 
-use super::{AppState, Caller, Store};
+use super::{AppState, Caller, Params, Store};
 use crate::domain::Clock;
 use crate::server::clients::{ClientId, Clients};
 
@@ -93,9 +94,9 @@ struct Open {
 }
 
 impl Open {
-    fn new<D>(state: &AppState<D>, who: ClientId) -> Self {
+    fn new<D>(state: &AppState<D>, who: ClientId, connected_for: Option<Duration>) -> Self {
         let clients = state.runtime.clients.clone();
-        let number = clients.opened(&who, state.clock.now().timestamp());
+        let number = clients.opened(&who, connected_for, state.clock.now().timestamp());
         state.events.send(Event::ClientsChanged);
         Self {
             clients,
@@ -115,12 +116,19 @@ impl Drop for Open {
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct Following {
+    /// For how many seconds the client has been connected, over streams before this one.
+    connected_for: Option<u64>,
+}
+
 pub(super) async fn stream<D: Store>(
     State(state): State<AppState<D>>,
     Extension(Caller(who)): Extension<Caller>,
+    Params(query): Params<Following>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<sse::Event, Infallible>>> {
     // Before subscribing, so that the new stream isn't told of itself.
-    let open = Open::new(&state, who);
+    let open = Open::new(&state, who, query.connected_for.map(Duration::from_secs));
     // A stream that fell too far behind skips ahead: clients refetch anyway.
     let changes = BroadcastStream::new(state.events.0.subscribe()).filter_map(Result::ok);
     let all = tokio_stream::once(Event::Hello).chain(changes);

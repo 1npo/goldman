@@ -308,10 +308,15 @@ mod events {
         let transport = ScriptedTransport::default();
         transport.answer(Answer::json(200, "event: hello\ndata: {}\n\n"));
 
-        let mut events = client(&transport).events().unwrap();
+        let mut events = client(&transport)
+            .events(std::time::Duration::from_secs(90))
+            .unwrap();
 
         assert_eq!(events.next().unwrap().unwrap(), event("hello", "{}"));
         let sent = &transport.sent()[0];
-        assert_eq!((sent.path.as_str(), sent.timeout), ("/events", None));
+        assert_eq!(
+            (sent.path.as_str(), sent.timeout),
+            ("/events?connected_for=90", None)
+        );
     }
 }

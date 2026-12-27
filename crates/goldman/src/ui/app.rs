@@ -13,6 +13,7 @@
 //! - `connection` `{"state", "message"?}`: `live`, `lost` (retrying), or `none`
 //!   (not connected). The `connection` command answers the latest, for a page that
 //!   loads after it was sent.
+//! - `log-lines` [`LogLines`]: more of the log the page follows (`follow_log`).
 //! - `link-finished` [`Finished`]: the Link window closed; what it did.
 
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::webview::NewWindowResponse;
@@ -30,10 +32,11 @@ use super::bridge::{
 };
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
+use super::session::Session;
 use crate::cli::NetworkRemote;
 use crate::config::{AutoHours, Env, Theme};
 use crate::error::{Error, Result};
-use crate::server::runtime::{LogBook, LogEntry, RecentLog};
+use crate::server::runtime::{LogBook, LogEntry, NewEntries, RecentLog};
 use crate::system::OsFs;
 
 /// The main window's label in `capabilities/main.json`.
@@ -52,6 +55,8 @@ struct App {
     link: Arc<LinkFlow>,
     /// This app's log since it started, for the System page.
     log: Arc<LogBook>,
+    /// Which log follower is current, as the page numbered it; the others stop.
+    log_follower: Arc<AtomicU64>,
 }
 
 /// How many lines of its own log the app keeps.
@@ -80,12 +85,13 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
         })),
         link: Arc::new(LinkFlow::new()),
         log: book,
+        log_follower: Arc::new(AtomicU64::new(0)),
     };
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             state,
             details,
-            client_log,
+            follow_log,
             browse,
             probe,
             connect,
@@ -150,14 +156,128 @@ async fn details(app: State<'_, App>) -> UiResult<Details> {
     blocking(&app, move |b| b.details(webview)).await
 }
 
-/// This app's own log at `level` and worse, oldest first.
+/// More of the log that follower `id` reads.
+#[derive(Clone, Serialize)]
+struct LogLines {
+    id: u64,
+    /// `start` (all there is so far, in place of what was shown), `lines` (more), `lost`
+    /// (the server is gone; tried again), or `failed` (not tried again).
+    kind: &'static str,
+    entries: Vec<LogEntry>,
+    missed: u64,
+    message: Option<String>,
+    /// The HTTP status of a refusal: 404 from a server too old to stream its log.
+    status: Option<u16>,
+}
+
+/// Sends the page `source`'s log (`client` or `server`) as it is written, as `log-lines`
+/// events numbered `id`, until it follows another. An empty `source` only stops.
 #[tauri::command]
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri hands commands their arguments by value"
 )]
-fn client_log(app: State<'_, App>, level: String) -> Vec<LogEntry> {
-    app.log.query(LOG_LINES, &level, None, None)
+fn follow_log(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u64,
+    source: String,
+    level: String,
+    limit: usize,
+) {
+    app.log_follower.store(id, Ordering::SeqCst);
+    let current = Arc::clone(&app.log_follower);
+    let more = move |kind, new: NewEntries, error: Option<UiError>| {
+        let on = current.load(Ordering::SeqCst) == id;
+        // Nothing new: only whether to go on.
+        let quiet = kind == "lines" && new.is_empty();
+        if on && !quiet {
+            let status = error.as_ref().and_then(|e| e.status);
+            let _ = handle.emit(
+                "log-lines",
+                LogLines {
+                    id,
+                    kind,
+                    entries: new.entries,
+                    missed: new.missed,
+                    message: error.map(|e| e.message),
+                    status,
+                },
+            );
+        }
+        on
+    };
+    let name = "goldman-log".to_owned();
+    let thread = std::thread::Builder::new().name(name);
+    let started = match source.as_str() {
+        "client" => {
+            let book = Arc::clone(&app.log);
+            thread.spawn(move || follow_own_log(&book, &level, limit, more))
+        }
+        "server" => {
+            let bridge = Arc::clone(&app.bridge);
+            thread.spawn(move || follow_server_log(&bridge, &level, limit, more))
+        }
+        _ => return,
+    };
+    started.expect("spawn the log follower");
+}
+
+/// `more` sends what is new to the page, and answers whether the page still wants it.
+fn follow_own_log(
+    book: &LogBook,
+    level: &str,
+    limit: usize,
+    more: impl Fn(&'static str, NewEntries, Option<UiError>) -> bool,
+) {
+    let (entries, mut tail) = book.follow(limit, level);
+    let mut on = more("start", NewEntries { entries, missed: 0 }, None);
+    while on {
+        std::thread::sleep(Duration::from_millis(100));
+        on = more("lines", tail.take(), None);
+    }
+}
+
+fn follow_server_log(
+    bridge: &Bridge,
+    level: &str,
+    limit: usize,
+    more: impl Fn(&'static str, NewEntries, Option<UiError>) -> bool,
+) {
+    let mut delay = Duration::from_secs(1);
+    loop {
+        let why = match bridge.follow_logs(level, limit) {
+            // Refused, or not connected: trying again would not change it.
+            Err(e) if e.kind != "unreachable" => {
+                more("failed", NewEntries::default(), Some(e));
+                return;
+            }
+            Err(e) => Some(e),
+            Ok(stream) => {
+                for event in stream {
+                    let Ok(event) = event else { break };
+                    let Ok(new) = serde_json::from_str(&event.data) else {
+                        continue;
+                    };
+                    let kind = if event.name == "start" {
+                        "start"
+                    } else {
+                        "lines"
+                    };
+                    if !more(kind, new, None) {
+                        return;
+                    }
+                    delay = Duration::from_secs(1);
+                }
+                None
+            }
+        };
+        if !more("lost", NewEntries::default(), why) {
+            return;
+        }
+        std::thread::sleep(delay);
+        delay = (delay * 2).min(Duration::from_secs(30));
+    }
 }
 
 #[tauri::command]
@@ -460,9 +580,10 @@ fn follow(handle: &AppHandle, app: &App) {
                     let _ = handle.emit("connection", now);
                 }
             };
+            let mut session = Session::default();
             let mut delay = Duration::from_secs(1);
             while current() {
-                match bridge.events() {
+                match bridge.events(session.resume(Timestamp::now())) {
                     Err(e) if e.kind == "not_connected" => {
                         tell("none", None);
                         return;
@@ -477,6 +598,7 @@ fn follow(handle: &AppHandle, app: &App) {
                             match event {
                                 Ok(event) => {
                                     if event.name == "hello" {
+                                        session.live(Timestamp::now());
                                         tell("live", None);
                                         delay = Duration::from_secs(1);
                                     }
@@ -492,6 +614,7 @@ fn follow(handle: &AppHandle, app: &App) {
                         tell("lost", Some(why));
                     }
                 }
+                session.lost(Timestamp::now());
                 std::thread::sleep(delay);
                 delay = (delay * 2).min(Duration::from_secs(30));
             }
