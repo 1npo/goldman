@@ -28,6 +28,7 @@
   - [The Rules view](#the-rules-view)
   - [The Alerts view](#the-alerts-view)
   - [The Institutions view](#the-institutions-view)
+  - [System](#system)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Change a shortcut](#change-a-shortcut)
   - [Theme](#theme)
@@ -439,16 +440,16 @@ On a machine that isn't connected yet, the app opens on **Connect**, which takes
 2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
-The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **Settings** and choose **Connect to another server**.
+The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (click the connection at the bottom of the sidebar) and choose **Connect to another server**.
 
 ### Find your way around
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The app's name with the version under it (the window's title shows them too), then the views under **Money**, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is blue). Below it, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, **Settings**, and **About**, then the theme buttons. |
-| Page title | The name of the view. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
+| Sidebar | The app's name with the version under it (the window's title shows them too), then the views in three groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), and **Setup** (Institutions, Categories, Rules). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, **Settings**, and the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**), with the server's address and the Plaid environment it runs in (`production` is blue). Click the connection for System. The theme buttons are last. |
+| Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
-| About | Four cards. **goldman**: the client's version and the server's (each with its API version), this device's name, and the server's address. **Server**: the webhook loop's state (with its last error), how many transactions wait for a category, and the Plaid environment. **Institutions**: when each institution last synced and whether it is connected or needs a new login. **Latest jobs**: the last five scheduled jobs, when each started, its result, and its message; a sync says which institutions changed and which failed, and its arrow (or Tab to it and Enter) shows each one's own result beneath it. A sync where an institution failed starts open. |
+| System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
@@ -496,9 +497,11 @@ goldman expects income to keep arriving as it has: anything under the `income` c
 
 #### Paydays
 
-A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. A table under the fields shows the next three, the days a paycheck for each may be deposited, and the month it counts in. A monthly payday on a day some months don't have is the last day of those months.
+A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. Under **What these settings mean**, a table works out an example from what you entered: your next three paydays, the days the paycheck for each may be deposited, and the month it counts in. A monthly payday on a day some months don't have is the last day of those months.
 
-Income is taken for paychecks when it arrives as often as the setting says, from four days before a payday to two days after it. Other income keeps the day it was posted. The setting is saved on the server, so every device shares it. The emailed reports still count a paycheck on the day it was posted.
+Some banks pay a paycheck out before the payday. **Early deposits** says so, and how many days before (1 to 5; at first it is on, with 2). Weekends don't count as days: with 2, a paycheck for a Friday can come from Wednesday on, and one for a Monday from Thursday on. Turn it off if your bank never pays early.
+
+Income is taken for paychecks when it arrives as often as the setting says, from the first early day (or the payday, with early deposits off; for a payday on a weekend, the Friday before) to two days after the payday. Other income keeps the day it was posted. The setting is saved on the server, so every device shares it. The emailed reports still count a paycheck on the day it was posted.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 
@@ -602,9 +605,26 @@ The institutions the server syncs (its Items, see [Linking accounts](#linking-ac
 
 Closing the Link window cancels: nothing is linked or changed. Importing Items stays in [`goldman link import`](#import-items-from-the-plaid-quickstart).
 
+### System
+
+Opened from the connection at the bottom of the sidebar, or with G then A. It works without a server too, with only the cards about the app.
+
+| Card | What it shows |
+|---|---|
+| goldman | The client's version and the server's, each with its API version. |
+| This client | The connection and how fast the server answers, this computer, when the app started, and where its configuration and shortcuts are saved. |
+| Server | Its address and certificate, computer, time zone, database, data folder, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions wait for a category. **Connect to another server** is here. |
+| Clients | Every device that has called the server since it started: the program and its version, its address, whether it is connected now or when it last called, and how many requests it made. Devices that have a token but haven't called follow. "Connected" means an open desktop app; the command line only calls and leaves. |
+| Institutions | When each last synced, and whether it is connected or needs a new login. |
+| Latest jobs | The last five jobs, or all the server remembers with **Show all**. A sync says which institutions changed and which failed. A job's arrow opens what each institution did, the exact times, and everything the server logged while it ran. A sync where an institution failed starts open. |
+| Schedule | What the server runs by itself, and when each runs next (see `goldman schedule`). |
+| Health checks | **Run the checks** runs `goldman doctor` on the server. |
+| Log | The server's log, or this app's since it started, from the level you pick; type in **Filter** to narrow it, **Copy** copies the lines shown. The server keeps debug lines only when it runs with `--log-level DEBUG`. |
+| Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
+
 ### Keyboard shortcuts
 
-Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. **?** lists every shortcut in Settings.
+Every action is a command with a name, and most have keys. **Ctrl+K** opens the command palette: type part of a command's name, then **Enter** runs it; the palette shows each command's keys. The commands of the page you are on come first, under **On this page**; those that work anywhere follow, under **Everywhere**. The bar at the bottom lists the palette's own keys (**ESC** closes it). **?** lists every shortcut in Settings.
 
 | Keys | Command | Name |
 |---|---|---|
@@ -619,7 +639,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | G then R | Go to Rules | `view.rules` |
 | Ctrl+, or G then S | Open settings | `view.settings` |
 | ? | Show keyboard shortcuts | `view.keybindings` |
-| G then A | About goldman | `view.about` |
+| G then A | Go to System | `view.system` |
 | G then C | Connect to a server | `view.connect` |
 | Ctrl+PageDown | Go to the next page | `view.next` |
 | Ctrl+PageUp | Go to the previous page | `view.previous` |

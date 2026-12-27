@@ -314,10 +314,20 @@ backend_cases! {
         assert_eq!(dates, [day(2027, 1, 15), day(2027, 1, 29)]);
     }
 
+    fn without_early_deposits_a_paycheck_keeps_the_day_it_arrived(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        Paydays { early_days: 0, ..Paydays::default() }.save(&mut tx).unwrap();
+        put(&mut tx, "early", "-3000.00", day(2026, 12, 30), "Employer", s.income);
+        let on = day(2026, 12, 31);
+        assert_eq!(paychecks(&month_plan(&tx, month(2026, 12), on).unwrap()).0, 900_000);
+        assert_eq!(paychecks(&month_plan(&tx, month(2027, 1), on).unwrap()).0, 0);
+    }
+
     fn a_paycheck_deposited_after_the_month_counts_on_its_payday_too(db) {
         let mut tx = db.begin().unwrap();
         let s = seed(&mut tx);
-        Paydays { every: PayEvery::TwoWeeks, day: day(2026, 12, 31) }.save(&mut tx).unwrap();
+        Paydays { every: PayEvery::TwoWeeks, day: day(2026, 12, 31), early_days: 2 }.save(&mut tx).unwrap();
         put(&mut tx, "late", "-3000.00", day(2027, 1, 2), "Employer", s.income);
         let on = day(2027, 1, 3);
         assert_eq!(paychecks(&month_plan(&tx, month(2026, 12), on).unwrap()).0, 900_000);
@@ -328,8 +338,8 @@ backend_cases! {
         let mut tx = db.begin().unwrap();
         seed(&mut tx);
         for other in [
-            Paydays { every: PayEvery::TwoWeeks, day: day(2027, 1, 8) },
-            Paydays { every: PayEvery::Month, day: day(2027, 1, 1) },
+            Paydays { every: PayEvery::TwoWeeks, day: day(2027, 1, 8), early_days: 2 },
+            Paydays { every: PayEvery::Month, day: day(2027, 1, 1), early_days: 2 },
         ] {
             other.save(&mut tx).unwrap();
             let p = plan(&tx);
@@ -346,7 +356,7 @@ backend_cases! {
         for (i, on) in [day(2026, 9, 29), day(2026, 10, 30), day(2026, 11, 27), day(2026, 12, 30)].into_iter().enumerate() {
             put(&mut tx, &format!("pay{i}"), "-5000.00", on, "Employer", income.id);
         }
-        Paydays { every: PayEvery::Month, day: day(2026, 1, 1) }.save(&mut tx).unwrap();
+        Paydays { every: PayEvery::Month, day: day(2026, 1, 1), early_days: 2 }.save(&mut tx).unwrap();
         let on = day(2026, 12, 31);
         let got = |y, m| paychecks(&month_plan(&tx, month(y, m), on).unwrap());
         assert_eq!(got(2026, 12), (500_000, 500_000), "deposited on 27 November");

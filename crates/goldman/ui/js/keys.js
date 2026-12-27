@@ -101,7 +101,7 @@ export class KeyEngine {
     // and function keys, are commands there.
     const target = event.target;
     const typing = target instanceof HTMLElement
-      && (target.isContentEditable || target.matches("input, textarea, select, [role=combobox]"));
+      && (target.isContentEditable || target.matches("input:not([type=checkbox], [type=radio]), textarea, select, [role=combobox]"));
     if (typing && !/^(Ctrl|Alt|Meta)\+|^F\d/.test(stroke)) return;
     // Modal dialogs own their keys, except the palette's own toggle.
     if (document.querySelector("dialog[open]") && !this.pending) {

@@ -197,6 +197,8 @@ impl Api {
                 Some((fs.clone(), PathBuf::from(CONFIG_FILE))),
             ),
             log: Some(Arc::new(LogBook::new(Box::new(SharedLog(log.clone()))))),
+            clients: goldman::server::clients::Clients::default(),
+            facts: Arc::default(),
         };
         let app = router(AppState {
             devices,

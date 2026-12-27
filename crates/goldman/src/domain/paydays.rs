@@ -1,7 +1,7 @@
 //! When the user is paid, and which month a paycheck belongs to.
 //!
-//! Some banks deposit a paycheck a day or two before the payday. The payday is what the
-//! month's plan goes by, so [`count_on_paydays`] gives each paycheck its payday's date:
+//! Some banks deposit a paycheck a day or two before the payday ([`Paydays::early_days`],
+//! which the user can turn off). The payday is what the month's plan goes by, so [`count_on_paydays`] gives each paycheck its payday's date:
 //! one deposited on Wednesday 30 December for Friday 1 January is January's income.
 //! Paychecks are the income that arrives as often as [`Paydays`] says and next to its
 //! days; anything else keeps the day it arrived.
@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use jiff::ToSpan;
-use jiff::civil::Date;
+use jiff::civil::{Date, Weekday};
 use serde::{Deserialize, Serialize};
 
 use super::insights::Entry;
@@ -19,8 +19,13 @@ use crate::storage::Tx;
 
 /// The setting's key.
 const KEY: &str = "paydays";
-/// How long before its payday a paycheck may arrive.
-pub const EARLY_DAYS: i32 = 4;
+/// How many weekdays early a bank deposits a paycheck, unless the user says otherwise.
+const DEFAULT_EARLY_DAYS: u8 = 2;
+/// The most weekdays early the setting takes.
+const MAX_EARLY_DAYS: u8 = 5;
+/// The most calendar days a payday and its earliest deposit can be apart: a Sunday payday
+/// is paid on Friday, and [`MAX_EARLY_DAYS`] weekdays before a Friday are a week.
+pub const MAX_EARLY_SPAN: i32 = 9;
 /// How long after its payday a paycheck may arrive.
 pub const LATE_DAYS: i32 = 2;
 
@@ -37,6 +42,22 @@ pub enum PayEvery {
 pub struct Paydays {
     pub every: PayEvery,
     pub day: Date,
+    /// How many weekdays before the payday the bank may deposit the paycheck; 0 when it
+    /// makes no early deposits.
+    #[serde(default = "default_early_days")]
+    pub early_days: u8,
+}
+
+fn default_early_days() -> u8 {
+    DEFAULT_EARLY_DAYS
+}
+
+/// A payday, and the days its paycheck may be deposited on, both included.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub struct PayWindow {
+    pub payday: Date,
+    pub from: Date,
+    pub until: Date,
 }
 
 impl Default for Paydays {
@@ -45,6 +66,7 @@ impl Default for Paydays {
         Self {
             every: PayEvery::TwoWeeks,
             day: Date::constant(2027, 1, 1),
+            early_days: DEFAULT_EARLY_DAYS,
         }
     }
 }
@@ -63,6 +85,11 @@ impl Paydays {
             return Err(Error::Invalid(
                 "A payday must be between 2000 and 2100".to_owned(),
             ));
+        }
+        if self.early_days > MAX_EARLY_DAYS {
+            return Err(Error::Invalid(format!(
+                "A deposit can be at most {MAX_EARLY_DAYS} days early"
+            )));
         }
         let text = serde_json::to_string(&self).expect("plain data");
         tx.set_setting(KEY, &text)
@@ -100,10 +127,32 @@ impl Paydays {
         .collect()
     }
 
+    /// When the paycheck for `payday` may be deposited. Banks deposit on weekdays: a
+    /// weekend payday is paid the Friday before, and early days count back from there.
+    #[must_use]
+    pub fn window(self, payday: Date) -> PayWindow {
+        let weekend = |d: Date| matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday);
+        let weekday_before = |mut d: Date| {
+            while weekend(d) {
+                d -= 1.day();
+            }
+            d
+        };
+        let mut from = weekday_before(payday);
+        for _ in 0..self.early_days {
+            from = weekday_before(from - 1.day());
+        }
+        PayWindow {
+            payday,
+            from,
+            until: payday + LATE_DAYS.days(),
+        }
+    }
+
     /// The payday a paycheck that arrived on `day` is for, if one is close enough.
     fn of_deposit(self, day: Date) -> Option<Date> {
         let payday = self.on_or_after(day - LATE_DAYS.days());
-        (payday <= day + EARLY_DAYS.days()).then_some(payday)
+        (self.window(payday).from <= day).then_some(payday)
     }
 
     fn matches(self, cadence: Cadence) -> bool {

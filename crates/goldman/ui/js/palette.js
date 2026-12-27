@@ -1,15 +1,21 @@
 // The command palette (Ctrl+K): every command the app offers, searchable by title,
-// with its keys. Basecoat's command component handles the arrow keys and Enter; the
-// filtering is ours, so that every word typed must match.
+// with its keys. The commands of the page on screen come first, in a group of their own;
+// the ones that work everywhere follow. Basecoat's command component handles the arrow
+// keys and Enter; the filtering is ours, so that every word typed must match.
 
-import { $, escape } from "./dom.js";
+import { $, html, raw, render, escape } from "./dom.js";
 import { keysMarkup } from "./keys.js";
 
 export class Palette {
-  /** commands(): [{id, title, keys: [...]}] runnable now; run(id) runs one. */
-  constructor({ commands, run }) {
+  /**
+   * commands(): [{id, title, scope, keys: [...]}] runnable now; page(): the title of the page
+   * on screen; run(id) runs one; toggleKeys(): the keys that open and close the palette.
+   */
+  constructor({ commands, page, run, toggleKeys }) {
     this.commands = commands;
+    this.page = page;
     this.run = run;
+    this.toggleKeys = toggleKeys;
     this.dialog = $("#palette");
     this.input = $("#palette-input");
     this.list = $("#palette-list");
@@ -33,8 +39,21 @@ export class Palette {
     }
     this.input.value = "";
     this.fill();
+    this.hints();
     this.dialog.showModal();
+    this.list.scrollTop = 0;
     this.input.focus();
+  }
+
+  /** The keys that work in the palette itself. */
+  hints() {
+    const toggle = this.toggleKeys();
+    const hint = (keys, what) => html`<span>${keys.map((k) => html`<kbd class="kbd">${k}</kbd>`)} ${what}</span>`;
+    render($("#palette-hints"), html`
+      ${hint(["↑", "↓"], "move")}
+      ${hint(["Home", "End"], "first, last")}
+      ${hint(["Enter"], "run")}
+      ${hint(["ESC", ...(toggle ? [toggle] : [])], "close")}`);
   }
 
   fill() {
@@ -43,11 +62,23 @@ export class Palette {
       const text = `${c.title} ${c.id}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
-    this.list.innerHTML = matches.map((c, i) => `
-      <div role="option" id="palette-${i}" data-command="${escape(c.id)}">
-        <span>${escape(c.title)}</span>
-        ${c.keys.length ? `<span data-shortcut>${keysMarkup(c.keys[0], escape)}</span>` : ""}
-      </div>`).join("");
+    const page = this.page();
+    let n = 0;
+    const group = (key, heading, commands, title) => (commands.length ? html`
+      <div role="group" aria-labelledby="palette-${key}" data-group="${key}">
+        <div role="heading" id="palette-${key}">${heading}</div>
+        ${commands.map((c) => html`<div role="option" id="palette-${n++}" data-command="${c.id}">
+          <span>${title(c)}</span>
+          ${c.keys.length ? html`<span data-shortcut>${raw(keysMarkup(c.keys[0], escape))}</span>` : ""}
+        </div>`)}
+      </div>` : "");
+    // Under the page's name, its commands don't repeat it ("Budgets: next month").
+    const short = (c) => {
+      const text = c.title.startsWith(`${page}: `) ? c.title.slice(page.length + 2) : c.title;
+      return `${text[0].toUpperCase()}${text.slice(1)}`;
+    };
+    render(this.list, html`${group("page", `On this page: ${page}`, matches.filter((c) => c.scope !== "global"), short)}${
+      group("global", "Everywhere", matches.filter((c) => c.scope === "global"), (c) => c.title)}`);
     this.dialog.querySelector(".command").refresh?.();
   }
 }

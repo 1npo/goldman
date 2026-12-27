@@ -4,16 +4,17 @@
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
 import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from "./dom.js";
-import { dotPulse } from "./dot-pulse.js";
+import { dotStream } from "./dot-stream.js";
 import { icon } from "./icons.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
+import { followScrolling } from "./scrolling.js";
 import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
 import { hideTooltip, setTip, titleTooltips } from "./tooltip.js";
-import about from "./views/about.js";
+import { crossfade } from "./transition.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
 import balances from "./views/balances.js";
@@ -23,17 +24,23 @@ import institutions from "./views/institutions.js";
 import rules from "./views/rules.js";
 import connect from "./views/connect.js";
 import settings from "./views/settings.js";
+import system from "./views/system.js";
 import transactions from "./views/transactions.js";
 
-const VIEWS = { budgets, categories, rules, transactions, analytics, balances, alerts, institutions, settings, about, connect };
+const VIEWS = { budgets, categories, rules, transactions, analytics, balances, alerts, institutions, settings, system, connect };
 
-/** The sidebar's groups, in order. */
+/** The sidebar's groups, in order: the money itself, what it says, and how it is set up. */
 const NAV = [
-  { label: "Money", views: ["budgets", "transactions", "balances", "analytics", "alerts", "institutions", "categories", "rules"] },
+  { label: "Money", views: ["budgets", "transactions", "balances"] },
+  { label: "Insights", views: ["analytics", "alerts"] },
+  { label: "Setup", views: ["institutions", "categories", "rules"] },
 ];
 
-/** The pages that are buttons at the bottom of the sidebar, not rows in its list. */
-const FOOT_PAGES = ["settings", "about"];
+/** The pages at the bottom of the sidebar, not in its list. The connection opens System. */
+const FOOT_PAGES = ["settings", "system"];
+
+/** How long a page may load before the loader shows in place of the page before it (ms). */
+const LOADER_AFTER = 120;
 
 /** How long the sidebar slides (`--slide` in app.css). */
 const SLIDE_MS = 300;
@@ -85,17 +92,23 @@ const app = {
   async go(id, options = {}) {
     let view = VIEWS[id];
     if (view.needsServer && !this.state.server) view = VIEWS.connect;
-    if (this.view?.unmount) this.view.unmount();
-    this.view = view;
-    drawChrome();
     const root = $("#view");
-    render(root, dotPulse());
-    root.scrollTop = 0;
+    let mounted;
+    await crossfade(() => {
+      if (this.view?.unmount) this.view.unmount();
+      this.view = view;
+      drawChrome();
+      render(root, dotStream());
+      root.scrollTop = 0;
+      mounted = (async () => view.mount(root, this, options))();
+      // A page that loads quickly fades in at once; for a slow one the loader does.
+      return Promise.race([mounted.catch(() => {}), new Promise((done) => setTimeout(done, LOADER_AFTER))]);
+    });
     try {
-      await view.mount(root, this, options);
-      view.focus?.();
+      await mounted;
+      if (this.view === view) view.focus?.();
     } catch (e) {
-      showFailure(root, e);
+      if (this.view === view) showFailure(root, e);
     }
   },
 
@@ -117,9 +130,15 @@ const app = {
     this.sidebarOpen = open;
     setPref("sidebar", open);
     hideTooltip(); // it would stay where the button was
+    // A long table is laid out again at every step of the slide, so the view may keep only
+    // what is on screen until it is over.
+    this.view?.sliding?.(true);
     document.body.classList.add("sidebar-moving");
     clearTimeout(this.sidebarTimer);
-    this.sidebarTimer = setTimeout(() => document.body.classList.remove("sidebar-moving"), SLIDE_MS);
+    this.sidebarTimer = setTimeout(() => {
+      document.body.classList.remove("sidebar-moving");
+      this.view?.sliding?.(false);
+    }, SLIDE_MS + 30);
     applySidebar();
   },
 
@@ -158,7 +177,7 @@ const COMMANDS = {
   "view.institutions": () => app.go("institutions"),
   "view.settings": () => app.go("settings"),
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
-  "view.about": () => app.go("about"),
+  "view.system": () => app.go("system"),
   "view.connect": () => app.go("connect"),
   "view.next": () => stepPage(1),
   "view.previous": () => stepPage(-1),
@@ -364,18 +383,11 @@ function drawChrome() {
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
-  // From the top: the pending chord, the status of the connection with the environment at
-  // its end, then the actions (Sync, Commands) and the pages (Settings, About) as matching rows.
+  // From the top: the pending chord, the actions (Sync, Commands), Settings, and the
+  // connection: its state and keys, then the server and its environment. It opens System.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
-      <button type="button" class="connection" data-state="${kind}" id="connection"
-        title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}">
-        <span class="dot" aria-hidden="true"></span>
-        <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>
-        ${environment ? html`<span class="badge env-pill" data-variant="secondary" data-environment="${environment}"
-          title="The Plaid environment the server runs in">${environment}</span>` : ""}
-      </button>
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
         ${raw(icon(syncing ? "loader-circle" : "download", syncing ? "spin" : ""))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
@@ -384,15 +396,19 @@ function drawChrome() {
         title="Open the command palette${keyHint("palette.open")}">
         ${raw(icon("command"))}<span>Commands</span>${keysIn("palette.open")}
       </button>
-      ${FOOT_PAGES.map((id) => {
-        const view = VIEWS[id];
-        return html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="${id}"
-          title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}>
-          ${raw(icon(view.icon))}<span>${view.title}</span>${keysIn(`view.${id}`)}</button>`;
-      })}
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="settings"
+        title="${settings.title}${keyHint("view.settings")}" ${current === "settings" ? raw('aria-current="page"') : ""}>
+        ${raw(icon(settings.icon))}<span>${settings.title}</span>${keysIn("view.settings")}</button>
+      <button type="button" class="connection" data-state="${kind}" id="connection" ${current === (server ? "system" : "connect") ? raw('aria-current="page"') : ""}
+        title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}${keyHint(server ? "view.system" : "view.connect")}">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="conn-text"><span class="conn-line"><strong>${label}</strong>${keysIn(server ? "view.system" : "view.connect")}</span>
+          ${host ? html`<span class="conn-line"><small>${host}</small>${environment ? html`<span class="badge env-pill" data-variant="secondary"
+            data-environment="${environment}">${environment}</span>` : ""}</span>` : ""}</span>
+      </button>
     </div>
     ${themePicker()}`);
-  $("#connection").addEventListener("click", () => app.go(server ? "about" : "connect"));
+  $("#connection").addEventListener("click", () => app.go(server ? "system" : "connect"));
   wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
@@ -467,6 +483,9 @@ function serverEvent(name) {
     const view = app.view;
     if (!view || !app.state.server) return;
     for (const n of names) view.onServerEvent?.(n);
+    // Who is connected is only on System, which has heard it.
+    names.delete("clients_changed");
+    if (!names.size) return;
     if (!view.onServerEvent && view.refresh) view.refresh(app);
     loadStatus();
   }, 250);
@@ -497,8 +516,11 @@ async function start() {
   });
   app.palette = new Palette({
     commands: () => app.bindings.commands.filter((c) => enabled(c.id)),
+    page: () => app.view?.title ?? "",
     run: (id) => app.run(id),
+    toggleKeys: () => app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0],
   });
+  followScrolling();
   try {
     app.setBindings(await invoke("keybindings"));
   } catch (e) {

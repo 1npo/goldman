@@ -142,6 +142,29 @@ fn the_event_stream_follows_the_server() {
 }
 
 #[test]
+fn the_server_knows_who_is_connected_from_where_and_with_what() {
+    let server = Running::start();
+    let client = server.client(server.server.fingerprint());
+    let mut events = client.events().unwrap();
+    events.next().unwrap().unwrap();
+
+    let answer: Value = client.get("/clients").unwrap();
+
+    let me = &answer["clients"][0];
+    assert_eq!(me["device"], "laptop");
+    assert_eq!(me["address"], "127.0.0.1");
+    assert_eq!(me["program"], "cli");
+    assert_eq!(me["version"], env!("CARGO_PKG_VERSION"));
+    assert!(me["connected_since"].is_string());
+    let facts: Value = client.get("/server").unwrap();
+    assert_eq!(
+        facts["address"].as_str().unwrap(),
+        server.server.addr().to_string()
+    );
+    assert!(facts["database"]["bytes"].as_u64().unwrap() > 0);
+}
+
+#[test]
 fn the_server_config_comes_through() {
     let server = Running::start();
 

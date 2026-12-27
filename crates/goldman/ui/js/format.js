@@ -26,6 +26,43 @@ export function whenShort(instant) {
   return date.getFullYear() === new Date().getFullYear() ? shortTime.format(date) : dateTime.format(date);
 }
 
+const exactTime = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+/** An instant to the second, for a log: "Dec 20, 13:46:05". */
+export function whenExact(instant) {
+  const date = new Date(instant);
+  return Number.isNaN(date.getTime()) ? String(instant) : exactTime.format(date);
+}
+
+/** How long `ms` is, in its two largest units: "3 d 4 h", "2 min 5 s", "0.4 s". */
+export function duration(ms) {
+  const seconds = Math.max(ms, 0) / 1000;
+  if (seconds < 10) return `${seconds.toFixed(1)} s`;
+  let left = Math.round(seconds);
+  const parts = [];
+  for (const [unit, length] of [["d", 86400], ["h", 3600], ["min", 60], ["s", 1]]) {
+    const n = Math.floor(left / length);
+    left -= n * length;
+    if (n) parts.push(`${n} ${unit}`);
+    else if (parts.length) break;
+    if (parts.length === 2) break;
+  }
+  return parts.join(" ");
+}
+
+/** A file's size: "812 kB", "4.2 MB". */
+export function size(bytes) {
+  let n = bytes, unit = "B";
+  for (const next of ["kB", "MB", "GB"]) {
+    if (n < 1000) break;
+    n /= 1000;
+    unit = next;
+  }
+  return `${n < 10 && unit !== "B" ? n.toFixed(1) : Math.round(n)} ${unit}`;
+}
+
 const civil = (options) => new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options });
 const shortDay = civil({ month: "short", day: "numeric" });
 const fullDay = civil({ year: "numeric", month: "short", day: "numeric" });

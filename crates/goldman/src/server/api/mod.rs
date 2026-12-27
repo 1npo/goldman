@@ -11,11 +11,13 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use super::DeviceStore;
+use super::clients::ClientId;
 use crate::API_VERSION;
 use crate::domain::Clock;
 use crate::error::Error;
 use crate::storage::Database;
 use jiff::civil::Weekday;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 mod admin;
@@ -62,9 +64,13 @@ pub struct AppState<D> {
     pub config_text: Option<Arc<str>>,
 }
 
-/// The device that made the request.
+/// The client that made the request.
 #[derive(Clone)]
-struct Caller(String);
+struct Caller(ClientId);
+
+/// The address a connection comes from; the listener adds it to each request.
+#[derive(Clone, Copy)]
+pub(super) struct Peer(pub IpAddr);
 
 /// An error as the API reports it: `{"error": {"code": ..., "message": ...}}`.
 pub struct ApiError {
@@ -113,6 +119,8 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         .route("/api/v1/events", get(events::stream::<D>))
         .route("/api/v1/jobs", get(runtime::jobs::<D>))
         .route("/api/v1/logs", get(runtime::logs::<D>))
+        .route("/api/v1/server", get(runtime::server::<D>))
+        .route("/api/v1/clients", get(runtime::clients::<D>))
         .route(
             "/api/v1/schedule",
             get(runtime::schedule::<D>).put(runtime::set_schedule::<D>),
@@ -405,7 +413,18 @@ async fn authenticate<D: Store>(
             internal()
         })?
         .ok_or_else(unauthorized)?;
-    request.extensions_mut().insert(Caller(device));
+    let agent = request
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let address = request.extensions().get::<Peer>().map(|p| p.0);
+    let who = ClientId::new(device, address, agent);
+    state
+        .runtime
+        .clients
+        .seen(&who, state.clock.now().timestamp());
+    request.extensions_mut().insert(Caller(who));
     Ok(next.run(request).await)
 }
 
@@ -422,11 +441,11 @@ async fn not_found() -> ApiError {
 }
 
 /// Who is calling, and the versions on either side.
-async fn about(Extension(Caller(device)): Extension<Caller>) -> Json<serde_json::Value> {
+async fn about(Extension(Caller(who)): Extension<Caller>) -> Json<serde_json::Value> {
     Json(json!({
         "app_version": env!("CARGO_PKG_VERSION"),
         "api_version": API_VERSION,
-        "device": device,
+        "device": who.device,
     }))
 }
 
