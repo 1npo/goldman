@@ -1012,12 +1012,9 @@ impl<B: Backend, D: Database> Services<B, D> {
     }
 }
 
-impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
-    fn environment(&self) -> Option<String> {
-        Some(self.settings.environment.to_string())
-    }
-
-    fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport> {
+impl<B: Backend, D: Database + Send + Sync> Services<B, D> {
+    /// What `POST /sync` does; [`Operations::sync_now`] logs how it went.
+    fn sync_as_asked(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport> {
         if refresh && !self.settings.refresh_enabled {
             return Err(Error::Config(REFRESH_REFUSED.to_owned()));
         }
@@ -1085,6 +1082,35 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             }
         }
         Ok(report)
+    }
+}
+
+impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
+    fn environment(&self) -> Option<String> {
+        Some(self.settings.environment.to_string())
+    }
+
+    fn sync_now(&self, item_id: Option<&str>, refresh: bool) -> Result<SyncReport> {
+        tracing::info!("Sync started, as a client asked");
+        let report = self.sync_as_asked(item_id, refresh);
+        match &report {
+            Err(e) => tracing::error!("Sync failed: {e}"),
+            Ok(r) => {
+                for e in r.refresh_errors.iter().chain(&r.error) {
+                    tracing::error!("{e}");
+                }
+                if let Some(classified) = &r.classified {
+                    tracing::info!("{classified}");
+                }
+                let items = if r.items.is_empty() {
+                    "nothing is linked".to_owned()
+                } else {
+                    r.items.join("; ")
+                };
+                tracing::info!("Sync finished: {items}");
+            }
+        }
+        report
     }
 
     fn email_test(&self) -> Result<Vec<String>> {

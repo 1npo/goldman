@@ -15,7 +15,7 @@ import { syncResultTable } from "./results.js";
 import { followScrolling } from "./scrolling.js";
 import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
 import { hideTooltip, setTip, titleTooltips } from "./tooltip.js";
-import { crossfade } from "./transition.js";
+import { fadeIn, fadeOut } from "./transition.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
 import balances from "./views/balances.js";
@@ -41,7 +41,7 @@ const NAV = [
 const FOOT_PAGES = ["settings", "system"];
 
 /** How long a page may load before the loader shows in place of the page before it (ms). */
-const LOADER_AFTER = 120;
+const LOADER_AFTER = 200;
 
 /** How long the sidebar slides (`--slide` in app.css). */
 const SLIDE_MS = 300;
@@ -94,22 +94,29 @@ const app = {
     let view = VIEWS[id];
     if (view.needsServer && !this.state.server) view = VIEWS.connect;
     const root = $("#view");
-    let mounted;
-    await crossfade(() => {
-      if (this.view?.unmount) this.view.unmount();
-      this.view = view;
-      drawChrome();
-      render(root, pageLoader());
-      root.scrollTop = 0;
-      mounted = (async () => view.mount(root, this, options))();
-      // A page that loads quickly fades in at once; for a slow one the loader does.
-      return Promise.race([mounted.catch(() => {}), new Promise((done) => setTimeout(done, LOADER_AFTER))]);
-    });
+    const turn = Symbol(id);
+    this.going = { turn, id: view.id };
+    const latest = () => this.going.turn === turn;
+    await fadeOut(root);
+    if (!latest()) return; // another page was asked for meanwhile
+    this.view?.unmount?.();
+    this.view = view;
+    drawChrome();
+    render(root, pageLoader());
+    root.scrollTop = 0;
+    const mounted = (async () => view.mount(root, this, options))();
+    // A page that loads quickly fades in at once; for a slow one the loader does first.
+    const loaded = mounted.then(() => true, () => true);
+    const quick = await Promise.race([loaded, new Promise((done) => setTimeout(done, LOADER_AFTER, false))]);
+    if (!latest()) return;
+    fadeIn(root);
     try {
       await mounted;
-      if (this.view === view) view.focus?.();
+      if (!latest()) return;
+      if (!quick) fadeIn(root);
+      view.focus?.();
     } catch (e) {
-      if (this.view === view) showFailure(root, e);
+      if (latest()) showFailure(root, e);
     }
   },
 
@@ -195,7 +202,7 @@ const PAGES = [...NAV.flatMap((group) => group.views), ...FOOT_PAGES];
 
 /** Goes `by` pages on (negative: back) in the sidebar's order, wrapping, skipping pages that can't open now. */
 function stepPage(by) {
-  const at = PAGES.indexOf(app.view?.id);
+  const at = PAGES.indexOf(app.going?.id);
   for (let i = 1; i <= PAGES.length; i++) {
     const id = PAGES[(((at < 0 ? (by > 0 ? -1 : 0) : at) + by * i) % PAGES.length + PAGES.length) % PAGES.length];
     if (enabled(`view.${id}`) || !VIEWS[id].needsServer) return app.go(id);

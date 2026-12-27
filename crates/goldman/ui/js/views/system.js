@@ -6,7 +6,7 @@
 // Every card has the same header and is made of rows with a hairline between them, whether
 // the rows are facts (`.about-facts`: a fixed label column) or a table (`.about-table`).
 // Groups of facts have a heading like a table's, and come in the same order in every card:
-// the connection, the program, its files, then what is its own. No table sits inside
+// the connection, its files, then what is its own. No table sits inside
 // another: a sync job's institutions are rows of the jobs table, under the
 // job, in the same columns. The cards are drawn one by one, so that an update from the server
 // leaves the log where it was scrolled to.
@@ -110,10 +110,6 @@ const facts = (rows) => html`<dl class="about-facts">${rows.filter(([, value]) =
 
 /** Facts under headings: `[heading, rows]` each. */
 const grouped = (groups) => html`${groups.map(([heading, rows]) => html`<h4 class="about-group">${heading}</h4>${facts(rows)}`)}`;
-
-const computer = (hostname, os, arch) => html`${hostname ?? "—"} <span class="muted">(${os} ${arch})</span>`;
-
-const running = (startedAt, pid) => html`${since(startedAt)} <span class="muted">· process ${pid}</span>`;
 
 const byName = (key) => (a, b) => a[key].localeCompare(b[key], undefined, { sensitivity: "base", numeric: true });
 
@@ -272,20 +268,12 @@ export default {
     const { server } = app.state;
     const [tone, label] = { live: ["ok", "Live"], lost: ["warn", "Reconnecting"], connecting: ["neutral", "Connecting"], none: ["neutral", "Not connected"] }[
       server ? app.connection : "none"];
-    return card("client", "Client", grouped([
-      ["Connection", [
-        ["Status", html`${chip([tone, label])}${latency === null ? "" : html` <span class="muted">answers in ${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms</span>`}
-          ${app.connectionMessage ? html`<p class="fact-note muted">${app.connectionMessage}</p>` : ""}`],
-      ]],
-      ["Program", [
-        ["Computer", computer(d.hostname, d.os, d.arch)],
-        ["Running since", running(d.started_at, d.pid)],
-        ["Web engine", d.webview],
-      ]],
-      ["Files", [
-        ["Configuration", mono(d.config_file)],
-        ["Shortcuts", mono(d.keybindings_file)],
-      ]],
+    return card("client", "Client", facts([
+      ["Status", html`${chip([tone, label])}${latency === null ? "" : html` <span class="muted">answers in ${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms</span>`}
+        ${app.connectionMessage ? html`<p class="fact-note muted">${app.connectionMessage}</p>` : ""}`],
+      ["Web engine", d.webview],
+      ["Configuration", mono(d.config_file)],
+      ["Shortcuts", mono(d.keybindings_file)],
     ]));
   },
 
@@ -302,15 +290,9 @@ export default {
     return card("server", "Server", grouped([
       ["Connection", [
         ["Address", mono(saved.url)],
-        ["Listens on", server && mono(server.address)],
         ["Certificate", html`<span class="mono fact-hash">${saved.fingerprint}</span>`],
       ]],
       ...(server ? [
-        ["Program", [
-          ["Computer", computer(server.hostname, server.os, server.arch)],
-          ["Running since", running(server.started_at, server.pid)],
-          ["Time zone", server.time_zone],
-        ]],
         ["Files", [
           ["Data folder", mono(server.data_dir)],
           ["Database", html`${mono(server.database.path)}${server.database.bytes === null ? "" : html` <span class="muted">(${size(server.database.bytes)})</span>`}`],
@@ -327,7 +309,7 @@ export default {
     ]), button);
   },
 
-  /** Those connected now, then everyone else with a token, in the same columns. */
+  /** Those connected now, then everyone else with a token, in one table. */
   clients({ clients, devices }, about, server) {
     const { app_version: ours } = this.app.state;
     const own = (c) => c.device === about?.device;
@@ -343,23 +325,23 @@ export default {
       return html`${PROGRAM[c.program] ?? c.program ?? "goldman"} <span class="${c.version === ours ? "muted" : ""}">${c.version}</span>`;
     };
     const platform = (c) => c.platform ?? html`<span class="muted" title="${c.version ? "Clients from before 0.36 don't say what they run on" : ""}">—</span>`;
-    const table = (rows, caption, when, at, status) => html`<table class="about-table about-clients">
-      <caption class="sr-only">${caption}</caption>
+    const seen = (c) => {
+      if (c.connected_since) return html`Now <span class="muted">· since ${this.connectedAt(c, server)}</span>`;
+      if (c.last_seen) return whenShort(c.last_seen);
+      return html`<span class="muted" title="It has a token, from ${whenShort(c.created_at)}, but hasn't called since the server started">Not since the start</span>`;
+    };
+    return card("clients", "Connected clients", html`<table class="about-table about-clients">
+      <caption class="sr-only">The clients connected to the server now, then the other devices that may call it</caption>
       <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Platform</th><th scope="col">Address</th>
-        <th scope="col">Status</th><th scope="col">${when}</th><th scope="col" class="num">Requests</th></tr></thead>
-      <tbody>${rows.map((c) => html`<tr>
+        <th scope="col">Status</th><th scope="col">Last seen</th><th scope="col" class="num">Requests</th></tr></thead>
+      <tbody>${[...connected, ...others].map((c) => html`<tr>
         <td class="cut" title="${c.device}">${c.device}${own(c) ? html` <span class="muted">(this device)</span>` : ""}</td>
         <td class="cut">${program(c)}</td>
         <td class="cut">${platform(c)}</td>
         <td class="cut mono">${c.address ?? NONE}</td>
-        <td>${chip(status)}</td>
-        <td class="time">${at(c)}</td>
-        <td class="num">${c.requests.toLocaleString()}</td></tr>`)}</tbody></table>`;
-    return card("clients", "Connected clients", html`
-      ${connected.length ? table(connected, "The clients connected to the server now", "Connected at", (c) => this.connectedAt(c, server), ["ok", "Connected"]) : ""}
-      ${others.length ? table(others, "The other clients that called the server since it started, and the other devices with a token", "Last call",
-        (c) => (c.last_seen ? whenShort(c.last_seen) : html`<span class="muted" title="Its token is from ${whenShort(c.created_at)}">None since the start</span>`),
-        ["neutral", "Offline"]) : ""}`,
+        <td>${chip(c.connected_since ? ["ok", "Connected"] : ["neutral", "Offline"])}</td>
+        <td class="time">${seen(c)}</td>
+        <td class="num">${c.requests.toLocaleString()}</td></tr>`)}</tbody></table>`,
     html`<span class="muted">${connected.length} connected</span>`);
   },
 

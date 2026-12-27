@@ -46,7 +46,6 @@ export function editSchedule(entries) {
   const known = JOBS.filter(([key]) => key in values);
   return form({
     title: "Change the schedule",
-    description: "Times are the server's.",
     submit: "Save",
     fields: html`<div class="schedule-fields">${known.map(([key, name, usual]) => {
       if (key === "sync-every-hours") {

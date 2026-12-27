@@ -404,6 +404,55 @@ fn a_requested_sync_reports_how_it_went() {
     assert_eq!(report.error, None);
 }
 
+/// What `run` logs, one line per event.
+fn logged(run: impl FnOnce()) -> Vec<String> {
+    #[derive(Clone, Default)]
+    struct Lines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Lines {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_target(false)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, run);
+    let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    text.lines().map(|l| l.trim().to_owned()).collect()
+}
+
+#[test]
+fn a_requested_sync_is_in_the_log_from_start_to_finish() {
+    let s = setup(false);
+    one_page(&s);
+
+    let lines = logged(|| {
+        s.services.sync_now(None, false).unwrap();
+        s.services.sync_now(Some("nope"), false).unwrap_err();
+    });
+
+    let at = |text: &str| {
+        lines
+            .iter()
+            .position(|l| l == text)
+            .unwrap_or_else(|| panic!("{text:?} is not in {lines:#?}"))
+    };
+    let started = at("INFO Sync started, as a client asked");
+    let synced = at("INFO synced First Platypus Bank +1 ~0 -0");
+    let finished = at("INFO Sync finished: First Platypus Bank: +1 ~0 -0");
+    assert!(started < synced && synced < finished);
+    at("ERROR Sync failed: No linked Item nope in the sandbox environment");
+}
+
 #[test]
 fn a_requested_sync_lists_each_item_s_numbers_for_the_page() {
     let s = setup(false);
