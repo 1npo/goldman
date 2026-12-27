@@ -116,6 +116,12 @@ async function check(app) {
   const gap = lineOf($("h3", groups[1])) - bottomOf($("li:last-child a", groups[0]));
   const above = topOf($("#server-label")) - bottomOf($("#app-version")), below = lineOf($("h3", groups[0])) - bottomOf($("#server-label"));
   await report("server-label-room-off-px", Math.max(Math.abs(above - gap), Math.abs(below - gap)), 1);
+  const rectOf = (selector) => $(selector).getBoundingClientRect();
+  const midX = (r) => r.left + r.width / 2, midY = (r) => r.top + r.height / 2;
+  await report("server-label-misaligned-px", Math.max(
+    Math.abs(midX(rectOf("#server-label .dot")) - midX(rectOf(".brand .logo"))),
+    Math.abs(rectOf(".conn-text").left - rectOf(".app-name").left),
+    Math.abs(midY(rectOf("#server-label .env-pill")) - midY(rectOf("#server-label .dot")))), 1);
   // The last page asked for wins, however fast.
   app.go("budgets");
   app.go("system");
@@ -184,11 +190,22 @@ async function check(app) {
   for (const part of [0.2, 0.5, 0.8, 1]) {
     page.scrollTop = part * (page.scrollHeight - page.clientHeight);
     await wait(50);
-    const place = $("#log-lines").getBoundingClientRect().top;
+    // Within the page: a banner that arrives meanwhile moves the page itself, rightly.
+    const place = topOf($("#log-lines")) - topOf(page), pageTop = topOf(page);
     await system.refresh();
     await wait(50);
-    moved = Math.max(moved, Math.abs($("#log-lines").getBoundingClientRect().top - place));
+    moved = Math.max(moved, Math.abs(topOf($("#log-lines")) - topOf(page) - place));
+    if (topOf(page) !== pageTop) await say(`a banner came or went: ${topOf(page) - pageTop} px`);
   }
+  // Answers that come together each say what the banners say: none may take them down.
+  let taken = 0;
+  const watch = new MutationObserver(() => { taken += 1; });
+  app.notices = new Map();
+  await api("GET", "/status");
+  watch.observe($("#banners"), { childList: true });
+  for (let i = 0; i < 5; i++) await Promise.all(["/status", "/schedule", "/jobs", "/clients"].map((path) => api("GET", path)));
+  watch.disconnect();
+  await report("banners-redrawn", taken, 1); // one may really come
   // The sidebar and the banners are drawn again now and then, too.
   page.scrollTop = page.scrollHeight;
   const bottom = page.scrollTop;
@@ -232,6 +249,18 @@ async function check(app) {
   await report("log-not-followed-again", system.following && $("#log-follow").checked ? 0 : 1, 0);
   const palettes = await many(() => app.palette.toggle(), 100, () => $("#palette").close());
   await report("system-palette-ms", palettes.first, 120);
+  // On Settings, the fields of a row are as far apart as each other, and so are a card's parts.
+  await app.go("settings");
+  for (let i = 0; i < 40 && !$("#pay-next .sum-card"); i++) await wait(50);
+  const between = (left, right) => rectOf(right).left - rectOf(left).right;
+  await report("settings-fields-uneven-px", Math.abs(between("#pay-every", "#pay-day") - between("#pay-day", ".payday-early")), 1);
+  const parts = [
+    topOf($(".payday-fields")) - bottomOf($("#paydays-title")),
+    topOf($("#pay-next .sum-card")) - bottomOf($(".payday-fields")),
+    topOf($("#key-filter")) - bottomOf($("#reset-all")),
+    topOf($(".keys-table")) - bottomOf($("#key-filter")),
+  ];
+  await report("settings-parts-uneven-px", Math.max(...parts) - Math.min(...parts), 1);
   await say("done");
 }
 

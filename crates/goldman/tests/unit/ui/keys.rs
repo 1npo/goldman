@@ -360,10 +360,6 @@ mod changing_keys {
                 },
                 Conflict {
                     keys: "G".to_owned(),
-                    commands: ["view.settings", "app.refresh"],
-                },
-                Conflict {
-                    keys: "G".to_owned(),
                     commands: ["view.system", "app.refresh"],
                 },
                 Conflict {

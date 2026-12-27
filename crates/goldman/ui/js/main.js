@@ -3,7 +3,7 @@
 // from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
-import { $, $$, html, raw, render, renderChanged, messageOf, toast, escape as escapeHtml } from "./dom.js";
+import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts, escape as escapeHtml } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
 import { slide } from "./slide.js";
 import { icon } from "./icons.js";
@@ -390,8 +390,8 @@ function drawChrome() {
   about.dataset.state = kind;
   about.title = [label, host, environment, app.connectionMessage].filter(Boolean).join(" · ");
   render(about, html`<span class="dot" aria-hidden="true"></span>
-    <span class="conn-text"><span class="conn-line"><strong>${label}</strong>${environment ? html`<span class="badge env-pill" data-variant="secondary"
-      data-environment="${environment}">${environment}</span>` : ""}</span>${host ? html`<small>${host}</small>` : ""}</span>`);
+    <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>${environment ? html`<span class="badge env-pill" data-variant="secondary"
+      data-environment="${environment}">${environment}</span>` : ""}`);
   // From the top: the pending chord, the actions (Sync, Commands), Settings, and System.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
@@ -508,6 +508,12 @@ async function start() {
   setAutoHours(app.state.auto_hours);
   document.addEventListener("goldman:themechange", () => app.themeChanged());
   setTheme(app.state.theme);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || app.keys.paused || $("dialog[open]")) return;
+    if (!closeToasts()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // it closes only the toast, not what is under it too
+  }, true);
   app.keys = new KeyEngine({
     run: (id) => app.run(id),
     scope: () => app.view?.id,

@@ -96,7 +96,6 @@ pub const CALL_TIMEOUT: Duration = Duration::from_mins(15);
 pub struct Client {
     transport: Box<dyn Transport>,
     token: String,
-    /// The first difference in app versions seen, said once.
     /// Notes for the user from the answers so far: a version difference, a server
     /// warning. Each is kept once.
     notice: Mutex<Vec<String>>,
@@ -151,7 +150,7 @@ impl Client {
     /// for `connected_for` over earlier streams.
     pub fn events(&self, connected_for: Duration) -> Result<EventStream> {
         let path = format!("/events?connected_for={}", connected_for.as_secs());
-        let response = self.call(Method::Get, &path, None, None)?;
+        let response = self.request(Method::Get, &path, None, None)?;
         Ok(EventStream::new(response.body))
     }
 
@@ -159,8 +158,23 @@ impl Client {
     /// a `start` event, then new ones in `lines` events. Open until dropped.
     pub fn follow_logs(&self, level: &str, limit: usize) -> Result<EventStream> {
         let path = format!("/logs/stream?level={level}&limit={limit}");
-        let response = self.call(Method::Get, &path, None, None)?;
+        let response = self.request(Method::Get, &path, None, None)?;
         Ok(EventStream::new(response.body))
+    }
+
+    /// Any call with a JSON answer, and what that answer says the user should know. For a
+    /// client used by several threads at once: [`Client::take_notice`] would mix up their
+    /// answers' notes, so nothing is kept for it.
+    pub fn answer(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&impl Serialize>,
+    ) -> Result<(serde_json::Value, Option<String>)> {
+        let response = self.request(method, path, body.map(json_body), Some(CALL_TIMEOUT))?;
+        let notes = notes(&response);
+        let notice = (!notes.is_empty()).then(|| notes.join("\n"));
+        Ok((parse(method, path, response)?, notice))
     }
 
     /// What the user should know from the answers so far, once each: a difference in
@@ -176,18 +190,34 @@ impl Client {
         path: &str,
         body: Option<(&'static str, Vec<u8>)>,
     ) -> Result<T> {
-        let response = self.call(method, path, body, Some(CALL_TIMEOUT))?;
-        let bytes = read_all(response.body)?;
-        serde_json::from_slice(&bytes).map_err(|e| {
-            Error::Client(format!(
-                "The server's answer to {} {path} is not what this client expects: {e}",
-                method.as_str()
-            ))
-        })
+        parse(
+            method,
+            path,
+            self.call(method, path, body, Some(CALL_TIMEOUT))?,
+        )
     }
 
-    /// Sends, checks the versions, and turns an error status into [`Error::Api`].
+    /// [`Client::request`], keeping the answer's notes for [`Client::take_notice`].
     fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<(&'static str, Vec<u8>)>,
+        timeout: Option<Duration>,
+    ) -> Result<Response> {
+        let response = self.request(method, path, body, timeout)?;
+        if let Ok(mut kept) = self.notice.lock() {
+            for note in notes(&response) {
+                if !kept.contains(&note) {
+                    kept.push(note);
+                }
+            }
+        }
+        Ok(response)
+    }
+
+    /// Sends, checks the API version, and turns an error status into [`Error::Api`].
+    fn request(
         &self,
         method: Method,
         path: &str,
@@ -201,53 +231,58 @@ impl Client {
             body,
             timeout,
         })?;
-        self.check_versions(&response)?;
+        check_api_version(&response)?;
         if (200..300).contains(&response.status) {
             return Ok(response);
         }
         let status = response.status;
         Err(api_error(status, &read_all(response.body)?))
     }
+}
 
-    fn check_versions(&self, response: &Response) -> Result<()> {
-        let api = response.header(crate::server::API_VERSION_HEADER);
-        let Some(api) = api.and_then(|v| v.trim().parse::<u32>().ok()) else {
-            return Err(Error::Client(
-                "The server did not say which API version it speaks; is it a goldman server?"
-                    .to_owned(),
-            ));
+fn parse<T: DeserializeOwned>(method: Method, path: &str, response: Response) -> Result<T> {
+    let bytes = read_all(response.body)?;
+    serde_json::from_slice(&bytes).map_err(|e| {
+        Error::Client(format!(
+            "The server's answer to {} {path} is not what this client expects: {e}",
+            method.as_str()
+        ))
+    })
+}
+
+fn check_api_version(response: &Response) -> Result<()> {
+    let api = response.header(crate::server::API_VERSION_HEADER);
+    let Some(api) = api.and_then(|v| v.trim().parse::<u32>().ok()) else {
+        return Err(Error::Client(
+            "The server did not say which API version it speaks; is it a goldman server?"
+                .to_owned(),
+        ));
+    };
+    if api != API_VERSION {
+        let upgrade = if api > API_VERSION {
+            "upgrade goldman on this machine"
+        } else {
+            "upgrade goldman on the server"
         };
-        if api != API_VERSION {
-            let upgrade = if api > API_VERSION {
-                "upgrade goldman on this machine"
-            } else {
-                "upgrade goldman on the server"
-            };
-            return Err(Error::Client(format!(
-                "The server speaks API v{api} and this client speaks API v{API_VERSION}: {upgrade}"
-            )));
-        }
-        let ours = env!("CARGO_PKG_VERSION");
-        if let Some(theirs) = response.header(crate::server::VERSION_HEADER)
-            && theirs != ours
-        {
-            self.note(format!(
-                "note: the server runs goldman {theirs} and this client {ours}"
-            ));
-        }
-        if let Some(warning) = response.header(crate::server::WARNING_HEADER) {
-            self.note(format!("warning: {warning}"));
-        }
-        Ok(())
+        return Err(Error::Client(format!(
+            "The server speaks API v{api} and this client speaks API v{API_VERSION}: {upgrade}"
+        )));
     }
+    Ok(())
+}
 
-    fn note(&self, text: String) {
-        if let Ok(mut notes) = self.notice.lock()
-            && !notes.contains(&text)
-        {
-            notes.push(text);
-        }
-    }
+/// What an answer says the user should know: a difference in app versions, a warning from
+/// the server.
+fn notes(response: &Response) -> Vec<String> {
+    let ours = env!("CARGO_PKG_VERSION");
+    let version = response
+        .header(crate::server::VERSION_HEADER)
+        .filter(|theirs| *theirs != ours)
+        .map(|theirs| format!("note: the server runs goldman {theirs} and this client {ours}"));
+    let warning = response
+        .header(crate::server::WARNING_HEADER)
+        .map(|warning| format!("warning: {warning}"));
+    version.into_iter().chain(warning).collect()
 }
 
 /// `https://host:port` from what the user typed (`HOST`, `HOST:PORT`, or a URL): the
