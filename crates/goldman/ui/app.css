@@ -79,12 +79,13 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .spin { animation-duration: 3s; }
-  .dot-pulse { --speed: 3s; }
+  .dot-stream { --speed: 6s; }
+  #palette[open], #palette[open]::backdrop, #palette[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
 
-/* The logo takes the theme's text colour, so that its black lines show on dark themes; in
-   the sidebar it is gold, like the name beside it. */
+/* The logo takes the theme's text colour, so that its black lines show on dark themes;
+   beside the app's name (the sidebar, System) both are gold. */
 .logo {
   flex: none;
   width: 2rem;
@@ -270,7 +271,7 @@ body[data-sidebar="closed"] .sidebar .brand {
   border-top: 1px solid var(--sidebar-border, var(--border));
 }
 
-/* Sync, Commands, Settings, and About: the same row, an icon and a name at the start, the keys at the end. */
+/* Sync, Commands, and Settings: the same row, an icon and a name at the start, the keys at the end. */
 .foot-actions {
   display: flex;
   flex-direction: column;
@@ -331,9 +332,32 @@ body[data-sidebar="closed"] .sidebar .brand {
   transition: height var(--slide);
 }
 
-/* Two lines: the state, and the server's address. */
+/* Two lines: the state and the keys, then the server's address and its environment. */
 .connection:has(small) {
-  height: 3rem;
+  height: 3.25rem;
+}
+
+.connection[aria-current="page"] {
+  background: var(--sidebar-accent);
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+
+.conn-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.conn-line > .env-pill {
+  height: 1.125rem;
+  margin-left: auto;
+  padding-inline: 0.4rem;
+  font-size: 0.6875rem;
+}
+
+.connection .nav-keys {
+  opacity: 1;
 }
 
 .connection:hover {
@@ -344,6 +368,7 @@ body[data-sidebar="closed"] .sidebar .brand {
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 0.125rem;
   min-width: 0;
   overflow: hidden;
   line-height: 1.3;
@@ -493,9 +518,10 @@ body[data-sidebar="closed"] .connection {
 }
 
 #view {
+  --view-top: 0.75rem;
   flex: 1;
   overflow-y: auto;
-  padding: 0.75rem 1.5rem 1.5rem;
+  padding: var(--view-top) 1.5rem 1.5rem;
   outline: none;
 }
 
@@ -507,7 +533,7 @@ body[data-sidebar="closed"] .connection {
   margin: 0 auto;
 }
 
-/* While a page loads (dot-pulse.js): the center of #main, the area beside the sidebar. */
+/* While a page loads (dot-stream.js): the center of #main, the area beside the sidebar. */
 .page-loading {
   position: absolute;
   inset: 0;
@@ -518,30 +544,124 @@ body[data-sidebar="closed"] .connection {
 
 /* Only transforms move, each dot on a layer of its own, so the compositor can keep the
    dots going while the page is being built. */
-.dot-pulse {
-  --speed: 1.3s;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100px;
-  height: 24px;
+.dot-stream {
+  --speed: 2.5s;
+  position: relative;
+  width: 150px;
+  height: 27px;
 }
 
-.dot-pulse i {
-  width: 24px;
-  height: 24px;
+.dot-stream i {
+  position: absolute;
+  left: -13.5px;
+  width: 27px;
+  height: 27px;
   border-radius: 50%;
   background: var(--foreground);
   will-change: transform;
-  animation: dot-pulse var(--speed) ease-in-out calc(var(--speed) * -0.375) infinite both;
+  animation: dot-stream var(--speed) linear infinite both;
 }
 
-.dot-pulse i:nth-child(2) { animation-delay: calc(var(--speed) * -0.25); }
-.dot-pulse i:nth-child(3) { animation-delay: calc(var(--speed) * -0.125); }
+.dot-stream i:nth-child(2) { animation-delay: calc(var(--speed) * -0.2); }
+.dot-stream i:nth-child(3) { animation-delay: calc(var(--speed) * -0.4); }
+.dot-stream i:nth-child(4) { animation-delay: calc(var(--speed) * -0.6); }
+.dot-stream i:nth-child(5) { animation-delay: calc(var(--speed) * -0.8); }
 
-@keyframes dot-pulse {
-  0%, 100% { transform: scale(0); }
-  50% { transform: scale(1); }
+@keyframes dot-stream {
+  0%, 100% { transform: translateX(0) scale(0); }
+  50% { transform: translateX(75px) scale(1); }
+  99.999% { transform: translateX(150px) scale(0); }
+}
+
+/* From one page to the next (transition.js): #main fades from the old page to the new, and
+   nothing else takes part, so the sidebar stays still. */
+:root {
+  view-transition-name: none;
+}
+
+#main {
+  view-transition-name: page;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(page),
+::view-transition-old(page),
+::view-transition-new(page) {
+  animation-duration: 120ms;
+  animation-timing-function: ease-out;
+}
+
+/* A shadow under whatever is at the top while the page passes beneath it (scrolling.js):
+   the page's title bar, or the card title stuck under it. */
+#view::before {
+  content: "";
+  position: sticky;
+  top: calc(-1 * var(--view-top));
+  z-index: 6;
+  display: block;
+  height: 8px;
+  margin: calc(-1 * var(--view-top)) -1.5rem calc(var(--view-top) - 8px);
+  background: linear-gradient(var(--sticky-shadow), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+#main[data-scrolled] > #view::before {
+  opacity: 1;
+}
+
+#view:has(.sticky-bar)::before {
+  display: none;
+}
+
+/* A card's title stays at the top while any of the card is below it, and leaves with the
+   card's end. It needs the card's own padding, as its background covers what passes under.
+   The card clips its corners instead of hiding what overflows: hiding would make it the
+   scroller that the title sticks to. */
+.page .card {
+  overflow: clip;
+}
+
+/* What is placed absolutely in a page (captions for screen readers) scrolls with it, and
+   doesn't make the window itself longer. */
+.page {
+  position: relative;
+}
+
+.page .card > header,
+.page .card.sums > h3 {
+  position: sticky;
+  top: calc(-1 * var(--view-top));
+  z-index: 5;
+  background: var(--card);
+}
+
+.page .card:not(.table-card, .about-card) > header {
+  margin-block: -1rem -0.75rem;
+  padding-block: 1rem 0.75rem;
+}
+
+.page .card.sums > h3 {
+  margin: -0.75rem -0.75rem -0.5rem;
+  padding: 1rem 1rem 0.5rem;
+}
+
+.page .card > [data-stuck] {
+  border-radius: 0;
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.page .card > [data-stuck]::after {
+  content: "";
+  position: absolute;
+  inset: calc(100% + 1px) 0 auto;
+  height: 8px;
+  background: linear-gradient(var(--sticky-shadow), transparent);
+  pointer-events: none;
 }
 
 .loading {
@@ -799,7 +919,7 @@ p + .facts {
   min-width: 4.5rem;
 }
 
-/* About: cards of rows. Every card has the same header; its body is rows with a hairline
+/* System: cards of rows. Every card has the same header; its body is rows with a hairline
    between them (none after the last), whether they are facts or a table, all on the
    same horizontal padding, so labels, values, and columns start at the same x in every
    card. Sizes come from Basecoat's --spacing (0.25rem). */
@@ -844,8 +964,13 @@ p + .facts {
 }
 
 .about-brand > .logo {
+  background: var(--gold);
   width: 1.75rem;
   height: 1.75rem;
+}
+
+.about-card > .about-brand > h2 {
+  color: var(--gold);
 }
 
 .about-card > .about-empty {
@@ -1052,6 +1177,156 @@ p + .facts {
   color: var(--muted-foreground);
 }
 
+/* System's cards, each in a slot that is redrawn by itself. */
+.system-slot:empty {
+  display: none;
+}
+
+.about-card > header > .card-meta:has(.btn) {
+  display: flex;
+  gap: calc(var(--spacing) * 1);
+}
+
+.fact-hash {
+  word-break: break-all;
+}
+
+.about-table .num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.about-table small {
+  display: block;
+  line-height: 1rem;
+}
+
+.about-clients th:nth-child(1) { width: 26%; }
+.about-clients th:nth-child(2) { width: 22%; }
+.about-clients th:nth-child(3) { width: 19%; }
+.about-clients th:last-child { width: 6rem; }
+.about-clients td { white-space: normal; }
+
+.about-schedule th:nth-child(1) { width: 40%; }
+
+.about-checks { table-layout: auto; }
+.about-checks tr:first-child { border-top: 0; }
+.about-checks td:nth-child(-n + 2) { width: 1%; }
+
+.about-jobs .job-more {
+  padding-left: calc(var(--spacing) * 3);
+  white-space: normal;
+}
+
+.about-jobs .job-more > p {
+  margin-bottom: calc(var(--spacing) * 2);
+  font-size: 0.8125rem;
+}
+
+/* Log lines: the time, the level, and the message, which wraps in its own column. */
+.log-lines {
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: max-content 4rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.log-line > time {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-line > b {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.log-line > span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log-line[data-level="WARNING"] > b { color: var(--warn); }
+.log-line[data-level="ERROR"] > b { color: var(--bad); }
+
+.job-more > .log-lines {
+  max-height: 20rem;
+}
+
+.about-card > .log-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: calc(var(--spacing) * 3) var(--about-pad);
+}
+
+.log-controls > .input {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.about-card > .log-box {
+  height: 26rem;
+  padding: calc(var(--spacing) * 3) var(--about-pad);
+  border-block: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 30%, transparent);
+  outline-offset: -2px;
+}
+
+.about-card > .log-foot {
+  margin: 0;
+  padding: calc(var(--spacing) * 2) var(--about-pad);
+  font-size: 0.75rem;
+}
+
+.log-foot .btn {
+  height: auto;
+  padding: 0;
+  font-size: inherit;
+}
+
+.about-config > summary {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-height: calc(var(--spacing) * 13);
+  padding: 0 var(--about-pad);
+  cursor: pointer;
+  list-style: none;
+}
+
+.about-config > summary > h2 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.about-config > summary > .card-meta {
+  margin-left: auto;
+}
+
+.about-config > summary > .icon {
+  transition: transform 0.15s ease;
+}
+
+.about-config[open] > summary > .icon {
+  transform: rotate(90deg);
+}
+
+.about-config > pre {
+  margin: 0;
+  padding: calc(var(--spacing) * 3) var(--about-pad);
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+}
+
 /* A status: a dot in its tone and a word, on a faint wash of the same tone. */
 .status {
   --tone: var(--muted-foreground);
@@ -1189,6 +1464,69 @@ p + .facts {
 }
 
 #palette [data-shortcut] {
+  margin-left: auto;
+}
+
+/* Wide enough for the hints to be one line. */
+#palette > .command {
+  width: min(34rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+/* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
+   are off (see "Popups appear at once"), and this one touches nothing but the card. */
+#palette[open]::backdrop {
+  animation: palette-fade 100ms ease-out;
+}
+
+#palette[open] > .command {
+  animation: palette-open 100ms ease-out;
+}
+
+@keyframes palette-fade {
+  from { opacity: 0; }
+}
+
+@keyframes palette-open {
+  from { opacity: 0; scale: 0.95; }
+}
+
+/* The page's own commands are set apart: a gold heading and edge, and a rule before the
+   commands that work everywhere. */
+#palette [data-group="page"] [role="heading"] {
+  color: var(--gold);
+}
+
+#palette [data-group="page"] [role="option"] {
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--gold) 55%, transparent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+#palette [data-group="page"] + [data-group="global"] {
+  margin-top: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.palette-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.palette-hints > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.palette-hints > :last-child {
   margin-left: auto;
 }
 
@@ -1358,6 +1696,11 @@ p + .facts {
   text-decoration: line-through;
 }
 
+/* The columns' widths are set on the headings (row-window.js). */
+.data-table.fixed-columns {
+  table-layout: fixed;
+}
+
 .data-table td.wide-cell {
   width: 100%;
   max-width: 0;
@@ -1504,7 +1847,6 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .sums > h3 {
-  padding: 0.25rem 0.25rem 0;
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -1997,6 +2339,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .toolbar-end {
   margin-inline-start: auto;
+}
+
+/* Stands for the rows that are away while the sidebar slides (row-window.js). */
+.data-table td.slide-spacer {
+  padding: 0;
+  border: 0;
 }
 
 .toolbar-end[hidden] {
@@ -2630,6 +2978,23 @@ dialog::backdrop {
   padding: 0.5rem;
 }
 
+/* Basecoat hides the lists' scrollbar; a list longer than its room should look it. */
+.command-dialog .command [role="listbox"] {
+  scrollbar-width: auto;
+}
+
+.command-dialog .command [role="listbox"]::-webkit-scrollbar {
+  display: block;
+  width: 0.625rem;
+}
+
+.command-dialog .command [role="listbox"]::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  background-clip: padding-box;
+}
+
 .command-dialog .command [role="option"] {
   padding: 0.5rem 0.75rem;
 }
@@ -3199,8 +3564,42 @@ dl.split-list dd {
   font-weight: 500;
 }
 
-#pay-next:not(:empty) {
+.payday-early {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
   margin-top: 1rem;
+}
+
+.payday-early[hidden], .payday-early [hidden] {
+  display: none;
+}
+
+.payday-early > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+
+.payday-early > .hint {
+  flex-basis: 100%;
+}
+
+#pay-next:not(:empty) {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+#pay-next > h3 {
+  font-weight: 500;
+}
+
+#pay-next > .hint {
+  margin: 0.25rem 0 0.75rem;
 }
 
 .ledger.paydays tr > * {

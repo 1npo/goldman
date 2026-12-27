@@ -5,6 +5,7 @@
 //! its own thread so tests, and the CLI, can start and stop it.
 
 mod api;
+pub mod clients;
 mod devices;
 pub mod link;
 pub mod listener;
@@ -106,7 +107,7 @@ pub struct RunningServer {
 /// What the server keeps about itself: with `options.keep`, the job history in
 /// `jobs.json` and the log in `logs/` under the data directory (the log book also takes
 /// this process's log); otherwise both in memory only.
-fn runtime_for(options: &ServerOptions) -> runtime::Runtime {
+fn runtime_for(options: &ServerOptions, addr: SocketAddr) -> runtime::Runtime {
     let runtime = runtime::Runtime {
         history: options
             .keep
@@ -125,6 +126,26 @@ fn runtime_for(options: &ServerOptions) -> runtime::Runtime {
                 options.data_dir.join("logs"),
                 runtime::FileLog::DEFAULT_MAX_BYTES,
             ))))
+        }),
+        clients: clients::Clients::default(),
+        facts: Arc::new(runtime::ServerFacts {
+            hostname: tls::hostname(),
+            os: std::env::consts::OS.to_owned(),
+            arch: std::env::consts::ARCH.to_owned(),
+            pid: std::process::id(),
+            started_at: Some(options.clock.now().timestamp()),
+            time_zone: options
+                .clock
+                .now()
+                .time_zone()
+                .iana_name()
+                .map(str::to_owned),
+            address: Some(addr),
+            data_dir: options.data_dir.clone(),
+            log_file: options
+                .keep
+                .as_ref()
+                .map(|_| options.data_dir.join("logs").join("server.jsonl")),
         }),
     };
     if let Some(book) = &runtime.log {
@@ -153,7 +174,7 @@ impl RunningServer {
             .local_addr()
             .map_err(|e| Error::Server(format!("Cannot read the listening address: {e}")))?;
         let events = options.events.clone();
-        let runtime = runtime_for(options);
+        let runtime = runtime_for(options, addr);
         let history = runtime.history.clone();
         let control = runtime.schedule.clone();
         let scheduler = options.jobs.clone().map(|runner| {
@@ -425,7 +446,8 @@ async fn serve(
             _ = &mut stopped => break,
         };
         let acceptor = acceptor.clone();
-        let service = TowerToHyperService::new(router.clone());
+        let service =
+            TowerToHyperService::new(router.clone().layer(axum::Extension(api::Peer(peer.ip()))));
         let watcher = graceful.watcher();
         tokio::spawn(async move {
             let tls = match acceptor.accept(stream).await {

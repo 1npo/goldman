@@ -122,11 +122,17 @@ pub struct PinnedTransport {
 
 impl PinnedTransport {
     /// For the server at `url` (`https://host:port`) whose certificate has the SHA-256
-    /// fingerprint `pin`.
+    /// fingerprint `pin`, called by the CLI.
     pub fn new(url: &str, pin: &str) -> Result<Self> {
+        Self::for_program(url, pin, "cli")
+    }
+
+    /// As [`PinnedTransport::new`], for `program` (`cli` or `app`), which the server shows
+    /// in its list of clients.
+    pub fn for_program(url: &str, pin: &str, program: &str) -> Result<Self> {
         let base = base_url(url)?;
         let http = reqwest::blocking::Client::builder()
-            .user_agent(concat!("goldman/", env!("CARGO_PKG_VERSION")))
+            .user_agent(crate::server::clients::agent(program))
             .tls_backend_preconfigured(client_config(Some(pin.to_owned()))?)
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(None)

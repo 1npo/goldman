@@ -7,6 +7,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-state",
+    "allow-details",
+    "allow-client-log",
     "allow-browse",
     "allow-probe",
     "allow-connect",

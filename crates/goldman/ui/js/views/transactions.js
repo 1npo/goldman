@@ -10,6 +10,8 @@ import { recategorize } from "../recategorize.js";
 import { api } from "../tauri.js";
 import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
+import { strokeOf } from "../keys.js";
+import { RowWindow } from "../row-window.js";
 import { choose } from "../picker.js";
 import { form } from "../form.js";
 import { resultTable } from "../results.js";
@@ -147,6 +149,8 @@ export default {
     this.root = root;
     this.app = app;
     this.rows = null;
+    this.rowWindow = new RowWindow(root, (e) => app.bindings.commands
+      .find((c) => c.id === "sidebar.toggle")?.keys.includes(strokeOf(e)));
     this.panel = null;
     this.mounted?.abort();
     this.mounted = new AbortController();
@@ -214,7 +218,15 @@ export default {
     return this.refresh();
   },
 
+  /** The sidebar starts (`on`) or stops sliding: only the rows on screen follow it. */
+  sliding(on) {
+    const table = $("#txn-table table", this.root);
+    if (on && table) this.rowWindow.start(table);
+    else this.rowWindow.end();
+  },
+
   unmount() {
+    this.rowWindow.stop();
     this.panel?.close(false);
     this.mounted.abort();
     this.sized?.disconnect();

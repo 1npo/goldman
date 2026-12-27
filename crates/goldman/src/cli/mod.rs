@@ -825,15 +825,15 @@ pub trait Remote {
     fn browse(&self) -> Result<Vec<Found>>;
 }
 
-/// The real network.
-pub struct NetworkRemote;
+/// The real network, for the program named (`cli` or `app`).
+pub struct NetworkRemote(pub &'static str);
 
 /// How long `connect` listens for servers on the LAN.
 const BROWSE_WAIT: Duration = Duration::from_secs(3);
 
 impl Remote for NetworkRemote {
     fn transport(&self, url: &str, pin: &str) -> Result<Box<dyn Transport>> {
-        Ok(Box::new(PinnedTransport::new(url, pin)?))
+        Ok(Box::new(PinnedTransport::for_program(url, pin, self.0)?))
     }
 
     fn probe(&self, url: &str) -> Result<String> {
@@ -882,7 +882,7 @@ pub struct System<'a> {
 pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>, env: &Env) -> ExitCode {
     let system = System {
         fs: &OsFs,
-        remote: &NetworkRemote,
+        remote: &NetworkRemote("cli"),
         host: &host::OsHost,
         system_zone: config::system_timezone(env, Path::new("/etc/localtime")),
     };
@@ -921,7 +921,9 @@ pub fn run_with(
         &cli.command,
         Some(Command::Server(ServerArgs { command: None }))
     );
-    let default_level = if serving {
+    // The app shows its own log on its System page.
+    let app = matches!(&cli.command, None | Some(Command::Ui));
+    let default_level = if serving || app {
         LogLevel::Info
     } else {
         LogLevel::Warning

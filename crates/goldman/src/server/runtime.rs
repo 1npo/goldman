@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, Write as _};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -24,6 +25,26 @@ pub struct Runtime {
     pub schedule: ScheduleControl,
     /// The server's log; `None` in tests that don't look at it.
     pub log: Option<Arc<LogBook>>,
+    /// Who calls and who is connected.
+    pub clients: super::clients::Clients,
+    pub facts: Arc<ServerFacts>,
+}
+
+/// What doesn't change while the server runs: the machine, the process, and its files.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ServerFacts {
+    pub hostname: Option<String>,
+    pub os: String,
+    pub arch: String,
+    pub pid: u32,
+    pub started_at: Option<Timestamp>,
+    /// The IANA name of the zone the schedule runs in.
+    pub time_zone: Option<String>,
+    /// Where it listens.
+    pub address: Option<SocketAddr>,
+    pub data_dir: PathBuf,
+    /// The log `GET /logs` reads; absent when none is kept.
+    pub log_file: Option<PathBuf>,
 }
 
 // --- The webhook loop's health ---------------------------------------------------
@@ -308,17 +329,26 @@ impl LogBook {
         self.store.append(&line);
     }
 
-    /// The newest `limit` entries at `min_level` or worse, at or after `since`,
-    /// oldest first.
+    /// The newest `limit` entries at `min_level` or worse, from `since` to `until` (both
+    /// included), oldest first.
     #[must_use]
-    pub fn query(&self, limit: usize, min_level: &str, since: Option<Timestamp>) -> Vec<LogEntry> {
+    pub fn query(
+        &self,
+        limit: usize,
+        min_level: &str,
+        since: Option<Timestamp>,
+        until: Option<Timestamp>,
+    ) -> Vec<LogEntry> {
         let floor = severity(min_level);
         let mut kept: VecDeque<LogEntry> = VecDeque::new();
         for line in self.store.lines() {
             let Ok(entry) = serde_json::from_str::<LogEntry>(&line) else {
                 continue;
             };
-            if severity(&entry.level) < floor || since.is_some_and(|s| entry.time < s) {
+            if severity(&entry.level) < floor
+                || since.is_some_and(|s| entry.time < s)
+                || until.is_some_and(|u| entry.time > u)
+            {
                 continue;
             }
             if kept.len() == limit {
@@ -327,6 +357,37 @@ impl LogBook {
             kept.push_back(entry);
         }
         kept.into()
+    }
+}
+
+/// The newest lines, in memory: the app's own log, which lasts as long as it runs.
+pub struct RecentLog {
+    lines: Mutex<VecDeque<String>>,
+    kept: usize,
+}
+
+impl RecentLog {
+    #[must_use]
+    pub fn new(kept: usize) -> Self {
+        Self {
+            lines: Mutex::default(),
+            kept,
+        }
+    }
+}
+
+impl LogStore for RecentLog {
+    fn append(&self, line: &str) {
+        let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        if lines.len() >= self.kept {
+            lines.pop_front();
+        }
+        lines.push_back(line.to_owned());
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.iter().cloned().collect()
     }
 }
 

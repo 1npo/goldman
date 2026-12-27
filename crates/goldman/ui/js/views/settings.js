@@ -1,11 +1,11 @@
-// Settings: the theme, the paydays, the server this app is connected to, and the keybindings
+// Settings: the theme, the paydays, and the keybindings
 // (rebind by pressing the keys, see conflicts, reset to the defaults). Keybindings
 // are saved in keybindings.toml beside config.toml, the theme in [client] theme, and the
 // paydays on the server, for every device.
 
 import { api, invoke } from "../tauri.js";
 import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
-import { addDays, isDay, monthName, weekdayDate } from "../format.js";
+import { isDay, monthName, weekdayDate } from "../format.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
 import { setAutoHours, THEMES } from "../theme.js";
@@ -14,6 +14,9 @@ const HOURS = [["day", "Day from"], ["dusk", "Dusk from"], ["night", "Night from
 const DEFAULT_HOURS = { day: "07:00", dusk: "18:00", night: "21:00" };
 
 const PAY_EVERY = [["week", "Every week"], ["two_weeks", "Every two weeks"], ["month", "Every month"]];
+
+/** How early "Early deposits" starts at when it is turned on. */
+const DEFAULT_EARLY_DAYS = 2;
 
 const THEME_LABELS = {
   day: ["sun", "Day"],
@@ -74,25 +77,17 @@ export default {
           <div class="payday-fields">
             <label>How often <select class="select" id="pay-every" disabled>
               ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
-            <label>A payday <input class="input" type="date" id="pay-day" required disabled></label>
+            <label>Any one payday <input class="input" type="date" id="pay-day" required disabled></label>
+          </div>
+          <div class="payday-early">
+            <label><input class="input" type="checkbox" role="switch" id="pay-early" disabled> Early deposits</label>
+            <span id="pay-early-days-row">up to <select class="select" id="pay-early-days" aria-label="How many days early" disabled>
+              ${[1, 2, 3, 4, 5].map((n) => html`<option value="${n}" ${n === DEFAULT_EARLY_DAYS ? "selected" : ""}>${n} ${n === 1 ? "day" : "days"}</option>`)}</select> before the payday</span>
+            <p class="hint">Turn this on if your bank pays you before your payday. Weekends don't count as days.</p>
           </div>
           <div id="pay-next" role="status"></div>
         </section>
       </section>` : ""}
-
-      <section class="card" aria-labelledby="server-title">
-        <header><h2 id="server-title">Server</h2></header>
-        <section>
-          ${server ? "" : html`<p class="muted">Not connected.</p>`}
-          <dl class="facts">
-            ${server ? html`<dt>Address</dt><dd>${server.url}</dd>
-              <dt>Certificate</dt><dd class="mono small">${server.fingerprint}</dd>` : ""}
-            <dt>Config</dt><dd class="mono small">${app.state.config_file}</dd>
-          </dl>
-        </section>
-        <footer><button type="button" class="btn" data-variant="outline" id="reconnect">
-          ${raw(icon("plug-zap"))} ${server ? "Connect to another server" : "Connect"}</button></footer>
-      </section>
 
       <section class="card" id="keyboard" aria-labelledby="keyboard-title">
         <header>
@@ -129,7 +124,6 @@ export default {
       this.fillHours(DEFAULT_HOURS);
       await this.saveHours({ ...DEFAULT_HOURS });
     });
-    $("#reconnect", this.root).addEventListener("click", () => app.go("connect"));
     $("#reset-all", this.root).addEventListener("click", () => this.reset(null));
     $("#key-filter", this.root).addEventListener("input", (e) => {
       this.filter = e.target.value;
@@ -138,7 +132,7 @@ export default {
   },
 
   async loadPaydays() {
-    const fields = [$("#pay-every", this.root), $("#pay-day", this.root)];
+    const fields = $$("#pay-every, #pay-day, #pay-early, #pay-early-days", this.root);
     try {
       this.showPaydays(await api("GET", "/paydays"));
     } catch (e) {
@@ -150,6 +144,7 @@ export default {
       field.disabled = false;
       // A date field fires `change` as each part is typed: save once the typing pauses.
       field.addEventListener("change", () => {
+        if (field.id === "pay-early") $("#pay-early-days-row", this.root).hidden = !field.checked;
         clearTimeout(this.paydayTimer);
         this.paydayTimer = setTimeout(() => this.savePaydays(), field.id === "pay-day" ? 800 : 0);
       });
@@ -159,28 +154,36 @@ export default {
   showPaydays(paydays) {
     if (!$("#pay-every", this.root)) return; // the view was left meanwhile
     this.paydays = paydays;
-    $("#pay-every", this.root).value = paydays.every;
-    $("#pay-day", this.root).value = paydays.day;
-    // A server older than this app doesn't say which deposits a payday takes.
-    const { next, early_days: early, late_days: late } = paydays;
-    const windows = early !== undefined;
-    render($("#pay-next", this.root), html`<div class="sum-card"><table class="ledger paydays">
-      <thead><tr><th scope="col">Next paydays</th>
-        ${windows ? html`<th scope="col">Paychecks deposited</th>` : ""}<th scope="col">Count in</th></tr></thead>
-      <tbody>${next.map((d) => html`<tr><th scope="row">${raw(icon("calendar"))}${weekdayDate(d)}</th>
-        ${windows ? html`<td>${weekdayDate(addDays(d, -early))} – ${weekdayDate(addDays(d, late))}</td>` : ""}
+    const { every, day, next, windows, early_days: early } = paydays;
+    $("#pay-every", this.root).value = every;
+    $("#pay-day", this.root).value = day;
+    // A server older than this app has no choice about early deposits.
+    $(".payday-early", this.root).hidden = !windows;
+    $("#pay-early", this.root).checked = early > 0;
+    $("#pay-early-days-row", this.root).hidden = !(early > 0);
+    if (early > 0 && windows) $("#pay-early-days", this.root).value = early;
+    render($("#pay-next", this.root), html`<h3>What these settings mean</h3>
+      <p class="hint">An example, worked out from what you entered above: your next ${next.length} paydays, ${
+        windows ? "when the paycheck for each could reach your account, " : ""}and the month whose budget it counts in.</p>
+      <div class="sum-card"><table class="ledger paydays">
+      <thead><tr><th scope="col">Upcoming payday</th>
+        ${windows ? html`<th scope="col">Deposit expected</th>` : ""}<th scope="col">Counts in</th></tr></thead>
+      <tbody>${next.map((d, i) => html`<tr><th scope="row">${raw(icon("calendar"))}${weekdayDate(d)}</th>
+        ${windows ? html`<td>${weekdayDate(windows[i].from)} – ${weekdayDate(windows[i].until)}</td>` : ""}
         <td><span class="badge" data-variant="secondary">${monthName(d)}</span></td></tr>`)}</tbody>
     </table></div>`);
   },
 
   async savePaydays() {
-    const every = $("#pay-every", this.root).value, payday = $("#pay-day", this.root).value;
+    const value = (id) => $(id, this.root).value;
+    const payday = value("#pay-day");
     if (!isDay(payday)) {
       this.showPaydays(this.paydays);
       return;
     }
+    const early = $("#pay-early", this.root).checked ? Number(value("#pay-early-days")) || DEFAULT_EARLY_DAYS : 0;
     try {
-      this.showPaydays(await api("PUT", "/paydays", { every, day: payday }));
+      this.showPaydays(await api("PUT", "/paydays", { every: value("#pay-every"), day: payday, early_days: early }));
     } catch (e) {
       toast("error", "Paydays not saved", messageOf(e));
       this.showPaydays(this.paydays);

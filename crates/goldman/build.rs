@@ -7,6 +7,8 @@
 #[cfg(feature = "ui")]
 const COMMANDS: &[&str] = &[
     "state",
+    "details",
+    "client_log",
     "browse",
     "probe",
     "connect",

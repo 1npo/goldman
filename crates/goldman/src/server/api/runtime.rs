@@ -32,6 +32,8 @@ pub(super) struct LogsQuery {
     level: Option<String>,
     /// Only entries at or after this instant.
     since: Option<Timestamp>,
+    /// Only entries at or before this instant.
+    until: Option<Timestamp>,
 }
 
 /// The server's log, oldest first: `{"entries": [{"time", "level", "message"}]}`.
@@ -52,7 +54,7 @@ pub(super) async fn logs<D: Store>(
     let Some(book) = state.runtime.log.clone() else {
         return Ok(Json(json!({"entries": []})));
     };
-    let entries = blocking(move || Ok(book.query(limit, &level, query.since))).await?;
+    let entries = blocking(move || Ok(book.query(limit, &level, query.since, query.until))).await?;
     Ok(Json(json!({"entries": entries})))
 }
 
@@ -80,6 +82,33 @@ pub(super) async fn set_schedule<D: Store>(
     blocking(move || control.set(&body.key, body.value.as_deref())).await?;
     state.events.send(Event::ScheduleChanged);
     Ok(schedule(State(state)).await)
+}
+
+/// The machine, the process, and the files behind the server: `ServerFacts`, with
+/// `database` (`{"path", "bytes"}`, `bytes` null when it can't be read).
+pub(super) async fn server<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let mut body = json!(&*state.runtime.facts);
+    body["database"] = blocking(move || {
+        Ok(json!({"path": state.maintenance.path(), "bytes": state.maintenance.size()}))
+    })
+    .await?;
+    Ok(Json(body))
+}
+
+/// Who has called since the server started, the connected ones first, and every device
+/// with a token: `{"clients": [ClientInfo], "devices": [{"name", "created_at"}]}`.
+pub(super) async fn clients<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let clients = state.runtime.clients.list();
+    let devices = blocking(move || state.devices.list()).await?;
+    let devices: Vec<Value> = devices
+        .iter()
+        .map(|d| json!({"name": d.name, "created_at": d.created_at}))
+        .collect();
+    Ok(Json(json!({"clients": clients, "devices": devices})))
 }
 
 /// The webhook loop's state, for `GET /status` and `GET /doctor`.

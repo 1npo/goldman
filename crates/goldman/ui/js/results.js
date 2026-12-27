@@ -1,4 +1,4 @@
-// Small read-only tables for results: the Sync toast, About's jobs and last sync, and
+// Small read-only tables for results: the Sync toast, System's jobs and last sync, and
 // a bank's accounts. One helper so they all look alike.
 //
 // A column is `{label, cell(row) -> markup|text, num?: true, className?}`. Numeric

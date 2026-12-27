@@ -161,6 +161,11 @@ pub trait Maintenance: Send + Sync {
     /// Where the database is.
     fn path(&self) -> PathBuf;
 
+    /// How large the database file is, in bytes, if it can be read.
+    fn size(&self) -> Option<u64> {
+        None
+    }
+
     /// Creates every environment's database if needed and applies pending migrations.
     fn migrate(&self) -> crate::Result<Vec<Migrated>>;
 
@@ -189,6 +194,10 @@ pub struct SqliteMaintenance {
 impl Maintenance for SqliteMaintenance {
     fn path(&self) -> PathBuf {
         self.active.clone()
+    }
+
+    fn size(&self) -> Option<u64> {
+        std::fs::metadata(&self.active).ok().map(|m| m.len())
     }
 
     fn migrate(&self) -> crate::Result<Vec<Migrated>> {

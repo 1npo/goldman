@@ -99,7 +99,7 @@ pub const COMMANDS: &[Command] = &[
     global("view.institutions", "Go to Institutions", &["6", "G I"]),
     global("view.settings", "Open settings", &["Ctrl+,", "G S"]),
     global("view.keybindings", "Show keyboard shortcuts", &["?"]),
-    global("view.about", "About goldman", &["G A"]),
+    global("view.system", "Go to System", &["G A"]),
     global("view.connect", "Connect to a server", &["G C"]),
     global("view.next", "Go to the next page", &["Ctrl+PageDown"]),
     global("view.previous", "Go to the previous page", &["Ctrl+PageUp"]),

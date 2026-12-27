@@ -1655,6 +1655,7 @@ fn logs_answers_entries_at_the_level_and_worse_oldest_first() {
     let (status, all) = api.get("/logs");
     let (_, errors) = api.get("/logs?level=error");
     let (_, since) = api.get("/logs?since=2026-12-16T07:00:01Z");
+    let (_, until) = api.get("/logs?until=2026-12-16T07:00:01Z");
 
     assert_eq!(status, 200);
     assert_eq!(
@@ -1666,6 +1667,42 @@ fn logs_answers_entries_at_the_level_and_worse_oldest_first() {
     );
     assert_eq!(errors["entries"].as_array().unwrap().len(), 1);
     assert_eq!(since["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(until["entries"][0]["message"], "Job backup started");
+    assert_eq!(until["entries"].as_array().unwrap().len(), 1);
+}
+
+// --- The server and its clients -------------------------------------------------------
+
+#[test]
+fn a_client_is_listed_as_connected_while_it_follows_the_events() {
+    let api = Api::start();
+    let (_, before) = api.get("/clients");
+    assert_eq!(before["clients"][0]["device"], "test");
+    assert_eq!(before["clients"][0]["connected_since"], json!(null));
+    assert_eq!(before["devices"][0]["name"], "test");
+
+    let mut watching = api.events();
+    assert_eq!(watching.next().0, "hello");
+    let other = api.events();
+    assert_eq!(watching.next().0, "clients_changed", "another one opened");
+    assert!(api.get("/clients").1["clients"][0]["connected_since"].is_string());
+
+    drop(other);
+    assert_eq!(watching.next().0, "clients_changed", "and closed");
+    drop(watching);
+    let (_, after) = api.get("/clients");
+    assert_eq!(after["clients"][0]["connected_since"], json!(null));
+}
+
+#[test]
+fn the_server_describes_itself_and_its_database() {
+    let (status, body) = Api::start().get("/server");
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["database"],
+        json!({"path": "/data/goldman.db", "bytes": null})
+    );
+    assert!(body["pid"].is_number());
 }
 
 #[test]
@@ -2402,12 +2439,21 @@ fn the_paydays_are_read_changed_and_kept() {
         json!({
             "every": "two_weeks", "day": "2027-01-01",
             "next": ["2026-12-04", "2026-12-18", "2027-01-01"],
-            "early_days": 4, "late_days": 2,
+            "early_days": 2,
+            "windows": [
+                {"payday": "2026-12-04", "from": "2026-12-02", "until": "2026-12-06"},
+                {"payday": "2026-12-18", "from": "2026-12-16", "until": "2026-12-20"},
+                {"payday": "2027-01-01", "from": "2026-12-30", "until": "2027-01-03"},
+            ],
         })
     );
 
-    let (status, body) = api.put("/paydays", &json!({"every": "month", "day": "2026-01-15"}));
+    let (status, body) = api.put(
+        "/paydays",
+        &json!({"every": "month", "day": "2026-01-15", "early_days": 0}),
+    );
     assert_eq!((status, &body["next"][0]), (200, &json!("2026-12-15")));
+    assert_eq!(body["windows"][0]["from"], "2026-12-15");
     assert_eq!(api.get("/paydays").1, body);
 
     for bad in [
@@ -2415,6 +2461,7 @@ fn the_paydays_are_read_changed_and_kept() {
         json!({"every": "month", "day": "soon"}),
         json!({"every": "month"}),
         json!({"every": "month", "day": "0001-01-01"}),
+        json!({"every": "month", "day": "2026-01-15", "early_days": 6}),
     ] {
         let (status, _) = api.put("/paydays", &bad);
         assert!((400..500).contains(&status), "{bad}: {status}");

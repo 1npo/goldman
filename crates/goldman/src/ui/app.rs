@@ -25,12 +25,15 @@ use serde_json::Value;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use super::bridge::{About, Answer, AutoHoursState, Bridge, Discovered, Probe, UiError, UiResult};
+use super::bridge::{
+    About, Answer, AutoHoursState, Bridge, Details, Discovered, Probe, UiError, UiResult,
+};
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
 use crate::cli::NetworkRemote;
 use crate::config::{AutoHours, Env, Theme};
 use crate::error::{Error, Result};
+use crate::server::runtime::{LogBook, LogEntry, RecentLog};
 use crate::system::OsFs;
 
 /// The main window's label in `capabilities/main.json`.
@@ -47,18 +50,26 @@ struct App {
     /// The event stream's state as last told, for a page that asks before it hears.
     connection: Arc<Mutex<Connection>>,
     link: Arc<LinkFlow>,
+    /// This app's log since it started, for the System page.
+    log: Arc<LogBook>,
 }
+
+/// How many lines of its own log the app keeps.
+const LOG_LINES: usize = 2000;
 
 /// Opens the app and returns when its window closes.
 pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Result<()> {
     #[cfg(windows)]
     super::console::close_own_console();
+    let book = Arc::new(LogBook::new(Box::new(RecentLog::new(LOG_LINES))));
+    crate::logging::keep_in(Arc::clone(&book));
+    tracing::info!("goldman {} started", env!("CARGO_PKG_VERSION"));
     let bridge = Arc::new(Bridge::new(
         config_path,
         env,
         system_zone,
         Arc::new(OsFs),
-        Arc::new(NetworkRemote),
+        Arc::new(NetworkRemote("app")),
     ));
     let app = App {
         bridge,
@@ -68,10 +79,13 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             message: None,
         })),
         link: Arc::new(LinkFlow::new()),
+        log: book,
     };
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             state,
+            details,
+            client_log,
             browse,
             probe,
             connect,
@@ -128,6 +142,22 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 async fn state(app: State<'_, App>) -> UiResult<super::bridge::State> {
     blocking(&app, Bridge::state).await
+}
+
+#[tauri::command]
+async fn details(app: State<'_, App>) -> UiResult<Details> {
+    let webview = tauri::webview_version().ok();
+    blocking(&app, move |b| b.details(webview)).await
+}
+
+/// This app's own log at `level` and worse, oldest first.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their arguments by value"
+)]
+fn client_log(app: State<'_, App>, level: String) -> Vec<LogEntry> {
+    app.log.query(LOG_LINES, &level, None, None)
 }
 
 #[tauri::command]
@@ -420,6 +450,11 @@ fn follow(handle: &AppHandle, app: &App) {
             let current = || generation.load(Ordering::SeqCst) == me;
             let tell = |state, message: Option<String>| {
                 if current() {
+                    if let Some(why) = &message {
+                        tracing::warn!("Event stream {state}: {why}");
+                    } else {
+                        tracing::info!("Event stream {state}");
+                    }
                     let now = Connection { state, message };
                     *connection.lock().expect("connection lock") = now.clone();
                     let _ = handle.emit("connection", now);

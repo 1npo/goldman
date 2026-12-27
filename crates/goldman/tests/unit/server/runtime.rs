@@ -240,7 +240,7 @@ mod log_book {
     #[test]
     fn the_default_level_leaves_out_debug() {
         let messages: Vec<String> = book()
-            .query(100, "INFO", None)
+            .query(100, "INFO", None, None)
             .into_iter()
             .map(|e| e.message)
             .collect();
@@ -258,7 +258,7 @@ mod log_book {
     #[test]
     fn a_level_keeps_that_level_and_worse() {
         let levels: Vec<String> = book()
-            .query(100, "WARNING", None)
+            .query(100, "WARNING", None, None)
             .into_iter()
             .map(|e| e.level)
             .collect();
@@ -269,7 +269,7 @@ mod log_book {
     #[test]
     fn the_limit_keeps_the_newest_oldest_first() {
         let messages: Vec<String> = book()
-            .query(2, "DEBUG", None)
+            .query(2, "DEBUG", None, None)
             .into_iter()
             .map(|e| e.message)
             .collect();
@@ -279,7 +279,7 @@ mod log_book {
 
     #[test]
     fn since_leaves_out_older_entries() {
-        let entries = book().query(100, "INFO", Some(ts("2026-12-16T07:00:01Z")));
+        let entries = book().query(100, "INFO", Some(ts("2026-12-16T07:00:01Z")), None);
 
         assert_eq!(entries.len(), 2);
     }
@@ -291,7 +291,7 @@ mod log_book {
         let book = LogBook::new(Box::new(log));
         book.record(&entry("2026-12-16T07:00:00Z", "INFO", "kept"));
 
-        assert_eq!(book.query(10, "INFO", None).len(), 1);
+        assert_eq!(book.query(10, "INFO", None, None).len(), 1);
     }
 
     #[test]
@@ -300,4 +300,75 @@ mod log_book {
         assert!(severity("INFO") < severity("WARNING"));
         assert!(severity("WARNING") < severity("ERROR"));
     }
+}
+
+mod clients {
+    use goldman::server::clients::{ClientId, Clients, agent};
+
+    use super::*;
+
+    fn who(device: &str) -> ClientId {
+        ClientId::new(
+            device.to_owned(),
+            Some("::ffff:192.168.1.7".parse().unwrap()),
+            "goldman/0.36.0 (app; linux x86_64)",
+        )
+    }
+
+    #[test]
+    fn a_client_is_connected_while_any_stream_of_its_is_open() {
+        let clients = Clients::default();
+        clients.seen(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        let first = clients.opened(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        let second = clients.opened(&who("laptop"), ts("2026-12-16T07:05:00Z"));
+        let since = || clients.list()[0].connected_since;
+
+        assert_eq!(since(), Some(ts("2026-12-16T07:00:00Z")));
+        clients.closed(&who("laptop"), first, ts("2026-12-16T07:06:00Z"));
+        assert_eq!(since(), Some(ts("2026-12-16T07:05:00Z")));
+        clients.closed(&who("laptop"), second, ts("2026-12-16T07:07:00Z"));
+        assert_eq!(since(), None);
+        assert_eq!(clients.list()[0].last_seen, ts("2026-12-16T07:07:00Z"));
+    }
+
+    #[test]
+    fn the_program_the_version_and_the_platform_come_from_the_agent() {
+        let clients = Clients::default();
+        clients.seen(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        let old = ClientId::new("old".to_owned(), None, "goldman/0.35.1");
+        clients.seen(&old, ts("2026-12-16T06:00:00Z"));
+
+        let list = clients.list();
+        assert_eq!(list[0].program.as_deref(), Some("app"));
+        assert_eq!(list[0].version.as_deref(), Some("0.36.0"));
+        assert_eq!(list[0].platform.as_deref(), Some("linux x86_64"));
+        assert_eq!(list[0].address, Some("192.168.1.7".parse().unwrap()));
+        assert_eq!(list[1].program, None);
+        assert_eq!(list[1].version.as_deref(), Some("0.35.1"));
+        assert!(agent("cli").contains(" (cli; "), "{}", agent("cli"));
+    }
+
+    #[test]
+    fn a_connected_client_is_never_forgotten() {
+        let clients = Clients::default();
+        clients.seen(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        let _stream = clients.opened(&who("laptop"), ts("2026-12-16T07:00:00Z"));
+        for i in 0..150 {
+            clients.seen(&who(&format!("d{i}")), ts("2026-12-16T08:00:00Z"));
+        }
+
+        let list = clients.list();
+        assert_eq!(list.len(), 100);
+        assert_eq!(list[0].device, "laptop");
+    }
+}
+
+#[test]
+fn the_apps_log_keeps_only_the_newest_lines() {
+    use goldman::server::runtime::{LogStore, RecentLog};
+    let log = RecentLog::new(2);
+    for line in ["a", "b", "c"] {
+        log.append(line);
+    }
+    assert_eq!(log.lines(), ["b", "c"]);
 }

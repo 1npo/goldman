@@ -364,7 +364,7 @@ mod changing_keys {
                 },
                 Conflict {
                     keys: "G".to_owned(),
-                    commands: ["view.about", "app.refresh"],
+                    commands: ["view.system", "app.refresh"],
                 },
                 Conflict {
                     keys: "G".to_owned(),

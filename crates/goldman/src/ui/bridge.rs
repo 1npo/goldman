@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -26,6 +27,11 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/about"),
     (Method::Get, "/status"),
     (Method::Get, "/jobs"),
+    (Method::Get, "/logs"),
+    (Method::Get, "/server"),
+    (Method::Get, "/clients"),
+    (Method::Get, "/config"),
+    (Method::Get, "/doctor"),
     (Method::Get, "/schedule"),
     (Method::Get, "/accounts"),
     (Method::Get, "/categories"),
@@ -191,6 +197,21 @@ pub struct Server {
     pub fingerprint: String,
 }
 
+/// This app: the program, the machine, and its files, for the System page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Details {
+    pub hostname: String,
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub pid: u32,
+    /// When the app started.
+    pub started_at: Timestamp,
+    pub config_file: String,
+    pub keybindings_file: String,
+    /// The web engine's version; absent when it can't be read.
+    pub webview: Option<String>,
+}
+
 /// A server's certificate, read without trusting it, for the user to check.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Probe {
@@ -233,6 +254,7 @@ pub struct Bridge {
     /// The client for the saved connection, made on first use and dropped when the
     /// connection changes.
     client: Mutex<Option<Arc<Client>>>,
+    started_at: Timestamp,
 }
 
 impl Bridge {
@@ -251,6 +273,7 @@ impl Bridge {
             fs,
             remote,
             client: Mutex::new(None),
+            started_at: Timestamp::now(),
         }
     }
 
@@ -281,6 +304,23 @@ impl Bridge {
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
             hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
+        })
+    }
+
+    /// This app and its files; `webview` is the web engine's version.
+    pub fn details(&self, webview: Option<String>) -> UiResult<Details> {
+        let config = self.config()?;
+        Ok(Details {
+            hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            pid: std::process::id(),
+            started_at: self.started_at,
+            config_file: config.file.display().to_string(),
+            keybindings_file: config::client::keybindings_path(&config)
+                .display()
+                .to_string(),
+            webview,
         })
     }
 

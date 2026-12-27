@@ -92,6 +92,17 @@ mod state {
     }
 
     #[test]
+    fn the_details_name_the_apps_files() {
+        let details = Setup::new()
+            .bridge
+            .details(Some("2.54".to_owned()))
+            .unwrap();
+        assert_eq!(details.config_file, config_file().display().to_string());
+        assert!(details.keybindings_file.ends_with("keybindings.toml"));
+        assert_eq!(details.webview.as_deref(), Some("2.54"));
+    }
+
+    #[test]
     fn names_this_machine_for_the_connect_instructions() {
         let state = Setup::new().bridge.state().unwrap();
         assert!(!state.hostname.trim().is_empty());
@@ -326,6 +337,15 @@ mod the_allow_list {
         assert!(!allowed(Method::Post, "/budgets"));
         assert!(allowed(Method::Get, "/paydays"));
         assert!(allowed(Method::Put, "/paydays"));
+        for read in [
+            "/server",
+            "/clients",
+            "/logs?level=DEBUG",
+            "/config",
+            "/doctor",
+        ] {
+            assert!(allowed(Method::Get, read), "{read}");
+        }
     }
 
     #[test]

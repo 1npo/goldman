@@ -20,7 +20,7 @@ use jiff::civil::Date;
 
 use super::insights::{Entry, entries, income_total};
 use super::paydays::{
-    EARLY_DAYS, LATE_DAYS as LATE_PAY_DAYS, Paydays, Stream, count_on_paydays, stream,
+    LATE_DAYS as LATE_PAY_DAYS, MAX_EARLY_SPAN, Paydays, Stream, count_on_paydays, stream,
 };
 use super::{BudgetStatus, CategorySpend, Currency, Money, Period};
 use crate::error::Result;
@@ -321,7 +321,7 @@ pub fn month_plan(tx: &impl Tx, period: Period, today: Date) -> Result<MonthPlan
     let since = today.min(period.start()) - HISTORY_DAYS.days();
     // A paycheck may be deposited just after the month its payday is in.
     let until = period.end().max(today.tomorrow().expect("date in range")) + LATE_PAY_DAYS.days();
-    let mut history = entries(tx, since - EARLY_DAYS.days(), until)?;
+    let mut history = entries(tx, since - MAX_EARLY_SPAN.days(), until)?;
     let paychecks = count_on_paydays(&mut history, Paydays::load(tx)?);
 
     let (upcoming, sources) = income_sources(&history, &paychecks, &period, today);

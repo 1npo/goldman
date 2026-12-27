@@ -2,6 +2,7 @@
 // markup of each SVG. Made once from the icon files; to add one, copy its elements.
 
 const PATHS = {
+  "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />',
   "arrow-down": '<path d="M12 5v14" /> <path d="m19 12-7 7-7-7" />',
   "arrow-right-left": '<path d="m16 3 4 4-4 4" /> <path d="M20 7H4" /> <path d="m8 21-4-4 4-4" /> <path d="M4 17h16" />',
   "arrow-up": '<path d="m5 12 7-7 7 7" /> <path d="M12 19V5" />',

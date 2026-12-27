@@ -2,7 +2,7 @@
 // the sums they come from (Income, Spend, Remaining). Every segment of a bar is a line
 // of a sum, and every sum adds up in whole cents.
 
-import { html } from "./dom.js";
+import { html, raw } from "./dom.js";
 import { amountOf, cents, day, money } from "./format.js";
 
 const SOURCES = { paychecks: "Paychecks", other: "Other" };
@@ -72,13 +72,17 @@ function segment(part, whole) {
     <span data-width="${share(part.actual, size(part))}"></span></div>`;
 }
 
-/** A group's bracket under the bar: its total, and its parts when it has several. */
+/**
+ * A group's bracket under the bar: its total, and its parts when it has several. A part of
+ * the contributions is named under its own segment; the categories' budget and excess sit
+ * side by side at the start, so that the excess isn't taken for a contribution.
+ */
 function groupLabel(group, whole) {
   const split = group.parts.length > 1;
   return html`<div class="month-group" data-width="${share(width(group), whole)}">
     <p class="month-label">${split ? "" : html`<i data-kind="${group.kind}"></i>`}${group.name}</p>
     <p><strong>${usd(group.actual)}</strong> <span class="muted">of ${usd(group.plan)}</span></p>
-    ${split ? html`<div class="month-slots">${group.parts.map((part) => html`<div data-width="${share(size(part), width(group))}">
+    ${split ? html`<div class="month-slots">${group.parts.map((part) => html`<div ${group.kind === "spend" ? "" : raw(`data-width="${share(size(part), width(group))}"`)}>
       <span class="month-label"><i data-kind="${part.kind}"></i>${part.name}</span><span>${usd(size(part))}</span></div>`)}</div>` : ""}
   </div>`;
 }
