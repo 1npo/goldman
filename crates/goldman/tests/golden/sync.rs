@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::dump::dump;
+use crate::dump::dump_as_python;
 use goldman::domain::FixedClock;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{DEFAULT_PFC_SEEDS, init_rules};
@@ -144,7 +144,7 @@ fn a_sync_leaves_the_expected_database() {
 
     let expected: BTreeMap<String, Vec<Value>> =
         serde_json::from_value(read("sync-parity/expected.json")).unwrap();
-    let actual = dump(&path);
+    let actual = dump_as_python(&path);
     assert_eq!(
         actual.keys().collect::<Vec<_>>(),
         expected.keys().collect::<Vec<_>>()

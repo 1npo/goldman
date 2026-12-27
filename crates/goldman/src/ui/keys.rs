@@ -123,26 +123,20 @@ pub const COMMANDS: &[Command] = &[
     in_view(
         "budgets",
         "budgets.period.previous",
-        "Budgets: previous period",
+        "Budgets: previous month",
         &["["],
     ),
     in_view(
         "budgets",
         "budgets.period.next",
-        "Budgets: next period",
+        "Budgets: next month",
         &["]"],
     ),
     in_view(
         "budgets",
         "budgets.period.current",
-        "Budgets: this period",
+        "Budgets: this month",
         &["."],
-    ),
-    in_view(
-        "budgets",
-        "budgets.period.kind",
-        "Budgets: switch period (week, month, quarter, year)",
-        &["K"],
     ),
     in_view(
         "budgets",
@@ -306,6 +300,12 @@ pub const COMMANDS: &[Command] = &[
         "transactions.link",
         "Transactions: link to a charge",
         &["L"],
+    ),
+    in_view(
+        "transactions",
+        "transactions.link-refund",
+        "Transactions: link a refund to its purchase",
+        &["Shift+L"],
     ),
     in_view(
         "transactions",

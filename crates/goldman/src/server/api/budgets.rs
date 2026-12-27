@@ -10,6 +10,7 @@ use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
 };
+use crate::domain::plan::month_plan;
 use crate::domain::{Money, Period, PeriodKind};
 use crate::storage::Tx;
 
@@ -33,6 +34,27 @@ pub(super) async fn list<D: Store>(
     })
     .await?;
     Ok(Json(json!(statuses)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct PlanParams {
+    date: Option<Date>,
+}
+
+/// The plan of the calendar month holding `date` (default: today): income, how it is
+/// allocated, and each budget with how it is doing.
+pub(super) async fn plan<D: Store>(
+    State(state): State<AppState<D>>,
+    Params(params): Params<PlanParams>,
+) -> Result<Json<Value>, ApiError> {
+    let today = state.clock.today();
+    let month = Period::containing(
+        PeriodKind::Month,
+        params.date.unwrap_or(today),
+        state.week_start,
+    );
+    let plan = blocking(move || month_plan(&state.db.begin()?, month, today)).await?;
+    Ok(Json(json!(plan)))
 }
 
 /// The period of one kind holding `date` (default: the current month, today), so a

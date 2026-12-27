@@ -9,7 +9,8 @@
 //!   period (pending included, refunds subtracted). Every threshold at or under that
 //!   fraction is crossed. One alert names the highest crossed threshold and *covers*
 //!   the lower ones, so a later drop and rise never re-announces a lower threshold.
-//!   Keyed `(budget_threshold, period start, category, threshold)`.
+//!   Keyed `(budget_threshold, period start, category, threshold)`. Contributions never
+//!   alert: their budget is a target to reach.
 //! - **Large-charge alerts.** A single charge whose spend is over the limit, keyed by
 //!   its lineage, so the posted version of an alerted pending charge stays quiet.
 //!   Charges in categories that don't count toward spend (transfers, card payments)
@@ -329,6 +330,9 @@ fn threshold_alerts(
     for kind in PeriodKind::ALL {
         for period in recent_periods(kind, today, settings.week_start) {
             for status in tx.budget_status(&period)? {
+                if status.category.is_contribution {
+                    continue; // a target: reaching it is no warning
+                }
                 let cap = status.budget.cap.expect("a budget in effect has a cap");
                 let thresholds = status
                     .budget

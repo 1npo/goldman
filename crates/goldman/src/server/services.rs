@@ -808,6 +808,7 @@ impl<B: Backend, D: Database> Services<B, D> {
                 id: 0,
                 name: "groceries (sample)".to_owned(),
                 counts_toward_spend: true,
+                is_contribution: false,
                 archived_at: None,
             },
             budget: Budget {

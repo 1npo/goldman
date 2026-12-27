@@ -307,7 +307,7 @@ mod the_allow_list {
 
     #[test]
     fn matches_ids_and_ignores_the_query() {
-        assert!(allowed(Method::Get, "/budgets?kind=month&date=2026-12-01"));
+        assert!(allowed(Method::Get, "/budgets/plan?date=2026-12-01"));
         assert!(allowed(Method::Get, "/period?kind=week&date=2026-12-01"));
         assert!(allowed(
             Method::Get,

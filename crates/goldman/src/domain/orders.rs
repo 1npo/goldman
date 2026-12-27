@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::domain::classify::{Classifier, classify_transactions, review_queue};
 use crate::domain::reconcile::{ReconcileResult, reconcile_database};
+use crate::domain::refunds::link_refunds_in;
 use crate::domain::{
     AMAZON_ACCOUNT_ID, AMAZON_ITEM_ID, Account, Classification, ClassificationSource, Clock, Item,
     ItemSource, ItemStatus, Money, Transaction, python_json,
@@ -314,7 +315,8 @@ pub fn apply_export(
     Ok(applied)
 }
 
-fn order_id(txn: &Transaction) -> Option<String> {
+/// The Amazon order a stored order line or refund belongs to.
+pub(super) fn order_id(txn: &Transaction) -> Option<String> {
     let raw: Value = serde_json::from_str(&txn.raw_json).ok()?;
     raw.get("Order ID")?
         .as_str()
@@ -437,6 +439,7 @@ pub fn import_orders(
     inherit_refund_categories(&mut tx, &refunds, clock)?;
     tx.commit()?;
     classify_transactions(db, &refunds, classifier, clock, &[])?;
+    link_refunds_in(db, clock)?;
     let waiting = review_queue(&db.begin()?)?
         .iter()
         .filter(|q| q.transaction.account_id == AMAZON_ACCOUNT_ID)

@@ -226,6 +226,29 @@ impl TransactionLink {
     }
 }
 
+/// A refund and the purchase it gives money back for. Both stay listed; the refund
+/// counts under the purchase's category, on the purchase's day, so it lowers what that
+/// purchase added to a budget. A purchase may have several refunds. A link whose
+/// purchase was removed does nothing.
+#[derive(Clone, PartialEq, Debug, serde::Serialize)]
+pub struct RefundLink {
+    pub refund_id: String,
+    pub purchase_id: String,
+    pub method: LinkMethod,
+    pub created_at: Timestamp,
+}
+
+impl RefundLink {
+    pub fn validate(&self) -> Result<()> {
+        if self.refund_id == self.purchase_id {
+            return Err(Error::Invalid(
+                "A transaction cannot refund itself".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// An account's balances as Plaid reported them at `taken_at`, unchanged: on a credit
 /// or loan account `current` is the amount owed, as a positive number. Any balance
 /// may be missing when the institution does not report it.
@@ -267,6 +290,10 @@ pub struct Category {
     pub id: i64,
     pub name: String,
     pub counts_toward_spend: bool,
+    /// Its budget is a target to reach, not a limit: going past it is good. False from
+    /// a server that doesn't say.
+    #[serde(default)]
+    pub is_contribution: bool,
     pub archived_at: Option<Timestamp>,
 }
 
@@ -278,6 +305,7 @@ impl Category {
             id: 0,
             name: name.to_owned(),
             counts_toward_spend: true,
+            is_contribution: false,
             archived_at: None,
         }
     }
@@ -285,6 +313,11 @@ impl Category {
     pub fn validate(&self) -> Result<()> {
         if self.name.trim().is_empty() {
             return Err(Error::Invalid("Category name must not be empty".to_owned()));
+        }
+        if self.is_contribution && !self.counts_toward_spend {
+            return Err(Error::Invalid(
+                "A contribution category must count toward spending".to_owned(),
+            ));
         }
         Ok(())
     }

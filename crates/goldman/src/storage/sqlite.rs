@@ -16,9 +16,9 @@ use rusqlite::{Connection, ErrorCode, Params, Row, ToSql, named_params, params};
 use super::tx::{Database, TransactionFilter, Tx, trend_months};
 use crate::domain::{
     Account, BalanceSnapshot, Budget, BudgetStatus, Category, CategorySpend, Classification,
-    Currency, Item, ItemStatus, LinkMethod, Money, MonthSpend, Period, Rule, SentLogEntry,
-    SentLogKey, SyncCursor, Transaction, TransactionCategory, TransactionLink, UNCLASSIFIED,
-    python_float,
+    Currency, Item, ItemStatus, LinkMethod, Money, MonthSpend, Period, RefundLink, Rule,
+    SentLogEntry, SentLogKey, SyncCursor, Transaction, TransactionCategory, TransactionLink,
+    UNCLASSIFIED, python_float,
 };
 use crate::error::{Error, Result};
 
@@ -250,11 +250,21 @@ fn to_link(row: &Row) -> Result<TransactionLink> {
     })
 }
 
+fn to_refund_link(row: &Row) -> Result<RefundLink> {
+    Ok(RefundLink {
+        refund_id: col(row, "refund_id")?,
+        purchase_id: col(row, "purchase_id")?,
+        method: col_enum(row, "method")?,
+        created_at: col_ts(row, "created_at")?,
+    })
+}
+
 fn to_category(row: &Row) -> Result<Category> {
     Ok(Category {
         id: col(row, "category_id")?,
         name: col(row, "name")?,
         counts_toward_spend: col(row, "counts_toward_spend")?,
+        is_contribution: col(row, "is_contribution")?,
         archived_at: col_opt_ts(row, "archived_at")?,
     })
 }
@@ -756,12 +766,61 @@ impl Tx for SqliteTx {
         Ok(found)
     }
 
+    fn add_refund_link(&mut self, link: &RefundLink) -> Result<()> {
+        link.validate()?;
+        self.run(
+            "Saving a refund link",
+            "INSERT INTO refund_links (refund_id, purchase_id, method, created_at) \
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT (refund_id) DO UPDATE \
+             SET purchase_id = excluded.purchase_id, method = excluded.method, \
+             created_at = excluded.created_at",
+            params![
+                link.refund_id,
+                link.purchase_id,
+                link.method.as_str(),
+                ts(link.created_at),
+            ],
+        )?;
+        if link.method == LinkMethod::Manual {
+            self.run(
+                "Clearing a link rejection",
+                "DELETE FROM transaction_link_rejections \
+                 WHERE detail_id = ? AND settlement_id = ?",
+                [&link.refund_id, &link.purchase_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn remove_refund_link(&mut self, refund_id: &str) -> Result<bool> {
+        Ok(self.run(
+            "Removing a refund link",
+            "DELETE FROM refund_links WHERE refund_id = ?",
+            [refund_id],
+        )? == 1)
+    }
+
+    fn refund_links(&self) -> Result<Vec<RefundLink>> {
+        self.all(
+            "Reading refund links",
+            "SELECT * FROM refund_links ORDER BY refund_id",
+            [],
+            to_refund_link,
+        )
+    }
+
     fn insert_category(&mut self, c: &Category) -> Result<Category> {
         c.validate()?;
         self.run(
             &format!("Adding category {}", crate::error::quote(&c.name)),
-            "INSERT INTO categories (name, counts_toward_spend, archived_at) VALUES (?, ?, ?)",
-            params![c.name, c.counts_toward_spend, opt_ts(c.archived_at)],
+            "INSERT INTO categories (name, counts_toward_spend, is_contribution, archived_at) \
+             VALUES (?, ?, ?, ?)",
+            params![
+                c.name,
+                c.counts_toward_spend,
+                c.is_contribution,
+                opt_ts(c.archived_at)
+            ],
         )?;
         Ok(self
             .category(self.last_id())?
@@ -800,9 +859,15 @@ impl Tx for SqliteTx {
         c.validate()?;
         let changed = self.run(
             &format!("Updating category {}", crate::error::quote(&c.name)),
-            "UPDATE categories SET name = ?, counts_toward_spend = ?, archived_at = ? \
-             WHERE category_id = ?",
-            params![c.name, c.counts_toward_spend, opt_ts(c.archived_at), c.id],
+            "UPDATE categories SET name = ?, counts_toward_spend = ?, is_contribution = ?, \
+             archived_at = ? WHERE category_id = ?",
+            params![
+                c.name,
+                c.counts_toward_spend,
+                c.is_contribution,
+                opt_ts(c.archived_at),
+                c.id
+            ],
         )?;
         if changed == 0 {
             return Err(Error::NotFound(format!("No category {}", c.id)));
@@ -1251,7 +1316,7 @@ impl Tx for SqliteTx {
             "Reading spend by category",
             "SELECT category_id, coalesce(category_name, :unclassified) AS name, \
              sum(spend_cents) AS spend_cents, count(*) AS n \
-             FROM v_transactions \
+             FROM v_spend \
              WHERE period_date >= :start AND period_date < :end AND counts_toward_spend = 1 \
              GROUP BY category_id \
              ORDER BY spend_cents DESC, name COLLATE NOCASE",
@@ -1283,14 +1348,14 @@ impl Tx for SqliteTx {
                     FROM budgets AS b WHERE b.effective_from <= :start \
                 ), \
                 spent AS ( \
-                    SELECT category_id, sum(spend_cents) AS cents FROM v_transactions \
+                    SELECT category_id, sum(spend_cents) AS cents FROM v_spend \
                     WHERE period_date >= :start AND period_date < :end \
                     AND counts_toward_spend = 1 AND category_id IS NOT NULL \
                     GROUP BY category_id \
                 ) \
              SELECT e.budget_id, e.category_id, e.period_kind, e.cap_cents, e.currency, \
                     e.effective_from, e.thresholds_json, \
-                    c.name, c.counts_toward_spend, c.archived_at, \
+                    c.name, c.counts_toward_spend, c.is_contribution, c.archived_at, \
                     coalesce(s.cents, 0) AS spent_cents \
              FROM in_effect AS e \
              JOIN categories AS c ON c.category_id = e.category_id \
@@ -1317,7 +1382,7 @@ impl Tx for SqliteTx {
         let rows = self.all(
             "Reading the monthly trend",
             "SELECT substr(period_date, 1, 7) AS month, sum(spend_cents) AS spend_cents \
-             FROM v_transactions \
+             FROM v_spend \
              WHERE period_date >= :start AND period_date < :end AND counts_toward_spend = 1 \
              GROUP BY month",
             named_params! {

@@ -48,7 +48,7 @@ fn an_import_leaves_the_expected_database() {
 
     assert_eq!(json!(applied.before_start), expected["before_start"]);
     assert_eq!(json!(applied.changed_ids), expected["changed_ids"]);
-    let tables = crate::dump::dump(&path);
+    let tables = crate::dump::dump_as_python(&path);
     let expected_tables = expected["tables"].as_object().unwrap();
     assert_eq!(tables.len(), expected_tables.len());
     for (name, rows) in tables {

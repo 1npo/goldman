@@ -18,6 +18,7 @@ use crate::domain::alerts::{Alert, AlertRun, AlertSettings, evaluate_alerts, sen
 use crate::domain::classify::{Classifier, ClassifySummary, classify_transactions};
 use crate::domain::notify::{Notification, Notifier};
 use crate::domain::reconcile::reconcile_database;
+use crate::domain::refunds::link_refunds_in;
 use crate::domain::{
     Account, BalanceSnapshot, Classification, ClassificationSource, Clock, Item, ItemSource,
     ItemStatus, SyncCursor, Transaction,
@@ -585,8 +586,8 @@ pub fn sync_items(
 // --- After a sync -----------------------------------------------------------------
 
 /// Links new charges to the order lines that explain them, then classifies what the
-/// syncs added or changed (those not yet classified). `None` when there was nothing to
-/// classify.
+/// syncs added or changed (those not yet classified), then links refunds to the
+/// purchases they refund. `None` when there was nothing to classify.
 pub fn classify_synced<'a>(
     db: &impl Database,
     results: impl IntoIterator<Item = &'a SyncResult>,
@@ -604,9 +605,12 @@ pub fn classify_synced<'a>(
         .map(String::as_str)
         .collect();
     if ids.is_empty() {
+        link_refunds_in(db, clock)?;
         return Ok(None);
     }
-    classify_transactions(db, &ids, classifier, clock, &[]).map(Some)
+    let summary = classify_transactions(db, &ids, classifier, clock, &[])?;
+    link_refunds_in(db, clock)?;
+    Ok(Some(summary))
 }
 
 /// What checking alerts after a sync did.

@@ -6,6 +6,19 @@ use std::path::Path;
 use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 
+/// [`dump`], as the Python build's last schema would hold it: without what later
+/// migrations added, which must be empty or at its default.
+pub fn dump_as_python(path: &Path) -> BTreeMap<String, Vec<Value>> {
+    let mut tables = dump(path);
+    let refunds = tables.remove("refund_links").expect("migration 010");
+    assert_eq!(refunds, Vec::<Value>::new(), "refund_links");
+    for row in tables.get_mut("categories").expect("categories") {
+        let added = row.as_array_mut().expect("a row").pop();
+        assert_eq!(added, Some(json!(0)), "categories.is_contribution");
+    }
+    tables
+}
+
 /// Every table's rows as SQLite stores them, in column order.
 pub fn dump(path: &Path) -> BTreeMap<String, Vec<Value>> {
     let conn = rusqlite::Connection::open(path).unwrap();

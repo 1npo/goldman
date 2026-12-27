@@ -1,7 +1,7 @@
 // Transactions: newest first, up to the server's 500, with one search and one filter
 // panel (transaction-filters.js) in a bar that stays in view, as the headings do. Change
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
-// PayPal purchase) to the charge that paid for it, unlink, and show what a row is linked
+// PayPal purchase) to the charge that paid for it, or a refund to its purchase, unlink, and show what a row is linked
 // with. The columns can be rearranged (table.js). Rows can be checked (table.js's
 // multiSelect) to set one category on many at once, with an undo. A rule can be made
 // from a row, or from checked rows that share a merchant or description (rules.js).
@@ -52,6 +52,18 @@ const titleOf = (t) => (subline(t) ? `${t.merchant_name}: ${t.name}` : describe(
 const purchases = (n) => `${n} ${n === 1 ? "purchase" : "purchases"}`;
 const transactions = (n) => `${n} ${n === 1 ? "transaction" : "transactions"}`;
 
+/** Whether a row is linked with others: a charge and its purchases, or a refund and its purchase. */
+const isLinked = (r) => Boolean(r && (r.linked_to || r.covers > 0 || r.refund_of || r.refunds?.length));
+
+/** The groups of a refund's possible purchases, as the server ranks them. */
+const LIKENESS = {
+  same_order: "Same order",
+  same_merchant_and_amount: "Same merchant and amount",
+  same_merchant: "Same merchant",
+  same_amount: "Same amount",
+  other: "Other purchases",
+};
+
 /** How long the toast with Undo stays up, in ms. */
 const UNDO_TIME = 12000;
 
@@ -93,6 +105,7 @@ export default {
     "transactions.bulk-recategorize": (v) => v.bulkRecategorize(),
     "transactions.make-rule": (v) => v.makeRule(),
     "transactions.link": (v) => v.link(),
+    "transactions.link-refund": (v) => v.linkRefund(),
     "transactions.unlink": (v) => v.unlink(),
     "transactions.show-linked": (v) => v.showLinked(),
     "transactions.sort": (v) => v.table.pickSort(),
@@ -109,6 +122,8 @@ export default {
         return Boolean(row);
       case "transactions.link":
         return Boolean(row?.is_detail);
+      case "transactions.link-refund":
+        return Boolean(row && !row.covers && !row.transaction.pending && amountOf(row.transaction.amount) > 0);
       case "transactions.bulk-category":
       case "transactions.bulk-recategorize":
         return Boolean(this.table?.checked.size);
@@ -116,7 +131,7 @@ export default {
         return Boolean(this.ruleSource());
       case "transactions.unlink":
       case "transactions.show-linked":
-        return Boolean(row && (row.linked_to || row.covers > 0));
+        return isLinked(row);
       default:
         return Boolean(this.rows);
     }
@@ -160,7 +175,7 @@ export default {
         },
         {
           // Purchases first, then charges by how many purchases they cover.
-          key: "link", label: "Link", className: "link-cell", sort: (r) => (r.covers > 0 ? 1 + r.covers : r.linked_to ? 1 : null),
+          key: "link", label: "Link", className: "link-cell", sort: (r) => (r.covers > 0 ? 1 + r.covers : isLinked(r) ? 1 : null),
           cell: (r) => this.linkCell(r),
         },
         {
@@ -220,9 +235,13 @@ export default {
   /** A pill for a link; its tooltip (linkTip) says what is at the other end. */
   linkCell(r) {
     const [kind, glyph, text] = r.covers > 0 ? ["covers", "receipt-text", `Covers ${r.covers}`]
+      : r.refunds?.length ? ["refund", "undo-2", "Refunded"]
+      : r.refund_of ? ["refund", "undo-2", "Refund"]
       : r.linked_to ? ["detail", "link", "Linked"] : [];
     if (!kind) return "";
-    const label = r.covers > 0 ? `Covers ${purchases(r.covers)}` : "Linked to the charge that paid for it";
+    const label = r.covers > 0 ? `Covers ${purchases(r.covers)}`
+      : r.refunds?.length ? "Refunded"
+      : r.refund_of ? "Linked to the purchase it refunds" : "Linked to the charge that paid for it";
     return html`<button type="button" class="link-pill" data-kind="${kind}" data-link="${idOf(r)}" data-row-stop tabindex="-1"
       aria-label="${label}; show them together">${raw(icon(glyph))}<span class="link-word">${text}</span>${
       r.covers > 0 ? html`<span class="link-count">${r.covers}</span>` : ""}</button>`;
@@ -245,10 +264,15 @@ export default {
         })}
         ${r.covered_more ? html`<p class="muted small">and ${r.covered_more} more</p>` : ""}`;
     }
-    if (!r.linked) return null;
-    return html`<h3>Paid for by</h3>
-      <p class="tip-charge"><strong>${titleOf(r.linked)}</strong><span class="amount">${money(r.linked.amount)}</span></p>
-      <p class="muted small">${fullDate(r.linked.date)} · ${r.linked.account_name}</p>`;
+    const ends = [
+      ...(r.refunds ?? []).map((t) => ["Refunded by", t]),
+      ...(r.refund_of ? [["Refund of", r.refund_of]] : []),
+      ...(r.linked ? [["Paid for by", r.linked]] : []),
+    ];
+    if (!ends.length) return null;
+    return html`${ends.map(([title, t]) => html`<h3>${title}</h3>
+      <p class="tip-charge"><strong>${titleOf(t)}</strong><span class="amount">${money(t.amount)}</span></p>
+      <p class="muted small">${fullDate(t.date)} · ${t.account_name}</p>`)}`;
   },
 
   categoryCell(r) {
@@ -532,6 +556,7 @@ export default {
       ["transactions.bulk-recategorize", `Re-categorize the ${checked} selected…`],
       ["transactions.make-rule", checked ? `Make a rule from the ${checked} selected…` : "Make a rule from this…"],
       ["transactions.link", "Link to the charge that paid for it…"],
+      ["transactions.link-refund", "Link to the purchase it refunds…"],
       ["transactions.unlink", row.covers > 0 ? "Unlink its purchases" : "Unlink"],
       ["transactions.show-linked", "Show what it is linked with"],
     ].filter(([id]) => this.can(id));
@@ -739,13 +764,50 @@ export default {
     }
   },
 
+  async linkRefund() {
+    const row = this.table.selected();
+    if (!row || !this.can("transactions.link-refund")) return;
+    const t = row.transaction;
+    try {
+      const candidates = await api("GET", `/transactions/${segment(idOf(row))}/refund-candidates`);
+      if (!candidates.length) {
+        toast("info", "No purchase to link to", "No purchase in the year before it.");
+        return;
+      }
+      const purchase = await choose({
+        title: `The purchase refunded by ${titleOf(t)} (${money(t.amount)}, ${fullDate(t.date)})`,
+        placeholder: "Type to filter purchases…",
+        items: candidates.map((c) => ({
+          value: c.transaction.transaction_id,
+          label: `${describe(c.transaction)} · ${money(c.transaction.amount)}`,
+          detail: `${day(c.transaction.date)} · ${c.account_name}`,
+          group: LIKENESS[c.likeness],
+        })),
+        current: row.refund_of?.transaction_id,
+      });
+      if (purchase === null) return;
+      await api("PUT", `/transactions/${segment(idOf(row))}/refund`, { purchase_id: purchase });
+      toast("success", `${titleOf(t)} is linked`, "It now lowers what the purchase added to its budget.");
+      await this.refresh();
+      this.table.focus();
+    } catch (e) {
+      toast("error", "Not linked", messageOf(e));
+    }
+  },
+
   async unlink() {
     const row = this.table.selected();
-    if (!row || !(row.linked_to || row.covers > 0)) return;
+    if (!isLinked(row)) return;
     try {
-      const { removed } = await api("DELETE", `/transactions/${segment(idOf(row))}/link`);
+      let removed = 0;
+      if (row.linked_to || row.covers > 0) {
+        removed += (await api("DELETE", `/transactions/${segment(idOf(row))}/link`)).removed;
+      }
+      if (row.refund_of || row.refunds?.length) {
+        removed += (await api("DELETE", `/transactions/${segment(idOf(row))}/refund`)).removed;
+      }
       toast("success", `Unlinked ${removed} ${removed === 1 ? "link" : "links"}`,
-        "Links made automatically stay undone when goldman reconciles again.");
+        "Links made automatically stay undone.");
       await this.refresh();
       this.table.focus();
     } catch (e) {
@@ -755,7 +817,7 @@ export default {
 
   async showLinked() {
     const row = this.table.selected();
-    if (!row || !(row.linked_to || row.covers > 0)) return;
+    if (!isLinked(row)) return;
     try {
       const ids = await api("GET", `/transactions/${segment(idOf(row))}/linked`);
       await this.setFilters({

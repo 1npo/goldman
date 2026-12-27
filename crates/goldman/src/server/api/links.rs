@@ -16,6 +16,7 @@ use crate::domain::classify::{
     rule_for_correction, undo_corrections,
 };
 use crate::domain::reconcile::is_detail_account;
+use crate::domain::refunds;
 use crate::domain::{ClassificationSource, LinkMethod, MatchKind, RuleField, TransactionLink};
 use crate::error::{Error, Result, quote};
 use crate::storage::{TransactionFilter, Tx};
@@ -23,8 +24,8 @@ use crate::storage::{TransactionFilter, Tx};
 /// How far from a detail's day to look for the charge that paid for it.
 const LINK_SEARCH_DAYS: i64 = 10;
 
-/// The transaction, the charge it is linked to (or the details linked to it), and
-/// that charge's other details.
+/// The transaction, the charge it is linked to (or the details linked to it), that
+/// charge's other details, and the purchase it refunds or its refunds.
 pub(super) async fn linked<D: Store>(
     State(state): State<AppState<D>>,
     Path(id): Path<String>,
@@ -40,6 +41,11 @@ pub(super) async fn linked<D: Store>(
                 .into_iter()
                 .map(|l| l.detail_id),
         );
+        for link in tx.refund_links()? {
+            if link.refund_id == ids[0] || link.purchase_id == ids[0] {
+                ids.extend([link.refund_id, link.purchase_id]);
+            }
+        }
         let mut seen = BTreeSet::new();
         ids.retain(|i| seen.insert(i.clone()));
         Ok(ids)
@@ -133,6 +139,79 @@ pub(super) async fn link<D: Store>(
     .await?;
     events.send(Event::LinkChanged);
     Ok(Json(json!({"linked": true})))
+}
+
+/// Purchases the refund could be for, likeliest first, each with how alike they are.
+pub(super) async fn refund_candidates<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<String>,
+    Params(params): Params<CandidateParams>,
+) -> Result<Json<Value>, ApiError> {
+    let rows = blocking(move || {
+        let tx = state.db.begin()?;
+        let refund = tx
+            .transaction(&id)?
+            .ok_or_else(|| Error::NotFound(format!("No transaction {id}")))?;
+        let accounts: std::collections::BTreeMap<_, _> = tx
+            .accounts(None, true)?
+            .into_iter()
+            .map(|a| (a.account_id, a.name))
+            .collect();
+        let found = refunds::refund_candidates(&tx, &refund, params.limit.unwrap_or(200))?;
+        Ok(found
+            .into_iter()
+            .map(|(likeness, t)| {
+                json!({
+                    "likeness": likeness,
+                    "account_name": accounts.get(&t.account_id),
+                    "transaction": t,
+                })
+            })
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(Value::Array(rows)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct RefundBody {
+    purchase_id: String,
+}
+
+/// Links a refund to its purchase by hand.
+pub(super) async fn link_refund<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<String>,
+    Body(body): Body<RefundBody>,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let link = blocking(move || {
+        let mut tx = state.db.begin()?;
+        let now = state.clock.now().timestamp();
+        let link = refunds::link_refund(&mut tx, &id, &body.purchase_id, now)?;
+        tx.commit()?;
+        Ok(link)
+    })
+    .await?;
+    events.send(Event::LinkChanged);
+    Ok(Json(json!(link)))
+}
+
+/// Undoes a refund's link, or every refund link of a purchase.
+pub(super) async fn unlink_refund<D: Store>(
+    State(state): State<AppState<D>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let events = state.events.clone();
+    let removed = blocking(move || {
+        let mut tx = state.db.begin()?;
+        let removed = refunds::unlink_refunds(&mut tx, &id, state.clock.now().timestamp())?;
+        tx.commit()?;
+        Ok(removed)
+    })
+    .await?;
+    events.send(Event::LinkChanged);
+    Ok(Json(json!({"removed": removed})))
 }
 
 /// Undoes the links of a detail, or of every detail of a charge. An automatic link

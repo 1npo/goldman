@@ -11,6 +11,7 @@ use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::alerts::ALERT_KINDS;
 use crate::domain::orders::{Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
+use crate::domain::refunds::link_refunds_in;
 use crate::services::amazon::read_export_from;
 use crate::storage::{self, QueryRows, Tx as _};
 
@@ -29,8 +30,14 @@ pub(super) async fn reconcile<D: Store>(
     Body(b): Body<ReconcileBody>,
 ) -> Result<Json<Value>, ApiError> {
     let events = state.events.clone();
-    let result =
-        blocking(move || reconcile_database(&state.db, &*state.clock, b.since, b.dry_run)).await?;
+    let result = blocking(move || {
+        let result = reconcile_database(&state.db, &*state.clock, b.since, b.dry_run)?;
+        if !b.dry_run {
+            link_refunds_in(&state.db, &*state.clock)?;
+        }
+        Ok(result)
+    })
+    .await?;
     if !b.dry_run {
         events.send(Event::LinkChanged);
     }

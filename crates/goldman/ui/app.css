@@ -1356,8 +1356,29 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   background: var(--warn);
 }
 
-.budget-bar[data-level="over"] > span {
+.budget-bar[data-level="over"] > span,
+.budget-bar[data-level="short"] > span {
   background: var(--bad);
+}
+
+.standing {
+  display: inline-flex;
+  flex: none;
+  width: 0.9rem;
+}
+
+.standing .icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.standing[data-level="met"] {
+  color: var(--ok);
+}
+
+.standing[data-level="over"],
+.standing[data-level="short"] {
+  color: var(--bad);
 }
 
 .budget-bar > i {

@@ -7,7 +7,7 @@ import { $, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
 import { choose } from "../picker.js";
-import { showPeriod } from "../period.js";
+import { showPeriod, shownMonth } from "../period.js";
 import { suggestRecategorize } from "../recategorize.js";
 import { Table } from "../table.js";
 import { money } from "../format.js";
@@ -106,7 +106,11 @@ export default {
         },
         {
           key: "counts", label: "Counts as spending",
-          cell: (r) => (r.isGroup ? (r.category.counts_toward_spend ? "Yes" : html`<span class="muted">No</span>`) : ""),
+          cell: (r) => {
+            if (!r.isGroup) return "";
+            if (!r.category.counts_toward_spend) return html`<span class="muted">No</span>`;
+            return r.category.is_contribution ? "As a contribution" : "Yes";
+          },
         },
         {
           key: "budget", label: "Budget", align: "end",
@@ -258,6 +262,8 @@ export default {
       !row.isGroup && ["categories.assign", "Move to another budget category…"],
       ["categories.show-transactions", "Show its transactions"],
       row.isGroup && !archived && ["budget", row.budget ? "Show its budget" : "Go to Budgets to set a cap"],
+      row.isGroup && !archived && row.category.counts_toward_spend && ["contribution",
+        row.category.is_contribution ? "Make its budget a limit" : "Make its budget a target (contributions)"],
       ["categories.archive", archived ? "Restore" : "Archive…"],
     ].filter(Boolean);
     const id = await choose({
@@ -266,8 +272,20 @@ export default {
     });
     if (id === "add-member") await this.addMember();
     else if (id === "budget") this.showBudget();
+    else if (id === "contribution") await this.toggleContribution(row);
     else if (id) this.app.run(id);
     else this.table.focus();
+  },
+
+  /** Makes a budget category's budget a target to reach, or a limit again. */
+  async toggleContribution(row) {
+    const { name, is_contribution: was } = row.category;
+    try {
+      await api("POST", "/categories/contribution", { name, contribution: !was });
+      await this.changed(row.key, was ? `The ${name} budget is a limit` : `The ${name} budget is a target`, "", { affects: false });
+    } catch (e) {
+      toast("error", `${name} was not changed`, messageOf(e));
+    }
   },
 
   /** After a change: says so, reloads, and selects the row `key`. */
@@ -439,10 +457,9 @@ export default {
     });
   },
 
-  /** Budgets, at the kind of period this category's budget has. */
+  /** Budgets, at this month. */
   showBudget() {
-    const { budget } = this.table.selected();
-    if (budget) showPeriod(budget.period_kind, null);
+    showPeriod("month", null, shownMonth);
     this.app.go("budgets");
   },
 };
