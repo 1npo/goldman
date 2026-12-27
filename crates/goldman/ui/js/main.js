@@ -34,11 +34,11 @@ const VIEWS = { budgets, categories, rules, transactions, analytics, balances, a
 const NAV = [
   { label: "Money", views: ["budgets", "transactions", "balances"] },
   { label: "Insights", views: ["analytics", "alerts"] },
-  { label: "Setup", views: ["institutions", "categories", "rules"] },
+  { label: "Setup", views: ["institutions", "categories", "rules", "settings"] },
 ];
 
 /** The pages at the bottom of the sidebar, not in its list. */
-const FOOT_PAGES = ["settings", "system"];
+const FOOT_PAGES = ["system"];
 
 /** How long a page may load before the loader shows in place of the page before it (ms). */
 const LOADER_AFTER = 200;
@@ -392,10 +392,13 @@ function drawChrome() {
   render(about, html`<span class="dot" aria-hidden="true"></span>
     <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>${environment ? html`<span class="badge env-pill" data-variant="secondary"
       data-environment="${environment}">${environment}</span>` : ""}`);
-  // From the top: the pending chord, the actions (Sync, Commands), Settings, and System.
+  // From the top: the pending chord, System, Sync, Commands, and the theme.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="system"
+        title="${system.title}${keyHint("view.system")}" ${current === "system" ? raw('aria-current="page"') : ""}>
+        ${raw(icon(system.icon))}<span>${system.title}</span>${keysIn("view.system")}</button>
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
         ${syncing ? spinner() : raw(icon("download"))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
@@ -404,12 +407,6 @@ function drawChrome() {
         title="Open the command palette${keyHint("palette.open")}">
         ${raw(icon("command"))}<span>Commands</span>${keysIn("palette.open")}
       </button>
-      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="settings"
-        title="${settings.title}${keyHint("view.settings")}" ${current === "settings" ? raw('aria-current="page"') : ""}>
-        ${raw(icon(settings.icon))}<span>${settings.title}</span>${keysIn("view.settings")}</button>
-      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="system"
-        title="${system.title}${keyHint("view.system")}" ${current === "system" ? raw('aria-current="page"') : ""}>
-        ${raw(icon(system.icon))}<span>${system.title}</span>${keysIn("view.system")}</button>
     </div>
     ${themePicker()}`);
   wireThemePicker(refocus);
