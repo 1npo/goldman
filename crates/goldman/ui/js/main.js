@@ -9,8 +9,10 @@ import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
 import { getPref, setPref } from "./prefs.js";
+import { mirage } from "./mirage.js";
 import { syncResultTable } from "./results.js";
 import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
+import { hideTooltip, setTip, titleTooltips } from "./tooltip.js";
 import about from "./views/about.js";
 import alerts from "./views/alerts.js";
 import analytics from "./views/analytics.js";
@@ -32,6 +34,9 @@ const NAV = [
 
 /** The pages that are buttons at the bottom of the sidebar, not rows in its list. */
 const FOOT_PAGES = ["settings", "about"];
+
+/** How long the sidebar slides (`--slide` in app.css). */
+const SLIDE_MS = 300;
 
 const app = {
   /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
@@ -84,7 +89,7 @@ const app = {
     this.view = view;
     drawChrome();
     const root = $("#view");
-    render(root, html`<div class="loading" role="status">${raw(icon("loader-circle", "spin"))} Loading…</div>`);
+    render(root, mirage());
     root.scrollTop = 0;
     try {
       await view.mount(root, this, options);
@@ -111,6 +116,10 @@ const app = {
   setSidebar(open) {
     this.sidebarOpen = open;
     setPref("sidebar", open);
+    hideTooltip(); // it would stay where the button was
+    document.body.classList.add("sidebar-moving");
+    clearTimeout(this.sidebarTimer);
+    this.sidebarTimer = setTimeout(() => document.body.classList.remove("sidebar-moving"), SLIDE_MS);
     applySidebar();
   },
 
@@ -266,7 +275,7 @@ function applySidebar() {
   document.body.dataset.sidebar = app.sidebarOpen ? "open" : "closed";
   const toggle = $("#close-sidebar");
   const toggleLabel = app.sidebarOpen ? "Collapse the sidebar" : "Expand the sidebar";
-  toggle.title = `${toggleLabel}${keyHint("sidebar.toggle")}`;
+  setTip(toggle, `${toggleLabel}${keyHint("sidebar.toggle")}`);
   toggle.setAttribute("aria-label", toggleLabel);
   toggle.setAttribute("aria-expanded", String(app.sidebarOpen));
 }
@@ -502,6 +511,7 @@ async function start() {
   // lands on something that is no longer inside it, which every nav click does (the
   // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
   $("#sidebar")._destroy?.();
+  titleTooltips();
   $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
   await listen("server-event", ({ name }) => serverEvent(name));
   const connection = ({ state, message }) => {

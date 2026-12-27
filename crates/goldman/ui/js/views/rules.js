@@ -9,6 +9,7 @@ import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
 import { choose } from "../picker.js";
+import { setTip } from "../tooltip.js";
 import { Table } from "../table.js";
 import { applyRule, offerApply, previewText, ruleDialog, spendText, whenText } from "../rules.js";
 
@@ -181,7 +182,7 @@ export default {
         const cell = $(`[data-matches="${rule.id}"]`, this.root);
         if (cell) {
           cell.textContent = this.countText(rule.id);
-          if (p) cell.title = previewText(p);
+          if (p) setTip(cell, previewText(p));
         }
       }
     };

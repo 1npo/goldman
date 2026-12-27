@@ -496,7 +496,7 @@ goldman expects income to keep arriving as it has: anything under the `income` c
 
 #### Paydays
 
-A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. The next three are shown under the fields. A monthly payday on a day some months don't have is the last day of those months.
+A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. A table under the fields shows the next three, the days a paycheck for each may be deposited, and the month it counts in. A monthly payday on a day some months don't have is the last day of those months.
 
 Income is taken for paychecks when it arrives as often as the setting says, from four days before a payday to two days after it. Other income keeps the day it was posted. The setting is saved on the server, so every device shares it. The emailed reports still count a paycheck on the day it was posted.
 

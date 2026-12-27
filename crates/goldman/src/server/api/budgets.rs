@@ -10,7 +10,7 @@ use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
 };
-use crate::domain::paydays::Paydays;
+use crate::domain::paydays::{EARLY_DAYS, LATE_DAYS, Paydays};
 use crate::domain::plan::month_plan;
 use crate::domain::{Money, Period, PeriodKind};
 use crate::storage::Tx;
@@ -64,10 +64,13 @@ const NEXT_PAYDAYS: usize = 3;
 fn paydays_json(paydays: Paydays, today: Date) -> Json<Value> {
     let mut body = json!(paydays);
     body["next"] = json!(paydays.next(today, NEXT_PAYDAYS));
+    body["early_days"] = json!(EARLY_DAYS);
+    body["late_days"] = json!(LATE_DAYS);
     Json(body)
 }
 
-/// How often the user is paid, a payday, and the next few: `{"every", "day", "next"}`.
+/// How often the user is paid, a payday, the next few, and how long before and after a
+/// payday its paycheck may arrive: `{"every", "day", "next", "early_days", "late_days"}`.
 pub(super) async fn paydays<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {

@@ -135,7 +135,7 @@ export function overview(plan, mark) {
     ? g.parts.map((part, n) => ({ ...part, part: true, last: n === g.parts.length - 1 })) : [])]);
   let past = "";
   if (spend.actual > spend.plan) past = m.over ? "negative" : "positive";
-  return html`<section class="card overview" aria-labelledby="overview-title">
+  return html`<section class="card sums overview" aria-labelledby="overview-title">
     <h3 id="overview-title">Overview</h3>
     ${bars(m, plan.upcoming)}
     ${sum("Income", ["Expected", "Received"], m.sources, income, {}, mark)}

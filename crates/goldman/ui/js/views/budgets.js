@@ -162,9 +162,9 @@ export default {
 
       ${statuses.length ? html`
         ${overview(this.plan, mark)}
-        <section class="card table-card">
-          <header class="table-head"><h3>Categories</h3></header>
-          <div id="budget-table"></div>
+        <section class="card sums budget-categories" aria-labelledby="categories-title">
+          <h3 id="categories-title">Categories</h3>
+          <div class="sum-card" id="budget-table"></div>
         </section>` : html`
         <div class="empty-state">
           ${raw(icon("wallet"))}
