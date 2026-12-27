@@ -4,12 +4,12 @@
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
 import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from "./dom.js";
+import { dotPulse } from "./dot-pulse.js";
 import { icon } from "./icons.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
 import { getPref, setPref } from "./prefs.js";
-import { mirage } from "./mirage.js";
 import { syncResultTable } from "./results.js";
 import { appliedTheme, currentTheme, nextBoundary, setAutoHours, setTheme, THEMES } from "./theme.js";
 import { hideTooltip, setTip, titleTooltips } from "./tooltip.js";
@@ -89,7 +89,7 @@ const app = {
     this.view = view;
     drawChrome();
     const root = $("#view");
-    render(root, mirage());
+    render(root, dotPulse());
     root.scrollTop = 0;
     try {
       await view.mount(root, this, options);
