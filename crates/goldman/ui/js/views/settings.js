@@ -5,7 +5,7 @@
 
 import { api, invoke } from "../tauri.js";
 import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
-import { isDay, weekdayDate } from "../format.js";
+import { addDays, isDay, monthName, weekdayDate } from "../format.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
 import { setAutoHours, THEMES } from "../theme.js";
@@ -72,11 +72,11 @@ export default {
         <header><h2 id="paydays-title">Paydays</h2></header>
         <section>
           <div class="payday-fields">
-            <label>Paid <select class="select" id="pay-every" disabled>
+            <label>How often <select class="select" id="pay-every" disabled>
               ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
             <label>A payday <input class="input" type="date" id="pay-day" required disabled></label>
           </div>
-          <p class="muted payday-next" id="pay-next" role="status"></p>
+          <div id="pay-next" role="status"></div>
         </section>
       </section>` : ""}
 
@@ -143,7 +143,7 @@ export default {
       this.showPaydays(await api("GET", "/paydays"));
     } catch (e) {
       const note = $("#pay-next", this.root);
-      if (note) note.textContent = messageOf(e);
+      if (note) render(note, html`<p class="form-error">${messageOf(e)}</p>`);
       return;
     }
     for (const field of fields) {
@@ -161,8 +161,16 @@ export default {
     this.paydays = paydays;
     $("#pay-every", this.root).value = paydays.every;
     $("#pay-day", this.root).value = paydays.day;
-    $("#pay-next", this.root).textContent = `Next: ${paydays.next.map(weekdayDate).join(" · ")}. `
-      + "A paycheck deposited early counts on its payday.";
+    // A server older than this app doesn't say which deposits a payday takes.
+    const { next, early_days: early, late_days: late } = paydays;
+    const windows = early !== undefined;
+    render($("#pay-next", this.root), html`<div class="sum-card"><table class="ledger paydays">
+      <thead><tr><th scope="col">Next paydays</th>
+        ${windows ? html`<th scope="col">Paychecks deposited</th>` : ""}<th scope="col">Count in</th></tr></thead>
+      <tbody>${next.map((d) => html`<tr><th scope="row">${raw(icon("calendar"))}${weekdayDate(d)}</th>
+        ${windows ? html`<td>${weekdayDate(addDays(d, -early))} – ${weekdayDate(addDays(d, late))}</td>` : ""}
+        <td><span class="badge" data-variant="secondary">${monthName(d)}</span></td></tr>`)}</tbody>
+    </table></div>`);
   },
 
   async savePaydays() {

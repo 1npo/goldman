@@ -42,6 +42,11 @@ export function weekdayDate(text) {
   return weekday.format(dayOf(text));
 }
 
+/** The month a `YYYY-MM-DD` day is in: "January 2027". */
+export function monthName(text) {
+  return monthYear.format(dayOf(text));
+}
+
 /** Whether `text` is a real day written `YYYY-MM-DD`. */
 export function isDay(text) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;

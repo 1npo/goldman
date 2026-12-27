@@ -2399,7 +2399,11 @@ fn the_paydays_are_read_changed_and_kept() {
     assert_eq!(status, 200);
     assert_eq!(
         body,
-        json!({"every": "two_weeks", "day": "2027-01-01", "next": ["2026-12-04", "2026-12-18", "2027-01-01"]})
+        json!({
+            "every": "two_weeks", "day": "2027-01-01",
+            "next": ["2026-12-04", "2026-12-18", "2027-01-01"],
+            "early_days": 4, "late_days": 2,
+        })
     );
 
     let (status, body) = api.put("/paydays", &json!({"every": "month", "day": "2026-01-15"}));

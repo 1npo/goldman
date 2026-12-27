@@ -79,10 +79,12 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .spin { animation-duration: 3s; }
+  .mirage { --speed: 6s; }
   * { transition-duration: 0s !important; }
 }
 
-/* The logo takes the theme's text colour, so that its black lines show on dark themes. */
+/* The logo takes the theme's text colour, so that its black lines show on dark themes; in
+   the sidebar it is gold, like the name beside it. */
 .logo {
   flex: none;
   width: 2rem;
@@ -91,28 +93,85 @@ code {
   mask: url("icon.svg") center / contain no-repeat;
 }
 
-/* The sidebar */
+/* The sidebar. Collapsed (body[data-sidebar="closed"]) it is a narrow rail of the same
+   controls, as icons. Its width slides between the two, and nothing in it is taken away or
+   moved to another layout, which would jump: every icon stays where it is, the words fade
+   and are clipped as the room for them goes. The insets put every icon in the middle of the
+   rail. The page beside it slides along (Basecoat's transition on its margin). */
+
+.sidebar {
+  --slide: 0.3s var(--ease-in-out, ease-in-out);
+}
+
+body[data-sidebar="closed"] {
+  --sidebar-width: 3.75rem;
+}
+
+.sidebar > nav {
+  overflow: hidden;
+  transition: width var(--slide);
+}
 
 .sidebar .brand {
+  position: relative;
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
-  padding: 1rem 0.75rem 0.75rem;
+  height: 3.75rem;
+  padding: 1rem 0.84rem 0.75rem;
   font-weight: 600;
   font-size: 1rem;
   letter-spacing: -0.01em;
+  transition: height var(--slide);
+}
+
+.sidebar .logo {
+  background: var(--gold);
 }
 
 .app-name {
+  color: var(--gold);
   white-space: nowrap;
   line-height: 1.15;
 }
 
+/* The gold, toned by the text colour: bronze by day, pale gold on the dark themes. */
 .app-name small {
   display: block;
   font-size: 0.75rem;
   font-weight: 400;
-  color: var(--muted-foreground);
+  color: color-mix(in oklab, var(--gold) 50%, var(--foreground));
+}
+
+/* What the rail has no room for. */
+.sidebar :is(.app-name, h3, .nav-label, .nav-keys, .foot-button > span, .conn-text, .env-pill) {
+  transition: opacity var(--slide), height var(--slide);
+}
+
+body[data-sidebar="closed"] .sidebar :is(.app-name, h3, .nav-label, .nav-keys, .toggle-keys, .foot-button > span,
+  .conn-text, .env-pill) {
+  opacity: 0;
+}
+
+.sidebar nav > section {
+  overflow-x: hidden;
+}
+
+.sidebar nav > section > [role="group"] {
+  padding-inline: 0.75rem;
+}
+
+.sidebar nav > section h3 {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+body[data-sidebar="closed"] .sidebar nav > section h3 {
+  height: 0;
+}
+
+.sidebar nav > section ul li > a {
+  padding-inline: 0.59rem;
 }
 
 .sidebar a[aria-current="page"] {
@@ -152,13 +211,43 @@ code {
 
 /* The sidebar button's keys, beside its icon. */
 .toggle-keys {
+  max-width: 4rem;
   margin-left: 0.35rem;
+  overflow: hidden;
+  transition: all var(--slide);
 }
 
+/* Opening, the keys wait until there is room, or they push the button off the edge. */
+body[data-sidebar="open"] .toggle-keys {
+  transition-delay: 0.12s;
+}
+
+body[data-sidebar="closed"] .toggle-keys {
+  max-width: 0;
+  margin-left: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* At the end of the name's row, or under the logo in the rail. */
 #close-sidebar {
+  position: absolute;
+  top: 1.125rem;
+  right: 0.75rem;
   width: auto;
-  margin-left: auto;
+  gap: 0;
   padding-inline: 0.5rem;
+  transition: top var(--slide), right var(--slide);
+}
+
+body[data-sidebar="closed"] #close-sidebar {
+  top: 3.5rem;
+  right: 0.84rem;
+}
+
+body[data-sidebar="closed"] .sidebar .brand {
+  height: 5.75rem;
 }
 
 .nav-badge {
@@ -186,7 +275,13 @@ code {
   gap: 0.5rem;
   width: 100%;
   height: 2rem;
-  padding-inline: 0.6rem;
+  padding-inline: 0.53rem;
+  overflow: hidden;
+}
+
+.foot-button > span:not(.nav-keys) {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .foot-button .nav-keys {
@@ -204,11 +299,13 @@ code {
   width: 100%;
 }
 
-.theme-picker button {
+.segmented.theme-picker button {
   flex: 1;
   justify-content: center;
   min-width: 0;
   padding: 0.35rem 0;
+  overflow: hidden;
+  transition: flex-grow var(--slide), opacity var(--slide), visibility var(--slide);
 }
 
 .connection {
@@ -216,12 +313,20 @@ code {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  padding: 0.4rem 0.6rem;
+  height: 2.1875rem;
+  padding: 0 0.6rem;
+  overflow: hidden;
   border: 1px solid var(--sidebar-border, var(--border));
   border-radius: var(--radius-md, 0.5rem);
   background: var(--background);
   text-align: left;
   cursor: pointer;
+  transition: height var(--slide);
+}
+
+/* Two lines: the state, and the server's address. */
+.connection:has(small) {
+  height: 3rem;
 }
 
 .connection:hover {
@@ -233,7 +338,9 @@ code {
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  overflow: hidden;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 .connection small {
@@ -246,6 +353,7 @@ code {
 .connection .dot {
   width: 0.55rem;
   height: 0.55rem;
+  margin-inline: 0.16rem;
   border-radius: 50%;
   background: var(--muted-foreground);
   flex-shrink: 0;
@@ -265,10 +373,6 @@ code {
   50% { opacity: 0.35; }
 }
 
-.sidebar .brand > .btn {
-  margin-left: auto;
-}
-
 #nav-footer .chord {
   align-self: flex-start;
 }
@@ -283,31 +387,7 @@ code {
   color: var(--link-hue);
 }
 
-/* Collapsed, the sidebar is a narrow rail of the same controls, as icons. */
-body[data-sidebar="closed"] {
-  --sidebar-width: 3.75rem;
-}
-
-body[data-sidebar="closed"] .sidebar :is(.brand > span:not(.logo), h3, .nav-label, .nav-keys, .toggle-keys,
-  .foot-button span, .conn-text, .env-pill) {
-  display: none;
-}
-
-body[data-sidebar="closed"] .sidebar .brand {
-  flex-direction: column;
-  padding-inline: 0;
-}
-
-body[data-sidebar="closed"] #close-sidebar {
-  margin: 0;
-}
-
-body[data-sidebar="closed"] .sidebar nav ul a {
-  position: relative;
-  justify-content: center;
-}
-
-/* The review count sits on the corner of its icon. */
+/* In the rail, the review count sits on the corner of its icon. */
 body[data-sidebar="closed"] .sidebar .nav-badge {
   position: absolute;
   top: 0;
@@ -317,50 +397,33 @@ body[data-sidebar="closed"] .sidebar .nav-badge {
   font-size: 0.625rem;
 }
 
-body[data-sidebar="closed"] #nav-footer {
-  align-items: center;
-  padding-inline: 0;
+body[data-sidebar="closed"] .nav-badge ~ .nav-keys {
+  margin-left: auto;
 }
 
-body[data-sidebar="closed"] .foot-button {
-  justify-content: center;
-  width: 2rem;
-  padding: 0;
+/* It can't slide between its two places, so it goes, and comes back in the other. */
+.nav-badge {
+  transition: opacity 0.15s;
+}
+
+body.sidebar-moving .nav-badge {
+  opacity: 0;
+  transition: none;
 }
 
 /* Only the theme in use: a click moves to the next one (see wireThemePicker). */
 body[data-sidebar="closed"] .theme-picker {
-  width: auto;
+  gap: 0;
 }
 
-body[data-sidebar="closed"] .theme-picker button[aria-checked="false"] {
-  display: none;
-}
-
-body[data-sidebar="closed"] .sidebar nav > section [role="group"] {
-  padding-block: 0.25rem;
-}
-
-body[data-sidebar="closed"] #nav-footer {
-  gap: 0.375rem;
-  padding-block: 0.5rem;
-}
-
-body[data-sidebar="closed"] .theme-picker button {
-  flex: none;
-  width: 2rem;
-  padding-inline: 0;
+body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"] {
+  flex-grow: 0;
+  opacity: 0;
+  visibility: hidden;
 }
 
 body[data-sidebar="closed"] .connection {
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-}
-
-body[data-sidebar="closed"] #nav-footer .chord {
-  align-self: center;
+  height: 2.1875rem;
 }
 
 /* The main column */
@@ -435,6 +498,44 @@ body[data-sidebar="closed"] #nav-footer .chord {
   gap: 1.25rem;
   max-width: 56rem;
   margin: 0 auto;
+}
+
+/* While a page loads (mirage.js): the center of the window. A page that is there at once
+   shows no flash of it. */
+.page-loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: appear 0.15s 0.1s both;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+.mirage {
+  --speed: 2.5s;
+  overflow: visible;
+  fill: var(--foreground);
+}
+
+.mirage circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mirage var(--speed) linear infinite both;
+}
+
+.mirage circle:nth-child(2) { animation-delay: calc(var(--speed) * -0.2); }
+.mirage circle:nth-child(3) { animation-delay: calc(var(--speed) * -0.4); }
+.mirage circle:nth-child(4) { animation-delay: calc(var(--speed) * -0.6); }
+.mirage circle:nth-child(5) { animation-delay: calc(var(--speed) * -0.8); }
+
+@keyframes mirage {
+  0%, 100% { transform: translateX(0) scale(0); }
+  50% { transform: translateX(75px) scale(1); }
+  99.999% { transform: translateX(150px) scale(0); }
 }
 
 .loading {
@@ -1167,16 +1268,6 @@ p + .facts {
   gap: 0.5rem;
 }
 
-/* A table card's title, above the headings. */
-.table-head {
-  padding: 1rem 1rem 0.5rem;
-}
-
-.table-head h3 {
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
 .table-actions .spacer {
   flex: 1;
 }
@@ -1398,17 +1489,42 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   --extra: color-mix(in oklab, var(--ok) 72%, black);
   --over: color-mix(in oklab, var(--bad) 72%, black);
   --bracket: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+}
+
+/* A card of titled tables, each in a card of its own. */
+.card.sums {
   gap: 0.75rem;
   padding: 0.75rem;
 }
 
-.overview > h3 {
+.sums > h3 {
   padding: 0.25rem 0.25rem 0;
   font-size: 0.95rem;
   font-weight: 600;
 }
 
-.card.overview > .sum-card {
+/* The categories, as the Overview's sums look, with rows to select and sort. */
+.budget-categories thead th {
+  height: 2.125rem;
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.budget-categories .th-sort:hover {
+  color: var(--foreground);
+}
+
+.budget-categories td.num {
+  font-weight: 500;
+}
+
+.budget-categories tbody td {
+  padding-block: 0.25rem;
+}
+
+.sum-card {
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -2336,6 +2452,8 @@ th[data-drop="after"]::after {
 .tooltip-card {
   position: fixed;
   z-index: 60;
+  inset: auto;
+  margin: 0;
   max-width: min(32rem, calc(100vw - 1rem));
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border);
@@ -2347,8 +2465,19 @@ th[data-drop="after"]::after {
   pointer-events: none;
 }
 
-.tooltip-card[hidden] {
-  display: none;
+/* The text of a `title`. */
+.tooltip-card.plain {
+  max-width: min(24rem, calc(100vw - 1rem));
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-md, 0.5rem);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* The charts' own, at once too: Basecoat fades it in and slides it. */
+.chart-tooltip {
+  transition: none;
 }
 
 .tooltip-card h3 {
@@ -3064,8 +3193,31 @@ dl.split-list dd {
   font-weight: 500;
 }
 
-.payday-next {
-  margin-top: 0.875rem;
+#pay-next:not(:empty) {
+  margin-top: 1rem;
+}
+
+.ledger.paydays tr > * {
+  padding-inline: 1rem;
+  text-align: start;
+  font-weight: 400;
+}
+
+.ledger.paydays thead th {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.ledger.paydays tbody th {
+  font-weight: 500;
+}
+
+.ledger.paydays .icon {
+  display: inline-block;
+  margin-inline-end: 0.6rem;
+  color: var(--gold);
+  vertical-align: -0.15rem;
 }
 
 .auto-hours-note:not(:empty) {

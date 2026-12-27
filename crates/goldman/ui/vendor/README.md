@@ -1,7 +1,7 @@
 # Vendored frontend assets
 
 Third-party files the UI embeds. Nothing is loaded from the network at run time, and
-there is no build step: these are the published files, unmodified (except Lucide, below).
+there is no build step: these are the published files, unmodified (except Lucide and LDRS, below).
 To update one, download the new version from the same place, replace the file, and
 update its row (version and SHA-256).
 
@@ -14,6 +14,7 @@ update its row (version and SHA-256).
 | `geist/geist-latin-wght-normal.woff2` | @fontsource-variable/geist 5.3.1 | `https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.3.1/files/geist-latin-wght-normal.woff2` | OFL 1.1 (`geist/LICENSE`) | `19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1` |
 | `geist/geist-mono-latin-wght-normal.woff2` | @fontsource-variable/geist-mono 5.3.1 | `…/@fontsource-variable/geist-mono@5.3.1/files/geist-mono-latin-wght-normal.woff2` | OFL 1.1 | `684ad5b531f81d43c1e8c7038262d5db7cdc1f68006e04d6c7769efa8d33c8cc` |
 | `../js/icons.js` | lucide-static 1.93.0, a few icons | `https://cdn.jsdelivr.net/npm/lucide-static@1.93.0/icons/NAME.svg` | ISC (`lucide/LICENSE`) | made from the SVGs: each icon's inner elements, copied |
+| `../js/mirage.js`, `.mirage` in `../app.css` | ldrs 1.1.9, the Mirage loader | `https://github.com/GriffinJohnston/ldrs/blob/main/src/elements/mirage.ts` and `mirage.scss` | MIT (`ldrs/LICENSE`) | made from the source: its SVG and styles, at size 150 and speed 2.5 |
 
 Basecoat's Nova stylesheet names the Geist fonts (`--font-sans`, `--font-mono`) but does
 not ship them; `ui/app.css` declares them with `@font-face` from `geist/`.
