@@ -79,8 +79,9 @@ async function change(app, page) {
   const title = $("#view-title").textContent;
   const old = view.firstElementChild;
   let mixed = 0, back = 0, last = 1, fading = "out";
-  let done = false;
-  const going = app.go(page).then(() => { done = true; });
+  let done = 0;
+  const begun = performance.now();
+  const going = app.go(page).then(() => { done = performance.now() - begun; });
   for (let end = performance.now() + 1500, rest = 12; performance.now() < end && rest; done && rest--) {
     await frame();
     const seen = Number(getComputedStyle(view).opacity);
@@ -91,21 +92,30 @@ async function change(app, page) {
     last = seen;
   }
   await going;
-  return { mixed, back };
+  return { mixed, back, took: done };
 }
 
 async function check(app) {
   // Twice around: the first time each page's code and texts are new.
   let mixed = 0, back = 0;
+  const took = [];
   await app.go("system");
   await wait(300);
   for (const page of ["budgets", "transactions", "budgets", "transactions", "system", "transactions"]) {
     const found = await change(app, page);
     mixed += found.mixed;
     back += found.back;
+    took.push(found.took);
   }
   await report("page-change-frames-of-both", mixed, 0);
   await report("page-change-flashes", back, 0);
+  await report("page-change-ms", median(took), 200);
+  // The label under the app's name has as much room on either side as the groups have.
+  const lineOf = (h3) => (topOf(h3) + bottomOf(h3)) / 2 - parseFloat(getComputedStyle(h3).lineHeight) / 2;
+  const groups = $$("#nav > [role=group]");
+  const gap = lineOf($("h3", groups[1])) - bottomOf($("li:last-child a", groups[0]));
+  const above = topOf($("#server-label")) - bottomOf($("#app-version")), below = lineOf($("h3", groups[0])) - bottomOf($("#server-label"));
+  await report("server-label-room-off-px", Math.max(Math.abs(above - gap), Math.abs(below - gap)), 1);
   // The last page asked for wins, however fast.
   app.go("budgets");
   app.go("system");
@@ -179,6 +189,12 @@ async function check(app) {
     await wait(50);
     moved = Math.max(moved, Math.abs($("#log-lines").getBoundingClientRect().top - place));
   }
+  // The sidebar and the banners are drawn again now and then, too.
+  page.scrollTop = page.scrollHeight;
+  const bottom = page.scrollTop;
+  app.setBindings(app.bindings);
+  await wait(50);
+  moved = Math.max(moved, Math.abs(page.scrollTop - bottom));
   await report("system-refresh-moved-px", moved, 2);
   // While a card is read, its section's title is at the top and its own right beneath.
   let loose = 0;

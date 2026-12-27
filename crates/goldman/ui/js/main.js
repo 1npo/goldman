@@ -3,7 +3,7 @@
 // from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
 
 import { api, invoke, listen, onNotice } from "./tauri.js";
-import { $, $$, html, raw, render, messageOf, toast, escape as escapeHtml } from "./dom.js";
+import { $, $$, html, raw, render, renderChanged, messageOf, toast, escape as escapeHtml } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
 import { slide } from "./slide.js";
 import { icon } from "./icons.js";
@@ -37,7 +37,7 @@ const NAV = [
   { label: "Setup", views: ["institutions", "categories", "rules"] },
 ];
 
-/** The pages at the bottom of the sidebar, not in its list. The connection opens System. */
+/** The pages at the bottom of the sidebar, not in its list. */
 const FOOT_PAGES = ["settings", "system"];
 
 /** How long a page may load before the loader shows in place of the page before it (ms). */
@@ -385,8 +385,14 @@ function drawChrome() {
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
-  // From the top: the pending chord, the actions (Sync, Commands), Settings, and the
-  // connection: its state and keys, then the server and its environment. It opens System.
+  // Under the app's name: the connection, and the server and its environment.
+  const about = $("#server-label");
+  about.dataset.state = kind;
+  about.title = [label, host, environment, app.connectionMessage].filter(Boolean).join(" · ");
+  render(about, html`<span class="dot" aria-hidden="true"></span>
+    <span class="conn-text"><span class="conn-line"><strong>${label}</strong>${environment ? html`<span class="badge env-pill" data-variant="secondary"
+      data-environment="${environment}">${environment}</span>` : ""}</span>${host ? html`<small>${host}</small>` : ""}</span>`);
+  // From the top: the pending chord, the actions (Sync, Commands), Settings, and System.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
@@ -401,16 +407,11 @@ function drawChrome() {
       <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="settings"
         title="${settings.title}${keyHint("view.settings")}" ${current === "settings" ? raw('aria-current="page"') : ""}>
         ${raw(icon(settings.icon))}<span>${settings.title}</span>${keysIn("view.settings")}</button>
-      <button type="button" class="btn connection" data-variant="outline" data-state="${kind}" id="connection" ${current === (server ? "system" : "connect") ? raw('aria-current="page"') : ""}
-        title="${[label, host, environment, app.connectionMessage].filter(Boolean).join(" · ")}${keyHint(server ? "view.system" : "view.connect")}">
-        <span class="dot" aria-hidden="true"></span>
-        <span class="conn-text"><span class="conn-line"><strong>${label}</strong>${keysIn(server ? "view.system" : "view.connect")}</span>
-          ${host ? html`<span class="conn-line"><small>${host}</small>${environment ? html`<span class="badge env-pill" data-variant="secondary"
-            data-environment="${environment}">${environment}</span>` : ""}</span>` : ""}</span>
-      </button>
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="system"
+        title="${system.title}${keyHint("view.system")}" ${current === "system" ? raw('aria-current="page"') : ""}>
+        ${raw(icon(system.icon))}<span>${system.title}</span>${keysIn("view.system")}</button>
     </div>
     ${themePicker()}`);
-  $("#connection").addEventListener("click", () => app.go(server ? "system" : "connect"));
   wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
@@ -443,7 +444,9 @@ function drawChrome() {
       <section>${text}</section>
       <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
   }
-  render($("#banners"), html`${banners}`);
+  // Only when they changed: without them, even for a moment, the page is taller, and one
+  // that is scrolled to its end scrolls up.
+  if (!renderChanged($("#banners"), html`${banners}`)) return;
   $("#go-institutions")?.addEventListener("click", () => app.go("institutions"));
   for (const close of $$("[data-notice]", $("#banners"))) {
     close.addEventListener("click", () => {

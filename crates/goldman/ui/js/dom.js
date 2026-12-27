@@ -40,6 +40,16 @@ export function render(element, markup) {
   setSizes(element);
 }
 
+const drawn = new WeakMap();
+
+/** As render(), unless `element` was last drawn with the same markup here. Whether it drew. */
+export function renderChanged(element, markup) {
+  if (drawn.get(element) === markup[RAW]) return false;
+  drawn.set(element, markup[RAW]);
+  render(element, markup);
+  return true;
+}
+
 function setSizes(root) {
   for (const e of root.querySelectorAll("[data-width]")) e.style.width = `${e.dataset.width}%`;
   for (const e of root.querySelectorAll("[data-left]")) e.style.left = `${e.dataset.left}%`;
