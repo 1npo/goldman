@@ -120,14 +120,31 @@ impl Entry {
         self.txn.period_date()
     }
 
-    /// Net spend (refunds negative); zero for categories that don't count.
+    /// What contributions earned: interest or a dividend in a contribution category.
     #[must_use]
-    pub fn spend_cents(&self) -> i64 {
-        if self.counts {
-            self.txn.spend().cents()
+    pub fn earned_cents(&self) -> i64 {
+        if self.contribution && self.txn.pfc_primary.as_deref() == Some("INCOME") {
+            self.txn.amount.cents()
         } else {
             0
         }
+    }
+
+    /// Net spend (refunds negative, what contributions earned positive); zero for
+    /// categories that don't count.
+    #[must_use]
+    pub fn spend_cents(&self) -> i64 {
+        match self.earned_cents() {
+            _ if !self.counts => 0,
+            0 => self.txn.spend().cents(),
+            earned => earned,
+        }
+    }
+
+    /// Net spend at a merchant: [`Self::spend_cents`] without what was earned.
+    #[must_use]
+    fn charge_cents(&self) -> i64 {
+        self.spend_cents() - self.earned_cents()
     }
 
     /// Net spend, leaving out contributions.
@@ -301,6 +318,8 @@ pub fn pace(statuses: &[BudgetStatus], period: &Period, today: Date) -> Vec<Pace
 pub struct CashFlow {
     pub month: Period,
     pub income: Money,
+    /// What contributions earned. It is in `spend` too, as money contributed.
+    pub earned: Money,
     pub spend: Money,
     pub savings_rate: Option<f64>,
 }
@@ -308,18 +327,20 @@ pub struct CashFlow {
 impl CashFlow {
     #[must_use]
     pub fn net(&self) -> Money {
-        self.income - self.spend
+        self.income + self.earned - self.spend
     }
 }
 
 #[must_use]
 pub fn cashflow(entries: &[Entry], months: &[Period]) -> Vec<CashFlow> {
     let mut income: BTreeMap<String, i64> = BTreeMap::new();
+    let mut earned: BTreeMap<String, i64> = BTreeMap::new();
     let mut spend: BTreeMap<String, i64> = BTreeMap::new();
     let mut used: BTreeMap<String, i64> = BTreeMap::new();
     for e in entries {
         let key = Period::containing(PeriodKind::Month, e.day(), Weekday::Monday).label();
         *income.entry(key.clone()).or_default() += e.income_cents();
+        *earned.entry(key.clone()).or_default() += e.earned_cents();
         *spend.entry(key.clone()).or_default() += e.spend_cents();
         *used.entry(key).or_default() += e.used_cents();
     }
@@ -333,6 +354,7 @@ pub fn cashflow(entries: &[Entry], months: &[Period]) -> Vec<CashFlow> {
             CashFlow {
                 month: *m,
                 income,
+                earned: Money::usd(earned.get(&label).copied().unwrap_or(0)),
                 spend,
                 savings_rate: savings_rate(income, used),
             }
@@ -621,14 +643,14 @@ fn regular(values: &[i64], nominal: i64, tolerance: i64) -> bool {
 #[must_use]
 pub fn detect_recurring(entries: &[Entry], today: Date) -> Vec<Recurring> {
     let mut by_merchant: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
-    for e in entries.iter().filter(|e| e.spend_cents() > 0) {
+    for e in entries.iter().filter(|e| e.charge_cents() > 0) {
         by_merchant.entry(lower(e.merchant())).or_default().push(e);
     }
     let mut found = Vec::new();
     for group in by_merchant.values() {
         let mut per_day: BTreeMap<Date, i64> = BTreeMap::new();
         for e in group {
-            *per_day.entry(e.day()).or_default() += e.spend_cents();
+            *per_day.entry(e.day()).or_default() += e.charge_cents();
         }
         let days: Vec<Date> = per_day.keys().copied().collect();
         if days.len() < 2 {
@@ -715,16 +737,16 @@ impl Anomaly {
 #[must_use]
 pub fn anomalies(entries: &[Entry], period: &Period) -> Vec<Anomaly> {
     let before = || entries.iter().filter(|e| e.day() < period.start());
-    let any_earlier = before().any(|e| e.spend_cents() > 0);
+    let any_earlier = before().any(|e| e.charge_cents() > 0);
     let seen: BTreeSet<String> = before().map(|e| lower(e.merchant())).collect();
     let mut rows: Vec<Anomaly> = within(entries, period)
-        .filter(|e| e.spend_cents() > 0)
+        .filter(|e| e.charge_cents() > 0)
         .map(|e| Anomaly {
             entry: e.clone(),
             spend: e.txn.spend(),
             first_time: any_earlier
                 && !seen.contains(&lower(e.merchant()))
-                && e.spend_cents() >= FIRST_TIME_MIN,
+                && e.charge_cents() >= FIRST_TIME_MIN,
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -806,14 +828,14 @@ pub fn merchant_stats(entries: &[Entry], period: &Period, limit: usize) -> Vec<M
     let mut count: BTreeMap<String, u64> = BTreeMap::new();
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut prior: BTreeMap<String, i64> = BTreeMap::new();
-    for e in entries.iter().filter(|e| e.spend_cents() > 0) {
+    for e in entries.iter().filter(|e| e.charge_cents() > 0) {
         let key = lower(e.merchant());
         if period.contains(e.day()) {
-            *spend.entry(key.clone()).or_default() += e.spend_cents();
+            *spend.entry(key.clone()).or_default() += e.charge_cents();
             *count.entry(key.clone()).or_default() += 1;
             names.insert(key, e.merchant().to_owned());
         } else if before.contains(e.day()) {
-            *prior.entry(key).or_default() += e.spend_cents();
+            *prior.entry(key).or_default() += e.charge_cents();
         }
     }
     let mut ranked: Vec<&String> = spend.keys().collect();

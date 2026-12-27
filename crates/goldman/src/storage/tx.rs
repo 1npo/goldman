@@ -157,6 +157,12 @@ pub trait Tx {
     /// refund was removed (they do nothing).
     fn refund_links(&self) -> Result<Vec<RefundLink>>;
 
+    // --- Settings ----------------------------------------------------------------
+
+    /// The JSON value stored under `key`, if any.
+    fn setting(&self, key: &str) -> Result<Option<String>>;
+    fn set_setting(&mut self, key: &str, value: &str) -> Result<()>;
+
     // --- Budget categories -------------------------------------------------------
 
     /// Stores a new category and returns it with its id.
@@ -259,7 +265,8 @@ pub trait Tx {
     //
     // Only transactions that are neither removed nor superseded count; a
     // transaction's category is the budget category of its current classification's
-    // transaction category; spend is `-amount`, so refunds reduce it; categories that
+    // transaction category; spend is `Transaction::spend_in` it, so refunds reduce it and
+    // what contributions earn adds to them; categories that
     // don't count toward spend are left out, while transactions with no category yet
     // count, under `category_id: None` and the name `unclassified`. A refund linked to a
     // live purchase has the purchase's category and `period_date` instead of its own.

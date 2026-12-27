@@ -105,6 +105,10 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v1/budgets/plan", get(budgets::plan::<D>))
         .route("/api/v1/budgets/end", post(budgets::end::<D>))
+        .route(
+            "/api/v1/paydays",
+            get(budgets::paydays::<D>).put(budgets::set_paydays::<D>),
+        )
         .route("/api/v1/period", get(budgets::period::<D>))
         .route("/api/v1/events", get(events::stream::<D>))
         .route("/api/v1/jobs", get(runtime::jobs::<D>))

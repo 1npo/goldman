@@ -57,6 +57,7 @@ pub static MIGRATIONS: &[Migration] = migrations![
     8 "008_transaction_categories.sql",
     9 "009_drop_suggestions.sql",
     10 "010_contributions_and_refunds.sql",
+    11 "011_paydays_and_earned_contributions.sql",
 ];
 
 /// Opens `path` (creating it, and its directory with mode 0700, if needed) and

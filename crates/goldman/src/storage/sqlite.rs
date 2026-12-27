@@ -809,6 +809,27 @@ impl Tx for SqliteTx {
         )
     }
 
+    fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .all(
+                "Reading a setting",
+                "SELECT value FROM settings WHERE key = ?",
+                [key],
+                |r| col(r, "value"),
+            )?
+            .pop())
+    }
+
+    fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        self.run(
+            "Saving a setting",
+            "INSERT INTO settings (key, value) VALUES (?, ?) \
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
+        Ok(())
+    }
+
     fn insert_category(&mut self, c: &Category) -> Result<Category> {
         c.validate()?;
         self.run(

@@ -12,6 +12,7 @@ mod model;
 mod money;
 pub mod notify;
 pub mod orders;
+pub mod paydays;
 mod period;
 pub mod plan;
 mod pyjson;

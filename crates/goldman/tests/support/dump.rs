@@ -12,6 +12,8 @@ pub fn dump_as_python(path: &Path) -> BTreeMap<String, Vec<Value>> {
     let mut tables = dump(path);
     let refunds = tables.remove("refund_links").expect("migration 010");
     assert_eq!(refunds, Vec::<Value>::new(), "refund_links");
+    let settings = tables.remove("settings").expect("migration 011");
+    assert_eq!(settings, Vec::<Value>::new(), "settings");
     for row in tables.get_mut("categories").expect("categories") {
         let added = row.as_array_mut().expect("a row").pop();
         assert_eq!(added, Some(json!(0)), "categories.is_contribution");

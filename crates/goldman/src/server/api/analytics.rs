@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
+use jiff::ToSpan;
 use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +14,7 @@ use crate::domain::insights::{
     Insights, NetWorth, TREND_MONTHS, YearOverYear, build_insights, entries, history_start,
     net_worth, net_worth_series, worth,
 };
+use crate::domain::paydays::{LATE_DAYS, Paydays, count_on_paydays};
 use crate::domain::reports::{REPORT_KINDS, build_report, due_report};
 use crate::domain::{ItemSource, ItemStatus, Period, PeriodKind, is_liability};
 use crate::services::email::render_report;
@@ -39,7 +41,14 @@ pub(super) async fn analytics<D: Store>(
     let body = blocking(move || {
         let tx = state.db.begin()?;
         let statuses = tx.budget_status(&period)?;
-        let history = entries(&tx, history_start(&period, today), period.end())?;
+        // A paycheck counts on its payday, which may be in the period after or before.
+        let mut history = entries(
+            &tx,
+            history_start(&period, today),
+            period.end() + LATE_DAYS.days(),
+        )?;
+        count_on_paydays(&mut history, Paydays::load(&tx)?);
+        history.retain(|e| e.day() < period.end());
         let insights = insights_json(&build_insights(&history, &statuses, &period, today));
         Ok(json!({
             "period": period,

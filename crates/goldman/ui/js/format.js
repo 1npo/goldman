@@ -29,11 +29,17 @@ export function whenShort(instant) {
 const civil = (options) => new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options });
 const shortDay = civil({ month: "short", day: "numeric" });
 const fullDay = civil({ year: "numeric", month: "short", day: "numeric" });
+const weekday = civil({ weekday: "short", month: "short", day: "numeric" });
 const monthYear = civil({ year: "numeric", month: "long" });
 
 /** A `YYYY-MM-DD` day as a Date at midnight UTC. */
 export function dayOf(text) {
   return new Date(`${text}T00:00:00Z`);
+}
+
+/** A `YYYY-MM-DD` day with its weekday: "Fri, Jan 1". */
+export function weekdayDate(text) {
+  return weekday.format(dayOf(text));
 }
 
 /** Whether `text` is a real day written `YYYY-MM-DD`. */

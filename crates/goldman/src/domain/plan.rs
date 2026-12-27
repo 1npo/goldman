@@ -7,7 +7,11 @@
 //!
 //! Income is estimated by [`upcoming_income`] from what came in before: money that has
 //! arrived every one or two weeks or every month is expected to keep arriving, so a month
-//! with three paydays is expected to bring in three paychecks.
+//! with three paydays is expected to bring in three paychecks. A paycheck counts on its
+//! payday ([`super::paydays`]), not on the day it was deposited.
+//!
+//! Interest on what was put away is a contribution, not income: it counts toward the
+//! contribution target, so the paychecks need to cover only the rest of it.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -15,6 +19,9 @@ use jiff::ToSpan;
 use jiff::civil::Date;
 
 use super::insights::{Entry, entries, income_total};
+use super::paydays::{
+    EARLY_DAYS, LATE_DAYS as LATE_PAY_DAYS, Paydays, Stream, count_on_paydays, stream,
+};
 use super::{BudgetStatus, CategorySpend, Currency, Money, Period};
 use crate::error::Result;
 use crate::storage::Tx;
@@ -74,13 +81,13 @@ pub struct UpcomingIncome {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Cadence {
+pub(super) enum Cadence {
     Days(i32),
     Monthly,
 }
 
 /// How often dates (sorted, at least three) recur, if they do.
-fn cadence(dates: &[Date]) -> Option<Cadence> {
+pub(super) fn cadence(dates: &[Date]) -> Option<Cadence> {
     let gaps: Vec<i32> = dates.windows(2).map(|w| (w[1] - w[0]).get_days()).collect();
     if gaps.len() < 2 {
         return None;
@@ -146,14 +153,27 @@ fn next_dates(cadence: Cadence, dates: &[Date], until: Date) -> Vec<Date> {
 /// expected.
 #[must_use]
 pub fn upcoming_income(history: &[Entry], period: &Period, today: Date) -> Vec<UpcomingIncome> {
-    let mut streams: BTreeMap<(&str, String), BTreeMap<Date, i64>> = BTreeMap::new();
-    for e in history.iter().filter(|e| e.income_cents() > 0) {
-        let name = e.merchant().to_lowercase();
+    upcoming_of(history, Entry::income_cents, period, today)
+        .into_iter()
+        .map(|(_, u)| u)
+        .collect()
+}
+
+/// What is still to come in `period` of the regular arrivals that `cents` counts, each
+/// with the stream it belongs to.
+fn upcoming_of(
+    history: &[Entry],
+    cents: fn(&Entry) -> i64,
+    period: &Period,
+    today: Date,
+) -> Vec<(Stream, UpcomingIncome)> {
+    let mut streams: BTreeMap<Stream, BTreeMap<Date, i64>> = BTreeMap::new();
+    for e in history.iter().filter(|e| cents(e) > 0) {
         *streams
-            .entry((&e.txn.account_id, name))
+            .entry(stream(e))
             .or_default()
             .entry(e.day())
-            .or_default() += e.income_cents();
+            .or_default() += cents(e);
     }
     let names: BTreeMap<String, &str> = history
         .iter()
@@ -161,7 +181,7 @@ pub fn upcoming_income(history: &[Entry], period: &Period, today: Date) -> Vec<U
         .collect();
     let earliest = today - LATE_DAYS.days();
     let mut upcoming = Vec::new();
-    for ((_, key), arrivals) in &streams {
+    for (stream, arrivals) in &streams {
         let dates: Vec<Date> = arrivals.keys().copied().collect();
         let Some(cadence) = cadence(&dates) else {
             continue;
@@ -179,14 +199,13 @@ pub fn upcoming_income(history: &[Entry], period: &Period, today: Date) -> Vec<U
             expected
                 .into_iter()
                 .filter(|d| period.contains(*d))
-                .map(|date| UpcomingIncome {
-                    name: names[key].to_owned(),
-                    date,
-                    amount,
+                .map(|date| {
+                    let name = names[&stream.1].to_owned();
+                    (stream.clone(), UpcomingIncome { name, date, amount })
                 }),
         );
     }
-    upcoming.sort_by(|a, b| (a.date, &a.name).cmp(&(b.date, &b.name)));
+    upcoming.sort_by(|(_, a), (_, b)| (a.date, &a.name).cmp(&(b.date, &b.name)));
     upcoming
 }
 
@@ -198,6 +217,29 @@ pub struct PlanLine {
     pub standing: Standing,
 }
 
+/// Money in: what has arrived, and what the whole month should bring.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+pub struct MoneyIn {
+    pub received: Money,
+    pub expected: Money,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Paychecks,
+    /// Everything else under `income`.
+    Other,
+}
+
+/// Part of the month's income.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
+pub struct IncomeSource {
+    pub kind: SourceKind,
+    #[serde(flatten)]
+    pub money: MoneyIn,
+}
+
 #[derive(Clone, PartialEq, Debug, serde::Serialize)]
 pub struct MonthPlan {
     pub period: Period,
@@ -206,10 +248,14 @@ pub struct MonthPlan {
     /// That and `upcoming`: what the month should bring in.
     pub expected_income: Money,
     pub upcoming: Vec<UpcomingIncome>,
+    /// The income by source; they add up to `income` and `expected_income`.
+    pub sources: Vec<IncomeSource>,
+    /// What contributions earn. It is in `contributed`, and not in the income.
+    pub interest: MoneyIn,
     /// The caps and the contribution targets, added up.
     pub allocated: Money,
-    /// Expected income with no budget to go to (negative: more was budgeted than
-    /// should come in).
+    /// Expected income and interest with no budget to go to, which is the surplus to
+    /// contribute (negative: more was budgeted than should come in).
     pub unallocated: Money,
     /// Spending outside contributions, with or without a budget.
     pub spent: Money,
@@ -217,11 +263,55 @@ pub struct MonthPlan {
     pub spending_cap: Money,
     pub contributed: Money,
     pub contribution_target: Money,
-    /// Expected income less everything spent and contributed.
+    /// Income and interest received, less everything spent and contributed.
     pub left: Money,
     pub budgets: Vec<PlanLine>,
     /// Spending in categories with no monthly budget, or with no category yet.
     pub unbudgeted: Vec<CategorySpend>,
+}
+
+/// What came in `period` from the streams `wanted`, and with it what is still to come.
+fn money_in(
+    history: &[Entry],
+    cents: fn(&Entry) -> i64,
+    upcoming: &[(Stream, UpcomingIncome)],
+    period: &Period,
+    wanted: impl Fn(&Stream) -> bool,
+) -> MoneyIn {
+    let received = Money::usd(
+        history
+            .iter()
+            .filter(|e| period.contains(e.day()) && wanted(&stream(e)))
+            .map(cents)
+            .sum(),
+    );
+    let to_come = upcoming.iter().filter(|(s, _)| wanted(s));
+    MoneyIn {
+        received,
+        expected: received + Money::sum(to_come.map(|(_, u)| u.amount), Currency::USD),
+    }
+}
+
+/// The income still to come, and the month's income split into paychecks and the rest
+/// (left out when there is none).
+fn income_sources(
+    history: &[Entry],
+    paychecks: &HashSet<Stream>,
+    period: &Period,
+    today: Date,
+) -> (Vec<UpcomingIncome>, Vec<IncomeSource>) {
+    let upcoming = upcoming_of(history, Entry::income_cents, period, today);
+    let sources = [SourceKind::Paychecks, SourceKind::Other]
+        .map(|kind| IncomeSource {
+            kind,
+            money: money_in(history, Entry::income_cents, &upcoming, period, |s| {
+                paychecks.contains(s) == (kind == SourceKind::Paychecks)
+            }),
+        })
+        .into_iter()
+        .filter(|s| s.kind == SourceKind::Paychecks || s.money.expected.cents() != 0)
+        .collect();
+    (upcoming.into_iter().map(|(_, u)| u).collect(), sources)
 }
 
 /// The plan of the calendar month `period`, as of `today`.
@@ -229,12 +319,21 @@ pub fn month_plan(tx: &impl Tx, period: Period, today: Date) -> Result<MonthPlan
     let statuses = tx.budget_status(&period)?;
     let by_category = tx.spend_by_category(&period)?;
     let since = today.min(period.start()) - HISTORY_DAYS.days();
-    let until = period.end().max(today.tomorrow().expect("date in range"));
-    let history = entries(tx, since, until)?;
+    // A paycheck may be deposited just after the month its payday is in.
+    let until = period.end().max(today.tomorrow().expect("date in range")) + LATE_PAY_DAYS.days();
+    let mut history = entries(tx, since - EARLY_DAYS.days(), until)?;
+    let paychecks = count_on_paydays(&mut history, Paydays::load(tx)?);
 
+    let (upcoming, sources) = income_sources(&history, &paychecks, &period, today);
     let income = income_total(&history, &period);
-    let upcoming = upcoming_income(&history, &period, today);
-    let expected_income = income + Money::sum(upcoming.iter().map(|u| u.amount), Currency::USD);
+    let expected_income = Money::sum(sources.iter().map(|s| s.money.expected), Currency::USD);
+    let interest = money_in(
+        &history,
+        Entry::earned_cents,
+        &upcoming_of(&history, Entry::earned_cents, &period, today),
+        &period,
+        |_| true,
+    );
 
     let contributions: HashSet<i64> = tx
         .categories(true)?
@@ -271,13 +370,15 @@ pub fn month_plan(tx: &impl Tx, period: Period, today: Date) -> Result<MonthPlan
         income,
         expected_income,
         upcoming,
+        sources,
+        interest,
         allocated,
-        unallocated: expected_income - allocated,
+        unallocated: expected_income + interest.expected - allocated,
         spent,
         spending_cap,
         contributed,
         contribution_target,
-        left: expected_income - spent - contributed,
+        left: income + interest.received - spent - contributed,
         unbudgeted: by_category
             .into_iter()
             .filter(|c| c.spend.cents() != 0)

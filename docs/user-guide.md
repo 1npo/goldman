@@ -445,7 +445,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The app's name with the version under it (the window's title shows them too), then the views under **Money**, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row (**Settings** and **About** show theirs when you point at them); **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: **Commands** and **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), each with its keys, then **Settings** and **About** side by side, and beneath them the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is blue). |
+| Sidebar | The app's name with the version under it (the window's title shows them too), then the views under **Money**, which stay where they are. Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom: the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address (click it for About) and, at its end, the Plaid environment the server runs in (`production` is blue). Below it, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, **Settings**, and **About**, then the theme buttons. |
 | Page title | The name of the view. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
 | About | Four cards. **goldman**: the client's version and the server's (each with its API version), this device's name, and the server's address. **Server**: the webhook loop's state (with its last error), how many transactions wait for a category, and the Plaid environment. **Institutions**: when each institution last synced and whether it is connected or needs a new login. **Latest jobs**: the last five scheduled jobs, when each started, its result, and its message; a sync says which institutions changed and which failed, and its arrow (or Tab to it and Enter) shows each one's own result beneath it. A sync where an institution failed starts open. |
@@ -458,28 +458,47 @@ Most views are tables. One row is selected: click it, or move with the arrow key
 
 Where a month's income goes. The idea is that every dollar of it is allocated to a budget: spending less than a budget is fine, spending more is not, and what is left over goes to contributions (savings, donations), whose budget is a target to reach rather than a limit.
 
-Five figures are at the top:
+**Overview** sums up the month, first as two bars and then as the sums behind them.
 
-| Figure | Meaning |
+The **Income** bar fills up as income arrives, to what is [expected](#expected-income) (point at **Expected** to see what is still to come). The **Spend** bar is what you allocated to budgets, filled as far as it was used, with a black mark where each plan ends:
+
+| Part | Meaning |
 |---|---|
-| **Income** | What has come in this month, of what is [expected](#expected-income). Point at it to see what is still to come. |
-| **Spent** | Everything spent outside contributions, of the budgets for it. Red when it is more. |
-| **Contributed** | What went to contributions, of the target. Red under the target, green at it or past it. |
-| **Left** | Expected income less what was spent and contributed. Green at exactly zero, when every dollar went somewhere. |
-| **Unallocated** | Expected income less all your budgets: what you can still give a budget. Negative when the budgets add up to more than should come in. |
+| **Categories** | Everything spent outside contributions, against the budgets for it. |
+| **Budget**, **Excess** | What was spent within the budgets, and past them (dark red). |
+| **Contributions** | What went to contributions, against their target. Red under the target, green at it or past it. |
+| **Target** | What fills the target. The part still missing is pale red. |
+| **Surplus** | Expected income and interest that no budget claims, which is free to contribute. It is not part of the plan, so its **Plan** is always $0.00 and leaving it alone is fine. |
+| **Excess** (contributions) | What was contributed past the target and the surplus (dark green). |
 
-Each budget then has a row with what was spent, what is left, and a bar. The bar is red, with a warning sign, only past the budget; exactly at it is fine. It is amber from 80% while the month is running. A contribution's bar is red under its target and green, with a check mark, from the target on, and **Left** shows how far past it is (`+$700.00`). In the current month a line on each bar marks how much of the month is gone. Spending in a category without a budget, or with no category yet (`unclassified`), is listed last, so no spending is missing.
+A group shows its parts only when it has more than one. Under the bars:
+
+| Sum | Adds up |
+|---|---|
+| **Income** | Paychecks and other income: expected, received, and the difference. |
+| **Spend** | Categories and contributions: planned, actual, and the difference. |
+| **Remaining** | Income, plus interest, less spending. Under **Plan** it is what the budgets leave over: the surplus, or a negative amount when they add up to more than should come in. |
+
+**Interest** put in a contributions category (a transaction category such as `contribution-interest` that belongs to it) counts as a contribution, not as income: it pays for part of the target. Money taken back out of savings reduces contributions.
+
+The **Categories** table follows. Each budget has a row with what was spent, what is left, and a bar. The bar is red, with a warning sign, only past the budget; exactly at it is fine. It is amber from 80% while the month is running. A contribution's bar is red under its target and green, with a check mark, from the target on, and **Left** shows how far past it is (`+$700.00`). In the current month a line on each bar marks how much of the month is gone. Spending in a category without a budget, or with no category yet (`unclassified`), is listed last, so no spending is missing.
 
 - **Month**: the arrows (or `[` and `]`) step to the previous and next month, and **This month** (or `.`) comes back. Budgets are shown by the month; weekly, quarterly, and yearly ones are in Analytics and `goldman budget status`.
-- **Edit** (on each row, or `E` for the selected one): a new amount for that budget, from the start of the month shown or of the next one. The server keeps the earlier amount for the months before. On a row without a budget, **Set a budget** adds one.
-- **Add a budget** (at the top of the table, or `A`): an amount for a category that has no monthly budget.
-- **Transactions** (on each row, or `T` or Enter for the selected one): the category's transactions in the month shown.
+- **Edit** (the pencil on each row, or `E` for the selected one): a new amount for that budget, from the start of the month shown or of the next one. The server keeps the earlier amount for the months before. On a row without a budget, the plus sets one.
+- **Add a budget** (at the top of the page, or `A`): an amount for a category that has no monthly budget.
+- **Transactions** (the receipt on each row, or `T` or Enter for the selected one): the category's transactions in the month shown.
 
 To make a category's budget a target, choose **Make its budget a target (contributions)** in its **…** list in [Categories](#the-categories-view), or run `goldman budget category contribution NAME`. A category named `contributions` already is one.
 
 #### Expected income
 
-goldman expects income to keep arriving as it has: anything under the `income` category that came every week, every two weeks, or every month. It counts the paydays in the month, so a month with three brings three paychecks. A paycheck is expected to be what the last one was, and monthly income such as interest, the average of the last three. What came only now and then (an ATM fee paid back) counts once it arrives, and income more than five days late is no longer expected.
+goldman expects income to keep arriving as it has: anything under the `income` category that came every week, every two weeks, or every month. It counts the paydays in the month, so a month with three brings three paychecks. A paycheck is expected to be what the last one was, and other monthly income, the average of the last three. What came only now and then (an ATM fee paid back) counts once it arrives, and income more than five days late is no longer expected.
+
+#### Paydays
+
+A paycheck counts on its payday, not on the day the bank posts it: one deposited on Wednesday, December 30 for Friday, January 1 is January's income, in Budgets and in Analytics. Set your paydays under **Settings**, **Paydays**: how often you are paid (every week, every two weeks, or every month) and any one payday to count from. The default is every two weeks on Friday, counted from January 1, 2027. The next three are shown under the fields. A monthly payday on a day some months don't have is the last day of those months.
+
+Income is taken for paychecks when it arrives as often as the setting says, from four days before a payday to two days after it. Other income keeps the day it was posted. The setting is saved on the server, so every device shares it. The emailed reports still count a paycheck on the day it was posted.
 
 Ending a budget, thresholds, and per-category alert limits stay in `goldman budget` and `config.toml`.
 
@@ -518,7 +537,7 @@ Six views of the period's spending, under a strip of four figures: what is spent
 
 **Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
 
-Income is money in under a category named `income`. Categories that don't count toward spending are left out, as in Budgets. The savings rate counts contributions as saved, not spent.
+Income is money in under a category named `income`, a paycheck on its [payday](#paydays). Interest in a contributions category is a contribution that also came in, so it adds to both sides of the net. Categories that don't count toward spending are left out, as in Budgets. The savings rate counts contributions as saved, not spent.
 
 ### The Balances view
 
@@ -684,7 +703,7 @@ The app has three themes: **day** (light), **dusk** (dimmed and warm), and **nig
 - **Auto** goes by the time of day: day from 07:00, dusk from 18:00, and night from 21:00 until 07:00 the next morning.
 - **System** follows your desktop: night when it is dark, day when it is light. It changes when the desktop does.
 
-Pick one with the five buttons above the connection status in the sidebar (hover over **Auto** or **System** to see the theme they give now), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
+Pick one with the five buttons at the bottom of the sidebar (hover over **Auto** or **System** to see the theme they give now), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
 
 To change when Auto switches, set **Day from**, **Dusk from**, and **Night from** under **Settings**, **Appearance** (or **Reset to defaults**); they are shown while **Auto** is chosen. The times are local time and must come in that order within one day: a dusk that runs past midnight isn't possible. A change that breaks the order is refused under the fields and the saved times stay as they were. They are saved as `auto_day_from`, `auto_dusk_from`, and `auto_night_from` in `[client]`. Your system may show the time fields in 12-hour form; they are saved as 24-hour `HH:MM`.
 
@@ -1684,7 +1703,7 @@ Query the views, not the tables. Their names and columns stay stable across upgr
 |---|---|---|
 | `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. |
 | `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
-| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
+| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories, and interest in a contributions category is positive (contributed) | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
 | `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
 | `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
 | `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses SQLite's local time on the machine running the query. A budget change dated mid-month applies from the next month. |

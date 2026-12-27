@@ -10,6 +10,7 @@ use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::budgets::{
     Effective, NewBudget, budget_history, budget_status, current_budgets, end_budget, set_budget,
 };
+use crate::domain::paydays::Paydays;
 use crate::domain::plan::month_plan;
 use crate::domain::{Money, Period, PeriodKind};
 use crate::storage::Tx;
@@ -55,6 +56,41 @@ pub(super) async fn plan<D: Store>(
     );
     let plan = blocking(move || month_plan(&state.db.begin()?, month, today)).await?;
     Ok(Json(json!(plan)))
+}
+
+/// How many coming paydays to show.
+const NEXT_PAYDAYS: usize = 3;
+
+fn paydays_json(paydays: Paydays, today: Date) -> Json<Value> {
+    let mut body = json!(paydays);
+    body["next"] = json!(paydays.next(today, NEXT_PAYDAYS));
+    Json(body)
+}
+
+/// How often the user is paid, a payday, and the next few: `{"every", "day", "next"}`.
+pub(super) async fn paydays<D: Store>(
+    State(state): State<AppState<D>>,
+) -> Result<Json<Value>, ApiError> {
+    let today = state.clock.today();
+    let paydays = blocking(move || Paydays::load(&state.db.begin()?)).await?;
+    Ok(paydays_json(paydays, today))
+}
+
+/// Changes the paydays. Answers as `GET /paydays` does.
+pub(super) async fn set_paydays<D: Store>(
+    State(state): State<AppState<D>>,
+    Body(paydays): Body<Paydays>,
+) -> Result<Json<Value>, ApiError> {
+    let today = state.clock.today();
+    let events = state.events.clone();
+    blocking(move || {
+        let mut tx = state.db.begin()?;
+        paydays.save(&mut tx)?;
+        tx.commit()
+    })
+    .await?;
+    events.send(Event::BudgetChanged);
+    Ok(paydays_json(paydays, today))
 }
 
 /// The period of one kind holding `date` (default: the current month, today), so a

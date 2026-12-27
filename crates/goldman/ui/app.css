@@ -174,7 +174,7 @@ code {
   border-top: 1px solid var(--sidebar-border, var(--border));
 }
 
-/* Commands and Sync: the same row, an icon and a name at the start, the keys at the end. */
+/* Sync, Commands, Settings, and About: the same row, an icon and a name at the start, the keys at the end. */
 .foot-actions {
   display: flex;
   flex-direction: column;
@@ -189,15 +189,8 @@ code {
   padding-inline: 0.6rem;
 }
 
-.foot-button .kbd {
-  margin-left: auto;
-}
-
-/* Settings and About: one row, split in two. */
-.foot-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.375rem;
+.foot-button .nav-keys {
+  opacity: 1;
 }
 
 .foot-button[aria-current="page"] {
@@ -223,8 +216,10 @@ code {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  padding: 0.5rem 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--sidebar-border, var(--border));
   border-radius: var(--radius-md, 0.5rem);
+  background: var(--background);
   text-align: left;
   cursor: pointer;
 }
@@ -238,6 +233,7 @@ code {
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .connection small {
@@ -293,7 +289,7 @@ body[data-sidebar="closed"] {
 }
 
 body[data-sidebar="closed"] .sidebar :is(.brand > span:not(.logo), h3, .nav-label, .nav-keys, .toggle-keys,
-  .foot-button span, .foot-button .kbd, .conn-text, .env-pill) {
+  .foot-button span, .conn-text, .env-pill) {
   display: none;
 }
 
@@ -324,10 +320,6 @@ body[data-sidebar="closed"] .sidebar .nav-badge {
 body[data-sidebar="closed"] #nav-footer {
   align-items: center;
   padding-inline: 0;
-}
-
-body[data-sidebar="closed"] .foot-pair {
-  grid-template-columns: auto;
 }
 
 body[data-sidebar="closed"] .foot-button {
@@ -363,6 +355,8 @@ body[data-sidebar="closed"] .theme-picker button {
 body[data-sidebar="closed"] .connection {
   justify-content: center;
   width: 2rem;
+  height: 2rem;
+  padding: 0;
 }
 
 body[data-sidebar="closed"] #nav-footer .chord {
@@ -1173,11 +1167,14 @@ p + .facts {
   gap: 0.5rem;
 }
 
-/* A table card's own button, above the headings. */
+/* A table card's title, above the headings. */
 .table-head {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0.75rem 1rem 0.5rem;
+  padding: 1rem 1rem 0.5rem;
+}
+
+.table-head h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
 }
 
 .table-actions .spacer {
@@ -1390,6 +1387,424 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   border-radius: 1px;
   background: var(--foreground);
   opacity: 0.55;
+}
+
+/* The Budgets view's Overview: the month as bars, then the sums they come from */
+
+.card.overview {
+  --spend: var(--chart-2);
+  --give: var(--ok);
+  --surplus: color-mix(in oklab, var(--ok) 50%, white);
+  --extra: color-mix(in oklab, var(--ok) 72%, black);
+  --over: color-mix(in oklab, var(--bad) 72%, black);
+  --bracket: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+.overview > h3 {
+  padding: 0.25rem 0.25rem 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.card.overview > .sum-card {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.625rem);
+}
+
+.overview [data-kind="spend"] { --tone: var(--spend); }
+.overview [data-kind="give"] { --tone: var(--give); }
+.overview [data-kind="surplus"] { --tone: var(--surplus); }
+.overview [data-kind="extra"] { --tone: var(--extra); }
+.overview [data-kind="over"] { --tone: var(--over); }
+
+.card.overview > .month-bars {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1.75rem 1.5rem;
+  padding: 1.25rem 1rem;
+}
+
+.month-bars strong {
+  font-weight: 600;
+}
+
+.month-bars {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.month-bars p {
+  margin: 0;
+}
+
+/* Each bar's name, level with the bar itself. */
+.bar-name {
+  display: flex;
+  align-items: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.bar-name.of-income {
+  align-self: end;
+  height: 1.25rem;
+}
+
+.bar-name.of-spend {
+  align-self: start;
+  height: 2.5rem;
+  margin-top: 2.7rem;
+}
+
+.month-label {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.month-label i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-inline-end: 0.4rem;
+  border-radius: 0.15rem;
+  background: var(--tone);
+}
+
+.income-labels {
+  display: flex;
+  justify-content: space-between;
+  min-width: max-content;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.income-labels > div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.income-labels > div:last-child {
+  text-align: end;
+}
+
+.income-bar {
+  display: flex;
+  height: 1.25rem;
+  overflow: hidden;
+}
+
+.income-bar > :first-child {
+  border-radius: 0.375rem 0 0 0.375rem;
+}
+
+.income-bar > :last-child {
+  border-start-end-radius: 0.375rem;
+  border-end-end-radius: 0.375rem;
+}
+
+.income-bar > span {
+  background: var(--muted-foreground);
+}
+
+.income-bar > b {
+  background: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+}
+
+/* The plan's total, on a bracket over what it covers. */
+.allocated {
+  min-width: max-content;
+  margin-bottom: 0.5rem;
+  padding-inline: 1px;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.allocated > span {
+  display: block;
+}
+
+.allocated > p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.allocated > p::before, .allocated > p::after {
+  content: "";
+  flex: 1;
+  height: 0.5rem;
+  margin-top: 0.5rem;
+  border: 0 solid var(--bracket);
+  border-top-width: 1px;
+}
+
+.allocated > p::before {
+  border-inline-start-width: 1px;
+  border-start-start-radius: 0.25rem;
+}
+
+.allocated > p::after {
+  border-inline-end-width: 1px;
+  border-start-end-radius: 0.25rem;
+}
+
+.month-bar {
+  display: flex;
+  height: 2.5rem;
+}
+
+/* A part is pale to its full size, and solid as far as it is filled. */
+.month-part {
+  position: relative;
+  min-width: 0;
+  background: color-mix(in oklab, var(--tone) 20%, transparent);
+}
+
+.month-part > span {
+  display: block;
+  height: 100%;
+  background: var(--tone);
+}
+
+.month-part.short {
+  background: color-mix(in oklab, var(--bad) 30%, transparent);
+}
+
+.month-part:first-child, .month-part:first-child > span {
+  border-radius: 0.5rem 0 0 0.5rem;
+}
+
+.month-part:last-child, .month-part:last-child:not(.planned) > span {
+  border-start-end-radius: 0.5rem;
+  border-end-end-radius: 0.5rem;
+}
+
+.month-part[data-kind="surplus"] {
+  min-width: 0.625rem;
+  box-shadow: inset 2px 0 0 var(--card);
+}
+
+.month-part[data-kind="surplus"] > span {
+  margin-inline-start: 2px;
+}
+
+/* Where a plan ends. */
+.month-part.planned::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: -0.25rem;
+  inset-inline-end: -1.5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--foreground);
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+
+/* Under the bar, a bracket per group with its parts inside it. Where the labels need more
+   room than their sections, the first ones give way. */
+.month-groups {
+  display: flex;
+  margin-top: 0.5rem;
+  line-height: 1.3;
+}
+
+.month-group {
+  flex-shrink: 0;
+  min-width: max-content;
+  padding-inline: 2px;
+}
+
+.month-group:first-child {
+  flex-shrink: 1;
+}
+
+.month-group::before {
+  content: "";
+  display: block;
+  height: 0.5rem;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--bracket);
+  border-top: 0;
+  border-radius: 0 0 0.25rem 0.25rem;
+}
+
+.month-group > .month-label {
+  line-height: 1.1375rem;
+}
+
+.month-slots {
+  display: flex;
+  margin-top: 0.5rem;
+  line-height: 1.35;
+}
+
+.month-group:first-child .month-slots {
+  padding-inline-end: 1rem;
+}
+
+.month-slots > div {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1000;
+  min-width: max-content;
+  padding-inline-end: 1rem;
+  font-weight: 500;
+}
+
+.month-slots > div:first-child {
+  flex-shrink: 1;
+}
+
+.month-slots > div:last-child {
+  padding-inline-end: 0;
+}
+
+.month-slots .month-label {
+  font-weight: 400;
+}
+
+/* A sum: its lines, an operator before each, and the total. */
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger tr > * {
+  height: 2.125rem;
+  padding: 0 0.375rem;
+}
+
+.ledger tr > :last-child {
+  padding-inline-end: 1rem;
+}
+
+.ledger thead tr > * {
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+}
+
+.ledger thead th:first-child {
+  padding-inline-start: 1rem;
+  text-align: start;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.ledger .num {
+  width: 20%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.ledger thead .num {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.ledger tbody .num {
+  font-weight: 500;
+}
+
+.ledger tbody .diff {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.ledger tbody .diff.positive {
+  color: var(--ok);
+  font-weight: 500;
+}
+
+.ledger tbody .diff.negative {
+  color: var(--bad);
+  font-weight: 500;
+}
+
+.ledger tbody tr + tr > * {
+  border-top: 1px solid var(--border);
+}
+
+.ledger .op {
+  width: 1.75rem;
+  padding: 0 0 0 1rem;
+  color: var(--muted-foreground);
+}
+
+.ledger .op + th {
+  padding-inline-start: 0.5rem;
+  text-align: start;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.ledger th > i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-inline-end: 0.6rem;
+  border-radius: 0.2rem;
+  background: var(--tone);
+  vertical-align: -0.05rem;
+}
+
+.ledger th .standing {
+  margin-inline-start: 0.5rem;
+  vertical-align: -0.125rem;
+}
+
+.ledger .total > * {
+  background: var(--muted);
+}
+
+.ledger .total > :is(th, .num:not(.diff)) {
+  font-weight: 600;
+}
+
+/* A line's parts, on a branch under it, quieter than the lines that add up. */
+.ledger tbody tr.part > * {
+  height: 1.875rem;
+  border-top: 0;
+}
+
+.ledger tbody tr.part > .num {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.ledger tr.part > .op + th {
+  position: relative;
+  padding-inline-start: 2.5rem;
+  color: var(--muted-foreground);
+}
+
+.ledger tr.part > th::before, .ledger tr.part > th::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.825rem;
+  border: 0 solid var(--border);
+}
+
+.ledger tr.part > th::before {
+  inset-block: 0;
+  border-inline-start-width: 1px;
+}
+
+.ledger tr.part.last > th::before {
+  bottom: 50%;
+}
+
+.ledger tr.part > th::after {
+  top: 50%;
+  width: 1.1rem;
+  border-top-width: 1px;
 }
 
 /* The Transactions toolbar and its filters */
@@ -2634,6 +3049,23 @@ dl.split-list dd {
   gap: 0.25rem;
   font-size: 0.85rem;
   color: var(--muted-foreground);
+}
+
+.payday-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 14rem));
+  gap: 1rem;
+}
+
+.payday-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-weight: 500;
+}
+
+.payday-next {
+  margin-top: 0.875rem;
 }
 
 .auto-hours-note:not(:empty) {

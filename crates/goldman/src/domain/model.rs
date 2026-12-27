@@ -192,6 +192,24 @@ impl Transaction {
         -self.amount
     }
 
+    /// Whether this is money that contributions earned (interest, a dividend), given
+    /// its budget category.
+    #[must_use]
+    pub fn is_earned(&self, category: Option<&Category>) -> bool {
+        category.is_some_and(|c| c.is_contribution) && self.pfc_primary.as_deref() == Some("INCOME")
+    }
+
+    /// What it adds to `category`'s spend: [`Self::spend`], except that what
+    /// contributions earned counts as contributed.
+    #[must_use]
+    pub fn spend_in(&self, category: Option<&Category>) -> Money {
+        if self.is_earned(category) {
+            self.amount
+        } else {
+            self.spend()
+        }
+    }
+
     /// The merchant, or the name when there is none.
     #[must_use]
     pub fn merchant_or_name(&self) -> &str {

@@ -232,7 +232,7 @@ export default {
   trends(panel) {
     const i = this.data.insights;
     const anchor = i.trend_anchor;
-    const months = i.months.map((m, n) => ({ ...m, net: cents(centsOf(m.income) - centsOf(m.spend)), cumulative: i.cumulative[n] }));
+    const months = i.months.map((m, n) => ({ ...m, net: cents(centsOf(m.income) + centsOf(m.earned) - centsOf(m.spend)), cumulative: i.cumulative[n] }));
     render(panel, html`<div class="analytics-grid">
       ${this.split(i.split)}
       ${this.yearOverYear(i.year_over_year)}

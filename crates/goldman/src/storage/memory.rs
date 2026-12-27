@@ -27,6 +27,7 @@ struct State {
     links: BTreeMap<String, TransactionLink>,
     rejections: BTreeSet<(String, String)>,
     refund_links: BTreeMap<String, RefundLink>,
+    settings: BTreeMap<String, String>,
     categories: BTreeMap<i64, Category>,
     transaction_categories: BTreeMap<i64, TransactionCategory>,
     /// In id order: a budget's id is its index + 1.
@@ -447,6 +448,15 @@ impl Tx for MemoryTx<'_> {
         Ok(self.work.refund_links.values().cloned().collect())
     }
 
+    fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.work.settings.get(key).cloned())
+    }
+
+    fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        self.work.settings.insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+
     fn insert_category(&mut self, category: &Category) -> Result<Category> {
         category.validate()?;
         let what = format!("Adding category {}", crate::error::quote(&category.name));
@@ -858,7 +868,7 @@ impl Tx for MemoryTx<'_> {
                     spend: Money::usd(0),
                     count: 0,
                 });
-            row.spend = Money::usd(row.spend.cents() + txn.spend().cents());
+            row.spend = Money::usd(row.spend.cents() + txn.spend_in(category).cents());
             row.count += 1;
         }
         let mut rows: Vec<_> = by_category.into_values().collect();
@@ -884,7 +894,7 @@ impl Tx for MemoryTx<'_> {
             let cents: i64 = counted
                 .iter()
                 .filter(|(_, c)| c.is_some_and(|c| c.id == category.id))
-                .map(|(t, _)| t.spend().cents())
+                .map(|(t, c)| t.spend_in(*c).cents())
                 .sum();
             let currency = budget.cap.expect("in effect").currency();
             rows.push(status(category, budget, Money::new(cents, currency)));
@@ -899,7 +909,7 @@ impl Tx for MemoryTx<'_> {
                 let cents = self
                     .counted(month.start(), month.end())
                     .iter()
-                    .map(|(t, _)| t.spend().cents())
+                    .map(|(t, c)| t.spend_in(*c).cents())
                     .sum();
                 Ok(MonthSpend {
                     month,
