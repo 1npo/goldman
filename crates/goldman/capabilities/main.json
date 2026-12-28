@@ -1,11 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: goldman's own commands, except the Link window's, and listening for the events the Rust side sends.",
+  "description": "The main window: goldman's own commands, except the Link window's, listening for the events the Rust side sends, and moving, sizing, and closing the window from its own title bar.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
     "allow-state",
     "allow-details",
     "allow-follow-log",

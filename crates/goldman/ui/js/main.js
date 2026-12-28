@@ -559,6 +559,7 @@ async function start() {
 }
 
 start().catch((e) => {
-  document.body.textContent = `goldman could not start: ${messageOf(e)}`;
+  // In the page's place, not the body's: the window's buttons are in the body.
+  $("#view").textContent = `goldman could not start: ${messageOf(e)}`;
   invoke("ready");
 });
