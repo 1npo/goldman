@@ -15,12 +15,13 @@
   <script src="vendor/basecoat/all.min.js" defer></script>
   <script src="vendor/chart.js/chart.umd.min.js" defer></script>
   <script src="vendor/basecoat/chart.min.js" defer></script>
+  <script type="module" src="js/titlebar.js"></script>
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false" data-breakpoint="0">
     <nav aria-label="goldman">
-      <header class="brand">
+      <header class="brand" data-tauri-drag-region="deep">
         <span class="logo" aria-hidden="true"></span>
         <span class="app-name">goldman <small id="app-version"></small></span>
         <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="close-sidebar"
@@ -33,12 +34,19 @@
   </aside>
 
   <main id="main">
-    <header class="topbar">
+    <header class="topbar" data-tauri-drag-region="deep">
       <h1 id="view-title"></h1>
     </header>
     <div id="banners" aria-live="polite"></div>
     <div id="view" tabindex="-1"></div>
   </main>
+
+  <!-- After #main, which must stay the sidebar's next sibling. -->
+  <div class="window-controls" role="group" aria-label="Window">
+    <button type="button" id="window-minimize" aria-label="Minimize" tabindex="-1"></button>
+    <button type="button" id="window-maximize" aria-label="Maximize" tabindex="-1"></button>
+    <button type="button" id="window-close" aria-label="Close" tabindex="-1"></button>
+  </div>
 
   <dialog id="palette" class="command-dialog" aria-label="Command palette">
     <div class="command" data-filter="manual">

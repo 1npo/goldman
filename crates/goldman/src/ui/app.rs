@@ -117,6 +117,9 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
                     .title(concat!("goldman ", env!("CARGO_PKG_VERSION")))
                     .inner_size(1280.0, 820.0)
                     .min_inner_size(880.0, 560.0)
+                    // The page draws the title bar (ui/js/titlebar.js). The title above
+                    // still names the window in the taskbar.
+                    .decorations(false)
                     // Shown by `ready` once the page has its theme, so it doesn't flash white;
                     // after a few seconds anyway, should the page fail.
                     .visible(false)

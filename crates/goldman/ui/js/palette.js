@@ -3,7 +3,7 @@
 // the ones that work everywhere follow. Basecoat's command component handles the arrow
 // keys and Enter; the filtering is ours, so that every word typed must match.
 
-import { $, html, raw, render, escape } from "./dom.js";
+import { $, $$, html, raw, render, escape } from "./dom.js";
 import { keysMarkup } from "./keys.js";
 
 export class Palette {
@@ -20,6 +20,12 @@ export class Palette {
     this.input = $("#palette-input");
     this.list = $("#palette-list");
     this.input.addEventListener("input", () => this.fill());
+    this.input.addEventListener("keydown", (event) => {
+      const by = { PageUp: -1, PageDown: 1 }[event.key];
+      if (!by || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      event.preventDefault();
+      this.turnPage(by);
+    });
     this.list.addEventListener("click", (event) => {
       const option = event.target.closest("[role=option]");
       if (!option) return;
@@ -45,12 +51,27 @@ export class Palette {
     this.input.focus();
   }
 
+  /** Moves the selection a list's height down (`by` 1) or up (-1), stopping at the ends. */
+  turnPage(by) {
+    const options = $$("[role=option]", this.list);
+    if (!options.length) return;
+    const at = Math.max(options.findIndex((o) => o.classList.contains("active")), 0);
+    // One row of the last page stays in view.
+    const rows = Math.max(Math.floor(this.list.clientHeight / options[0].offsetHeight) - 1, 1);
+    const to = Math.min(Math.max(at + by * rows, 0), options.length - 1);
+    // The selection is Basecoat's, which takes it from the pointer: tell it the pointer is there.
+    options[to].dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    options[to].scrollIntoView({ block: "nearest" });
+    if (to === 0) this.list.scrollTop = 0; // the first group's heading too
+  }
+
   /** The keys that work in the palette itself. */
   hints() {
     const toggle = this.toggleKeys();
     const hint = (keys, what) => html`<span>${keys.map((k) => html`<kbd class="kbd">${k}</kbd>`)} ${what}</span>`;
     render($("#palette-hints"), html`
       ${hint(["↑", "↓"], "move")}
+      ${hint(["PageUp", "PageDown"], "page")}
       ${hint(["Home", "End"], "first, last")}
       ${hint(["Enter"], "run")}
       ${hint(["ESC", ...(toggle ? [toggle] : [])], "close")}`);

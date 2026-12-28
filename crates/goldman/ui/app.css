@@ -323,11 +323,12 @@ body[data-sidebar="closed"] .toggle-keys {
   min-width: 0;
 }
 
-/* At the end of the name's row, or under the logo in the rail. */
+/* At the end of the name's row, or under the logo in the rail. Its right edge is the one the
+   environment pill and the pages' keys end at. */
 #close-sidebar {
   position: absolute;
   top: 1.125rem;
-  right: 0.75rem;
+  right: 1.34rem;
   width: auto;
   gap: 0;
   padding-inline: 0.5rem;
@@ -516,6 +517,39 @@ body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"]
   flex-grow: 0;
   opacity: 0;
   visibility: hidden;
+}
+
+/* The window's buttons, in the corner the system's title bar had. The sidebar's header and
+   the page's title bar drag the window (titlebar.js). */
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+}
+
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 2.875rem;
+  height: 2rem;
+  color: var(--muted-foreground);
+}
+
+.window-controls button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+#window-close:hover {
+  background: #c42b1c; /* the system's own red, the same in every theme */
+  color: #fff;
+}
+
+.window-controls .icon {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 /* The main column */
@@ -1064,6 +1098,8 @@ p + .facts {
   height: var(--about-heading);
   margin-block: calc(var(--spacing) * -2);
   background: var(--background);
+  /* Over the outlines of the cards passing beneath, which lie 1px outside the section. */
+  box-shadow: -1px 0 0 var(--background), 1px 0 0 var(--background);
   font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.4;
@@ -1596,7 +1632,7 @@ p + .facts {
 
 /* Wide enough for the hints to be one line. */
 #palette > .command {
-  width: min(34rem, calc(100vw - 2rem));
+  width: min(40rem, calc(100vw - 2rem));
   max-width: none;
 }
 
