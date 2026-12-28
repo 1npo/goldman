@@ -7,6 +7,7 @@ import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts,
 import { pageLoader, spinner } from "./spinner.js";
 import { slide } from "./slide.js";
 import { icon } from "./icons.js";
+import { pageWithKeys, stopGlide } from "./glide.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
@@ -103,6 +104,7 @@ const app = {
     this.view = view;
     drawChrome();
     render(root, pageLoader());
+    stopGlide(root);
     root.scrollTop = 0;
     const mounted = (async () => view.mount(root, this, options))();
     // A page that loads quickly fades in at once; for a slow one the loader does first.
@@ -529,6 +531,7 @@ async function start() {
     toggleKeys: () => app.bindings.commands.find((c) => c.id === "palette.open")?.keys[0],
   });
   followScrolling();
+  pageWithKeys($("#view"));
   try {
     app.setBindings(await invoke("keybindings"));
   } catch (e) {

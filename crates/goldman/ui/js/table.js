@@ -27,8 +27,6 @@ import { choose } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
 import { RowWindow } from "./row-window.js";
 
-const PAGE = 10;
-
 /** How far the pointer moves (px) before a press on a heading is a drag. */
 const DRAG_START = 5;
 
@@ -453,8 +451,6 @@ export class Table {
       ArrowUp: Math.max(at - 1, 0),
       Home: 0,
       End: last,
-      PageDown: Math.min(at + PAGE, last),
-      PageUp: Math.max(at - PAGE, 0),
     }[event.key];
     if (event.key === "Enter" && at >= 0) {
       event.preventDefault();
