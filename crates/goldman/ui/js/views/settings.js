@@ -74,6 +74,7 @@ export default {
       ${server ? html`<section class="card" aria-labelledby="paydays-title">
         <header><h2 id="paydays-title">Paydays</h2></header>
         <section>
+          <div class="paydays-body">
           <div class="payday-fields">
             <label><span>Frequency</span> <select class="select" id="pay-every" disabled>
               ${PAY_EVERY.map(([value, label]) => html`<option value="${value}">${label}</option>`)}</select></label>
@@ -86,6 +87,7 @@ export default {
             </div>
           </div>
           <div id="pay-next" role="status"></div>
+          </div>
         </section>
       </section>` : ""}
 
@@ -144,7 +146,7 @@ export default {
       field.disabled = false;
       // A date field fires `change` as each part is typed: save once the typing pauses.
       field.addEventListener("change", () => {
-        if (field.id === "pay-early") $("#pay-early-days", this.root).hidden = !field.checked;
+        if (field.id === "pay-early") $("#pay-early-days", this.root).classList.toggle("unused", !field.checked);
         clearTimeout(this.paydayTimer);
         this.paydayTimer = setTimeout(() => this.savePaydays(), field.id === "pay-day" ? 800 : 0);
       });
@@ -160,7 +162,7 @@ export default {
     // A server older than this app has no choice about early deposits.
     $(".payday-early", this.root).hidden = !windows;
     $("#pay-early", this.root).checked = early > 0;
-    $("#pay-early-days", this.root).hidden = !(early > 0);
+    $("#pay-early-days", this.root).classList.toggle("unused", !(early > 0));
     if (early > 0 && windows) $("#pay-early-days", this.root).value = early;
     render($("#pay-next", this.root), html`<div class="sum-card"><table class="ledger paydays" aria-label="Upcoming paydays">
       <thead><tr><th scope="col">Upcoming payday</th>

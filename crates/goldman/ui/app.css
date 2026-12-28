@@ -3803,10 +3803,20 @@ dl.split-list dd {
   margin-top: 1rem;
 }
 
-/* As wide as its text, so that a row reads across. */
-#pay-next > .sum-card {
+/* The fields set the width, and the table ends where they do. */
+.paydays-body {
   width: max-content;
   max-width: 100%;
+}
+
+#pay-next {
+  width: 0;
+  min-width: 100%;
+}
+
+/* Without early deposits the days keep their room, so the width stays. */
+#pay-early-days.unused {
+  visibility: hidden;
 }
 
 /* The schedule dialog: a job, then when it runs. */

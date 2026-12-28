@@ -5,6 +5,7 @@
 
 import { $, $$, html, raw, render, escape } from "./dom.js";
 import { keysMarkup } from "./keys.js";
+import { glideTo, stopGlide } from "./glide.js";
 
 export class Palette {
   /**
@@ -44,6 +45,7 @@ export class Palette {
       return;
     }
     this.input.value = "";
+    stopGlide(this.list);
     this.fill();
     this.hints();
     this.dialog.showModal();
@@ -61,8 +63,13 @@ export class Palette {
     const to = Math.min(Math.max(at + by * rows, 0), options.length - 1);
     // The selection is Basecoat's, which takes it from the pointer: tell it the pointer is there.
     options[to].dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-    options[to].scrollIntoView({ block: "nearest" });
-    if (to === 0) this.list.scrollTop = 0; // the first group's heading too
+    // Just into view, or to the very top: the first group's heading too.
+    const list = this.list.getBoundingClientRect();
+    const row = options[to].getBoundingClientRect();
+    const above = row.top - list.top;
+    const below = row.bottom - list.bottom;
+    const move = above < 0 ? above : Math.max(below, 0);
+    glideTo(this.list, to === 0 ? 0 : this.list.scrollTop + move);
   }
 
   /** The keys that work in the palette itself. */
