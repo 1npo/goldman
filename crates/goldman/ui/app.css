@@ -532,8 +532,6 @@ body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"]
 .window-controls button {
   display: grid;
   place-items: center;
-  width: 2.875rem;
-  height: 2rem;
   color: var(--muted-foreground);
 }
 
@@ -542,14 +540,32 @@ body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"]
   color: var(--foreground);
 }
 
-#window-close:hover {
+/* Windows: square buttons flush with the corner, and a red close. */
+[data-platform="windows"] .window-controls button {
+  width: 2.875rem;
+  height: 2rem;
+}
+
+[data-platform="windows"] #window-close:hover {
   background: #c42b1c; /* the system's own red, the same in every theme */
   color: #fff;
 }
 
-.window-controls .icon {
+[data-platform="windows"] .window-controls .icon {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+/* Linux: round highlights, set in from the corner. */
+[data-platform="linux"] .window-controls {
+  gap: 0.375rem;
+  padding: 0.5rem;
+}
+
+[data-platform="linux"] .window-controls button {
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
 }
 
 /* The main column */
@@ -1316,6 +1332,23 @@ p + .facts {
 .about-clients th:nth-child(6) { width: 8.25rem; }
 .about-clients th:nth-child(7) { width: 5.5rem; }
 .about-clients td:first-child, .about-clients td.time { white-space: normal; }
+
+.about-table .client-where {
+  display: none;
+  font-size: 0.75rem;
+}
+
+/* The columns' widths leave the device no room in a narrower card: platform, address, and
+   since go under its name. */
+@container (max-width: 52rem) {
+  .about-clients :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(6)) {
+    display: none;
+  }
+
+  .about-table .client-where {
+    display: block;
+  }
+}
 
 .about-schedule th:nth-child(1) { width: 40%; }
 
