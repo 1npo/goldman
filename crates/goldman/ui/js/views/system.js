@@ -337,12 +337,17 @@ export default {
     const platform = (c) => c.platform ?? NONE;
     // Connected since then, or offline since its last call.
     const since = (c) => (c.connected_since ? this.connectedAt(c, server) : c.last_seen ? whenShort(c.last_seen) : NONE);
+    // What a narrow card has no columns for, under the device's name (app.css).
+    const where = (c) => [
+      [c.platform, c.address].filter(Boolean).join(" · "),
+      c.connected_since ? `Connected: ${this.connectedAt(c, server)}` : c.last_seen ? `Last seen ${whenShort(c.last_seen)}` : "",
+    ].filter(Boolean).map((line) => html`<small class="client-where muted">${line}</small>`);
     return card("clients", "Connected clients", html`<table class="about-table about-clients">
       <caption class="sr-only">The clients connected to the server now, then the other devices that may call it</caption>
       <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Platform</th><th scope="col">Address</th>
         <th scope="col">Status</th><th scope="col">Since</th><th scope="col" class="num">Requests</th></tr></thead>
       <tbody>${[...connected, ...others].map((c) => html`<tr>
-        <td title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}</td>
+        <td title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}${where(c)}</td>
         <td class="cut">${program(c)}</td>
         <td class="cut">${platform(c)}</td>
         <td class="cut mono">${c.address ?? NONE}</td>
