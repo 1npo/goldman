@@ -15,7 +15,7 @@ import { form } from "../form.js";
 import { resultTable } from "../results.js";
 import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
-import { amountOf, day, fullDate, money } from "../format.js";
+import { amountOf, day, fullDate, money, yearAndDay } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
 import { waiting } from "../spinner.js";
 import { offerApply, previewText, ruleDialog } from "../rules.js";
@@ -32,6 +32,9 @@ const SOURCES = {
   manual: "Chosen by hand",
   inherited: "Kept from the pending transaction",
 };
+
+/** The "Transaction Category From" column: who chose a category. */
+const SOURCE_NAMES = { rule: "Rule", jev: "Decision model", manual: "By hand", inherited: "Inherited" };
 
 const EMPTY_FILTERS = {
   text: "", category_id: null, txn_category_id: null, account_id: null, linked: null, since: null, until: null, review_only: false,
@@ -70,6 +73,24 @@ const LIKENESS = {
 
 /** How long the toast with Undo stays up, in ms. */
 const UNDO_TIME = 12000;
+
+const NONE = html`<span class="muted">—</span>`;
+
+/** A name in a category column: whole, wrapped only when the window is narrow. */
+const named = (name, tip = name) => html`<span class="category-name" title="${tip}">${name}</span>`;
+
+/** Plaid's detailed code for a transaction, else its primary one, else none. */
+const plaidOf = (t) => t.pfc_detailed || t.pfc_primary || null;
+
+/** A Plaid code, which may wrap after an underscore. */
+const plaidNamed = (code) => named(html`${code.split("_").map((part, i) => (i ? html`_<wbr>${part}` : part))}`, code);
+
+/** An amount in red when money leaves the account, in green when it comes in. */
+function amountCell(value) {
+  const n = amountOf(value);
+  const tone = n > 0 ? " inflow" : n < 0 ? " outflow" : "";
+  return html`<span class="amount${tone}">${n > 0 ? "+" : ""}${money(value)}</span>`;
+}
 
 /**
  * The names `rows` have, each once with how many have it, in order: "Groceries ×2".
@@ -164,7 +185,7 @@ export default {
       label: "Transactions",
       key: idOf,
       reorderable: true,
-      storageKey: "transactions",
+      storageKey: "transactions.v2", // a new default order, over arrangements saved before it
       stickyHeader: true,
       activate: () => this.categorize(),
       multiSelect: true,
@@ -173,10 +194,16 @@ export default {
       rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : "",
         this.expanded.has(idOf(r)) ? "expanded" : ""].join(" "),
       columns: [
-        { key: "date", label: "Date", sort: (r) => r.transaction.date, cell: (r) => html`<span class="nowrap">${fullDate(r.transaction.date)}</span>` },
         {
-          key: "description", label: "Description", sort: (r) => describe(r.transaction).toLowerCase(), className: "wide-cell txn-cell",
-          cell: (r) => this.descriptionCell(r),
+          key: "date", label: "Date", className: "date-cell", sort: (r) => r.transaction.date,
+          cell: (r) => {
+            const [year, monthDay] = yearAndDay(r.transaction.date);
+            return html`<span class="date-year">${year}</span><span>${monthDay}</span>`;
+          },
+        },
+        {
+          key: "account", label: "Account", sort: (r) => r.account_name, className: "name-cell",
+          cell: (r) => html`<span class="muted" title="${r.account_name}">${r.account_name}</span>`,
         },
         {
           // Purchases first, then charges by how many purchases they cover.
@@ -184,28 +211,34 @@ export default {
           cell: (r) => this.linkCell(r),
         },
         {
-          key: "account", label: "Account", sort: (r) => r.account_name, className: "name-cell",
-          cell: (r) => html`<span class="muted" title="${r.account_name}">${r.account_name}</span>`,
+          key: "description", label: "Description", sort: (r) => describe(r.transaction).toLowerCase(), className: "wide-cell txn-cell",
+          cell: (r) => this.descriptionCell(r),
         },
         {
-          key: "category", label: "Transaction category", className: "name-cell",
+          key: "amount", label: "Amount", align: "end", sort: (r) => amountOf(r.transaction.amount),
+          cell: (r) => amountCell(r.transaction.amount),
+        },
+        {
+          key: "plaid", label: "Plaid Category", className: "category-cell", hiddenByDefault: true,
+          sort: (r) => plaidOf(r.transaction),
+          cell: (r) => (plaidOf(r.transaction) ? plaidNamed(plaidOf(r.transaction)) : ""),
+        },
+        {
+          key: "category", label: "Transaction Category", className: "category-cell",
           sort: (r) => (r.covered?.length ? r.covered[0].category?.name : r.category?.name) ?? null,
           cell: (r) => this.categoryCell(r),
         },
         {
-          key: "budget_category", label: "Budget category", className: "name-cell",
-          sort: (r) => (r.covered?.length ? r.covered[0].budget_category?.name : r.budget_category?.name) ?? null,
-          cell: (r) => (r.covered?.length
-            ? stacked(r.covered, (c) => c.budget_category?.name ?? null, r.covered_more, html`<span class="muted">—</span>`)
-            : r.budget_category ? html`<span title="${r.budget_category.name}">${r.budget_category.name}</span>`
-              : html`<span class="muted">—</span>`),
+          key: "source", label: "Transaction Category From", className: "source-cell", hiddenByDefault: true,
+          sort: (r) => SOURCE_NAMES[r.covered?.length ? r.covered[0].source : r.category && r.source] ?? null,
+          cell: (r) => this.sourceCell(r),
         },
         {
-          key: "amount", label: "Amount", align: "end", sort: (r) => amountOf(r.transaction.amount),
-          cell: (r) => {
-            const inflow = amountOf(r.transaction.amount) > 0;
-            return html`<span class="amount${inflow ? " inflow" : ""}">${inflow ? "+" : ""}${money(r.transaction.amount)}</span>`;
-          },
+          key: "budget_category", label: "Budget Category", className: "category-cell",
+          sort: (r) => (r.covered?.length ? r.covered[0].budget_category?.name : r.budget_category?.name) ?? null,
+          cell: (r) => (r.covered?.length
+            ? stacked(r.covered, (c) => c.budget_category?.name ?? null, r.covered_more, NONE)
+            : r.budget_category ? named(r.budget_category.name) : NONE),
         },
         {
           key: "actions", fixed: true, className: "actions-cell", label: html`<span class="sr-only">Actions</span>`,
@@ -281,8 +314,15 @@ export default {
   categoryCell(r) {
     if (r.covered?.length) return stacked(r.covered, (c) => c.category?.name ?? null, r.covered_more, NEEDS_CATEGORY);
     if (!r.category) return NEEDS_CATEGORY;
-    return html`<span title="${[r.category.name, SOURCES[r.source]].filter(Boolean).join(" · ")}">${r.category.name}</span>${
-      r.source === "manual" ? "" : html`<div class="source">${r.source === "jev" ? "decision model" : r.source}</div>`}`;
+    return named(r.category.name, [r.category.name, SOURCES[r.source]].filter(Boolean).join(" · "));
+  },
+
+  /** Who chose the row's category; a charge with purchases has a line for each. */
+  sourceCell(r) {
+    const of = (source) => SOURCE_NAMES[source] ?? NONE;
+    if (!r.covered?.length) return r.category ? of(r.source) : NONE;
+    return html`<div class="stacked">${r.covered.map((c) => html`<div title="${titleOf(c)}">${of(c.source)}</div>`)}${
+      r.covered_more ? html`<div class="muted small">and ${r.covered_more} more</div>` : ""}</div>`;
   },
 
   async refresh() {

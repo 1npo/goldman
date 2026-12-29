@@ -691,7 +691,21 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `decision model`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
+Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one). The columns, from the left:
+
+| Column | Shows |
+|---|---|
+| Date | The year, with the month and day under it. |
+| Account | The account's name. |
+| Link | What the row is linked with (below). |
+| Description | The merchant, with the bank's description under it. Pending transactions are marked. |
+| Amount | Money that left the account is red and money that came in green; a zero is uncolored. A pending amount is grey. |
+| Plaid Category (hidden at first) | Plaid's detailed code for the transaction, else its primary one. |
+| Transaction Category | The category, or **Needs a category**. |
+| Transaction Category From (hidden at first) | Who chose the category: **Rule**, **Decision model**, **By hand**, or **Inherited** (from the pending transaction). |
+| Budget Category | The budget category the transaction category belongs to. |
+
+A charge whose purchases were linked to it is struck through and grey: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike), with **Transaction Category From** listing each purchase's. The search and the column headings stay in view as you scroll. Category names show in full, wrapping in a narrow window, and the description and account are cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.

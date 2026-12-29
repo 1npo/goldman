@@ -230,6 +230,7 @@ fn rows(tx: &impl Tx, params: &ListParams) -> Result<Vec<Value>> {
                 let mut row = names.brief(detail);
                 row["category"] = json!(category);
                 row["budget_category"] = json!(budget);
+                row["source"] = json!(current.as_ref().map(|c| c.source));
                 row
             }).collect::<Vec<_>>(),
             "covered_more": covered.len().saturating_sub(COVERED_LIMIT),

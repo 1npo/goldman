@@ -1997,8 +1997,19 @@ p + .facts {
   height: 0.75rem;
 }
 
+/* Money in is green and money out red, each mixed with the text's colour far enough to
+   read on every theme's rows, the selected one included. */
 .amount.inflow {
-  color: var(--ok);
+  color: color-mix(in oklab, var(--ok) 70%, var(--foreground));
+}
+
+.amount.outflow {
+  color: color-mix(in oklab, var(--bad) 90%, var(--foreground));
+}
+
+/* A pending amount, and one whose purchases carry it, is grey. */
+.data-table tr:is(.pending, .superseded) .amount {
+  color: color-mix(in oklab, var(--muted-foreground) 85%, var(--foreground));
 }
 
 .needs-category {
@@ -2008,12 +2019,6 @@ p + .facts {
   gap: 0.3rem;
   color: var(--warn);
   font-weight: 500;
-}
-
-.source {
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  line-height: 1.2;
 }
 
 .actions-cell {
@@ -2822,9 +2827,9 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 /* Transactions cuts text short rather than grow past its width: the description first
-   (it has the width the others leave), then the account and the categories. Date,
-   amount, the checkbox, and the actions are never cut. A row expanded with its arrow
-   wraps everything instead. */
+   (it has the width the others leave), then the account. Category names show in full,
+   wrapping in a narrow window; date, amount, the checkbox, and the actions are never
+   cut. A row expanded with its arrow wraps everything instead. */
 .data-table td.txn-cell {
   min-width: 9rem;
 }
@@ -2833,6 +2838,37 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* As wide as the name, up to a limit that depends on the window, so that the column takes
+   what its longest name needs and the description gives it up. */
+.category-cell .category-name,
+.category-cell .stacked > div,
+.category-cell .needs-category {
+  width: max-content;
+  max-width: 13rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.category-cell .category-name {
+  display: block;
+}
+
+.category-cell .stacked > div {
+  height: auto;
+  min-height: 1.25rem;
+}
+
+/* Not only the cell's own: in the rows that size the columns, the cell is in a div. */
+.date-cell span {
+  display: block;
+  white-space: nowrap;
+}
+
+.date-year {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
 }
 
 .txn-line {
@@ -2887,16 +2923,16 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   .data-table td.name-cell {
     max-width: 7rem;
   }
+
+  .category-cell .category-name,
+  .category-cell .stacked > div,
+  .category-cell .needs-category {
+    max-width: 8rem;
+  }
 }
 
-.name-cell .needs-category > span {
+.category-cell .needs-category > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.data-table tr.expanded .needs-category > span {
-  white-space: normal;
 }
 
 /* The narrowest window: smaller text and less room between columns, so that the date
@@ -2930,6 +2966,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
   #txn-results .data-table td.name-cell {
     max-width: 3.5rem;
+  }
+
+  #txn-results .category-cell .category-name,
+  #txn-results .category-cell .stacked > div,
+  #txn-results .category-cell .needs-category {
+    max-width: 6.5rem;
   }
 
   #txn-results .needs-category .icon {
