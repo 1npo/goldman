@@ -1,10 +1,14 @@
 # goldman
 
-A personal finance tool for a home server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts.
+A personal finance tool for a home server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts. It runs on Linux and Windows, with a command-line client and a desktop app, for one household.
 
-> Experimental: under active development. One `goldman` binary is both the server, which holds the database, runs scheduled syncs and reports, and syncs as Plaid webhooks arrive, and the command-line client, which reaches the server over HTTPS from any machine on your network. Linux and Windows. A desktop app (`goldman ui`) shows budgets, transactions, analytics, balances, and alerts, and links banks through Plaid. The terminal UI of earlier releases is gone.
+> Experimental: under active development, as a solo hobby project by Nick OMalley.
+
+![The desktop app's Budgets view, showing sample data for November 2026](docs/images/budgets.png)
 
 ## Usage
+
+[Install goldman](#install) first. To link accounts, the server needs your [Plaid](https://plaid.com/docs/) credentials, as `PLAID_CLIENT_ID` and `PLAID_SECRET` or through [`[secrets]`](docs/user-guide/index.md#secrets).
 
 Run the server on your home server, give each device a token, and connect:
 
@@ -46,36 +50,6 @@ goldman transactions --limit 1
 # 2026-11-20  Plaid Credit Card  -$500.00  Tectra Inc
 ```
 
-Import your Amazon order history (orders, refunds, and digital purchases), so each line item gets its own category. goldman also links each order to the card charge that paid for it, so the purchase counts once:
-
-```sh
-goldman import amazon "Your Orders.zip"
-# Read 12 rows (importing orders from 2026-01-01 on)
-# Order lines: 7 added, 0 updated, 0 unchanged
-# Refunds: 1 added, 0 updated, 0 unchanged
-# Skipped 4: 3 before the start date, 1 cancelled order
-# 8 transactions waiting for classification
-# Reconciled: 5 purchases linked ($84.17), 0 ambiguous, 1 order shipment without a charge, 0 Amazon-looking charges without an order
-```
-
-PayPal needs no import: it is linked through Plaid like a bank. goldman links each PayPal payment to the card or bank charge that funded it, and counts the purchase once (`goldman reconcile`). It does not see what you bought, only the vendor.
-
-Sort them into transaction categories with a decision model and rules, and review what is left. Each transaction category counts toward one budget category, so you can classify finely (`utility-electric`, `utility-gas`) and still budget broadly (`utilities`):
-
-```sh
-goldman budget init
-# Created 14 categories
-goldman txn-category add hardware shopping
-# Added transaction category hardware under shopping
-goldman sync
-# First Platypus Bank: +0 ~0 -0
-goldman review --list
-# DATE        ACCOUNT          AMOUNT  DESCRIPTION    ID
-# 2026-11-12  Plaid Checking  -$23.10  Acme Hardware  txn-2
-goldman categorize txn-2 hardware --rule
-# txn-2 -> hardware
-```
-
 Set budgets and see where you stand:
 
 ```sh
@@ -93,16 +67,12 @@ goldman alerts check
 #   dining at 1033% of $50 (2026-11)
 ```
 
-The server syncs every few hours, sends the daily to annual reports, and backs up the database on the schedule in `config.toml`. With the Google Cloud setup in the user guide, it also syncs as soon as Plaid announces new transactions.
+goldman also:
 
-See what repeats, and check that the setup is healthy:
-
-```sh
-goldman recurring    # subscriptions and bills Plaid found, with a monthly total
-goldman doctor       # the server's config, secrets, database, Items, SMTP, and Pub/Sub; then this client
-```
-
-See the [user guide](docs/user-guide.md) for setup and everything that works today.
+- [imports your Amazon order history](docs/user-guide/recipes.md#importing-amazon-orders), so each item gets its own category;
+- [counts a PayPal or Amazon purchase once](docs/user-guide/recipes.md#how-amazon-and-paypal-purchases-are-reconciled), by linking it to the charge that paid for it;
+- [sorts transactions](docs/user-guide/recipes.md#categorizing-transactions) with rules and a decision model;
+- [emails reports](docs/user-guide/recipes.md#reports) and [alerts](docs/user-guide/recipes.md#alerts) from your server, which keeps the data in SQLite.
 
 ## Install
 
@@ -114,38 +84,27 @@ sudo apt install ./goldman-headless_X.Y.Z_amd64.deb   # a server: no app, no web
 cargo install --locked --git https://github.com/1npo/goldman goldman   # Linux needs build packages first
 ```
 
-Building on Linux needs a C compiler, `make`, `perl`, and, for the desktop app, WebKitGTK and xdo. The [user guide](docs/user-guide.md#installation) covers each way to install, those packages, and setting up the server.
-
-## Goals and status
-
-goldman is built for one household on one home server. It stores data locally in SQLite and does not try to be a hosted or multi-user service.
-Status: experimental. Maintained by Nick OMalley as a solo hobby project.
+Building on Linux needs a C compiler, `make`, `perl`, and, for the desktop app, WebKitGTK and xdo. The [user guide](docs/user-guide/index.md#installation) covers each way to install, those packages, and setting up the server.
 
 ## Documentation
 
-For users, in the [user guide](docs/user-guide.md):
+For users, in the [user guide](docs/user-guide/index.md):
 
-- [Overview](docs/user-guide.md#overview)
-- [Installation](docs/user-guide.md#installation)
-- [Server and clients](docs/user-guide.md#server-and-clients)
-- [Linking accounts](docs/user-guide.md#linking-accounts)
-- [Syncing transactions](docs/user-guide.md#syncing-transactions)
-- [Importing Amazon orders](docs/user-guide.md#importing-amazon-orders)
-- [How Amazon and PayPal purchases are reconciled](docs/user-guide.md#how-amazon-and-paypal-purchases-are-reconciled)
-- [Budgets](docs/user-guide.md#budgets)
-- [Categorizing transactions](docs/user-guide.md#categorizing-transactions)
-- [Real-time updates](docs/user-guide.md#real-time-updates)
-- [Running on a server](docs/user-guide.md#running-on-a-server)
-- [Querying your data](docs/user-guide.md#querying-your-data)
-- [Configuration](docs/user-guide.md#configuration)
-- [Reference](docs/user-guide.md#reference)
+- [Getting started](docs/user-guide/index.md#getting-started)
+- [Installation](docs/user-guide/index.md#installation)
+- [Usage by task](docs/user-guide/recipes.md)
+- [The desktop app](docs/user-guide/desktop-app.md)
+- [Running on a server](docs/user-guide/server.md#running-on-a-server)
+- [Command reference](docs/user-guide/commands.md)
+- [Troubleshooting](docs/user-guide/index.md#troubleshooting)
 
-For contributors, in the [developer guide](docs/developer-guide.md):
+For contributors, in the [developer guide](docs/developer-guide/index.md):
 
-- [Getting started](docs/developer-guide.md#getting-started)
-- [How to make changes](docs/developer-guide.md#how-to-make-changes)
-- [Testing](docs/developer-guide.md#testing)
-- [Code conventions](docs/developer-guide.md#code-conventions)
+- [Getting started](docs/developer-guide/getting-started.md)
+- [Architecture](docs/developer-guide/architecture.md)
+- [How to make changes](docs/developer-guide/how-to-make-changes.md)
+- [Testing](docs/developer-guide/testing.md)
+- [Build, release and deploy](docs/developer-guide/build-and-release.md)
 
 ## License
 

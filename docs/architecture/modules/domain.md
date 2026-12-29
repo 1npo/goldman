@@ -1,0 +1,200 @@
+# domain
+
+Status: Implemented
+
+## Purpose
+
+The rules about money and records: what a transaction, budget, or rule is, and what happens to them.
+
+## Responsibilities
+
+### Owns
+
+- Money, calendar periods, and the clock
+- The records goldman stores
+- Classification, budgets, alerts, reports, reconciliation, refunds, paydays, the budget plan, insights, and the Amazon import's storage
+- Parsing Plaid webhooks and deciding what each asks for
+- The send-once protocol for notifications
+
+### Does not own
+
+- Persistence: [storage](storage.md)
+- Talking to Plaid, the decision model, mail, or files: [services](services.md)
+- Fetching and applying a sync: [sync](sync.md)
+
+## Interface
+
+Operations take a `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions. The files are in [`src/domain/`](../../../crates/goldman/src/domain/mod.rs): `money.rs`, `period.rs`, `clock.rs`, `model.rs` (records), `categories.rs`, `budgets.rs`, `classify.rs`, `notify.rs`, `alerts.rs`, `reports.rs`, `reconcile.rs`, `refunds.rs`, `recurring.rs`, `orders.rs`, `plan.rs`, `paydays.rs`, `insights.rs` (pace, trends, recurring, anomalies, net worth), `webhooks.rs`, and `pyjson.rs` (`raw_json` as the Python build wrote it).
+
+Two seams are defined here and implemented in [services](services.md): `Classifier` (the decision model) and `Notifier` (email). A failed send is `Error::Notifier`, so a caller can stop at a mail outage yet still return storage errors.
+
+Records with a local id (`Category`, `Budget`, `Rule`, `Classification`, …) carry it in `id`; an `insert_*` method assigns it and ignores the one given, so build new records with `id: 0`. Money is `i64` cents plus a `Currency`: adding or subtracting across currencies panics, and `Money` is `PartialOrd` but not `Ord`.
+
+## Behavior and guarantees
+
+### DOMAIN-B001: A manual category is never replaced
+
+Classifying again, with any `redo` sources, leaves a manual classification, one made while the classifier was being asked included. Tests: `a_manual_classification_sticks_even_when_redoing_everything`, `a_manual_classification_made_meanwhile_is_not_overwritten` in [`cases/classify.rs`](../../../crates/goldman/tests/cases/classify.rs).
+
+### DOMAIN-B002: A classifier failure queues the transaction
+
+It is left for review, and a transaction that already had a category keeps it. Tests: `a_classifier_error_queues_for_review`, `a_classifier_failure_does_not_take_a_category_away`.
+
+### DOMAIN-B003: A purchase counts once
+
+A charge explained by live linked details is left out of lists, spend, budgets, and alerts. Unlinking restores it. Tests: `a_purchase_counts_once_and_unlinking_restores_the_double_count` in [`cases/reconcile.rs`](../../../crates/goldman/tests/cases/reconcile.rs), `a_linked_charge_alerts_once_not_also_for_its_detail` in [`cases/alerts.rs`](../../../crates/goldman/tests/cases/alerts.rs).
+
+### DOMAIN-B004: An undone link stays undone
+
+A pair unlinked by hand is not offered again; a manual link of the pair clears that. Test: `a_rejected_pair_is_not_offered_again`.
+
+### DOMAIN-B005: A sent notification is not sent again
+
+`send_once` answers already sent for a key marked sent; a claim older than 30 minutes that was never marked sent is retried, so delivery is at least once. Tests: `second_send_is_skipped`, `a_claim_never_marked_sent_is_retried_after_the_ttl` in [`cases/notify.rs`](../../../crates/goldman/tests/cases/notify.rs).
+
+### DOMAIN-B006: A mail failure stops an alert run
+
+The rest are reported as not sent and are found again by the next check. Test: `a_failure_stops_the_run_and_counts_the_rest`.
+
+### DOMAIN-B007: Re-importing an export changes nothing
+
+Identical lines are untouched. Test: `importing_again_changes_nothing` in [`cases/orders.rs`](../../../crates/goldman/tests/cases/orders.rs).
+
+## How it works
+
+### Amazon import
+
+Amazon is an Item (`AMAZON_ITEM_ID`, `amazon`, `source = 'amazon'`) with one account (`AMAZON_ACCOUNT_ID`, `amazon-orders`, named "Amazon orders", type `other`, subtype `amazon`); each order line is a `Transaction` in it. Plaid-only paths never see it: sync reads the token store, and `GET /balances` (balances and net worth), `GET /status`, and `goldman doctor` skip Items whose source isn't Plaid.
+
+`goldman import amazon ZIP` uploads the zip to `POST /import/amazon`. `domain::orders::import_orders` ([`domain/orders.rs`](../../../crates/goldman/src/domain/orders.rs)) stores what [services](services.md#amazon-export) read from it, with `apply_export` in one transaction (a dry run stops here and rolls back), runs `reconcile_database`, classifies the added and changed order lines, gives each new refund the category of its order's lines when they all have the same one (`inherit_refund_categories`, classification source `inherited`), then classifies the refunds that are left. It classifies with the decision model when the server has the key.
+
+| Rule | Value |
+|---|---|
+| Line id | `amazon:<order id>:<asin>:<n>`; `n` numbers repeats of one ASIN in an order, in file order |
+| Refund id | `amazon:refund:<order id>:<date>:<n>`; `n` numbers one order's refunds of a day |
+| Amount | `-Total Amount` (per line, tax included); refunds are positive |
+| Date | ship date; the order date and `pending` until it ships |
+| `merchant_name` / `name` | `Amazon` / the product name (`Amazon item` when it is blank); a refund: `Refund: <product>` (`Amazon refund` when the export has no line of its order) |
+| `raw_json` | the kept columns (no names or addresses) plus `card_last4`, which reconciliation matches on |
+| Re-import | an identical row is untouched (`updated_at` stays), a changed one is updated, nothing is removed |
+| Default start | the oldest `period_date` on any non-Amazon account (`orders::default_since`); `--since DAY` or `--all` overrides it |
+
+A merchant rule never matches an Amazon account's transactions by merchant: `classify.rs` matches it against the product name, so lines reach the decision model instead of one rule swallowing them all.
+
+### Budget plan, paydays, and refunds
+
+**Plan.** [`domain/plan.rs`](../../../crates/goldman/src/domain/plan.rs) is the Budgets view's model. `BudgetStatus::standing` judges a budget: over only past its cap, and for a category with `is_contribution` (migration 010) short under its target and met from it on. `upcoming_income` finds each income stream's cadence (an account and merchant: weekly, biweekly, or monthly) and projects it into a period; a late paycheck doesn't shift the ones after it. `sources` splits income into paychecks and the rest; `unallocated` is expected income and interest less every budget (the view's Surplus, when positive).
+
+**Paydays.** [`domain/paydays.rs`](../../../crates/goldman/src/domain/paydays.rs) holds the schedule (`Paydays`, in `settings`). `count_on_paydays` finds the income streams that arrive on it (within `Paydays::window`: `early_days` weekdays before, 0 when early deposits are off, to `LATE_DAYS` after) and moves their entries to their payday, in memory only. The plan and `/analytics` call it, so they fetch `LATE_DAYS` past the period; the emailed report doesn't. Tests: `tests/unit/domain/paydays.rs`, `tests/cases/plan.rs`.
+
+**Interest on contributions.** In a category with `is_contribution`, a transaction whose Plaid primary category is `INCOME` adds to contributions instead of reducing them. The rule is in two places that must agree: `Transaction::spend_in` (`MemoryDb`, `Entry::spend_cents`) and the `v_spend` view (migration 011).
+
+**Refunds.** [`domain/refunds.rs`](../../../crates/goldman/src/domain/refunds.rs) links refunds to purchases. A linked refund counts under the purchase's category and day everywhere: the `v_spend` view and `MemoryDb::counted` for the storage totals, `counted_transactions` for reports and insights. A new total must read one of these, not `v_transactions`. `link_refunds` runs after classifying (`classify_synced`, `import_orders`) and in `POST /reconcile`. Tests: `tests/cases/plan.rs`.
+
+### Links between transactions
+
+**Links.** `transaction_links` says a settlement (a bank or card charge) is explained by detail transactions (order lines, PayPal payments). A settlement with a link whose detail is not removed is superseded: `v_transactions` and `Tx::transactions` leave it out unless `TransactionFilter { include_superseded: true, .. }`. A link to a removed detail is ignored, and removing the link restores the settlement. The `Tx` methods are `add_link` (replaces the detail's link; a manual one also clears a rejection of the pair), `remove_link`, `link_for_detail`, `links_for_settlement`, `settlements_with_links`, `reject_link`, `rejected_for`, and `is_superseded`. `domain::reconcile` creates links (next section); the plumbing is also tested with hand-made ones in `tests/cases/conformance.rs`.
+
+### Reconciliation
+
+[`domain/reconcile.rs`](../../../crates/goldman/src/domain/reconcile.rs) links details to the settlement that paid for them. A `Claim` is a set of details that one charge should cover: the detail ids, a signed `total`, an `on` date, a `window` (`Window { earliest, latest }`, day offsets), an optional `card_last4`, an optional `group` (an order), and `unique_only`. The sources are the `ClaimSource` enum, `Amazon` and `PayPal` (`ClaimSource::ALL`), each with `handles(account)`, `claims_from(details)`, and `looks_like(txn)`; the matcher doesn't care which source a claim came from, so a new source is a new variant with those three arms.
+
+- `Amazon` handles the `amazon-orders` account. Order lines are grouped by (order, ship day) into one claim, on the card the lines name if they all name the same one; each refund is its own `unique_only` claim.
+- `PayPal.handles` is the Plaid subtype check (`account.subtype == "paypal"`): each transaction on such an account is its own claim with no card, so any non-detail account can match it.
+- `looks_like` is a merchant check on the settlement (`amazon` or `amzn`; for PayPal, `paypal` in the merchant or name, or a `payment_meta.payment_processor` of PayPal in `raw_json`), and breaks date ties.
+- Pending, removed, and zero-total details make no claim.
+
+`reconcile(tx, now, since)` writes `auto` links into the `Tx` it is given (the caller commits); `reconcile_database(db, clock, since, dry_run)` runs it in its own transaction and commits unless `dry_run`. Both return a `ReconcileResult` (`linked`, `ambiguous`, `unmatched_claims`, `unmatched_charges`, `dropped_stale`, `stale_manual`) with ids, amounts, and dates only.
+
+| Rule | Value |
+|---|---|
+| Candidate settlement | a posted, live transaction on an unretired account that is not a detail account (`is_detail_account`: the Amazon account, or Plaid subtype `paypal`), not already a settlement or a detail |
+| Match | `amount == claim.total` (exact, same currency), on the account whose `mask` is the claim's `card_last4` when it has one, `window.earliest <= period_date - claim.on <= window.latest` |
+| Windows (named constants) | `AMAZON_WINDOW` (-5, 3), `AMAZON_REFUND_WINDOW` (-3, 10), `PAYPAL_WINDOW` (-2, 5) |
+| Rejections | a pair in `transaction_link_rejections` is never offered for a claim containing that detail; the claim is still reported unmatched |
+| Ranking of several candidates | nearest date, then `looks_like`; a tie that remains is reported as ambiguous and links nothing. `unique_only` claims (an Amazon shipment with no card, a refund) never rank: several candidates are ambiguous |
+| One charge, one claim | claims run oldest first; a charge that a claim took, or that tied for one, is not offered to another claim (that claim is reported ambiguous) |
+| Lump | two or more unmatched claims of one order are retried together as one claim, dated at the earliest, with a window that covers each member's; only an exact sum links |
+| Confidence | 1.0 for a single candidate, 0.9 when ranking decided |
+| Stale | each run first removes `auto` links whose settlement is gone or no longer equals the sum of its live details; `manual` links are kept and listed in `stale_manual` |
+| Free shipments | a claim whose total is 0 is not made |
+| `since` | claims dated before it are left alone |
+
+`Tx::is_superseded(id)` answers "does a live detail link here". `classify_transactions` skips such transactions (no decision-model call), and `evaluate_alerts` evaluates large charges over the settlements, skipping their linked details, so one purchase alerts once. Threshold alerts and budgets use the analytics methods, which already leave settlements out.
+
+Where it runs: the end of `goldman import amazon` (`import_orders`), `sync::classify_synced` (so after every sync, scheduled, requested, or webhook-driven, before classifying), and `goldman reconcile` (`POST /reconcile`). The manual commands are `goldman reconcile link|unlink` (`PUT` and `DELETE /transactions/{id}/link`, in [`server/api/links.rs`](../../../crates/goldman/src/server/api/links.rs)), because `goldman link` is Plaid linking. Undoing an `auto` link records a rejection (`Tx::reject_link`; migration 007), so the next run does not remake it; `DELETE` on a charge undoes the links of all its details. A manual link of the pair clears the rejection. `ReconcileResult` splits unmatched claims and charges by `source`; the CLI (`describe_reconcile` in [`cli/write.rs`](../../../crates/goldman/src/cli/write.rs)) reports PayPal ones as a count and dollar total. `GET /transactions` marks superseded charges (`covers`) and details (`is_detail`, `linked_to`), and `GET /transactions/{id}/linked` and `link-candidates` serve the link picker.
+
+### Classification
+
+[`domain/classify.rs`](../../../crates/goldman/src/domain/classify.rs) holds the rules engine, the pipeline, and the review queue. The API calls it: rules in [`server/api/manage.rs`](../../../crates/goldman/src/server/api/manage.rs), corrections in `server/api/links.rs` (`PUT /transactions/{id}/category`, and for many `PUT /transactions/category` with its undo), and `Operations::reclassify` and `preview_reclassify` (`POST /classify` and `/classify/preview`).
+
+- `rule_matches(rule, txn, account_name, check_spend)`: case-insensitive `exact`/`contains`/`regex` (a regex may match anywhere) against the field's text (`merchant` falls back to `name`, and on the Amazon account is the name; `plaid_pfc` tries primary and detailed; `account` is the account name). A disabled rule never matches. Spend bounds are inclusive and don't match across currencies; `check_spend: false` ignores them (`rules test`). `validate_rule` refuses a blank pattern, a regex that doesn't compile, or bounds that disagree (`Error::Rule`), and `add_rule` validates before `Tx::insert_rule`, which doesn't.
+- Regexes use the `regex` crate, which lacks the look-around and backreferences Python's `re` allowed. `classify_transactions` compiles each rule once per run and skips, with a warning, a stored rule that doesn't compile, rather than stopping every sync.
+- `classify(txn, account, rules, classifier, categories, now)` (`categories` are every non-archived transaction category) decides one transaction and touches nothing. `rules` must be in `Tx::rules` order (priority, then id). It returns None only when no rule matched and there is no classifier. A rule's classification has confidence 1.0 and its `rule_id`. The classifier's answer is always kept, whatever its confidence. A classifier error gives a queued classification (`transaction_category_id: None`, source `jev`), so a transaction isn't asked about again on every sync.
+- `classify_transactions(db, ids, classifier, clock, redo)` reads in one transaction, calls the classifier with none open, then writes in a second one that re-checks for a `manual` classification made meanwhile. It skips removed transactions, superseded settlements, and ones with a current classification, unless that classification's source is in `redo`. `manual` is never replaced. It returns `ClassifySummary { rule, jev, queued, unclassified }`, whose `Display` is the `Classified N: ...` line.
+- After a sync, `classify_synced` classifies `new_transaction_ids` and `modified_transaction_ids` with an empty `redo`, so a modified transaction that already has a classification keeps it; reclassifying is `goldman reclassify` (`redo` of rule, jev, or both). Pending-to-posted inheritance stays in `sync.rs` (`inherited`), so the pipeline never asks the decision model about it.
+- `redo_transactions` is `classify_transactions` plus a report of what moved (`Redone`: examined, changed, without a category, and the first `MOVES_LISTED` changes by category name), and `preview_redo` counts what it would do by trying the rules only, never the classifier. The preview is a route of its own rather than a flag on `/classify`, so that a server too old to know it answers 404 instead of running. When the classifier fails on a transaction that already has a category, `classify_transactions` writes nothing, so a redo can't empty it.
+- A run reports `RedoProgress` through a callback before and after each transaction. `Services` keeps the running one in memory (a second run is refused while it is there) and `GET /classify/progress` answers it, which the dialog polls twice a second. `POST /classify/selected` and its `/preview` take `ids` in place of `since` (at most `BULK_LIMIT`); they are routes of their own so that an older server answers 404 instead of redoing everything.
+- The client's one dialog for it is [`ui/js/recategorize.js`](../../../crates/goldman/ui/js/recategorize.js), which also holds `suggestRecategorize`, the debounced offer the Categories view makes after a change.
+- The pipeline applies the rules first, then asks the classifier about the rest `Classifier::concurrency` at a time on scoped threads (1 by default, 64 for Jev); only the calling thread writes and reports progress. How `JevClient` handles the service's rate limit is in [services](services.md#decision-model).
+- `Classifier` is a trait; `services::jev::JevClient` is the real one, which `Backend::classifier` builds when `TYPESAFE_API_KEY` resolves. Without it the server classifies by rules only.
+- The review queue is `review_queue(tx)` (current, unsuperseded transactions whose current classification is missing or has no category, oldest first), not the `v_review_queue` view, which exists for outside tools and has the same rows. `categorize` and `review` send `PUT /transactions/{id}/category`, which records `correct` (a `manual` classification with confidence 1.0) and can add a rule, such as `rule_for_correction` (exact merchant, else exact name).
+- `update_rule` validates and replaces a stored rule (keeping `created_from`); `delete_rule` deletes one, and the classifications it made stay with no `rule_id`. `preview_rule(tx, rule, limit)` and `apply_rule(db, id, clock)` share `rule_effect`, which judges every current transaction the rule's condition matches: a manual or inherited choice stays, one already in the rule's category stays, one an earlier enabled rule (by priority, then id) also matches stays, the rest would change. The client's Rules page loads its Matches column from `POST /rules/preview` with `{id}`, four rules at a time.
+- `init_rules(tx, &DEFAULT_PFC_SEEDS)` seeds exact `plaid_pfc` rules (detailed categories at priority 900, primaries at 1000), skipping transaction categories that don't exist (returned as missing) and rules that already exist, disabled ones included.
+
+Tests: `tests/cases/classify.rs`; the Jev client in `tests/unit/services/jev.rs`.
+
+### Reports and email
+
+- [`domain/reports.rs`](../../../crates/goldman/src/domain/reports.rs): `build_report(tx, period) -> ReportData` reads through the `Tx` and decides what a report says; it renders nothing. `due_report(kind, today, week_start)` is the period that just ended. Budget lines come from `Tx::budget_status` per calendar month and are summed, so a quarterly report adds up its months' caps (and a daily or weekly one shows the month it ends in, so far). Money in and out are gross sums from transactions, leaving out categories that don't count toward spend (but keeping `income` for money in); `spend` is the net figure, the sum of the category lines, so it can differ from money out when refunds exist.
+- Tests: `FakeNotifier` (`tests/support/`) records notifications. `tests/unit/services/email.rs` drives `SmtpNotifier` with fakes and checks the keys; `tests/integration/email.rs` sends to a loopback SMTP server; `tests/golden/email.rs` compares every rendered email with the Python build's, byte for byte; `tests/cases/reports.rs` and `tests/cases/notify.rs` cover the data and the sent log.
+
+Rendering and sending are in [services](services.md#email); [notifications are sent once](#sending-once).
+
+### Sending once
+
+[`domain/notify.rs`](../../../crates/goldman/src/domain/notify.rs): `send_once` claims the key (commit), sends with no transaction open, then marks it sent (commit). A key already `sent` is `AlreadySent`; a claim older than `CLAIM_TTL` (30 minutes) is taken over with `Tx::reclaim` and sent again (at-least-once); a younger one is left (`InProgress`). A failed send (`Error::Notifier`) leaves the claim in place. `force_send` backs `--force`.
+- `Notification.covers` lists extra keys a message stands for. After a successful send, `send_once` and `force_send` mark the key and every covered key sent (claiming any that aren't in the log; one already sent keeps its `sent_at`). A failed send logs no covered key.
+
+### Alerts
+
+[`domain/alerts.rs`](../../../crates/goldman/src/domain/alerts.rs) decides; `services::email::render_alert` renders (`alert.txt.j2`, `alert.html.j2`); `sync::check_alerts` wires them. The server checks after every sync and after a change that moves spending (`Services::alerts_after`, `Services::alerts_after_change`).
+
+- **Stateless evaluation.** `evaluate_alerts(db, today, &AlertSettings)` (`thresholds`, `single_charge_over`, `category_limits` from `[alerts]`, and `week_start`) returns every alert that applies to committed data, sent or not. `unsent(db, alerts, now)` drops those whose key is sent or claimed within `CLAIM_TTL`. `send_alerts(db, notifier, alerts, render, clock)` calls `send_once` for each and stops at the first `Error::Notifier` (`AlertRun { sent, error, not_sent }`), since the mail server is then probably down; other errors are returned. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
+- **Keys** (`sent_log` columns `kind, period_start, category_id, threshold, subject_id`):
+
+  | Alert | Key | Covers |
+  |---|---|---|
+  | `Alert::Threshold(ThresholdAlert)` | `("budget_threshold", period.start, category_id, highest crossed, none)` | the same key for each lower crossed threshold |
+  | `Alert::Charge(ChargeAlert)` | `("single_charge", none, none, none, lineage_id)` | none |
+
+  Covering the lower thresholds is what stops a refund-then-spend from re-announcing 50% after 80% went out. The charge key has no limit or category, so reclassifying a charge or changing `single_charge_over` or `alerts.category_limits` never re-alerts it (`limit_for` picks the limit by lowercased category name; `ChargeAlert.limit` records the one that applied), and the posted version of a pending charge shares its lineage key.
+- **Threshold math.** `crossed_thresholds(spent, cap, thresholds)` compares each threshold as the decimal it is written as (`threshold * cap <= spent` in exact integer arithmetic), so 0.7 of $100 is exactly $70. A budget's own thresholds replace `[alerts] thresholds`. Spend and the budget come from `Tx::budget_status(period)` (pending included, refunds subtracted, the version in effect at the period's start), queried for each `PeriodKind` and each period from `recent_periods`.
+- **Recent only.** `RECENT_DAYS = 7`: periods overlapping `[today - 7, today]` and charges with `period_date` in that range. This keeps a new Item's two years of history from alerting.
+- **Large charges** (`is_large_charge`): current, same currency as the limit, spend strictly over it, and a category that counts toward spend (no category counts). A lineage alerts once, naming its newest member.
+- **`check_alerts`** asks for the notifier only when something is due, so a server without email still syncs. It returns `AlertCheck::Quiet`, `NotSent { due, why }` (no notifier: email isn't configured), or `Sent(AlertRun)`. The API answers with an `AlertReport` (`subjects`, `not_sent`, `not_configured`, `error`), which the CLI prints with `print_alerts`: `goldman sync` exits 1 for a failed send but only warns when email isn't configured, `alerts check` exits 1 for both, and `categorize`, `review`, `reclassify`, and `txn-category assign` print the alerts their change sent without changing the exit status.
+- Tests: `tests/cases/alerts.rs` (evaluation, keys, and sending, on both backends), the rendered alerts in `tests/unit/services/email.rs` and `tests/golden/email.rs`, the alerts of the fixture database in `tests/golden/domain.rs`, and the wiring in `tests/unit/server/services.rs` and `tests/unit/cli/write.rs`.
+
+## Data and state
+
+No state of its own: everything it decides comes from what it reads through the `Tx`.
+
+## Failure, security, and observability
+
+Errors are `goldman::Error`. A broken stored rule is skipped with a warning, so it can't stop every sync.
+
+## Dependencies
+
+- [storage](storage.md) (`Database`, `Tx`), which in turn depends on domain's records
+- `error`, which in turn depends on domain's `NotifierError`
+- `regex`, `jiff`
+
+## Testing
+
+### Test seams
+
+`Database`, `Classifier`, `Notifier`, `Clock`.
+
+### Required scenarios
+
+The behaviors above, on both storage backends. Shared cases are in [`tests/cases/`](../../../crates/goldman/tests/cases/mod.rs), pure ones in `tests/unit/domain/`, and results that must equal the Python build's in `tests/golden/`. Reconciliation also has a dry run in `tests/golden/domain.rs`.

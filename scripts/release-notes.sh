@@ -61,7 +61,7 @@ cat <<NOTES
 | Linux (x86_64) | \`goldman-${version}-linux-x86_64.tar.gz\` | \`goldman-headless-${version}-linux-x86_64.tar.gz\` |
 | Windows (x86_64) | \`goldman-${version}-windows-x86_64.zip\` | \`goldman-headless-${version}-windows-x86_64.zip\` |
 
-The app's Linux builds need WebKitGTK 4.1 (the .deb installs it); on Windows it uses WebView2, part of Windows 10 and 11. See [Installation](https://github.com/1npo/goldman/blob/main/docs/user-guide.md#installation).
+The app's Linux builds need WebKitGTK 4.1 (the .deb installs it); on Windows it uses WebView2, part of Windows 10 and 11. See [Installation](https://github.com/1npo/goldman/blob/main/docs/user-guide/index.md#installation).
 
 NOTES
 echo "### Commits${previous:+ since $previous}"
