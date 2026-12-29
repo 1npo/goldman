@@ -1333,6 +1333,9 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | Session | State |
 |---|---|
 | Plan | Approved 2026-12-29 |
+| 1. Shared pieces | Done 2026-12-29, on `feat/0.39.0` |
+| 2. Transactions | In progress, `feat/transactions` |
+| 3. Rules underneath | In progress, `feat/rules` |
 
 ## Deviations
 
