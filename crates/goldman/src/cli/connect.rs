@@ -1,9 +1,11 @@
 //! `goldman connect [URL]`: find the server, have the user confirm its certificate's
-//! fingerprint, check a device token against it, and save both.
+//! fingerprint, check a device token against it, and save both. A token this machine had
+//! before is then deleted on its server.
 
-use super::Ctx;
-use crate::client::{Client, server_url};
+use super::{Ctx, Remote};
+use crate::client::{Client, Leftover, TokenCommands, reason, server_url};
 use crate::config;
+use crate::config::client::{Identity, Saved};
 use crate::error::{Error, Result};
 use crate::server::DEFAULT_PORT;
 
@@ -55,7 +57,15 @@ pub(super) fn run(ctx: &mut Ctx<'_, '_>, url: Option<&str>) -> Result<()> {
         ),
         other => other,
     })?;
+    let previous = config::client::saved(ctx.system.fs, &config);
     config::client::save_connection(ctx.system.fs, &config, &url, &fingerprint, &token)?;
+    let identity = Identity {
+        device: about.device.clone(),
+        version: about.app_version.clone(),
+    };
+    if let Err(e) = config::client::save_identity(ctx.system.fs, &config, &token, &identity) {
+        tracing::warn!("{e}");
+    }
     ctx.print(&format!(
         "Connected to {url} as '{}' (server goldman {}, API v{}).\n",
         about.device, about.app_version, about.api_version
@@ -63,7 +73,61 @@ pub(super) fn run(ctx: &mut Ctx<'_, '_>, url: Option<&str>) -> Result<()> {
     if let Some(notice) = client.take_notice() {
         let _ = writeln!(ctx.console.stderr, "{notice}");
     }
+    if let Some(left) = retire(ctx.system.remote, previous, &token) {
+        let _ = write!(ctx.console.stderr, "{}", warning(&left));
+    }
     Ok(())
+}
+
+/// Deletes the token `previous` holds, once `token` has replaced it, on the server that
+/// issued it. Answers what to tell the user when that failed. The same token entered again
+/// is kept.
+pub(crate) fn retire(
+    remote: &dyn Remote,
+    previous: Option<Saved>,
+    token: &str,
+) -> Option<Leftover> {
+    let previous = previous?;
+    let deleted = previous.token.and_then(|old| {
+        if old == token {
+            return Ok(());
+        }
+        let transport = remote.transport(&previous.url, &previous.fingerprint)?;
+        Client::new(transport, old).delete_own_token()
+    });
+    let why = deleted.err()?.to_string();
+    let identity = previous.identity.as_ref();
+    Some(Leftover {
+        reason: reason(&why, &previous.url),
+        version: identity.map(|i| i.version.clone()),
+        commands: TokenCommands::for_device(identity.map(|i| i.device.as_str())),
+        url: previous.url,
+    })
+}
+
+/// The app's "Change servers" warning, as text. The words are the same.
+fn warning(left: &Leftover) -> String {
+    let Leftover {
+        url,
+        version,
+        reason,
+        commands,
+    } = left;
+    let server = version
+        .as_ref()
+        .map_or_else(|| "goldman".to_owned(), |v| format!("goldman v{v}"));
+    let list = commands
+        .list
+        .as_ref()
+        .map_or_else(String::new, |list| format!("  {list}\n"));
+    format!(
+        "Error: Unable to delete the token on the {server} server at {url}.\n\
+         Reason: {reason}\n\
+         Warning: This device will remain paired on {url} until you revoke its token.\n\
+         To revoke the old token\n\
+         {list}  {}\n",
+        commands.revoke
+    )
 }
 
 /// The servers found on the LAN, or the one the user picks among several.

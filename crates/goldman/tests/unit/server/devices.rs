@@ -265,6 +265,34 @@ mod revoke {
     }
 }
 
+mod revoke_token {
+    use super::*;
+
+    #[test]
+    fn only_that_token_stops_working() {
+        let rig = rig();
+        let laptop = rig.store.add("laptop").unwrap();
+        let phone = rig.store.add("phone").unwrap();
+
+        rig.store.revoke_token(&laptop).unwrap();
+
+        assert_eq!(rig.store.verify(&laptop).unwrap(), None);
+        assert_eq!(rig.store.verify(&phone).unwrap().as_deref(), Some("phone"));
+    }
+
+    #[test]
+    fn a_token_already_gone_leaves_a_new_one_of_the_same_name() {
+        let rig = rig();
+        let old = rig.store.add("laptop").unwrap();
+        rig.store.revoke("laptop").unwrap();
+        let new = rig.store.add("laptop").unwrap();
+
+        rig.store.revoke_token(&old).unwrap();
+
+        assert_eq!(rig.store.verify(&new).unwrap().as_deref(), Some("laptop"));
+    }
+}
+
 mod verify {
     use super::*;
 

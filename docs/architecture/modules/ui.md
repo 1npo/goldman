@@ -33,8 +33,9 @@ The page calls Tauri commands; each is run on a blocking thread so a slow server
 
 | Command | Bridge method | Does |
 |---|---|---|
-| `state` | `state` | The saved server (when there is a token too), the theme, the versions, the config file. |
-| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). |
+| `state` | `state` | The saved server (when there is a token too), with its version and the token commands for this device; `saved_url`, the address even without a token; the theme, the versions, the config file. |
+| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). `connect` then deletes the previous token on its server (`cli::retire`) and answers `old_token` when it couldn't. |
+| `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here; any failure of the first but a 401 changes nothing. With `local_only` it only deletes it here. The page can't call `DELETE /devices/self` itself. Stops the event and log followers. |
 | `details` | `details` | System: this app's machine, process, and files. |
 | `follow_log` | (in `app.rs`) | System's Logs card: sends the page `source`'s log (`server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`) as `log-lines` events, from a thread that ends when the page follows another log or leaves. `id` numbers the follower, and the page drops events with an older one. `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`; a 404 is a server from before 0.37, whose log the page then loads with `GET /logs`. |
 | `call` | `call(method, path, body)` | One API call with the pinned client and the token, if `(method, path)` is in `bridge::ALLOWED` (`{}` matches one id segment; the query is free). Answers `{data, notice}`, `notice` being what `Client::take_notice` says (a version difference, `X-Goldman-Warning`). The token never reaches the page. |
@@ -75,6 +76,14 @@ Test: `a_bad_binding_is_refused_and_nothing_is_written`.
 
 Tests: `every_theme_sets_every_token`, `no_rule_outside_the_palettes_names_a_theme` in [`guard.rs`](../../../crates/goldman/tests/guard.rs).
 
+### UI-B006: Disconnect changes nothing unless the server deletes the token or says it doesn't know it
+
+Only `local_only`, which the page offers after a refusal and a typed confirmation, forgets it anyway. Tests: `disconnecting` in [`unit/ui/bridge.rs`](../../../crates/goldman/tests/unit/ui/bridge.rs).
+
+### UI-B007: A token replaced while the app runs is picked up
+
+`goldman connect` deletes the app's token. A call refused with 401 is made once more if the saved token has changed. Tests: `a_token_replaced_from_outside`.
+
 ## How it works
 
 ### Window and security
@@ -95,7 +104,7 @@ Each ends with `link-finished {kind, message, warnings}` to the main window, whi
 
 ### Live updates
 
-`app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection bumps a generation counter, and the old follower stops at its next event. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
+`app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection or a disconnect bumps a generation counter, and the old follower ends its stream at the next line, keep-alives included. `follow` records `connecting` before the new thread starts, and the page reads the state with `connection` rather than assume it, so a stream that is live at once isn't shown as connecting. On each `hello` the bridge asks `GET /about` (`learn`), which records this device's name and the server's version. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
 
 ### Frontend shell
 
@@ -116,7 +125,9 @@ The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is 
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame; its facts are the bridge state's, the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`; its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`)
-- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it: after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for; a dialog with no inputs focuses its submit button; `check`, run before `save`, keeps the dialog open for a form that says what is wrong beside its fields; `init` gets the dialog and `showError` for the failed requests of its own)
+- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it: after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for; a dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button; `cancel` takes a label, or `false` for none; `confirmWord` adds an input and keeps submit off until the word is typed; `holdOpen` keeps the dialog open while `save` runs; `check`, run before `save`, keeps the dialog open for a form that says what is wrong beside its fields; `init` gets the dialog and `showError` for the failed requests of its own)
+- `js/disconnect.js` (`disconnect`: checks the server with `GET /about`, then the confirmations, or the refusal and **Disconnect anyway**; `leftoverDialog`: the old token that `connect` couldn't delete)
+- `js/copy.js` (`copyText`, which toasts success or failure; `copyButton`, `commandBlock`, and the `onCopyClick` handler for them)
 - `js/alert.js` (`alertBox`: a red, yellow, or blue box for an error, a warning, or a notice, with an optional short title)
 - `js/rule-dialog.js` (`ruleDialog`: the add-or-edit rule dialog, which builds a rule's `when` as cards of conditions, checks a regex and tests a sample through `POST /rules/test` and previews the draft through `POST /rules/preview` as the user types; what is wrong with a field shows beside it, a failed request as the dialog's error; the Rules view and Transactions' **Create rule…** share it)
 - `js/rules.js` (how a rule reads: `whenText`, `whenList`, `previewText`, `countTiles`, `isPlaidRule`; `offerApply` and `applyRule` run a saved rule over existing transactions; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`)
@@ -142,7 +153,7 @@ The bridge calls `Client::answer`, which gives each answer its own notices, as p
 
 ## Data and state
 
-The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token` and keys in `keybindings.toml`, both beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`).
+The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token`, what the server said about it in `client-about.json`, and keys in `keybindings.toml`, all beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`).
 
 ## Failure, security, and observability
 
@@ -152,7 +163,7 @@ The device token never reaches the page. A refused load and JavaScript errors go
 
 - [client](client.md), [config](config.md), [system](system.md), `mdns`, `logging`, `error`
 - [server](server.md): `hostname`, log types, and Link result types
-- [cli](cli.md): `Remote` and `NetworkRemote` (an [improper dependency](../overview.md#improper-dependencies))
+- [cli](cli.md): `Remote`, `NetworkRemote`, and `retire` (an [improper dependency](../overview.md#improper-dependencies))
 - `tauri` (feature `ui`), and the vendored Basecoat, Chart.js, Geist, Lucide, and LDRS files
 
 ## Testing

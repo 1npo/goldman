@@ -68,6 +68,10 @@ pub struct AppState<D> {
 #[derive(Clone)]
 struct Caller(ClientId);
 
+/// The device token the request came with, for the one call that ends it.
+#[derive(Clone)]
+struct Bearer(String);
+
 /// The address a connection comes from; the listener adds it to each request.
 #[derive(Clone, Copy)]
 pub(super) struct Peer(pub IpAddr);
@@ -105,6 +109,10 @@ impl IntoResponse for ApiError {
 pub fn router<D: Store>(state: AppState<D>) -> Router {
     Router::new()
         .route("/api/v2/about", get(about))
+        .route(
+            "/api/v2/devices/self",
+            axum::routing::delete(revoke_self::<D>),
+        )
         .route(
             "/api/v2/budgets",
             get(budgets::list::<D>).put(budgets::set::<D>),
@@ -406,6 +414,7 @@ async fn authenticate<D: Store>(
         .map(str::to_owned)
         .ok_or_else(unauthorized)?;
     let devices = state.devices.clone();
+    let bearer = Bearer(token.clone());
     let device = tokio::task::spawn_blocking(move || devices.verify(&token))
         .await
         .map_err(|_| internal())?
@@ -426,6 +435,7 @@ async fn authenticate<D: Store>(
         .clients
         .seen(&who, state.clock.now().timestamp());
     request.extensions_mut().insert(Caller(who));
+    request.extensions_mut().insert(bearer);
     Ok(next.run(request).await)
 }
 
@@ -448,6 +458,21 @@ async fn about(Extension(Caller(who)): Extension<Caller>) -> Json<serde_json::Va
         "api_version": API_VERSION,
         "device": who.device,
     }))
+}
+
+/// `DELETE /devices/self`: ends the caller's own token, as a client that disconnects or
+/// pairs with another server does. No other token is touched.
+async fn revoke_self<D: Store>(
+    State(state): State<AppState<D>>,
+    Extension(Caller(who)): Extension<Caller>,
+    Extension(Bearer(token)): Extension<Bearer>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let devices = state.devices.clone();
+    blocking(move || devices.revoke_token(&token)).await?;
+    tracing::info!("Device '{}' revoked its own token", who.device);
+    // Who holds a token is part of `GET /clients`.
+    state.events.send(Event::ClientsChanged);
+    Ok(Json(json!({"device": who.device})))
 }
 
 /// A JSON request body; a bad one is a `bad_request` in the API's error shape.

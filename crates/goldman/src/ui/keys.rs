@@ -101,6 +101,7 @@ pub const COMMANDS: &[Command] = &[
     global("view.keybindings", "Show keyboard shortcuts", &["?"]),
     global("view.system", "Go to System", &["G S"]),
     global("view.connect", "Connect to a server", &["G C"]),
+    global("server.disconnect", "Disconnect from the server…", &[]),
     global("view.about", "About goldman", &["G A"]),
     global("view.next", "Go to the next page", &["Ctrl+PageDown"]),
     global("view.previous", "Go to the previous page", &["Ctrl+PageUp"]),

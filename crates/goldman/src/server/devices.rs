@@ -148,6 +148,16 @@ impl DeviceStore {
         })
     }
 
+    /// Ends `token`, and no other: how a device disconnects itself. A token that is
+    /// already gone is not an error.
+    pub fn revoke_token(&self, token: &str) -> Result<()> {
+        let gone = hash(token);
+        self.change(|devices| {
+            devices.retain(|d| d.hash != gone);
+            Ok(())
+        })
+    }
+
     /// The name of the device that holds `token`, if any.
     pub fn verify(&self, token: &str) -> Result<Option<String>> {
         let wanted = hash(token);

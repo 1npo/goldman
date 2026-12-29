@@ -2,6 +2,24 @@
 
 goldman tracks spending from bank and card accounts and warns when it nears a budget. These are the words the project uses for its own ideas.
 
+## Server and clients
+
+**Device**:
+One machine, or one use of a machine, that the server has issued a token to, under a name such as `laptop`.
+_Avoid_: user, account
+
+**Device token**:
+The secret a client sends with each request. The server keeps only a hash of it, and revoking it ends the client's access.
+_Avoid_: password, API key, session
+
+**Paired**:
+A device is paired with a server while the server holds its token.
+_Avoid_: registered, linked (that is Account linking and Charge link)
+
+**Disconnect**:
+Ending a client's pairing: its token is deleted on the server, then on the device.
+_Avoid_: log out, sign out
+
 ## Accounts and transactions
 
 **Institution**:

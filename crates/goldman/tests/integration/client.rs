@@ -138,6 +138,19 @@ fn nothing_listening_is_a_connection_error() {
 }
 
 #[test]
+fn a_device_deletes_its_own_token_over_the_pinned_connection() {
+    let server = Running::start();
+    let client = server.client(server.server.fingerprint());
+
+    client.delete_own_token().unwrap();
+
+    let err = client.get::<Value>("/about").unwrap_err();
+    assert_eq!(err.to_string(), "A valid device token is required");
+    // Asked again, the refusal of the token means it is gone already.
+    client.delete_own_token().unwrap();
+}
+
+#[test]
 fn the_event_stream_follows_the_server() {
     let server = Running::start();
     let mut events = server

@@ -996,7 +996,14 @@ p + .facts {
 .about-page {
   --about-pad: calc(var(--spacing) * 4);
   --about-row: calc(var(--spacing) * 10);
-  --about-label: 11rem;
+  --about-label: 8.5rem;
+  /* The columns "Syncing and jobs" shares: the name, the time, and the status after it.
+     The jobs table's name column starts after its disclosure button. */
+  --about-toggle: calc(var(--about-pad) + var(--spacing) * 7);
+  --col-job: 8.5rem;
+  --col-name: calc(var(--about-toggle) + var(--col-job));
+  --col-time: 10rem;
+  --col-state: 7.5rem;
   --about-heading: calc(var(--spacing) * 11);
   gap: calc(var(--spacing) * 5);
   padding-bottom: calc(var(--spacing) * 2);
@@ -1056,7 +1063,7 @@ p + .facts {
 
 .about-facts > div {
   display: grid;
-  grid-template-columns: var(--about-label) minmax(0, 1fr);
+  grid-template-columns: var(--about-label) minmax(0, 1fr) auto;
   column-gap: calc(var(--spacing) * 4);
   align-items: baseline;
   min-height: var(--about-row);
@@ -1200,28 +1207,32 @@ p + .facts {
   overflow-wrap: anywhere;
 }
 
-/* Name and time are as wide as their text, and Status has the rest. */
-.about-table.about-institutions {
-  table-layout: auto;
+/* At the end of a row of facts: it copies the value alone. */
+.about-facts .copy-button {
+  grid-column: 3;
+  align-self: center;
+  margin-block: calc(var(--spacing) * -1);
+  color: var(--muted-foreground);
 }
 
-.about-institutions th:nth-child(-n + 2) { width: 1%; }
-
-.about-institutions th:nth-child(-n + 2), .about-institutions td:nth-child(-n + 2) {
-  padding-right: calc(var(--spacing) * 8);
+.about-schedule td {
+  white-space: normal;
 }
+
+/* Institutions, Latest jobs, and Schedule: their columns start at the same places. */
+.about-institutions th:nth-child(1), .about-schedule th:nth-child(1) { width: var(--col-name); }
+.about-institutions th:nth-child(2), .about-schedule th:nth-child(2) { width: var(--col-time); }
 
 .about-institutions .institution {
   display: block;
-  max-width: 18rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.about-jobs .col-toggle { width: calc(var(--about-pad) + var(--spacing) * 7); }
-.about-jobs .col-job { width: 8.5rem; }
-.about-jobs .col-time { width: 9rem; }
-.about-jobs .col-status { width: 7.5rem; }
+.about-jobs .col-toggle { width: var(--about-toggle); }
+.about-jobs .col-job { width: var(--col-job); }
+.about-jobs .col-time { width: var(--col-time); }
+.about-jobs .col-status { width: var(--col-state); }
 
 /* A bank's name may run into the Started column, which its row leaves empty. */
 .about-jobs .sub-name {
@@ -1231,40 +1242,27 @@ p + .facts {
 .about-jobs .sub-name > span {
   display: block;
   width: max-content;
-  max-width: calc(8.5rem + 9rem - var(--spacing) * 6);
+  max-width: calc(var(--col-job) + var(--col-time) - var(--spacing) * 6);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.about-jobs .job-when {
-  display: none;
-}
-
-/* In a narrow card the time goes under the job's name, to leave the message room. */
 .about-card {
   container-type: inline-size;
 }
 
+/* In a narrow card the shared columns are narrower, and a time takes two lines. */
 @container (max-width: 44rem) {
-  .about-jobs .time {
-    display: none;
+  .about-institutions, .about-jobs, .about-schedule {
+    --col-job: 7rem;
+    --col-name: calc(var(--about-toggle) + var(--col-job));
+    --col-time: 6.75rem;
+    --col-state: 6.75rem;
   }
 
-  .about-jobs .job-when {
-    display: block;
-    font-size: 0.75rem;
-    line-height: 1rem;
-    font-variant-numeric: tabular-nums;
+  .about-table .time {
+    white-space: normal;
   }
-
-  .about-jobs .col-job { width: 9.5rem; }
-  .about-jobs .col-status { width: 7rem; }
-
-  .about-jobs .sub-name > span {
-    max-width: calc(9.5rem - var(--spacing) * 6);
-  }
-
-  .about-institutions .institution { max-width: 10rem; }
 }
 
 /* The disclosure sits in the padding's column, so job names line up with the rows'
@@ -1335,24 +1333,19 @@ p + .facts {
 .about-clients th:nth-child(7) { width: 5.5rem; }
 .about-clients td:first-child, .about-clients td.time { white-space: normal; }
 
-.about-table .client-where {
-  display: none;
-  font-size: 0.75rem;
-}
-
-/* The columns' widths leave the device no room in a narrower card: platform, address, and
-   since go under its name. */
+/* In a narrower card the columns are tighter, and their text smaller and on two lines
+   where it must be. */
 @container (max-width: 52rem) {
-  .about-clients :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(6)) {
-    display: none;
-  }
-
-  .about-table .client-where {
-    display: block;
-  }
+  .about-clients { font-size: 0.75rem; }
+  .about-clients th, .about-clients td { white-space: normal; overflow-wrap: anywhere; padding-right: calc(var(--spacing) * 1.5); }
+  .about-clients th:nth-child(2) { width: 4.75rem; }
+  .about-clients th:nth-child(3) { width: 4.75rem; }
+  .about-clients th:nth-child(4) { width: 6.25rem; }
+  .about-clients th:nth-child(5) { width: 6rem; }
+  .about-clients th:nth-child(6) { width: 4.75rem; }
+  .about-clients th:nth-child(7) { width: 5rem; }
+  .about-clients .with-tags { flex-wrap: wrap; row-gap: calc(var(--spacing) * 1); }
 }
-
-.about-schedule th:nth-child(1) { width: 40%; }
 
 .about-checks { table-layout: auto; }
 .about-checks tr:first-child { border-top: 0; }
@@ -3387,6 +3380,11 @@ dialog::backdrop {
   padding-inline: 0;
 }
 
+/* The typed confirmation stands apart from what it confirms. */
+.form-fields .confirm-field {
+  margin-top: 0.5rem;
+}
+
 /* A confirm (form.js with no fields) until it has an error to show. */
 .form-fields[data-empty]:not(:has(> .form-error:not([hidden]))) {
   display: none;
@@ -3450,10 +3448,74 @@ dialog::backdrop {
   min-width: 0;
 }
 
-.alert-box strong {
+.alert-box > div > strong {
   display: block;
   font-weight: 600;
   color: color-mix(in oklab, var(--tone) 60%, var(--foreground));
+}
+
+.alert-box p {
+  margin: 0;
+}
+
+.alert-box p.alert-next {
+  margin-top: 0.6rem;
+}
+
+/* A command to run on the server, with its copy button. */
+.command-block {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--muted);
+}
+
+.command-block code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Commands under their labels, set apart from what is above and below. */
+.command-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-block: 0.75rem 0.5rem;
+}
+
+.command-steps h3 {
+  font-weight: 500;
+}
+
+.command-steps .command-block + h3 {
+  margin-top: 0.6rem;
+}
+
+/* The green counterpart of a destructive button: System's "Connect to a server". */
+.btn.connect-go {
+  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
+  background: color-mix(in oklab, var(--ok) 20%, transparent);
+  color: color-mix(in oklab, var(--ok) 45%, var(--foreground));
+}
+
+.btn.connect-go:hover {
+  background: color-mix(in oklab, var(--ok) 30%, transparent);
+}
+
+/* The connection banner: what failed, and that it is trying again. */
+.banner section p {
+  margin: 0;
+}
+
+.banner .retrying {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .dialog-close {

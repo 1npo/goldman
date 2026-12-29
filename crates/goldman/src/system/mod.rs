@@ -35,6 +35,9 @@ pub trait Fs: Send + Sync {
     /// Replaces `path` with `bytes` through a temporary file and a rename, so a crash
     /// leaves the old file or the new one. The file is readable by the owner only.
     fn write_private(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Deletes the file. A missing file is an error of kind `NotFound`.
+    fn remove(&self, path: &Path) -> io::Result<()>;
 }
 
 /// Exclusive locks on a path, held across processes.
@@ -72,6 +75,10 @@ impl Fs for OsFs {
 
     fn write_private(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_private(path, bytes)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
     }
 }
 
