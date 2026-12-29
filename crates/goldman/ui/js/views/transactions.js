@@ -208,9 +208,7 @@ export default {
           },
         },
         {
-          key: "actions", fixed: true, className: "actions-cell",
-          label: html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-columns
-            aria-label="Arrange the columns" title="Arrange the columns${app.keyHint("transactions.columns")}">${raw(icon("columns-3"))}</button>`,
+          key: "actions", fixed: true, className: "actions-cell", label: html`<span class="sr-only">Actions</span>`,
           cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${idOf(r)}"
             aria-label="Actions for ${describe(r.transaction)}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
         },
@@ -408,7 +406,9 @@ export default {
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
           <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
-          <button type="button" class="btn toolbar-end" data-variant="outline" id="recategorize"
+          <button type="button" class="btn toolbar-end" data-variant="outline" id="columns"
+            title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
+          <button type="button" class="btn" data-variant="outline" id="recategorize"
             title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
@@ -426,6 +426,7 @@ export default {
       restore: () => this.table.focus(),
     });
 
+    $("#columns", this.root).addEventListener("click", () => this.table.pickColumns());
     $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
     const search = $("#search", this.root);
     let timer = null;
@@ -475,7 +476,8 @@ export default {
     const bar = $("#bulk-bar", this.root);
     if (!bar) return;
     bar.hidden = !rows.length;
-    // The bulk bar takes its place, so the toolbar doesn't wrap and move the rows.
+    // The bulk bar takes their place, so the toolbar doesn't wrap and move the rows.
+    $("#columns", this.root).hidden = rows.length > 0;
     $("#recategorize", this.root).hidden = rows.length > 0;
     if (!rows.length) {
       render(bar, html``);
@@ -566,12 +568,8 @@ export default {
 
   /** Clicks in the table, which redraws itself (a sort, a moved column). */
   tableClick(event) {
-    const button = event.target.closest("[data-actions], [data-link], [data-columns], [data-expand]");
+    const button = event.target.closest("[data-actions], [data-link], [data-expand]");
     if (!button) return;
-    if ("columns" in button.dataset) {
-      this.table.pickColumns();
-      return;
-    }
     if ("expand" in button.dataset) {
       this.toggleRow(button);
       return;
@@ -628,7 +626,7 @@ export default {
         value: c.id, label: c.name, group: parents.get(c.budget_category_id) ?? "", keywords: c.description ?? "",
         detail: c.description ?? "",
       })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)),
-      { value: MANAGE, label: "Manage categories…", detail: "add, rename, move, archive" }],
+      { value: MANAGE, label: "Manage categories…" }],
       current,
     });
     if (categoryId === MANAGE) {
@@ -650,7 +648,7 @@ export default {
       if (options.length > 1) {
         const picked = await choose({
           title: "Also add a rule for transactions like this one?",
-          items: options.map((o, i) => ({ value: i, label: o.label, detail: i === 0 ? "only this transaction" : "" })),
+          items: options.map((o, i) => ({ value: i, label: o.label })),
         });
         if (picked === null) return; // closed: change nothing
         rule = options[picked].rule;

@@ -17,13 +17,14 @@
 // checks, a range, the moving keys) works on `order`, not on the rows in the page.
 //
 // A `reorderable` table also lets the user arrange its columns: drag a heading, press
-// Alt+Left or Alt+Right on one, or use pickColumns(). The arrangement is saved under
+// Alt+Left or Alt+Right on one, or use pickColumns(), which also shows and hides them. A
+// column marked `hiddenByDefault` is hidden until shown. The arrangement is saved under
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
 // Tauri's own file-drop handler swallows on Windows.
 
 import { $, $$, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
-import { choose } from "./picker.js";
+import { checklist, choose } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
 import { RowWindow } from "./row-window.js";
 
@@ -46,7 +47,7 @@ function announce(text) {
 export class Table {
   /**
    * columns: [{key, label, cell(row) → markup, sort?(row) → number|string|null,
-   * align?: "end", className?, fixed?: true}]; key(row) names a row; activate(row) is
+   * align?: "end", className?, hiddenByDefault?: true, fixed?: true}]; key(row) names a row; activate(row) is
    * the main action; controls marked data-row-stop in a cell are tab stops while their
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
    * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
@@ -87,14 +88,16 @@ export class Table {
 
   /**
    * Arranges the columns: `order` and `hidden` are keys. Keys that no longer exist are
-   * dropped, and columns `order` doesn't name follow the ones it does.
+   * dropped, and columns `order` doesn't name follow the ones it does, those
+   * `hiddenByDefault` among them hidden.
    */
   layOut(order, hidden) {
     const movable = this.allColumns.filter((c) => !c.fixed);
     const known = (keys) => (Array.isArray(keys) ? keys : []).filter((k) => movable.some((c) => c.key === k));
     const named = [...new Set(known(order))];
-    this.columnOrder = [...named, ...movable.map((c) => c.key).filter((k) => !named.includes(k))];
-    this.hidden = new Set(known(hidden));
+    const unnamed = movable.filter((c) => !named.includes(c.key));
+    this.columnOrder = [...named, ...unnamed.map((c) => c.key)];
+    this.hidden = new Set([...known(hidden), ...unnamed.filter((c) => c.hiddenByDefault).map((c) => c.key)]);
     if (this.hidden.size >= movable.length) this.hidden.clear();
     this.columns = [
       ...this.columnOrder.filter((k) => !this.hidden.has(k)).map((k) => movable.find((c) => c.key === k)),
@@ -121,7 +124,7 @@ export class Table {
     order.splice(before === null ? order.length : order.indexOf(before), 0, key);
     this.rearrange(order, [...this.hidden]);
     const shown = this.movable();
-    announce(`${this.labelOf(key)} is now column ${shown.indexOf(key) + 1} of ${shown.length}`);
+    if (shown.includes(key)) announce(`${this.labelOf(key)} is now column ${shown.indexOf(key) + 1} of ${shown.length}`);
   }
 
   /** Moves column `key` one place left (-1) or right (1) among those on screen. */
@@ -136,54 +139,33 @@ export class Table {
     return this.allColumns.find((c) => c.key === key).label;
   }
 
-  /** Asks for a column, then what to do with it, until closed. */
+  /**
+   * The list of every column, checked while shown: picking one shows or hides it, Shift
+   * with an arrow moves it, and the last one shown stays. It stays open until closed.
+   */
   async pickColumns() {
-    let key = null;
-    for (;;) {
-      const shown = this.movable();
-      key = await choose({
-        title: "Columns",
-        placeholder: "Type a column…",
-        items: [
-          ...this.columnOrder.map((k) => ({
-            value: k, label: this.labelOf(k),
-            detail: this.hidden.has(k) ? "hidden" : `column ${shown.indexOf(k) + 1}`,
-          })),
-          { value: "", label: "Reset to the default columns" },
-        ],
-        current: key ?? undefined,
-      });
-      if (key === null) break;
-      if (key === "") {
-        this.rearrange([], []);
-        continue;
-      }
-      await this.pickColumnAction(key);
-    }
+    const RESET = "";
+    await checklist({
+      title: "Columns",
+      placeholder: "Type a column…",
+      items: () => [
+        ...this.columnOrder.map((k) => ({
+          value: k, label: this.labelOf(k), checked: !this.hidden.has(k),
+          locked: !this.hidden.has(k) && this.movable().length === 1,
+        })),
+        { value: RESET, label: "Reset to the default columns", separate: true },
+      ],
+      toggle: (key) => {
+        if (key === RESET) this.rearrange([], []);
+        else if (this.hidden.has(key)) this.rearrange(this.columnOrder, [...this.hidden].filter((k) => k !== key));
+        else if (this.movable().length > 1) this.rearrange(this.columnOrder, [...this.hidden, key]);
+      },
+      move: (key, past, by) => {
+        if (key === RESET || past === RESET) return;
+        this.moveColumn(key, by < 0 ? past : this.columnOrder[this.columnOrder.indexOf(past) + 1] ?? null);
+      },
+    });
     this.focus();
-  }
-
-  async pickColumnAction(key) {
-    let action;
-    do {
-      const shown = this.movable();
-      const at = shown.indexOf(key);
-      const items = at < 0
-        ? [{ value: "show", label: "Show" }]
-        : [
-          at > 0 && { value: "left", label: "Move left" },
-          at < shown.length - 1 && { value: "right", label: "Move right" },
-          shown.length > 1 && { value: "hide", label: "Hide" },
-        ].filter(Boolean);
-      action = await choose({
-        title: at < 0 ? `${this.labelOf(key)} (hidden)` : `${this.labelOf(key)} (column ${at + 1} of ${shown.length})`,
-        items, current: action,
-      });
-      if (action === "left") this.shiftColumn(key, -1);
-      if (action === "right") this.shiftColumn(key, 1);
-      if (action === "hide") this.rearrange(this.columnOrder, [...this.hidden, key]);
-      if (action === "show") this.rearrange(this.columnOrder, [...this.hidden].filter((k) => k !== key));
-    } while (action === "left" || action === "right");
   }
 
   /** New rows; the sort and the selected row stay when it is still there. */

@@ -161,7 +161,8 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .dot-spinner { --speed: 3s; }
   #palette[open], #palette[open]::backdrop, #palette[open] > .command,
-  #about[open], #about[open]::backdrop, #about[open] > .command { animation: none; }
+  #about[open], #about[open]::backdrop, #about[open] > .command,
+  #picker[open], #picker[open]::backdrop, #picker[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
 
@@ -1664,8 +1665,9 @@ p + .facts {
   margin-left: auto;
 }
 
-/* Wide enough for the hints to be one line. */
-#palette > .command {
+/* The palette and the picker, wide enough for their hints to be one line. */
+#palette > .command,
+#picker > .command {
   width: min(40rem, calc(100vw - 2rem));
   max-width: none;
 }
@@ -1673,11 +1675,13 @@ p + .facts {
 /* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
    are off (see "Popups appear at once"), and this one touches nothing but the card. */
 #palette[open]::backdrop,
+#picker[open]::backdrop,
 #about[open]::backdrop {
   animation: palette-fade 100ms ease-out;
 }
 
 #palette[open] > .command,
+#picker[open] > .command,
 #about[open] > .command {
   animation: palette-open 100ms ease-out;
 }
@@ -3246,6 +3250,37 @@ dialog::backdrop {
 #picker [role="option"][aria-selected="true"] .picker-label::after {
   content: " ✓";
   color: var(--gold);
+}
+
+/* A list that stays open (the columns): a check mark, or its room, before each name. */
+#picker .checklist [role="option"] {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.picker-check {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gold);
+}
+
+.picker-check[data-locked] {
+  color: var(--muted-foreground);
+}
+
+#picker [role="option"] .picker-check .icon {
+  width: 1rem;
+  height: 1rem;
+  color: inherit; /* not the colour Basecoat gives an option's icons */
+}
+
+#picker [role="option"][data-separate] {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 
 .picker-detail {
