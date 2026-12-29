@@ -14,6 +14,7 @@ mod query;
 mod server;
 mod storage;
 mod tokens;
+mod upgrade;
 mod webhook;
 
 #[path = "../support/mod.rs"]

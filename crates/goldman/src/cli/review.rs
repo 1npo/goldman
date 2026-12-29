@@ -12,7 +12,7 @@ use super::read::{ReviewRow, review_list};
 use super::write::segment;
 use crate::client::Client;
 use crate::domain::classify::rule_for_correction;
-use crate::domain::{MatchKind, Rule, Transaction, TransactionCategory};
+use crate::domain::{Condition, Rule, TextOp, Transaction, TransactionCategory};
 use crate::error::{Error, Result, quote};
 use crate::server::services::AlertReport;
 
@@ -152,47 +152,44 @@ fn choose<'a>(ctx: &mut Ctx<'_, '_>, categories: &'a [TransactionCategory]) -> C
     }
 }
 
-/// Asks whether to make a rule from the pick; the rule to add, if any.
+/// Asks whether to make a rule from the pick; the condition of the rule to add, if any.
 fn offer_rule(
     ctx: &mut Ctx<'_, '_>,
     txn: &Transaction,
     category: &TransactionCategory,
-) -> Option<Rule> {
-    let proposed = rule_for_correction(txn, category.id);
+) -> Option<Condition> {
+    let suggested = rule_for_correction(txn, category.id);
+    let proposed = suggested.when.simple()?;
+    let condition = |op, value: &str| Some(Condition::text(proposed.field, op, value));
     let question = format!(
         "Create a rule? {} = {} -> {} [y/N/e(dit)]",
         proposed.field,
-        quote(&proposed.pattern),
+        quote(proposed.value),
         category.name
     );
     match ask(ctx, &question)?.to_lowercase().as_str() {
-        "y" | "yes" => Some(proposed),
+        "y" | "yes" => condition(proposed.op, proposed.value),
         "e" | "edit" => {
-            let pattern = ask(ctx, &format!("Pattern [{}]", proposed.pattern))?;
+            let pattern = ask(ctx, &format!("Pattern [{}]", proposed.value))?;
             let kind = ask(ctx, "Match (exact/contains/regex) [exact]")?.to_lowercase();
             let pattern = if pattern.is_empty() {
-                proposed.pattern.clone()
+                proposed.value
             } else {
-                pattern
+                &pattern
             };
-            let kind = if kind.is_empty() {
-                "exact".to_owned()
-            } else {
-                kind
+            let op = match kind.as_str() {
+                "" | "exact" => TextOp::Exact,
+                "contains" => TextOp::Contains,
+                "regex" => TextOp::Regex,
+                _ => {
+                    ctx.print(&format!(
+                        "{} is not exact, contains, or regex; no rule made.\n",
+                        quote(&kind)
+                    ));
+                    return None;
+                }
             };
-            if let Ok(match_kind) = kind.parse::<MatchKind>() {
-                Some(Rule {
-                    pattern,
-                    match_kind,
-                    ..proposed
-                })
-            } else {
-                ctx.print(&format!(
-                    "{} is not exact, contains, or regex; no rule made.\n",
-                    quote(&kind)
-                ));
-                None
-            }
+            condition(op, pattern)
         }
         _ => None,
     }
@@ -205,21 +202,11 @@ fn categorize(
     client: &Client,
     txn: &Transaction,
     category: &TransactionCategory,
-    rule: Option<&Rule>,
+    rule: Option<&Condition>,
     rest: &[&str],
 ) -> Result<Categorized> {
     let path = format!("/transactions/{}/category", segment(&txn.transaction_id));
-    let body = |rule: Option<&Rule>| {
-        json!({
-            "category_id": category.id,
-            "rule": rule.map(|r| json!({
-                "field": r.field,
-                "match_kind": r.match_kind,
-                "pattern": r.pattern,
-            })),
-            "classify": rest,
-        })
-    };
+    let body = |rule: Option<&Condition>| json!({"category_id": category.id, "rule": rule, "classify": rest});
     match client.put(&path, &body(rule)) {
         Err(Error::Api {
             status: 422,

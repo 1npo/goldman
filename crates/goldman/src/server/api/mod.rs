@@ -248,7 +248,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v2/budgets/history", get(budgets::history::<D>))
         .route("/api/v2/budgets/current", get(budgets::current::<D>))
-        .route("/api/v2/rules/test", get(manage::test_rule::<D>))
+        .route("/api/v2/rules/test", post(manage::test_rules::<D>))
         .route("/api/v2/review", get(reference::review::<D>))
         .route(
             "/api/v2/reports/preview",

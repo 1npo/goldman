@@ -1110,6 +1110,63 @@ Shared by every session, Branches. Migration and its tests in one commit.
 
 ### Results
 
+Built 2026-12-29 on `feat/rules`: slices 6 and 7, nothing cut. One commit holds both, because the
+matcher, the rule body and the CLI are shared.
+
+**Before and after.** A v11 database made from `fixture-db/goldman.sql`, `scripts/sample-data.sql`
+and hand-written edge rules (33 rules, 67 transactions) was read by the old code, then upgraded and
+read by the new. What each rule matches, its preview counts and the rule that decides each
+transaction were identical (403 lines, `cmp`). Classifications were unchanged, and the copy's
+`.dump` equalled the original's. `tests/integration/upgrade.rs` keeps a smaller version of this,
+against a second copy of the 0.38.0 matcher.
+
+**Checks.** `ci-check.sh` passed (unit 1290, integration 487, golden 5). `windows-check.sh clippy`
+and `test` passed (unit 1285, integration 469). The debug binary, as a throwaway server on the v11
+database, upgraded it, made the copy, and answered `rules list`, `add` and `test`; with `backups` a
+plain file it refused to start and left the database at v11. The app was not looked at.
+
+The first Windows run failed in `several_openers_make_one_copy_…`. Its fixture wasn't in WAL mode,
+and several first openers of such a file can get "the database is busy" from the switch to WAL in
+`storage::connect` (5 of 12 runs under Wine, 4 of 40 on Linux). That code is older than this
+change, and a database goldman has opened is already WAL, so only the fixture changed; then 20 and
+60 runs passed.
+
+**Decisions**
+
+- All pending migrations run under one lock, a savepoint each (was a lock each). Otherwise a second
+  opener could replace the copy with a half-upgraded database. A failed migration still undoes only
+  itself.
+- "Simple" is one text condition with or without an amount range (design, FR-021). So a seeded Plaid
+  rule with only an amount range still counts for `rules init`; "single condition" in Seeds doesn't
+  say this.
+- A stored rule with one bad regex is skipped whole. `rules test` skips it too; it used to fail.
+- `depends_on` names condition fields (`plaid_pfc`), while the request key is `plaid_category`.
+- `POST /rules` also takes `category_id` and `enabled`, as `PUT` does.
+- `rules test` judges each rule alone, so it can list outcomes that exclude each other.
+- The JSON has no currency. An amount in another currency, which no interface can create, shows as
+  a plain number, and saving that rule makes it USD. Matching from the database is unaffected.
+
+**For session 7** (shapes in full: `server.md`, Writes)
+
+- Until it is built, the app's rule screens don't work with this server: the rule list, the rule
+  dialog, its preview and test, and the rule offered after a correction all use the old shape.
+- A rule is `{id, priority, when, transaction_category_id, created_from, enabled}`, `when` being
+  `{"any": [{"all": [condition]}]}`. A condition is `{field, op, value}`, or
+  `{"field": "amount", "op": "between", min?, max?}` with amounts as text. Unknown keys are refused.
+- `POST /rules/test` `{text, amount?, account?, plaid_category?, draft?, id?}` answers
+  `{depends_on, outcomes: [{category, rule, draft}], draft_matches}`. `draft` needs a category. A
+  new draft's rule has id 0. Bad drafts and amounts are 422.
+- `GET /rules/test` is gone: change the bridge allow-list and `tests/unit/ui/bridge.rs`.
+- `rule-options` entries, and `rule` in `PUT /transactions/{id}/category`, are `{field, op, value}`,
+  text only. `ui.md` and the guide's app sections still describe the old dialog.
+
+**For session 8**
+
+- The redo code in `classify.rs` is unchanged. Matching moved to `domain/matching.rs`, and
+  `rule_matches` lost its `check_spend` argument.
+- Tests build rules with `rule(field, value, op)` and `rule_when(conditions)` in
+  `tests/cases/classify.rs`.
+
 ## Session 4: System and Disconnect
 
 Branch: `feat/system-disconnect`

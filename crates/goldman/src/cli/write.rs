@@ -9,11 +9,14 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::conditions::{describe, text_op};
 use super::read::query;
 use super::{Ctx, RedoSourceArg};
 use crate::client::Client;
 use crate::domain::classify::RedoPreview;
-use crate::domain::{Budget, Category, Money, Rule, TransactionCategory};
+use crate::domain::{
+    Budget, Category, Conditions, Money, Rule, SimpleConditions, TransactionCategory,
+};
 use crate::error::{Error, Result, quote};
 use crate::server::schedule::ReportKind;
 use crate::server::services::{
@@ -363,29 +366,16 @@ pub(super) fn rules_init(ctx: &mut Ctx<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-pub(super) struct NewRule<'a> {
-    pub field: &'a str,
-    pub kind: &'a str,
-    pub pattern: &'a str,
-    pub category: &'a str,
-    pub priority: i64,
-    pub min: Option<Money>,
-    pub max: Option<Money>,
-}
-
-pub(super) fn rules_add(ctx: &mut Ctx<'_, '_>, new: &NewRule<'_>) -> Result<()> {
+pub(super) fn rules_add(
+    ctx: &mut Ctx<'_, '_>,
+    when: &Conditions,
+    category: &str,
+    priority: i64,
+) -> Result<()> {
     let (rule, categories) = ctx.call(|c| {
         let rule: Rule = c.post(
             "/rules",
-            &json!({
-                "field": new.field,
-                "match_kind": new.kind,
-                "pattern": new.pattern,
-                "category": new.category,
-                "priority": new.priority,
-                "min_spend": new.min.map(|m| m.decimal()),
-                "max_spend": new.max.map(|m| m.decimal()),
-            }),
+            &json!({"when": when, "category": category, "priority": priority}),
         )?;
         let categories: Vec<TransactionCategory> = c.get("/transaction-categories")?;
         Ok((rule, categories))
@@ -393,13 +383,11 @@ pub(super) fn rules_add(ctx: &mut Ctx<'_, '_>, new: &NewRule<'_>) -> Result<()> 
     let target = categories
         .iter()
         .find(|t| t.id == rule.transaction_category_id)
-        .map_or_else(|| new.category.trim().to_owned(), |t| t.name.clone());
+        .map_or_else(|| category.trim().to_owned(), |t| t.name.clone());
     ctx.print(&format!(
-        "Added rule {}: {} {} {} -> {target}\n",
+        "Added rule {}: {} -> {target}\n",
         rule.id,
-        new.field,
-        new.kind,
-        quote(new.pattern)
+        describe(&rule.when)
     ));
     Ok(())
 }
@@ -431,6 +419,9 @@ impl BoundEdit {
 
 /// What `goldman rules edit` changes; `None` keeps the rule's setting.
 pub(super) struct RuleEdit<'a> {
+    /// Replaces every condition. Then the ones below up to `pattern`, `min` and `max`
+    /// are not given.
+    pub when: Option<Conditions>,
     pub field: Option<&'a str>,
     pub kind: Option<&'a str>,
     pub pattern: Option<&'a str>,
@@ -448,19 +439,48 @@ fn find_rule(c: &Client, id: i64) -> Result<Rule> {
         .ok_or_else(|| Error::NotFound(format!("No rule {id}")))
 }
 
+impl RuleEdit<'_> {
+    /// `stored`'s conditions as this edits them.
+    fn conditions(&self, stored: &Rule) -> Result<Conditions> {
+        if let Some(when) = &self.when {
+            return Ok(when.clone());
+        }
+        let keeps = |bound: BoundEdit| matches!(bound, BoundEdit::Keep);
+        if self.field.is_none()
+            && self.kind.is_none()
+            && self.pattern.is_none()
+            && keeps(self.min)
+            && keeps(self.max)
+        {
+            return Ok(stored.when.clone());
+        }
+        let was = stored.when.simple().ok_or_else(|| {
+            Error::Invalid(format!(
+                "Rule {} is {}: change its conditions with --when, --and and --or",
+                stored.id,
+                describe(&stored.when)
+            ))
+        })?;
+        Ok(SimpleConditions {
+            field: self.field.map_or(Ok(was.field), str::parse)?,
+            op: self
+                .kind
+                .map_or(Ok(was.op), text_op)
+                .map_err(Error::Invalid)?,
+            value: self.pattern.unwrap_or(was.value),
+            min: self.min.apply(was.min),
+            max: self.max.apply(was.max),
+        }
+        .into())
+    }
+}
+
 pub(super) fn rules_edit(ctx: &mut Ctx<'_, '_>, id: i64, edit: &RuleEdit<'_>) -> Result<()> {
     let (rule, categories) = ctx.call(|c| {
         let stored = find_rule(c, id)?;
-        let bound = |given: BoundEdit, was: Option<Money>| given.apply(was).map(|m| m.decimal());
-        let field = stored.field.to_string();
-        let kind = stored.match_kind.to_string();
         let mut body = json!({
-            "field": edit.field.unwrap_or(&field),
-            "match_kind": edit.kind.unwrap_or(&kind),
-            "pattern": edit.pattern.unwrap_or(&stored.pattern),
+            "when": edit.conditions(&stored)?,
             "priority": edit.priority.unwrap_or(stored.priority),
-            "min_spend": bound(edit.min, stored.min_spend),
-            "max_spend": bound(edit.max, stored.max_spend),
         });
         match edit.category {
             Some(name) => body["category"] = json!(name),
@@ -478,10 +498,8 @@ pub(super) fn rules_edit(ctx: &mut Ctx<'_, '_>, id: i64, edit: &RuleEdit<'_>) ->
             |t| t.name.clone(),
         );
     ctx.print(&format!(
-        "Changed rule {id}: {} {} {} -> {target}\n",
-        rule.field,
-        rule.match_kind,
-        quote(&rule.pattern)
+        "Changed rule {id}: {} -> {target}\n",
+        describe(&rule.when)
     ));
     Ok(())
 }
@@ -557,12 +575,15 @@ pub(super) fn categorize(
     })?;
     let name = &done.category.name;
     ctx.print(&format!("{transaction_id} -> {name}\n"));
-    if let Some(added) = &done.rule {
+    if let Some((id, made)) = done
+        .rule
+        .as_ref()
+        .and_then(|r| Some((r.id, r.when.simple()?)))
+    {
         ctx.print(&format!(
-            "Added rule {}: {} {} -> {name}\n",
-            added.id,
-            added.field,
-            quote(&added.pattern)
+            "Added rule {id}: {} {} -> {name}\n",
+            made.field,
+            quote(made.value)
         ));
     }
     if let Some(alerts) = &done.alerts {

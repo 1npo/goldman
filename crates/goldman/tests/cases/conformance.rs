@@ -4,9 +4,10 @@ use crate::backends::backend_cases;
 use crate::support::*;
 use goldman::Error;
 use goldman::domain::{
-    Account, BalanceSnapshot, Budget, Category, Classification, ClassificationSource, Currency,
-    ItemSource, ItemStatus, LinkMethod, MatchKind, Money, Period, PeriodKind, Rule, RuleField,
-    RuleOrigin, SentLogKey, SentStatus, SyncCursor, TransactionCategory, TransactionLink,
+    Account, AllOf, BalanceSnapshot, Budget, Category, Classification, ClassificationSource,
+    Condition, Conditions, Currency, ItemSource, ItemStatus, LinkMethod, Money, Period, PeriodKind,
+    Rule, RuleField, RuleOrigin, SentLogKey, SentStatus, SyncCursor, TextOp, TransactionCategory,
+    TransactionLink,
 };
 use goldman::storage::{Database, TransactionFilter, Tx};
 use jiff::civil::Weekday;
@@ -30,13 +31,9 @@ fn rule(priority: i64, tc: i64) -> Rule {
     Rule {
         id: 0,
         priority,
-        field: RuleField::Merchant,
-        pattern: "Trader Joe's".to_owned(),
-        match_kind: MatchKind::Exact,
+        when: Condition::text(RuleField::Merchant, TextOp::Exact, "Trader Joe's").into(),
         transaction_category_id: tc,
         created_from: RuleOrigin::User,
-        min_spend: None,
-        max_spend: None,
         enabled: true,
     }
 }
@@ -906,26 +903,64 @@ backend_cases! {
     fn a_rule_round_trips_every_field(db) {
         let mut tx = db.begin().unwrap();
         let (_, tc) = seed_category(&mut tx, "groceries");
+        let cad = Currency::new("CAD").unwrap();
+        let mut text: Vec<Condition> = Vec::new();
+        for field in RuleField::ALL {
+            for op in TextOp::ALL {
+                text.push(Condition::text(*field, *op, format!("{op} FOOD.*")));
+            }
+        }
+        // More than ten of each, so that an order by text would show.
+        let any = std::iter::once(AllOf { all: text.clone() })
+            .chain(text.iter().map(|c| AllOf { all: vec![c.clone()] }))
+            .chain([AllOf {
+                all: vec![
+                    Condition::Amount { min: Some(Money::usd(100)), max: Some(Money::usd(500)) },
+                    Condition::Amount { min: None, max: Some(Money::new(-500, cad)) },
+                    Condition::Amount { min: Some(Money::usd(0)), max: None },
+                ],
+            }])
+            .collect();
         let full = Rule {
-            field: RuleField::PlaidPfc,
-            pattern: "FOOD.*".to_owned(),
-            match_kind: MatchKind::Regex,
+            when: Conditions { any },
             created_from: RuleOrigin::ManualCorrection,
-            min_spend: Some(Money::usd(100)),
-            max_spend: Some(Money::usd(500)),
             enabled: false,
             ..rule(5, tc.id)
         };
         let added = tx.insert_rule(&full).unwrap();
         assert!(added.id > 0);
         assert_eq!(added, Rule { id: added.id, ..full });
-        assert_eq!(tx.rule(added.id).unwrap(), Some(added));
-        let cad = Currency::new("CAD").unwrap();
-        let max_only = tx
-            .insert_rule(&Rule { max_spend: Some(Money::new(500, cad)), ..rule(5, tc.id) })
-            .unwrap();
-        assert_eq!(max_only.max_spend, Some(Money::new(500, cad)));
-        assert_eq!(max_only.min_spend, None);
+        assert_eq!(tx.rule(added.id).unwrap(), Some(added.clone()));
+        let other = tx.insert_rule(&rule(6, tc.id)).unwrap();
+        assert_eq!(tx.rules(true).unwrap(), [added, other]);
+    }
+
+    fn editing_a_rule_replaces_all_its_conditions(db) {
+        let mut tx = db.begin().unwrap();
+        let (_, tc) = seed_category(&mut tx, "groceries");
+        let a = Condition::text(RuleField::Name, TextOp::Contains, "a");
+        let three = Conditions {
+            any: vec![AllOf { all: vec![a.clone(), a.clone()] }, AllOf { all: vec![a.clone()] }],
+        };
+        let stored = tx.insert_rule(&Rule { when: three, ..rule(1, tc.id) }).unwrap();
+        let other = tx.insert_rule(&rule(2, tc.id)).unwrap();
+        let edited = tx.update_rule(&Rule { when: a.into(), ..stored.clone() }).unwrap();
+        assert_eq!(edited.when, Condition::text(RuleField::Name, TextOp::Contains, "a").into());
+        assert_eq!(tx.rules(true).unwrap(), [edited, other]);
+    }
+
+    fn a_deleted_rules_conditions_do_not_reach_the_next_rule_with_its_id(db) {
+        let mut tx = db.begin().unwrap();
+        let (_, tc) = seed_category(&mut tx, "groceries");
+        let old = Conditions {
+            any: vec![AllOf { all: vec![Condition::text(RuleField::Name, TextOp::Contains, "old")] }; 2],
+        };
+        let gone = tx.insert_rule(&Rule { when: old, ..rule(1, tc.id) }).unwrap();
+        tx.delete_rule(gone.id).unwrap();
+        let next = tx.insert_rule(&rule(1, tc.id)).unwrap();
+        assert_eq!(next.id, gone.id);
+        assert_eq!(next.when, rule(1, tc.id).when);
+        assert_eq!(tx.rules(true).unwrap(), [next]);
     }
 
     fn a_rule_needs_its_transaction_category(db) {

@@ -302,14 +302,15 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 3. Update the record in `domain/model.rs`, the contracts of the affected `Tx` methods in `storage/tx.rs`, and both backends: the SQL and the row readers (`to_*`) in `storage/sqlite.rs`, and `storage/memory.rs`.
 4. Add or change cases in `tests/cases/conformance.rs`; they run on both backends.
 5. Update the schema table in [storage](architecture/modules/storage.md#schema).
-6. Make the fixtures follow: raise `LATEST` in `tests/integration/storage.rs`. Don't add a dump to `tests/fixtures/python-db/`; the Python dumps stop at v09. For the golden fixtures, see the note in [Testing](#testing).
+6. Make the fixtures follow: raise `LATEST` in `tests/integration/storage.rs`, and the version in the name of the pre-upgrade copy in `tests/integration/upgrade.rs`. If the migration moves data the Python build wrote, put it back in `dump_as_python` (`tests/support/dump.rs`) rather than editing a golden `expected.json`. Don't add a dump to `tests/fixtures/python-db/`; the Python dumps stop at v09. For the golden fixtures, see the note in [Testing](#testing).
 
 ### Add a rule field
 
-1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rules.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did).
-2. Return the text to match from `Matcher::matches` in `domain/classify.rs`; pass anything it needs through `rule_matches` (as `account_name` is).
-3. Add the choice to `FieldChoice` in `cli/mod.rs`, with its arm where the choice becomes the field's text, and the field to the user guide's [Rules](USER_GUIDE.md#rules).
-4. Add cases to `tests/cases/classify.rs`.
+1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rule_conditions.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did for `rules`).
+2. In `domain/matching.rs`, give `Subject` the text to match, from a transaction and from a `Sample` (`None` when the sample lacks it), and read it in `Check::holds`. Pass anything a transaction doesn't hold through `rule_matches` (as `account_name` is).
+3. If a sample can carry it, add it to `Sample`, to `TestBody` in `server/api/manage.rs`, and to `goldman rules test`.
+4. Add it to `FIELDS` and `TEXT_FIELDS` in `cli/conditions.rs`, and to the user guide's [Rules](USER_GUIDE.md#rules).
+5. Add cases to `tests/cases/classify.rs`.
 
 ### Add a `Tx` method
 

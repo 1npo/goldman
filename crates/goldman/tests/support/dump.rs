@@ -14,11 +14,47 @@ pub fn dump_as_python(path: &Path) -> BTreeMap<String, Vec<Value>> {
     assert_eq!(refunds, Vec::<Value>::new(), "refund_links");
     let settings = tables.remove("settings").expect("migration 011");
     assert_eq!(settings, Vec::<Value>::new(), "settings");
+    let conditions = tables.remove("rule_conditions").expect("migration 012");
+    for row in tables.get_mut("rules").expect("rules") {
+        *row = old_rule(row, &conditions);
+    }
     for row in tables.get_mut("categories").expect("categories") {
         let added = row.as_array_mut().expect("a row").pop();
         assert_eq!(added, Some(json!(0)), "categories.is_contribution");
     }
     tables
+}
+
+/// A `rules` row as it was before migration 012 moved its condition, and its spend range
+/// as a second one, to `rule_conditions`.
+fn old_rule(row: &Value, conditions: &[Value]) -> Value {
+    let [id, priority, category, created_from, enabled] = row.as_array().unwrap().as_slice() else {
+        panic!("a rule has five columns: {row}");
+    };
+    let own: Vec<&Value> = conditions.iter().filter(|c| c[0] == *id).collect();
+    assert!((1..=2).contains(&own.len()), "rule {id}: {own:?}");
+    // rule_id, group_no, position, field, op, value, min_cents, max_cents, currency
+    let text = own[0];
+    let range = own
+        .get(1)
+        .map_or([Value::Null, Value::Null, json!("USD")], |c| {
+            assert_eq!((&c[3], &c[4]), (&json!("amount"), &json!("between")));
+            [c[6].clone(), c[7].clone(), c[8].clone()]
+        });
+    let [min, max, currency] = range;
+    json!([
+        id,
+        priority,
+        text[3],
+        text[5],
+        text[4],
+        min,
+        max,
+        currency,
+        category,
+        created_from,
+        enabled
+    ])
 }
 
 /// Every table's rows as SQLite stores them, in column order.
