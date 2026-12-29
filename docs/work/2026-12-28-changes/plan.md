@@ -1608,13 +1608,20 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 1. Shared pieces | Done 2026-12-29, on `feat/0.39.0` |
 | 2. Transactions | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 3. Rules underneath | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 4. System and Disconnect | In progress, `feat/system-disconnect` |
+| 4. System and Disconnect | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 5. Budgets and text pages | In progress, `feat/budgets-text` |
+| 8. Re-categorize | In progress, `feat/recategorize` |
 
 ## Deviations
 
-None.
+Built beyond what design.md names, not yet approved by the user; show these at Review:
+
+- Session 4: the bridge's `state.server` also returns `version` and `commands`, and `connect`
+  returns `old_token`.
+- Session 4: a new file, `client-about.json`, holds the device name and server version, tied to
+  the token by its SHA-256.
+- Session 4: a call refused with 401 is retried once if the saved token has changed.
 
 ## Next phase
 
