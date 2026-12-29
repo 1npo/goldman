@@ -28,6 +28,7 @@
     "allow-ready",
     "allow-quit",
     "allow-log",
-    "allow-open-link"
+    "allow-open-link",
+    "allow-open-repository"
   ]
 }

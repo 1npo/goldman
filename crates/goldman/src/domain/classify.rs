@@ -568,7 +568,7 @@ impl fmt::Display for ClassifySummary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Classified {}: {} rule, {} jev, {} queued for review",
+            "Classified {}: {} rule, {} decision model, {} queued for review",
             self.total(),
             self.rule,
             self.jev,

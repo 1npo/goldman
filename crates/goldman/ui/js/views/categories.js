@@ -32,7 +32,7 @@ const nameField = (value = "") => html`<div class="field">
 const hintField = (value = "") => html`<div class="field">
     <label for="hint">Description</label>
     <input class="input" id="hint" name="hint" autocomplete="off" value="${value}">
-    <p class="hint">What belongs here. Jev reads it when it chooses a category.</p>
+    <p class="hint">What belongs here. The decision model reads it when it chooses a category.</p>
   </div>`;
 
 function nameOf(values) {
@@ -199,7 +199,7 @@ export default {
           <label class="show-archived" title="Show archived categories${hint("categories.show-archived")}">
             <input type="checkbox" class="input" id="show-archived" ${this.showArchived ? "checked" : ""}> Show archived${archived ? ` (${archived})` : ""}</label>
           <button type="button" class="btn" data-variant="outline" data-size="sm" id="recategorize"
-            title="Run rules and Jev again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
+            title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
           <button type="button" class="btn" data-size="sm" id="add" title="Add a category${hint("categories.add")}">${raw(icon("plus"))} Add a category</button>
         </div>
       </header></div>

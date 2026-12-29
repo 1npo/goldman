@@ -616,9 +616,20 @@ mod reclassify {
 
         assert_eq!(
             ok(&run),
-            "Classified 0: 0 rule, 0 jev, 0 queued for review\n"
+            "Classified 0: 0 rule, 0 decision model, 0 queued for review\n"
         );
         assert_eq!(ops.calls(), ["reclassify Some(2026-11-01) Some(Rule)"]);
+    }
+
+    #[test]
+    fn the_decision_model_as_a_source_also_answers_to_jev() {
+        for source in ["model", "jev"] {
+            let (machine, ops) = with_ops();
+
+            ok(&machine.run(&["reclassify", "--source", source]));
+
+            assert_eq!(ops.calls(), ["reclassify None Some(Jev)"], "{source}");
+        }
     }
 
     #[test]
@@ -629,7 +640,7 @@ mod reclassify {
 
         assert_eq!(
             ok(&run),
-            "Would examine 6: 2 moved by a rule, 1 unchanged by a rule, 3 to ask Jev, 0 left alone\n"
+            "Would examine 6: 2 moved by a rule, 1 unchanged by a rule, 3 to ask the decision model, 0 left alone\n"
         );
         assert_eq!(ops.calls(), ["preview None None"]);
     }
@@ -660,13 +671,14 @@ mod sync {
 
         let run = synced(&machine, &ops, |r| {
             r.items = vec!["First Platypus Bank: +3 ~1 -0".to_owned()];
-            r.classified = Some("Classified 3: 3 rule, 0 jev, 0 queued for review".to_owned());
+            r.classified =
+                Some("Classified 3: 3 rule, 0 decision model, 0 queued for review".to_owned());
             r.alerts = Some(AlertReport::default());
         });
 
         assert_eq!(
             ok(&run),
-            "First Platypus Bank: +3 ~1 -0\nClassified 3: 3 rule, 0 jev, 0 queued for review\n"
+            "First Platypus Bank: +3 ~1 -0\nClassified 3: 3 rule, 0 decision model, 0 queued for review\n"
         );
         assert_eq!(ops.calls(), ["sync None false"]);
     }

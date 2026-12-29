@@ -60,7 +60,7 @@ goldman import amazon "Your Orders.zip"
 
 PayPal needs no import: it is linked through Plaid like a bank. goldman links each PayPal payment to the card or bank charge that funded it, and counts the purchase once (`goldman reconcile`). It does not see what you bought, only the vendor.
 
-Sort them into transaction categories with Jev and rules, and review what is left. Each transaction category counts toward one budget category, so you can classify finely (`utility-electric`, `utility-gas`) and still budget broadly (`utilities`):
+Sort them into transaction categories with a decision model and rules, and review what is left. Each transaction category counts toward one budget category, so you can classify finely (`utility-electric`, `utility-gas`) and still budget broadly (`utilities`):
 
 ```sh
 goldman budget init

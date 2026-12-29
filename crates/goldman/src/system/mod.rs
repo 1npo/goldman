@@ -6,6 +6,7 @@
 //! Time is the same idea, in [`crate::domain::clock`]. The traits grow as code moves
 //! behind them; each method is here because something calls it.
 
+pub mod browser;
 mod http;
 mod smtp;
 

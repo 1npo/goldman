@@ -28,7 +28,7 @@ const ALL = 1_000_000_000;
 
 const SOURCES = {
   rule: "Set by a rule",
-  jev: "Set by Jev",
+  jev: "Set by the decision model",
   manual: "Chosen by hand",
   inherited: "Kept from the pending transaction",
 };
@@ -284,7 +284,7 @@ export default {
     if (r.covered?.length) return stacked(r.covered, (c) => c.category?.name ?? null, r.covered_more, NEEDS_CATEGORY);
     if (!r.category) return NEEDS_CATEGORY;
     return html`<span title="${[r.category.name, SOURCES[r.source]].filter(Boolean).join(" · ")}">${r.category.name}</span>${
-      r.source === "manual" ? "" : html`<div class="source">${r.source}</div>`}`;
+      r.source === "manual" ? "" : html`<div class="source">${r.source === "jev" ? "decision model" : r.source}</div>`}`;
   },
 
   async refresh() {
@@ -409,7 +409,7 @@ export default {
           </div>
           <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
           <button type="button" class="btn toolbar-end" data-variant="outline" id="recategorize"
-            title="Run rules and Jev again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
+            title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -486,7 +486,7 @@ export default {
       <button type="button" class="btn" data-size="sm" id="bulk-category"
         title="Set the category of the selected transactions${this.app.keyHint("transactions.bulk-category")}">${raw(icon("tag"))} Set category…</button>
       <button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-recategorize"
-        title="Run rules and Jev again on the selected transactions${this.app.keyHint("transactions.bulk-recategorize")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
+        title="Run rules and the decision model again on the selected transactions${this.app.keyHint("transactions.bulk-recategorize")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
       ${this.ruleSource() ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-rule"
         title="Make a rule for transactions like these${this.app.keyHint("transactions.make-rule")}">${raw(icon("list-checks"))} Make a rule…</button>` : ""}
       <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
@@ -720,7 +720,7 @@ export default {
   },
 
   /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
-  /** Rules and Jev again, over the checked rows only. */
+  /** Rules and the decision model again, over the checked rows only. */
   async bulkRecategorize() {
     await recategorize({ ids: this.table.checkedRows().map((r) => r.transaction.transaction_id) });
   },
@@ -746,7 +746,7 @@ export default {
     const now = [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${n} ${name}`).join(", ");
     const answer = await form({
       title: `Change ${transactions(rows.length)} to ${target?.name ?? "this category"}?`,
-      description: `Now: ${now}. Each becomes your choice, which rules and Jev leave alone.`,
+      description: `Now: ${now}. Each becomes your choice, which rules and the decision model leave alone.`,
       fields: html``,
       submit: `Change ${rows.length}`,
       save: () => api("PUT", "/transactions/category", { ids: rows.map(idOf), category_id: categoryId }),

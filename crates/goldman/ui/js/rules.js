@@ -226,7 +226,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
 
   return form({
     title: rule ? `Edit rule ${rule.id}` : "New rule",
-    description: "Rules are for what a category's description can't tell Jev. A manual choice is never changed by a rule.",
+    description: "Rules are for what a category's description can't tell the decision model. A manual choice is never changed by a rule.",
     fields,
     submit: rule ? "Save" : "Add the rule",
     init: (dialog) => {

@@ -101,18 +101,7 @@ impl Host for OsHost {
     }
 
     fn open_browser(&self, url: &str) -> Result<()> {
-        let mut command = if cfg!(windows) {
-            let mut c = std::process::Command::new("cmd");
-            c.args(["/C", "start", ""]);
-            c
-        } else {
-            std::process::Command::new("xdg-open")
-        };
-        command
-            .arg(url)
-            .spawn()
-            .map(drop)
-            .map_err(|e| Error::Client(e.to_string()))
+        crate::system::browser::open(url).map_err(|e| Error::Client(e.to_string()))
     }
 
     #[cfg(feature = "ui")]

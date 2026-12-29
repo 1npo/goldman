@@ -257,7 +257,9 @@ impl JevClient {
                 "the connection failed"
             };
             Failure {
-                error: transient(format!("Jev request failed: network error ({kind})")),
+                error: transient(format!(
+                    "Decision model request failed: network error ({kind})"
+                )),
                 retry: true,
                 retry_after: None,
                 throttled: false,
@@ -274,11 +276,11 @@ impl JevClient {
         }
         let retry = matches!(status, 408 | 429 | 500..);
         let error = if matches!(status, 401 | 403) {
-            permanent("The TypeSafe API key was rejected".to_owned())
+            permanent("The decision model rejected the typesafe-api-key secret".to_owned())
         } else {
             ClassifierError {
                 message: redact(&format!(
-                    "Jev request failed (HTTP {status}): {}",
+                    "Decision model request failed (HTTP {status}): {}",
                     detail(&text)
                 )),
                 transient: retry,
@@ -302,7 +304,7 @@ impl Classifier for JevClient {
         let wait = self.paused(&self.throttle());
         (!wait.is_zero()).then(|| {
             format!(
-                "TypeSafe is limiting requests; pausing for {} s",
+                "The decision model is limiting requests; pausing for {} s",
                 wait.as_millis().div_ceil(1000)
             )
         })
@@ -345,15 +347,16 @@ impl Classifier for JevClient {
                 QUESTION: {"type": "choice", "instructions": INSTRUCTIONS, "criteria": criteria},
             },
         }))?;
-        let response: Response = serde_json::from_str(&text)
-            .map_err(|_| transient("Jev's response was not what goldman expects".to_owned()))?;
+        let response: Response = serde_json::from_str(&text).map_err(|_| {
+            transient("The decision model's response was not what goldman expects".to_owned())
+        })?;
         let answer = response.answers.category;
         let category = categories
             .iter()
             .find(|c| c.name == answer.choice)
             .ok_or_else(|| {
                 permanent(format!(
-                    "Jev returned an unknown category {:?}",
+                    "The decision model returned an unknown category {:?}",
                     answer.choice
                 ))
             })?;

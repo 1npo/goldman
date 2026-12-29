@@ -2,6 +2,7 @@
 // connection state, and the server's live events. Everything the page knows comes
 // from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
 
+import { showAbout } from "./about.js";
 import { api, invoke, listen, onNotice } from "./tauri.js";
 import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts, escape as escapeHtml } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
@@ -11,6 +12,7 @@ import { pageWithKeys, stopGlide } from "./glide.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
+import { clockTime } from "./format.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
 import { followScrolling } from "./scrolling.js";
@@ -35,11 +37,9 @@ const VIEWS = { budgets, categories, rules, transactions, analytics, balances, a
 const NAV = [
   { label: "Money", views: ["budgets", "transactions", "balances"] },
   { label: "Insights", views: ["analytics", "alerts"] },
-  { label: "Setup", views: ["institutions", "categories", "rules", "settings"] },
+  { label: "Setup", views: ["institutions", "categories", "rules"] },
+  { label: "Configuration", views: ["system", "settings"] },
 ];
-
-/** The pages at the bottom of the sidebar, not in its list. */
-const FOOT_PAGES = ["system"];
 
 /** How long a page may load before the loader shows in place of the page before it (ms). */
 const LOADER_AFTER = 200;
@@ -183,6 +183,7 @@ const COMMANDS = {
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
   "view.system": () => app.go("system"),
   "view.connect": () => app.go("connect"),
+  "view.about": () => showAbout(app.state),
   "view.next": () => stepPage(1),
   "view.previous": () => stepPage(-1),
   "app.refresh": () => app.refresh(),
@@ -200,7 +201,7 @@ const COMMANDS = {
 };
 
 /** The sidebar's pages in the order it shows them: the one order next and previous walk. */
-const PAGES = [...NAV.flatMap((group) => group.views), ...FOOT_PAGES];
+const PAGES = NAV.flatMap((group) => group.views);
 
 /** Goes `by` pages on (negative: back) in the sidebar's order, wrapping, skipping pages that can't open now. */
 function stepPage(by) {
@@ -317,8 +318,7 @@ function themeTitle(name) {
   if (name === "system") return `${label}: now ${appliedTheme()}`;
   if (name === "auto") {
     const until = nextBoundary(new Date(), app.state.auto_hours);
-    const time = `${String(until.getHours()).padStart(2, "0")}:${String(until.getMinutes()).padStart(2, "0")}`;
-    return `${label}: now ${appliedTheme()}, until ${time}`;
+    return `${label}: now ${appliedTheme()}, until ${clockTime(until)}`;
   }
   return label;
 }
@@ -394,13 +394,10 @@ function drawChrome() {
   render(about, html`<span class="dot" aria-hidden="true"></span>
     <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>${environment ? html`<span class="badge env-pill" data-variant="secondary"
       data-environment="${environment}">${environment}</span>` : ""}`);
-  // From the top: the pending chord, System, Sync, Commands, and the theme.
+  // From the top: the pending chord, Sync, Commands, About, and the theme.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
-      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" data-view="system"
-        title="${system.title}${keyHint("view.system")}" ${current === "system" ? raw('aria-current="page"') : ""}>
-        ${raw(icon(system.icon))}<span>${system.title}</span>${keysIn("view.system")}</button>
       ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
         ${syncing ? spinner() : raw(icon("download"))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
@@ -409,14 +406,16 @@ function drawChrome() {
         title="Open the command palette${keyHint("palette.open")}">
         ${raw(icon("command"))}<span>Commands</span>${keysIn("palette.open")}
       </button>
+      <button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="open-about"
+        title="About goldman${keyHint("view.about")}">
+        ${raw(icon("info"))}<span>About</span>${keysIn("view.about")}
+      </button>
     </div>
     ${themePicker()}`);
   wireThemePicker(refocus);
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
-  for (const button of $$("[data-view]", $("#nav-footer"))) {
-    button.addEventListener("click", () => app.go(button.dataset.view));
-  }
+  $("#open-about").addEventListener("click", () => app.run("view.about"));
 
   $("#app-version").textContent = app.state.app_version;
   $("#view-title").textContent = app.view?.title ?? "";

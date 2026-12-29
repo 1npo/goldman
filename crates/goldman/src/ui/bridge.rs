@@ -187,6 +187,12 @@ pub struct State {
     /// When `auto` switches: `"HH:MM"` for day, dusk, and night.
     pub auto_hours: AutoHoursState,
     pub app_version: &'static str,
+    /// The commit the app was built from, or `unknown`.
+    pub build: &'static str,
+    /// Who wrote it, without the address.
+    pub author: &'static str,
+    pub repository: &'static str,
+    pub license: &'static str,
     pub api_version: u32,
     pub config_file: String,
     /// This machine's name, for `goldman server token add <name>` on the Connect card.
@@ -305,6 +311,10 @@ impl Bridge {
             theme: config.client.theme.name(),
             auto_hours: config.client.auto_hours.into(),
             app_version: env!("CARGO_PKG_VERSION"),
+            build: env!("GOLDMAN_BUILD"),
+            author: author(),
+            repository: env!("CARGO_PKG_REPOSITORY"),
+            license: env!("CARGO_PKG_LICENSE"),
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
             hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
@@ -508,4 +518,11 @@ impl Bridge {
         *cached = Some(client.clone());
         Ok(client)
     }
+}
+
+/// The first of the package's authors, without the address Cargo keeps with the name.
+fn author() -> &'static str {
+    let all = env!("CARGO_PKG_AUTHORS");
+    let first = all.split(':').next().unwrap_or(all);
+    first.split(" <").next().unwrap_or(first)
 }
