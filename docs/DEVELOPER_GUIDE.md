@@ -156,6 +156,7 @@ scripts/publish-release.sh tags and creates the GitHub Release (run by CI only)
 scripts/github-releases.sh asks GitHub which releases are published (sourced by those three)
 scripts/test-release.sh  tests the release scripts with stand-ins for GitHub
 scripts/ui-harness.sh    drives the desktop app in a headless sway
+scripts/sample-data.sql  made-up data for that harness (HARNESS_SQL)
 scripts/ui-speed.sh      times the Transactions page in that harness
 scripts/vptr.c           the harness's virtual pointer (with wlr-virtual-pointer-unstable-v1.xml)
 docs/                    user guide, developer guide, architecture, and records
