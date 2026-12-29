@@ -1377,6 +1377,63 @@ Shared by every session, Branches.
 
 ### Results
 
+Built on `feat/rule-dialog`, all five steps; nothing was cut. Items 73, 74, 77, 78 and 79 are
+done. Every state below was looked at in the harness with the made-up month (day, dusk, night,
+880 px and 936×961); there is no JavaScript test runner, so the app side is verified by those
+screens and `node --check`. `scripts/ci-check.sh` passed (cap 5000M); no Windows check, as
+nothing touches paths, files, locks or processes.
+
+What changed:
+
+- `js/rule-dialog.js` (new): the dialog. `js/rules.js` is now the wording (`whenText`,
+  `whenList`, `countTiles`, `isPlaidRule`) and the apply confirmation.
+- `form.js` took a `check` option (false keeps the dialog open) and `showError(null)`;
+  `resultTable` took `row` (class and tooltip), `statTiles` a `wide` tile.
+- The bridge allows `POST /rules/test` and no longer `GET /rules/test`.
+- Rules page: When as lines joined by "and" and "or"; Budget Category and Added by columns.
+  Transactions sends and prefills the new shape.
+
+Decisions and deviations:
+
+- The tile is **Set by hand**, as design.md's Prototype findings say, not "By hand or
+  inherited" as the Design notes (Part 3) say; a greyed row's tooltip says which of the two
+  ("Set by hand" or "Inherited").
+- The server's preview and test need a category in a draft. Before one is chosen the dialog
+  sends a stand-in and shows nothing that depends on it: the count and rows, no tiles or
+  greying; Test here says **Not chosen** for this rule's category.
+- A regex is checked by sending it alone to `POST /rules/test`; the message is shown beside its
+  field as `Invalid regex: …`.
+- "Required" shows on the rows that were there when you tried to save or test, not on ones
+  added afterwards.
+- "Set transaction category to" is not a `<label>`: in WebKit a click on one opened the picker
+  without the keyboard in it.
+- A Rules page narrower than 44rem closes its columns up and wraps headings; narrower than
+  37rem (the 880 px window) it leaves out **Added by**. All columns fit at 936×961.
+
+To approve (screenshots in `~/goldman-ui-examples/0.39.0/`):
+
+- `s7-new-rule-empty-night`, `s7-new-rule-required-night`, `s7-new-rule-matches-night`,
+  `s7-edit-rule-880-day`, `s7-create-rule-dusk`: the dialog.
+- `s7-test-result-night`, `s7-test-depends-night`: Test here.
+- `s7-amount-errors-880-day`, `s7-test-errors-880-day`, `s7-regex-error-day`,
+  `s7-request-error-day`: errors.
+- `s7-apply-night`, `s7-delete-night`, `s7-rules-day`, `s7-rules-night`, `s7-rules-empty-day`.
+- Text the design didn't fix: **Added by** values "You", "Correction", "Plaid categories";
+  condition words "contains", "does not contain", "is", "is not", "matches the regex",
+  "Amount at least $50.00", "Amount at most $80.00", "Amount $100.00 to $5,000.00"; "This rule"
+  values "Matches", "Doesn't match", "Unknown"; "Decided by" values "This rule", "Rule N",
+  "No rule"; "None", "Not chosen"; "Choose an account…"; placeholder "e.g. FOOD_AND_DRINK";
+  row tooltips "Set by hand", "Inherited", "Already there", "Earlier rule"; toast "The rule
+  dialog did not open".
+
+For session 9:
+
+- The sample data has no rule with several conditions. For a screenshot, add one in the harness:
+  `scripts/ui-harness.sh cli rules add name "CREDIT CRD" credit-card-payments --kind contains
+  --and "amount between 50.." --or "account contains Checking"`.
+- The dialog is centered, so it moves when its height does; take click positions from a fresh
+  screenshot.
+
 ## Session 8: Re-categorize
 
 Branch: `feat/recategorize`

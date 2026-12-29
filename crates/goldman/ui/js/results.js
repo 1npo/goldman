@@ -8,14 +8,19 @@ import { html } from "./dom.js";
 
 /**
  * A compact table of `rows`; `caption` names it for screen readers. `header: false` leaves
- * out the headings, for a table inside a cell that a heading above already names.
+ * out the headings, for a table inside a cell that a heading above already names. `row`
+ * gives a row's `{className, title}`, or null.
  */
-export function resultTable({ columns, rows, caption = "", className = "", header = true }) {
+export function resultTable({ columns, rows, caption = "", className = "", header = true, row = () => null }) {
   const cls = (c) => [c.num ? "num" : "", c.className ?? ""].filter(Boolean).join(" ");
   return html`<table class="table result-table ${className}">
     ${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
     ${header ? html`<thead><tr>${columns.map((c) => html`<th class="${cls(c)}">${c.label}</th>`)}</tr></thead>` : ""}
-    <tbody>${rows.map((r) => html`<tr>${columns.map((c) => html`<td class="${cls(c)}">${c.cell(r)}</td>`)}</tr>`)}</tbody>
+    <tbody>${rows.map((r) => {
+      const { className: rowClass = "", title = "" } = row(r) ?? {};
+      return html`<tr class="${rowClass}" ${title ? html`title="${title}"` : ""}>${
+        columns.map((c) => html`<td class="${cls(c)}">${c.cell(r)}</td>`)}</tr>`;
+    })}</tbody>
   </table>`;
 }
 
@@ -27,9 +32,12 @@ export function compactTable({ className = "", ...table }) {
   return resultTable({ ...table, className: `compact-table ${className}` });
 }
 
-/** Tiles of one value each, `[{label, value}]`, side by side; numbers are grouped. */
+/**
+ * Tiles of one value each, `[{label, value, wide?}]`, side by side, a `wide` one on a
+ * row of its own; numbers are grouped.
+ */
 export function statTiles(tiles) {
-  return html`<dl class="stat-tiles">${tiles.map(({ label, value }) => html`<div>
+  return html`<dl class="stat-tiles">${tiles.map(({ label, value, wide }) => html`<div ${wide ? "data-wide" : ""}>
     <dt>${label}</dt><dd>${typeof value === "number" ? value.toLocaleString() : value}</dd></div>`)}</dl>`;
 }
 

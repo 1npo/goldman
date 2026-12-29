@@ -21,7 +21,8 @@ import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money, yearAndDay } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
 import { waiting } from "../spinner.js";
-import { offerApply, previewText, ruleDialog } from "../rules.js";
+import { offerApply, previewText } from "../rules.js";
+import { ruleDialog } from "../rule-dialog.js";
 
 /** How many of the newest load first, so that the page opens at once (a screen has about 30);
     the rest follow. */
@@ -714,7 +715,7 @@ export default {
       }
       const answer = await api("PUT", `/transactions/${segment(idOf(row))}/category`, {
         category_id: categoryId,
-        ...(rule ? { rule: { field: rule.field, match_kind: rule.match_kind, pattern: rule.pattern } } : {}),
+        ...(rule ? { rule } : {}),
       });
       const lines = [];
       if (answer.rule) lines.push(`Rule added${answer.also_classified ? `; it categorized ${answer.also_classified} more` : ""}.`);
@@ -748,9 +749,7 @@ export default {
     const categoryIds = new Set(rows.map((r) => r.category?.id ?? null));
     return {
       count: rows.length,
-      field: merchant ? "merchant" : "name",
-      match_kind: "exact",
-      pattern: merchant ?? name,
+      when: { any: [{ all: [{ field: merchant ? "merchant" : "name", op: "exact", value: merchant ?? name }] }] },
       transaction_category_id: categoryIds.size === 1 ? [...categoryIds][0] : null,
     };
   },
@@ -763,7 +762,15 @@ export default {
       return;
     }
     const { count, ...prefill } = source;
-    const done = await ruleDialog({ prefill, categories: this.categories, txnCategories: this.txnCategories });
+    // Archived ones too, to name what a matched transaction is in now.
+    let txnCategories;
+    try {
+      txnCategories = await api("GET", "/transaction-categories?include_archived=true");
+    } catch (e) {
+      toast("error", "The rule dialog did not open", messageOf(e));
+      return;
+    }
+    const done = await ruleDialog({ prefill, categories: this.categories, txnCategories });
     if (!done) {
       this.table.focus();
       return;
