@@ -1069,6 +1069,74 @@ Shared by every session, Branches. One commit per slice at least.
 
 ### Results
 
+Done 2026-12-29, all five steps (slices 3, 4 and 5; items 16, 17 and 18), nothing cut.
+`ci-check.sh` passes.
+
+**For session 7**
+
+- "Also add a rule" (one row's category change, checked or highlighted) and **Create rule…** (one
+  checked row, or several sharing a merchant or description) work on this branch; both were tried
+  in the harness. They are `categorize` and `makeRule`/`ruleSource` in `views/transactions.js`.
+- The row "…" menu is gone, so `views/rules.js`'s empty state ("its **…** menu has **Make a rule
+  from this…**", item 77's place) is now wrong: a row is checked, then **Create rule…**, or `M`.
+
+**For session 9**
+
+- `USER_GUIDE.md`, "The Transactions view", is current. Its screenshots were not retaken.
+- The harness's sample data has more than 60 transactions, so Transactions is virtualized there.
+
+**Shared pieces** (`ui/js/`)
+
+- `list-card.js`: `pageKeys(input, list)`, `keyHints(footer, [[keys, what]])`, `MOVING`,
+  `fromTheTop(list)`; used by the palette and `picker.js`.
+- `picker.js`: `choose()` is unchanged; `checklist({title, placeholder, items, toggle, move})` is
+  the card that stays open (Columns).
+- `table.js`: a column may be `hiddenByDefault`; `activate(row, {pointed: true})` for a double
+  click.
+
+**Fixed on the way** (the first is on `main`; this branch's wider columns and taller card brought
+out the other two)
+
+- Past 60 rows, `table.js` bound the row click and double-click handlers to the virtual scroll's
+  spacer, so clicking a row or its checkbox did nothing to the table (the box only looked
+  checked). This affected every virtualized table.
+- A table wider than the window was clipped by its card. Transactions now scrolls sideways under
+  its bar: the narrow layouts ask `#view`'s width, not `#txn-results`'s.
+- The picker card ran past the bottom of a short window (880×800 for Columns); it now stops there
+  and its list scrolls.
+
+**Decisions**
+
+- Column headings are Title Case, as FR-003 writes them; other pages use sentence case.
+- Saved arrangements reset by the new storage name `table.transactions.v2`.
+- Amount red and green are mixed with the text color (and grey darkened a little) to reach 4.5:1
+  on plain, selected and hovered rows in day, dusk and night; lowest is 5.11 (computed from the
+  theme's colors, not measured on screen).
+- The checked-row bar lies over the Columns and Re-categorize row, so no row moves. At 880 px it
+  wraps to two lines and **covers the column headings, the select-all box included, while rows
+  are checked**. `Ctrl+A` and Escape still work.
+- Columns and Re-categorize moved from the search row to the row under it.
+- Category names wrap to at most 13rem, 8rem or 6rem by window width, so a narrow window has
+  tall rows for long names; a Plaid code wraps at 10rem, after underscores.
+- `E` and Enter act on the one checked row even when another is highlighted (FR-009); a double
+  click acts on the row clicked.
+- A change to one checked row's category clears the check.
+
+**Not checked:** `speed-check.js` was not run. The sideways scroll was tried with the pointer's
+horizontal wheel only. Not tried on Windows or macOS (no path, process or `cfg` code changed).
+
+**To approve** (in `~/goldman-ui-examples/0.39.0/`)
+
+- `s2-transactions-{day,dusk,night,narrow}.png`: the new columns.
+- `s2-transactions-checked-{day,dusk,night,narrow}.png`: a linked purchase checked.
+- `s2-columns-{day,dusk,night,narrow}.png`: the **Columns** card.
+- `s2-change-several-{day,dusk,night}.png`: the change-selected dialog (item 18).
+- `s2-hidden-columns-{night,narrow}.png`: Plaid Category and Transaction Category From shown,
+  scrolling sideways.
+- New wording: the toast "Check one transaction"; the dialog's headings "Current category" and
+  "Transactions"; the buttons "Set category…", "Create rule…", "Link to charge…", "Link to
+  refunded purchase…", "Show linked".
+
 ## Session 3: Rules underneath
 
 Branch: `feat/rules`
