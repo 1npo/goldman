@@ -213,6 +213,7 @@ export default {
     }
     await form({
       title: `Edit the ${s.category.name} budget`,
+      errorFirst: true,
       description: `Now ${money(s.budget.cap)} a month, since ${fullDate(s.budget.effective_from)}.`,
       fields: html`<div class="field">
           <label for="cap">Allocation</label>
@@ -237,6 +238,7 @@ export default {
     }
     await form({
       title: "Add a budget",
+      errorFirst: true,
       fields: html`<div class="field">
           <label for="category">Category</label>
           <select class="select" id="category" name="category">

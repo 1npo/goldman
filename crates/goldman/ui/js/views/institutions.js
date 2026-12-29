@@ -162,6 +162,7 @@ export default {
       description: "goldman stops syncing its accounts, and the link is deleted at Plaid. Its transactions stay. This cannot be undone.",
       fields: html``,
       submit: "Remove",
+      errorFirst: true,
       danger: true,
       save: () => api("DELETE", `/link/items/${encodeURIComponent(item.item_id)}`),
     });

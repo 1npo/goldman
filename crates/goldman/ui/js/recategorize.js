@@ -128,6 +128,7 @@ async function watchRunning() {
     fields: html`<div class="redo-progress" id="redo-progress" role="status"></div>`,
     submit: "Close",
     cancel: false,
+    errorFirst: true,
     init: (dialog) => {
       const panel = $("#redo-progress", dialog);
       stop = watchProgress(panel, () => render(panel, html`<p>The run has finished.</p>`));
@@ -192,6 +193,7 @@ export async function recategorize({ ids } = {}) {
       </div>
       <div class="redo-progress" id="redo-progress" role="status" hidden></div>`,
     submit: "Re-categorize",
+    errorFirst: true,
     init: (dialog) => {
       const formElement = $("form", dialog);
       const note = $("#redo-preview", dialog);
@@ -272,6 +274,7 @@ function showMoves({ changed, moves }) {
       ${more > 0 ? html`<p class="muted small">And ${more.toLocaleString()} more.</p>` : ""}`,
     submit: "Done",
     cancel: false,
+    errorFirst: true,
     save: () => true,
   });
 }

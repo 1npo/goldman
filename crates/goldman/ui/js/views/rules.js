@@ -371,6 +371,7 @@ export default {
         + "To stop it for now and keep it, disable it instead.",
       fields: "",
       submit: "Delete",
+      errorFirst: true,
       danger: true,
       save: () => api("DELETE", `/rules/${rule.id}`),
     });

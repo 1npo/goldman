@@ -324,6 +324,7 @@ export default {
     const under = row?.isGroup ? row.category.id : row?.parent.id;
     const added = await form({
       title: "Add a transaction category",
+      errorFirst: true,
       fields: html`${nameField()}
         <div class="field">
           <label for="budget_category">Budget category</label>
@@ -345,6 +346,7 @@ export default {
     let member = false;
     const added = await form({
       title: "Add a budget category",
+      errorFirst: true,
       fields: html`${nameField()}
         <fieldset class="field choice">
           <label><input class="input" type="checkbox" name="counts" checked> Counts as spending (not for income or transfers)</label>
@@ -367,6 +369,7 @@ export default {
     const old = row.category.name;
     const renamed = await form({
       title: `Rename ${old}`,
+      errorFirst: true,
       description: "Its past transactions show the new name too.",
       fields: nameField(old),
       submit: "Rename",
@@ -380,6 +383,7 @@ export default {
     const { name, description } = row.category;
     const saved = await form({
       title: `Describe ${name}`,
+      errorFirst: true,
       fields: hintField(description ?? ""),
       save: (values) => api("POST", "/transaction-categories/describe", { name, hint: values.hint }),
     });
@@ -438,6 +442,7 @@ export default {
       description,
       fields: "",
       submit: budget ? "End the budget and archive" : "Archive",
+      errorFirst: true,
       danger: true,
       save: () => api("POST", `${pathOf(row)}/archive`, row.isGroup ? { name, force: Boolean(budget) } : { name }),
     });

@@ -229,6 +229,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
     description: "Rules are for what a category's description can't tell the decision model. A manual choice is never changed by a rule.",
     fields,
     submit: rule ? "Save" : "Add the rule",
+    errorFirst: true,
     init: (dialog) => {
       dialog.classList.add("rule-dialog");
       showCategory(dialog);
@@ -292,6 +293,7 @@ export async function offerApply(rule, preview, txnCategories) {
       preview.earlier ? `, and so do ${preview.earlier.toLocaleString()} an earlier rule decides` : ""}.`,
     fields: "",
     submit: "Apply",
+    errorFirst: true,
     save: () => true,
   });
   if (!go) return 0;

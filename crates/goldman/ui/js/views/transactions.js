@@ -749,6 +749,7 @@ export default {
       description: `Now: ${now}. Each becomes your choice, which rules and the decision model leave alone.`,
       fields: html``,
       submit: `Change ${rows.length}`,
+      errorFirst: true,
       save: () => api("PUT", "/transactions/category", { ids: rows.map(idOf), category_id: categoryId }),
     });
     if (!answer) {
