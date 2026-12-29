@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs what CI runs (.github/workflows/integration.yaml), in the way CI runs it: a UTC
 # clock, the Rust toolchain pinned in rust-toolchain.toml, locked dependencies, and, for
-# the relay, the newest Python uv finds (CI has no .python-version at the root) in a
-# separate environment. It runs the Linux jobs; the Windows Rust job runs only in CI
-# (scripts/windows-check.sh comes close). Run it before every push; the Claude Code hook
-# in .claude/settings.json does this for `git push`.
+# the relay, the Python pinned in relay/.python-version, in a separate environment. It
+# runs the Linux jobs; the Windows Rust job runs only in CI (scripts/windows-check.sh
+# comes close). Run it before a push that carries a version bump; the Claude Code hook in
+# .claude/settings.json does this for `git push`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -21,7 +21,7 @@ goldman connect myserver      # on the laptop, or on the server itself
 # The server at https://myserver:24443 presents a certificate with this SHA-256 fingerprint:
 # …
 # Trust this server? [y/N]: y
-# Connected to https://myserver:24443 as 'laptop' (server goldman 0.21.0, API v1).
+# Connected to https://myserver:24443 as 'laptop' (server goldman X.Y.Z, API v1).
 ```
 
 Every other command runs on a client and goes through the server. Link your bank and card accounts through Plaid on a local page:
@@ -109,12 +109,12 @@ See the [user guide](docs/user-guide.md) for setup and everything that works tod
 Download the `.deb`, `.tar.gz`, or Windows `.zip` from the [latest release](https://github.com/1npo/goldman/releases/latest), or build it with [Rust](https://rustup.rs):
 
 ```sh
-sudo apt install ./goldman_0.22.0_amd64.deb            # Debian, Ubuntu, with the app
-sudo apt install ./goldman-headless_0.22.0_amd64.deb   # a server: no app, no webview
-cargo install --locked --git https://github.com/1npo/goldman goldman   # anywhere Rust runs
+sudo apt install ./goldman_X.Y.Z_amd64.deb            # Debian, Ubuntu, with the app
+sudo apt install ./goldman-headless_X.Y.Z_amd64.deb   # a server: no app, no webview
+cargo install --locked --git https://github.com/1npo/goldman goldman   # Linux needs build packages first
 ```
 
-The [user guide](docs/user-guide.md#installation) covers each, and setting up the server.
+Building on Linux needs a C compiler, `make`, `perl`, and, for the desktop app, WebKitGTK and xdo. The [user guide](docs/user-guide.md#installation) covers each way to install, those packages, and setting up the server.
 
 ## Goals and status
 

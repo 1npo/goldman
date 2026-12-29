@@ -213,7 +213,7 @@ goldman --version
 ```
 
 ```text
-goldman 0.21.0 (api v1)
+goldman X.Y.Z (api v1)
 ```
 
 `api v1` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
@@ -358,7 +358,7 @@ Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
 > ****************************************************************
-Connected to https://192.168.1.10:24443 as 'laptop' (server goldman 0.21.0, API v1).
+Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v1).
 ```
 
 The token shows as `*` while you type or paste it: press Tab to see it, Tab again to hide it, Enter when done, or Ctrl-C to give up. When stdin isn't a terminal (`printf 'y\n%s\n' "$TOKEN" | goldman connect myserver`), connect reads the token as a plain line.
@@ -374,7 +374,7 @@ goldman server token add myserver
 goldman connect https://localhost:24443
 ```
 
-Every command except `server`, `connect`, `config show`, and `db shell` on the server machine needs the connection. Without one it stops with:
+Every command except `server`, `connect`, `config show`, and `db shell` on the server machine needs the connection. Without one, `goldman ui` opens on [Connect](#connect-it), `goldman doctor` reports `FAIL  connection: this machine is not connected to a goldman server (run goldman connect)`, and the others stop with:
 
 ```text
 error: This machine is not connected to a goldman server. Run goldman connect.
@@ -450,7 +450,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 | Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in four groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), **Setup** (Institutions, Categories, Rules), and **Configuration** (System, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, and **About** (see [About](#about)). The theme buttons are last. |
 | Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
-| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
+| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -529,7 +529,7 @@ Every transaction, newest first (the newest 100 show at once, and the older ones
 
 ### The Analytics view
 
-Six views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only: what is spent, plus recurring charges still due, plus the last two weeks' daily rate, without recurring merchants, for the days left). The period works as in [Budgets](#the-budgets-view) (`[`, `]`, `.`, `K`). **Overview**, **Trends**, **Spending**, **Recurring**, **Largest purchases**, and **First-time merchants** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
+Six views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only: what is spent, plus recurring charges still due, plus the last two weeks' daily rate, without recurring merchants, for the days left). You step through periods as in [Budgets](#the-budgets-view) (`[`, `]`, `.`), and `K` switches between week, month, quarter, and year. **Overview**, **Trends**, **Spending**, **Recurring**, **Largest purchases**, and **First-time merchants** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
 
 | View | Shows |
 |---|---|
@@ -577,7 +577,7 @@ Changes made from the command line show up in the open page.
 Your [rules](#rules), in the order they are tried: the priority, the condition as a sentence (`Description contains "to Savings account XXXXXX4751"`), the category it sends transactions to (with its budget category), the amount it is limited to, where it came from (**Added by you**, **From a correction**, or **Plaid category** for a rule on Plaid's own categories), how many transactions it matches now, and a switch that turns it on or off. On a narrow window, the amount and where it came from move under the sentence.
 
 - **Search** (`/`) the text, the category, or where a rule came from. **Hide disabled** (`V`) is on at first; **Hide Plaid categories** (`P`) hides the rules `goldman rules init` makes.
-- **New rule** (`A`) and **Edit** (`E`, or Enter): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
+- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
 - **Disable** or **Enable** (`D`, or the switch). A disabled rule stops sorting new transactions; those it sorted keep their category.
 - **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
 - **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
@@ -594,6 +594,8 @@ The institutions the server syncs (its Items, see [Linking accounts](#linking-ac
 
 | Status | Means |
 |---|---|
+| **Checking…** | The app is still asking Plaid. |
+| **Unknown** | Plaid couldn't be asked; the message says why. |
 | **Connected** | Plaid can read the institution. |
 | **Needs your login** | The institution wants you to sign in again: **Fix login**. |
 | **Institution unavailable** | The institution isn't answering Plaid; try again later. |
@@ -626,7 +628,7 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 
 ### About
 
-**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive or from crates.io), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
+**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
 
 ### Keyboard shortcuts
 
@@ -1062,16 +1064,16 @@ goldman budget category list
 
 ```sh
 goldman budget set groceries 600 --period month --now
-# Groceries: $600.00 per month, from 2026-11-01
+# groceries: $600.00 per month, from 2026-11-01
 goldman budget set groceries 650 --period month --effective 2026-12-01
-# Groceries: $650.00 per month, from 2026-12-01
+# groceries: $650.00 per month, from 2026-12-01
 goldman budget history groceries
 # EFFECTIVE       CAP  PERIOD
 # 2026-11-01  $600.00  month
 # 2026-12-01  $650.00  month
 goldman budget list
 # CATEGORY       CAP  PERIOD  EFFECTIVE
-# Groceries  $600.00  month   2026-11-01
+# groceries  $600.00  month   2026-11-01
 ```
 
 `list` shows the version in effect today, so the $650 version appears from 1 December. Amounts take dollars with at most two decimals (`600`, `49.99`, `$1,200`).
@@ -1081,7 +1083,7 @@ goldman budget list
 ```sh
 goldman budget status
 # CATEGORY       CAP  SPENT  REMAINING  USED
-# Groceries  $600.00  $0.00    $600.00    0%
+# groceries  $600.00  $0.00    $600.00    0%
 ```
 
 `--period week|month|quarter|year` shows budgets of that kind (default `month`); `--date YYYY-MM-DD` shows the period holding that day. Only budgets whose period matches are listed. Spending counts only transactions sorted into the category.
@@ -1098,7 +1100,7 @@ goldman links a refund by itself, after each sync and import, when there is no d
 
 ```sh
 goldman budget end groceries
-# Groceries: budget ends 2026-12-01
+# groceries: budget ends 2026-12-01
 goldman budget category archive Pets
 # Archived Pets
 ```
@@ -1174,12 +1176,12 @@ The other half of the transfer, on the savings account, reads `Internet transfer
 goldman rules init
 # Created 14 rules from Plaid categories
 goldman rules add merchant "Blue Bottle" dining --kind contains
-# Added rule 15: merchant contains 'Blue Bottle' -> Dining
+# Added rule 15: merchant contains 'Blue Bottle' -> dining
 goldman rules test "Blue Bottle Coffee"
-# Rule 15 matches: merchant contains 'Blue Bottle' -> Dining
+# Rule 15 matches: merchant contains 'Blue Bottle' -> dining
 goldman rules list
 # ID  PRIORITY  FIELD      MATCH     PATTERN                            SPEND  CATEGORY              ON
-# 15       100  merchant   contains  Blue Bottle                               Dining                yes
+# 15       100  merchant   contains  Blue Bottle                               dining                yes
 # ...
 ```
 
@@ -1215,8 +1217,8 @@ After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's
 
 ```sh
 goldman categorize txn-2 shopping --rule
-# txn-2 -> Shopping
-# Added rule 16: merchant 'Acme Hardware' -> Shopping
+# txn-2 -> shopping
+# Added rule 16: merchant 'Acme Hardware' -> shopping
 ```
 
 The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or the decision model. `--rule` also adds a rule for that merchant.
@@ -1387,21 +1389,21 @@ With the sandbox data and a $50 dining budget:
 goldman budget set dining 50 --period month --now
 goldman alerts check --dry-run
 # Would send 5 alerts:
-#   Dining at 1033% of $50 (2026-11)
+#   dining at 1033% of $50 (2026-11)
 #   Large charge: $500.00 at KFC
 #   ...
 goldman alerts check
 # Sent 5 alerts:
-#   Dining at 1033% of $50 (2026-11)
+#   dining at 1033% of $50 (2026-11)
 #   Large charge: $500.00 at KFC
 #   ...
 goldman alerts check
 # No new alerts
 goldman alerts list
 # WHEN              STATUS  KIND              CATEGORY  THRESHOLD  PERIOD      TRANSACTION
-# 2026-11-22 16:13  sent    budget_threshold  Dining    100%       2026-11-01
-# 2026-11-22 16:13  sent    budget_threshold  Dining    50%        2026-11-01
-# 2026-11-22 16:13  sent    budget_threshold  Dining    80%        2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    100%       2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    50%        2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    80%        2026-11-01
 # 2026-11-22 16:13  sent    single_charge                                      KFC $500.00
 # ...
 ```
@@ -1709,11 +1711,11 @@ goldman db path
 
 ```sh
 goldman db migrate
-# Migrated /home/you/.local/share/goldman/goldman.db to version 2 (production)
-# Migrated /home/you/.local/share/goldman/goldman-sandbox.db to version 2 (sandbox)
+# Migrated /home/you/.local/share/goldman/goldman.db to version N (production)
+# Migrated /home/you/.local/share/goldman/goldman-sandbox.db to version N (sandbox)
 goldman db migrate
-# /home/you/.local/share/goldman/goldman.db is up to date (version 2, production)
-# /home/you/.local/share/goldman/goldman-sandbox.db is up to date (version 2, sandbox)
+# /home/you/.local/share/goldman/goldman.db is up to date (version N, production)
+# /home/you/.local/share/goldman/goldman-sandbox.db is up to date (version N, sandbox)
 ```
 
 The examples below use the production file; put `goldman-sandbox.db` in their place for sandbox data.
@@ -2073,7 +2075,7 @@ With no command, goldman opens the [desktop app](#open-it) where there is a desk
 
 | Option | Default | Description |
 |---|---|---|
-| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman 0.21.0 (api v1)`, and exit. |
+| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v1)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
 | `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
@@ -2482,11 +2484,10 @@ Prints `OK`, `WARN`, `FAIL`, or `SKIP`, a name, and a detail for each check, and
 | `plaid-client-id`, `plaid-secret` | the server can't find the secret (environment or `[secrets]`) | never |
 | `smtp-password`, `typesafe-api-key`, `gcp-home-key` | never | the server can't find the secret (the feature that needs it won't work) |
 | `token store` | the `pass` entry can't be read (locked store, damaged entry) | it holds no Items for the server's environment |
-| `database` | the file is missing, not at the newest schema, or not in WAL mode | never |
+| `database` | the database can't be read | never |
 | `items` | never | there are no Items, or one needs attention |
 | `smtp` | the server can't be reached, or refuses the login (nothing is sent) | never |
 | `pubsub` | the subscription doesn't exist or can't be pulled (nothing is pulled) | never |
-
 | `webhook loop` | the loop stopped, or 3 or more pulls in a row failed | 1 or 2 pulls in a row failed |
 
 `smtp` is skipped when `[email] host` is unset, and `pubsub` when the server has no `gcp-home-key`. Then the client's:
@@ -2575,7 +2576,8 @@ Elsewhere, opens a read-only SQL prompt on the server's database: statements end
 | `GOLDMAN_TOKEN_ENTRY` | Overrides `token_entry`. Read by the server. |
 | `PLAID_ENV` | Overrides `plaid.environment` (`sandbox` or `production`, any case). Read by the server. |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `SMTP_PASSWORD`, `TYPESAFE_API_KEY`, `GCP_HOME_KEY` | Secret values, which beat `[secrets]` (see [Secrets](#secrets)). Read by the server. |
-| `GOOGLE_CLOUD_PROJECT` | The project for Application Default Credentials, when `gcp-home-key` isn't set. |
+| `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT` | The project for Application Default Credentials, when `gcp-home-key` isn't set; the first one set wins. |
+| `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` | Where Application Default Credentials are looked for, as gcloud uses them. |
 | `PASSWORD_STORE_DIR`, `PASSWORD_STORE_KEY`, `PASSWORD_STORE_GPG_OPTS` | Used as `pass` uses them, for the token entry and `[secrets]`. |
 | `XDG_RUNTIME_DIR` | Where the token lock lives (`goldman/token.lock`); else `~/.local/state/goldman/`. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | Move the default config and data directories. Ignored unless absolute. Not used on Windows, which uses `APPDATA`. |

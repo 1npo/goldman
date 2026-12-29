@@ -30,7 +30,7 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
 
 - Before a `git push` that carries a version bump, run `scripts/ci-check.sh`. It runs what `.github/workflows/integration.yaml`
   runs on Linux: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
-  and the `guard`, `unit`, `integration`, and `golden` test targets, on the toolchain pinned in
+  and the `guard`, `unit`, `integration`, `golden`, and `sandbox` test targets and the library and binary tests (the sandbox tests are ignored, so they only compile), on the toolchain pinned in
   `rust-toolchain.toml` with `--locked` and `TZ=UTC`; then the relay's ruff and pytest.
   A hook in `.claude/settings.json` blocks `git push` until it passes. Don't work around the hook.
   A passing run on a clean tree records that tree in `target/ci-check-passed`, and the hook
@@ -50,6 +50,21 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
   hand and use `FixedClock`, as the unit tests do, rather than reading the process.
 - If a test fails only sometimes or only in the full suite, find the cause before pushing.
   Don't edit a golden `expected.json` (or any fixture) to make it pass.
+
+## Ask before changing an interface, dependency, or data ownership
+
+An interface is everything a caller must know: the HTTP API, CLI commands and output, config
+keys, the database views, file formats, and module behavior. Before changing one, a module
+dependency, or which module owns some data, say what changes and which callers it affects,
+and get the user's approval. Then update the code, callers, tests, and docs in the same
+change.
+
+## Keep the docs in step with the code
+
+`docs/README.md` lists the docs. A change to behavior, options, output, setup, architecture,
+or the build and release process updates `README.md`, `docs/user-guide.md`, or
+`docs/developer-guide.md` in the same change, and the index when a doc is added, removed, or
+renamed. If a doc and the code disagree, find out which is right before changing either.
 
 ## Size build limits to the machine
 
