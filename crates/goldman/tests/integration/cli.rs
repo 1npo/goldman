@@ -40,7 +40,7 @@ fn version_names_the_app_and_api_versions() {
     assert!(out.status.success());
     assert_eq!(
         text(&out.stdout),
-        format!("goldman {} (api v1)\n", env!("CARGO_PKG_VERSION"))
+        format!("goldman {} (api v2)\n", env!("CARGO_PKG_VERSION"))
     );
 }
 

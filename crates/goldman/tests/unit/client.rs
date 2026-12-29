@@ -161,26 +161,26 @@ mod versions {
     #[test]
     fn a_server_of_a_newer_api_is_refused_and_this_machine_should_upgrade() {
         let transport = ScriptedTransport::default();
-        transport.answer(Answer::versions(200, "{}", "9.0.0", "2"));
+        transport.answer(Answer::versions(200, "{}", "9.0.0", "3"));
 
         let err = client(&transport).get::<Value>("/about").unwrap_err();
 
         assert_eq!(
             err.to_string(),
-            "The server speaks API v2 and this client speaks API v1: upgrade goldman on this machine"
+            "The server speaks API v3 and this client speaks API v2: upgrade goldman on this machine"
         );
     }
 
     #[test]
     fn a_server_of_an_older_api_is_refused_and_should_upgrade() {
         let transport = ScriptedTransport::default();
-        transport.answer(Answer::versions(200, "{}", "0.1.0", "0"));
+        transport.answer(Answer::versions(200, "{}", "0.38.0", "1"));
 
         let err = client(&transport).get::<Value>("/about").unwrap_err();
 
         assert_eq!(
             err.to_string(),
-            "The server speaks API v0 and this client speaks API v1: upgrade goldman on the server"
+            "The server speaks API v1 and this client speaks API v2: upgrade goldman on the server"
         );
     }
 
@@ -191,13 +191,13 @@ mod versions {
             404,
             r#"{"error": {"code": "not_found", "message": "No such endpoint"}}"#,
             "9.0.0",
-            "2",
+            "3",
         ));
 
         let err = client(&transport).get::<Value>("/new-thing").unwrap_err();
 
         assert!(
-            err.to_string().starts_with("The server speaks API v2"),
+            err.to_string().starts_with("The server speaks API v3"),
             "{err}"
         );
     }
@@ -219,8 +219,8 @@ mod versions {
     fn another_app_version_is_noted_once() {
         let transport = ScriptedTransport::default();
         transport
-            .answer(Answer::versions(200, "{}", "9.9.9", "1"))
-            .answer(Answer::versions(200, "{}", "9.9.9", "1"));
+            .answer(Answer::versions(200, "{}", "9.9.9", "2"))
+            .answer(Answer::versions(200, "{}", "9.9.9", "2"));
         let c = client(&transport);
 
         let _: Value = c.get("/about").unwrap();
@@ -240,8 +240,8 @@ mod versions {
     fn each_answer_carries_its_own_notes() {
         let transport = ScriptedTransport::default();
         transport
-            .answer(Answer::versions(200, "1", "9.9.9", "1"))
-            .answer(Answer::versions(200, "2", "9.9.9", "1"))
+            .answer(Answer::versions(200, "1", "9.9.9", "2"))
+            .answer(Answer::versions(200, "2", "9.9.9", "2"))
             .answer(Answer::json(200, "3"));
         let c = client(&transport);
         let note = Some(format!(

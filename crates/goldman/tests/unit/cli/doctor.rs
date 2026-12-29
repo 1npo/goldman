@@ -32,7 +32,7 @@ fn prints_the_servers_checks_then_the_clients() {
              SKIP  smtp: no [email] host in config.toml\n\
              SKIP  pubsub: GCP_HOME_KEY is not set (only the webhook listener needs it)\n\
              SKIP  webhook loop: the server runs no webhook loop\n\
-             OK    connection: https://server.test:24443 answers as goldman {VERSION} (api v1)\n\
+             OK    connection: https://server.test:24443 answers as goldman {VERSION} (api v2)\n\
              OK    device token: accepted as 'test'\n\
              OK    versions: both run goldman {VERSION}\n"
         )

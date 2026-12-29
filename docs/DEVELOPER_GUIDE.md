@@ -73,7 +73,7 @@ Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `ma
 git clone https://github.com/1npo/goldman.git
 cd goldman
 scripts/capped.sh cargo build       # target/debug/goldman
-target/debug/goldman --version      # goldman X.Y.Z (api v1)
+target/debug/goldman --version      # goldman X.Y.Z (api v2)
 scripts/capped.sh scripts/ci-check.sh   # everything CI runs on Linux, under the build cap
 ```
 
@@ -288,7 +288,7 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 ### Add an API endpoint
 
 1. Write the handler in the file of its group in [`server/api/`](../crates/goldman/src/server/api) as `async fn name<D: Store>(State(state): State<AppState<D>>, ...) -> Result<Json<Value>, ApiError>`. Take a JSON body with `Body<T>` and query parameters with `Params<T>` (both answer 400 when they don't parse). Do the storage work inside `blocking(...)` with one `Tx` from `state.db.begin()`. An `Error` becomes the status and `code` of the error table in [server](architecture/modules/server.md#errors).
-2. Route it under `/api/v1/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
+2. Route it under `/api/v2/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
 3. A write announces itself: `state.events.send(Event::...)`, adding a variant to `Event` in `server/api/events.rs` if none fits.
 4. If it needs a secret or the network, add a method to `Operations` in `server/services.rs`, implement it on `Services` through the `Backend`, call it from the handler with `ops(&state)?` (as in `server/api/operations.rs`; a server without it answers 503), and add it to `ScriptedOps` in `tests/fakes/ops.rs`.
 5. Test it in [`tests/unit/server/api.rs`](../crates/goldman/tests/unit/server/api.rs) (`Api::start()`, or `Api::start_with(ops)`), and what `Services` does in `tests/unit/server/services.rs` with the fake `Backend`.
@@ -500,7 +500,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
   1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until an unreleased version is pushed, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
-- The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v1)`).
+- The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v2)`).
 
 ### CI/CD pipelines
 

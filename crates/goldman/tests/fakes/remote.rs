@@ -32,7 +32,12 @@ pub struct Answer {
 impl Answer {
     /// A JSON answer with this build's version headers.
     pub fn json(status: u16, body: &str) -> Self {
-        Self::versions(status, body, env!("CARGO_PKG_VERSION"), "1")
+        Self::versions(
+            status,
+            body,
+            env!("CARGO_PKG_VERSION"),
+            &goldman::API_VERSION.to_string(),
+        )
     }
 
     /// An answer from a server of another app or API version.

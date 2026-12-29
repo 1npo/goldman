@@ -118,6 +118,27 @@ fn a_bad_budget_is_refused_with_a_json_error() {
     );
 }
 
+// --- Versions ------------------------------------------------------------------------
+
+#[test]
+fn a_write_from_a_client_of_api_1_is_not_found_and_changes_nothing() {
+    let api = Api::start();
+
+    let (status, headers, _) = api.send_to(
+        "POST",
+        "/api/v1/categories",
+        &api.token,
+        Some(("application/json", br#"{"name": "pets"}"#.to_vec())),
+    );
+
+    assert_eq!(status, 404);
+    assert!(
+        headers.contains(&("x-goldman-api-version".to_owned(), "2".to_owned())),
+        "{headers:?}"
+    );
+    assert_eq!(names(&api.get("/categories").1), Vec::<&str>::new());
+}
+
 // --- Events --------------------------------------------------------------------------
 
 #[test]

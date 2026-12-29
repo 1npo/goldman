@@ -22,7 +22,7 @@ use crate::error::Error;
 use crate::mdns::Found;
 use crate::system::Fs;
 
-/// The API calls the UI makes: a method and a path under `/api/v1`, where `{}` is one
+/// The API calls the UI makes: a method and a path under `/api/v2`, where `{}` is one
 /// segment (an id). The query string is free.
 pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/about"),

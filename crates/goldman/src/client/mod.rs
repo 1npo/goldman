@@ -1,6 +1,6 @@
 //! The API client: what the CLI (and later the UI) uses to reach the server.
 //!
-//! [`Client`] speaks JSON under `/api/v1` with the device token, checks the server's
+//! [`Client`] speaks JSON under `/api/v2` with the device token, checks the server's
 //! versions on every answer, and turns the API's error shape into [`Error::Api`]. It
 //! sends through a [`Transport`]: [`PinnedTransport`] over TLS in production, a fake
 //! that calls the router in-process in unit tests.
@@ -42,7 +42,7 @@ impl Method {
     }
 }
 
-/// One call to the API. `path` follows `/api/v1` and may carry a query string.
+/// One call to the API. `path` follows `/api/v2` and may carry a query string.
 pub struct Request {
     pub method: Method,
     pub path: String,

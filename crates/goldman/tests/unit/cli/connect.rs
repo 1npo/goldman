@@ -73,7 +73,7 @@ mod with_a_url {
                  Check that it matches the one `goldman server fingerprint` prints on the server.\n\
                  Trust this server? [y/N]: \
                  Device token (from goldman server token add DEVICE on the server): \
-                 Connected to {URL} as 'test' (server goldman {}, API v1).\n",
+                 Connected to {URL} as 'test' (server goldman {}, API v2).\n",
                 env!("CARGO_PKG_VERSION")
             )
         );

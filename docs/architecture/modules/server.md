@@ -44,7 +44,7 @@ TLS is 1.3 only, with no client certificates. `goldman server token add NAME` pr
 
 ### HTTP API
 
-JSON under `/api/v1`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`, and, while the webhook loop is failing (3 or more failed pulls in a row, or stopped), `X-Goldman-Warning` with the reason (`Health::warning` in `server/runtime.rs`); the client prints it after each command. Every path needs a token, so an unknown path without one is a 401. The code is in `crates/goldman/src/server/api/`, one file per group of endpoints; `tests/unit/server/api.rs` calls each in-process and `tests/integration/api.rs` covers TLS, tokens, and the event stream.
+JSON under `/api/v2`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`, and, while the webhook loop is failing (3 or more failed pulls in a row, or stopped), `X-Goldman-Warning` with the reason (`Health::warning` in `server/runtime.rs`); the client prints it after each command. Every path needs a token, so an unknown path without one is a 401. The code is in `crates/goldman/src/server/api/`, one file per group of endpoints; `tests/unit/server/api.rs` calls each in-process and `tests/integration/api.rs` covers TLS, tokens, and the event stream.
 
 #### Errors
 

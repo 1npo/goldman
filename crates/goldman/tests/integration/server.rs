@@ -40,7 +40,7 @@ fn client_for(dir: &Path) -> reqwest::blocking::ClientBuilder {
 }
 
 fn get(server: &RunningServer, client: &Client, token: Option<&str>) -> Response {
-    let mut request = client.get(format!("https://{}/api/v1/about", server.addr()));
+    let mut request = client.get(format!("https://{}/api/v2/about", server.addr()));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -169,7 +169,7 @@ fn a_request_with_a_valid_token_is_answered() {
     assert_eq!(response.status(), 200);
     let body: serde_json::Value = response.json().unwrap();
     assert_eq!(body["app_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(body["api_version"], 1);
+    assert_eq!(body["api_version"], 2);
     assert_eq!(body["device"], "laptop");
 }
 
@@ -213,7 +213,7 @@ fn every_response_carries_the_version_headers() {
     let unauthorized = get(&server, &client, None);
     let ok = get(&server, &client, Some(&token));
     let missing = client
-        .get(format!("https://{}/api/v1/nowhere", server.addr()))
+        .get(format!("https://{}/api/v2/nowhere", server.addr()))
         .bearer_auth(&token)
         .send()
         .unwrap();
@@ -221,7 +221,7 @@ fn every_response_carries_the_version_headers() {
     for response in [&unauthorized, &ok, &missing] {
         let headers = response.headers();
         assert_eq!(headers["x-goldman-version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(headers["x-goldman-api-version"], "1");
+        assert_eq!(headers["x-goldman-api-version"], "2");
     }
     assert_eq!(missing.status(), 404);
     assert_eq!(error_code(missing), "not_found");
@@ -237,7 +237,7 @@ fn a_client_that_only_speaks_tls_1_2_cannot_connect() {
         .unwrap();
 
     let result = client
-        .get(format!("https://{}/api/v1/about", server.addr()))
+        .get(format!("https://{}/api/v2/about", server.addr()))
         .send();
 
     assert!(result.is_err());
@@ -250,7 +250,7 @@ fn a_client_that_does_not_trust_the_certificate_cannot_connect() {
     let client = Client::new();
 
     let result = client
-        .get(format!("https://{}/api/v1/about", server.addr()))
+        .get(format!("https://{}/api/v2/about", server.addr()))
         .send();
 
     assert!(result.is_err());

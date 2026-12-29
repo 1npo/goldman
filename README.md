@@ -25,7 +25,7 @@ goldman connect myserver      # on the laptop, or on the server itself
 # The server at https://myserver:24443 presents a certificate with this SHA-256 fingerprint:
 # …
 # Trust this server? [y/N]: y
-# Connected to https://myserver:24443 as 'laptop' (server goldman X.Y.Z, API v1).
+# Connected to https://myserver:24443 as 'laptop' (server goldman X.Y.Z, API v2).
 ```
 
 Every other command runs on a client and goes through the server. Link your bank and card accounts through Plaid on a local page:

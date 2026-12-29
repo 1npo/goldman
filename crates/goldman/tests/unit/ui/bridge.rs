@@ -91,7 +91,7 @@ mod state {
         assert_eq!(state.author, "Nick OMalley");
         assert_eq!(state.repository, "https://github.com/1npo/goldman");
         assert_eq!(state.license, "MIT");
-        assert_eq!(state.api_version, 1);
+        assert_eq!(state.api_version, 2);
         assert_eq!(state.config_file, config_file().display().to_string());
     }
 
@@ -232,7 +232,7 @@ mod calling_the_api {
     fn answers_with_the_json_and_sends_the_token() {
         let setup = Setup::connected();
         let answer = setup.bridge.call("GET", "/about", None).unwrap();
-        assert_eq!(answer.data["api_version"], json!(1));
+        assert_eq!(answer.data["api_version"], json!(2));
         assert_eq!(answer.notice, None);
         let sent = setup.remote.sent();
         assert_eq!(

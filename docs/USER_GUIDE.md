@@ -220,10 +220,10 @@ goldman --version
 ```
 
 ```text
-goldman X.Y.Z (api v1)
+goldman X.Y.Z (api v2)
 ```
 
-`api v1` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
+`api v2` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
 
 Both packages install `/usr/bin/goldman` and the systemd user unit `/usr/lib/systemd/user/goldman-server.service`, which is not enabled (see [Running on a server](#running-on-a-server)). The `goldman` package also installs WebKitGTK (through its dependencies), a menu entry, **goldman**, which opens the app, and its icon. The two packages replace each other: installing one removes the other.
 
@@ -271,7 +271,7 @@ On Windows, the app uses the WebView2 runtime that comes with Windows 10 and 11.
 
 ### Upgrade and uninstall
 
-Install the new version the same way, then restart the server so it runs it: `systemctl --user restart goldman-server`. A client and a server of different versions work together as long as the API version (`api v1`) matches; commands print a one-line note when the versions differ. If the API versions differ, the client refuses and says which side to upgrade.
+Install the new version the same way, then restart the server so it runs it: `systemctl --user restart goldman-server`. A client and a server of different versions work together as long as the API version (`api v2`) matches; commands print a one-line note when the versions differ. If the API versions differ, the client refuses and says which side to upgrade.
 
 | Installed with | Uninstall |
 |---|---|
@@ -366,7 +366,7 @@ Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
 > ****************************************************************
-Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v1).
+Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v2).
 ```
 
 The token shows as `*` while you type or paste it: press Tab to see it, Tab again to hide it, Enter when done, or Ctrl-C to give up. When stdin isn't a terminal (`printf 'y\n%s\n' "$TOKEN" | goldman connect myserver`), connect reads the token as a plain line.
@@ -482,7 +482,7 @@ This tutorial sets a budget and previews a report on a throwaway server in one f
    Check that it matches the one `goldman server fingerprint` prints on the server.
    Trust this server? [y/N]: y
    Device token (from goldman server token add DEVICE on the server):
-   Connected to https://127.0.0.1:24999 as 'tutorial' (server goldman X.Y.Z, API v1).
+   Connected to https://127.0.0.1:24999 as 'tutorial' (server goldman X.Y.Z, API v2).
    ```
 
    The connection is saved in the tutorial folder, so later commands don't ask again.
@@ -2275,7 +2275,7 @@ With no command, goldman opens the [desktop app](#open-it) where there is a desk
 
 | Option | Default | Description |
 |---|---|---|
-| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v1)`, and exit. |
+| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v2)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
 | `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
@@ -2336,7 +2336,7 @@ Run on the server. Ends `DEVICE`'s token at once, even while the server runs, an
 goldman connect [URL]
 ```
 
-Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v1).` See [Connect a client](#connect-a-client).
+Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).` See [Connect a client](#connect-a-client).
 
 Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
 

@@ -34,8 +34,8 @@ use crate::mdns::Found;
 use crate::server::{self, DeviceStore, ServerOptions};
 use crate::system::{Fs, OsFs};
 
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (api v", "1", ")");
-const _: () = assert!(crate::API_VERSION == 1, "update VERSION's api number");
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (api v", "2", ")");
+const _: () = assert!(crate::API_VERSION == 2, "update VERSION's api number");
 
 #[derive(Parser)]
 #[command(
