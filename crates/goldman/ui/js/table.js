@@ -1,7 +1,7 @@
 // A table of rows to sort and walk through: a header click sorts on a column, again
-// to flip it, and a third time to go back to the default order (the server's); the
-// view's sort commands do the same, and "Default order" in the sort list does it at
-// once. Empty values sort last either way.
+// to flip it, and a third time to go back to the default order (the server's). The
+// view's "sort by" command lists every order: each sortable column, ascending and
+// descending, and "Default order". Empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
 //
@@ -282,23 +282,22 @@ export class Table {
   }
 
   /**
-   * Sorts on column `key`: ascending, then descending, then back to the default order.
-   * Null goes to the default order at once.
+   * A click on column `key`'s heading: ascending, then descending, then back to the
+   * default order.
    */
   sortBy(key) {
-    if (key === null) {
-      this.sort = null;
-    } else if (this.sort?.key !== key) {
-      this.sort = { key, descending: false };
-    } else if (!this.sort.descending) {
-      this.sort = { key, descending: true };
-    } else {
-      this.sort = null;
-    }
+    if (this.sort?.key !== key) this.sortTo(key);
+    else if (!this.sort.descending) this.sortTo(key, true);
+    else this.sortTo(null);
+  }
+
+  /** Sorts on column `key` one way, or goes to the default order with null. */
+  sortTo(key, descending = false) {
+    this.sort = key === null ? null : { key, descending };
     this.reversed = false;
     this.arrange();
     this.draw();
-    const label = this.sort ? `${this.labelOf(this.sort.key)}, ${this.sort.descending ? "descending" : "ascending"}` : "the default order";
+    const label = this.sort ? `${this.labelOf(key)}, ${descending ? "descending" : "ascending"}` : "the default order";
     announce(`Sorted by ${label}`);
   }
 
@@ -309,18 +308,21 @@ export class Table {
     this.draw();
   }
 
-  /** Asks which column to sort on. */
+  /** Asks which order to sort in: each sortable column, either way. */
   async pickSort() {
-    const next = (c) => {
-      if (this.sort?.key !== c.key) return "";
-      return this.sort.descending ? "descending; again for the default order" : "ascending; again for descending";
-    };
-    const items = [
-      { value: "", label: "Default order", detail: !this.sort ? (this.reversed ? "reversed" : "now") : "" },
-      ...this.allColumns.filter((c) => c.sort).map((c) => ({ value: c.key, label: c.label, detail: next(c) })),
+    const orders = [
+      { key: null, descending: false, label: "Default order" },
+      ...this.allColumns.filter((c) => c.sort).flatMap((c) => [false, true].map((descending) => ({
+        key: c.key, descending, label: `${c.label}, ${descending ? "descending" : "ascending"}`,
+      }))),
     ];
-    const key = await choose({ title: "Sort by", items, current: this.sort?.key ?? "" });
-    if (key !== null) this.sortBy(key || null);
+    const chosen = (o) => o.key === (this.sort?.key ?? null) && o.descending === Boolean(this.sort?.descending);
+    const items = orders.map((o, value) => ({
+      value, label: o.label,
+      detail: chosen(o) ? (o.key === null && this.reversed ? "reversed" : "now") : "",
+    }));
+    const value = await choose({ title: "Sort by", items, current: orders.findIndex(chosen) });
+    if (value !== null) this.sortTo(orders[value].key, orders[value].descending);
   }
 
   selected() {

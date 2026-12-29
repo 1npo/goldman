@@ -637,7 +637,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
-Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order; **Default order** in the sort list (`S`) does the same at once, and `Shift+S` reverses the default order itself. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
+Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order; The sort list (`S`) names each column that sorts twice, such as **Date, ascending** and **Date, descending**, and **Default order** goes back to the default order at once. `Shift+S` reverses the current order, the default one included. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
 
 ### The Budgets view
 
