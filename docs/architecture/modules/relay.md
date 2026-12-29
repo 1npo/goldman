@@ -15,7 +15,7 @@ A Cloud Run function that receives Plaid's webhooks and publishes each verified 
 ### Does not own
 
 - Acting on them: the [server](server.md#webhook-loop)
-- Its cloud resources: [GCP infrastructure](../../developer-guide/gcp-infrastructure.md)
+- Its cloud resources: [GCP infrastructure](../../DEVELOPER_GUIDE.md#gcp-infrastructure)
 
 ## Interface
 
@@ -70,4 +70,4 @@ The key fetcher, the publisher, and the clock.
 
 ### Required scenarios
 
-The tests sign JWTs with a fresh ES256 key pair from `relay/tests/helpers.py` (`SigningKey`) and use `FakeKeyFetcher`, `FakePublisher`, and `FakeClock`; `PlaidKeyFetcher` gets a fake `urlopen`. One test loads `main.py` through `functions_framework.create_app` to cover the entry point. Run them with the command in [Testing](../../developer-guide/testing.md#relay-tests).
+The tests sign JWTs with a fresh ES256 key pair from `relay/tests/helpers.py` (`SigningKey`) and use `FakeKeyFetcher`, `FakePublisher`, and `FakeClock`; `PlaidKeyFetcher` gets a fake `urlopen`. One test loads `main.py` through `functions_framework.create_app` to cover the entry point. Run them with the command in [Testing](../../DEVELOPER_GUIDE.md#relay-tests).

@@ -21,7 +21,7 @@ Turns the environment and `config.toml` into settings, finds goldman's files, an
 
 ## Interface
 
-Defined in [`config/`](../../../crates/goldman/src/config/mod.rs) (`env.rs`, `paths.rs`, `load.rs`, `render.rs`, `edit.rs`, `client.rs`) and [`secrets.rs`](../../../crates/goldman/src/secrets.rs). Precedence is in [Inputs](../../developer-guide/architecture.md#inputs). Keys, defaults, and secrets are in the [user guide](../../user-guide/index.md).
+Defined in [`config/`](../../../crates/goldman/src/config/mod.rs) (`env.rs`, `paths.rs`, `load.rs`, `render.rs`, `edit.rs`, `client.rs`) and [`secrets.rs`](../../../crates/goldman/src/secrets.rs). Precedence is in [Inputs](../../DEVELOPER_GUIDE.md#inputs). Keys, defaults, and secrets are in the [user guide](../../USER_GUIDE.md).
 
 - `[secrets]` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
 - `[server]` and `[schedule]` are used by `goldman server`, `[client]` by every other command (see [cli](cli.md#connecting)). `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are not supported.

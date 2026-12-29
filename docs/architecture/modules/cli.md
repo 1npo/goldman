@@ -20,7 +20,7 @@ The command line: every `goldman` command, and the entry point for the server an
 
 ## Interface
 
-The commands are defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs), one file per group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`, `server_info.rs`), with tables in `output.rs` and the real machine's `Host` in `host.rs`. The user guide documents each command; see the [user guide](../../user-guide/index.md). A failure prints `error: <message>` to stderr and exits 1; a usage error exits 2.
+The commands are defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs), one file per group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`, `server_info.rs`), with tables in `output.rs` and the real machine's `Host` in `host.rs`. The user guide documents each command; see the [user guide](../../USER_GUIDE.md). A failure prints `error: <message>` to stderr and exits 1; a usage error exits 2.
 
 `cli::run_with` takes a `System` (the `Fs`, a `Remote`, a `Host`, the fallback time zone) and a `Console` (stdin, stdout, stderr).
 

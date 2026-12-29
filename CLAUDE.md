@@ -62,8 +62,8 @@ change.
 ## Keep the docs in step with the code
 
 `docs/README.md` lists the docs. A change to behavior, options, output, setup, architecture,
-or the build and release process updates `README.md`, `docs/user-guide/`,
-`docs/developer-guide/`, or `docs/architecture/` in the same change (new terms go in
+or the build and release process updates `README.md`, `docs/USER_GUIDE.md`,
+`docs/DEVELOPER_GUIDE.md`, or `docs/architecture/` in the same change (new terms go in
 `docs/GLOSSARY.md`), and the index when a doc is added, removed, or
 renamed. If a doc and the code disagree, find out which is right before changing either.
 

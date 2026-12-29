@@ -4,6 +4,8 @@
 docs/                                           # Project documentation
 ├── README.md                                   # This documentation index
 ├── GLOSSARY.md                                 # Project language
+├── USER_GUIDE.md                               # For people using goldman
+├── DEVELOPER_GUIDE.md                          # For people maintaining goldman
 ├── architecture/                               # Modules and how they relate
 │   ├── overview.md                             # Architecture overview
 │   └── modules/                                # One doc per architectural module
@@ -18,19 +20,6 @@ docs/                                           # Project documentation
 │       ├── sync.md                             # sync
 │       ├── system.md                           # system and logging
 │       └── ui.md                               # ui (desktop app)
-├── developer-guide/                            # For people maintaining goldman
-│   ├── index.md                                # goldman developer guide
-│   ├── architecture.md                         # Architecture
-│   ├── build-and-release.md                    # Build, release, and deploy
-│   ├── conventions.md                          # Conventions and configuration
-│   ├── debugging.md                            # Debugging
-│   ├── gcp-infrastructure.md                   # GCP infrastructure
-│   ├── getting-started.md                      # Getting started
-│   ├── gotchas.md                              # Gotchas
-│   ├── how-to-make-changes.md                  # How to make changes
-│   ├── llm-prompts.md                          # LLM prompts
-│   ├── repository-layout.md                    # Repository layout
-│   └── testing.md                              # Testing
 ├── health-checks/                              # Health check reports
 │   └── 2026-12-28.md                           # Health check: 2026-12-28
 ├── images/                                     # Screenshots
@@ -40,14 +29,6 @@ docs/                                           # Project documentation
 │   ├── 2026-12-26-changes.md                   # Sidebar
 │   ├── 2026-12-27-animations.md                # Animations
 │   └── 2026-12-28-changes.md                   # Miscellaneous
-├── user-guide/                                 # For people using goldman
-│   ├── index.md                                # goldman user guide
-│   ├── commands.md                             # goldman command reference
-│   ├── config-keys.md                          # goldman config keys
-│   ├── desktop-app.md                          # The desktop app
-│   ├── recipes.md                              # goldman recipes
-│   ├── server.md                               # Run the goldman server
-│   └── views.md                                # Views
 └── work/                                       # Plans, one folder per effort
     ├── 2026-11-21-initial-build/               # goldman: implementation plan
     │   └── plan.md                             # Plan and progress

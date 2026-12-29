@@ -1,6 +1,6 @@
 # Architecture overview
 
-The modules of goldman and how they relate. The layers, inputs, and external systems are in the [developer guide](../developer-guide/architecture.md).
+The modules of goldman and how they relate. The layers, inputs, and external systems are in the [developer guide](../DEVELOPER_GUIDE.md#architecture).
 
 - [Module map](#module-map)
 - [Dependencies](#dependencies)
@@ -66,7 +66,7 @@ What each module imports from the others, apart from `error`, which most of them
 
 ### Improper dependencies
 
-These point against the [layers](../developer-guide/architecture.md#layers). They are recorded as the code is.
+These point against the [layers](../DEVELOPER_GUIDE.md#layers). They are recorded as the code is.
 
 | From | To | What it imports |
 |---|---|---|

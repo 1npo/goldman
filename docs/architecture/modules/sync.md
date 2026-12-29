@@ -93,4 +93,4 @@ A Plaid error stops only its Item; a storage error stops the run. Access tokens 
 
 ### Required scenarios
 
-Tests: `tests/cases/sync.rs` (a fake Plaid into each backend, and what runs after), `tests/unit/services/plaid.rs` (the client, over the recorded pages in `tests/fixtures/plaid/`; see [Testing](../../developer-guide/testing.md)), `tests/golden/sync.rs`, and `plaid_syncs_a_new_sandbox_item` in `tests/sandbox.rs` against the real sandbox. Nothing in the Rust build re-records the fixtures.
+Tests: `tests/cases/sync.rs` (a fake Plaid into each backend, and what runs after), `tests/unit/services/plaid.rs` (the client, over the recorded pages in `tests/fixtures/plaid/`; see [Testing](../../DEVELOPER_GUIDE.md#testing)), `tests/golden/sync.rs`, and `plaid_syncs_a_new_sandbox_item` in `tests/sandbox.rs` against the real sandbox. Nothing in the Rust build re-records the fixtures.

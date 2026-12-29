@@ -22,7 +22,7 @@ The operating system as injected dependencies, so that unit tests can replace it
 
 Traits `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, and `SmtpClient`, with real implementations, in [`system/`](../../../crates/goldman/src/system/mod.rs) (`http.rs`, `smtp.rs`, `browser.rs`). `Fs::write_private` replaces a file through a temporary file and a rename. Logging is [`logging.rs`](../../../crates/goldman/src/logging.rs): `init` sets the level once per process, and `keep_in` sets the log book. Under systemd (`JOURNAL_STREAM` set) lines carry no timestamp.
 
-Constructors elsewhere keep real defaults (`new()`) and have a `with_system` or `with_transport` form that takes fakes. To add a seam, see [Testing](../../developer-guide/testing.md#seams).
+Constructors elsewhere keep real defaults (`new()`) and have a `with_system` or `with_transport` form that takes fakes. To add a seam, see [Testing](../../DEVELOPER_GUIDE.md#seams).
 
 ## Data and state
 

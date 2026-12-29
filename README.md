@@ -8,7 +8,7 @@ A personal finance tool for a home server: it pulls your bank and card transacti
 
 ## Usage
 
-[Install goldman](#install) first. To link accounts, the server needs your [Plaid](https://plaid.com/docs/) credentials, as `PLAID_CLIENT_ID` and `PLAID_SECRET` or through [`[secrets]`](docs/user-guide/index.md#secrets).
+[Install goldman](#install) first. To link accounts, the server needs your [Plaid](https://plaid.com/docs/) credentials, as `PLAID_CLIENT_ID` and `PLAID_SECRET` or through [`[secrets]`](docs/USER_GUIDE.md#secrets).
 
 Run the server on your home server, give each device a token, and connect:
 
@@ -69,10 +69,10 @@ goldman alerts check
 
 goldman also:
 
-- [imports your Amazon order history](docs/user-guide/recipes.md#importing-amazon-orders), so each item gets its own category;
-- [counts a PayPal or Amazon purchase once](docs/user-guide/recipes.md#how-amazon-and-paypal-purchases-are-reconciled), by linking it to the charge that paid for it;
-- [sorts transactions](docs/user-guide/recipes.md#categorizing-transactions) with rules and a decision model;
-- [emails reports](docs/user-guide/recipes.md#reports) and [alerts](docs/user-guide/recipes.md#alerts) from your server, which keeps the data in SQLite.
+- [imports your Amazon order history](docs/USER_GUIDE.md#importing-amazon-orders), so each item gets its own category;
+- [counts a PayPal or Amazon purchase once](docs/USER_GUIDE.md#how-amazon-and-paypal-purchases-are-reconciled), by linking it to the charge that paid for it;
+- [sorts transactions](docs/USER_GUIDE.md#categorizing-transactions) with rules and a decision model;
+- [emails reports](docs/USER_GUIDE.md#reports) and [alerts](docs/USER_GUIDE.md#alerts) from your server, which keeps the data in SQLite.
 
 ## Install
 
@@ -84,27 +84,28 @@ sudo apt install ./goldman-headless_X.Y.Z_amd64.deb   # a server: no app, no web
 cargo install --locked --git https://github.com/1npo/goldman goldman   # Linux needs build packages first
 ```
 
-Building on Linux needs a C compiler, `make`, `perl`, and, for the desktop app, WebKitGTK and xdo. The [user guide](docs/user-guide/index.md#installation) covers each way to install, those packages, and setting up the server.
+Building on Linux needs a C compiler, `make`, `perl`, and, for the desktop app, WebKitGTK and xdo. The [user guide](docs/USER_GUIDE.md#installation) covers each way to install, those packages, and setting up the server.
 
 ## Documentation
 
-For users, in the [user guide](docs/user-guide/index.md):
+For users, in the [user guide](docs/USER_GUIDE.md):
 
-- [Getting started](docs/user-guide/index.md#getting-started)
-- [Installation](docs/user-guide/index.md#installation)
-- [Usage by task](docs/user-guide/recipes.md)
-- [The desktop app](docs/user-guide/desktop-app.md)
-- [Running on a server](docs/user-guide/server.md#running-on-a-server)
-- [Command reference](docs/user-guide/commands.md)
-- [Troubleshooting](docs/user-guide/index.md#troubleshooting)
+- [Getting started](docs/USER_GUIDE.md#getting-started)
+- [Installation](docs/USER_GUIDE.md#installation)
+- [Linking accounts](docs/USER_GUIDE.md#linking-accounts)
+- [Budgets](docs/USER_GUIDE.md#budgets)
+- [The desktop app](docs/USER_GUIDE.md#the-desktop-app)
+- [Running on a server](docs/USER_GUIDE.md#running-on-a-server)
+- [Command reference](docs/USER_GUIDE.md#reference)
+- [Troubleshooting](docs/USER_GUIDE.md#troubleshooting)
 
-For contributors, in the [developer guide](docs/developer-guide/index.md):
+For contributors, in the [developer guide](docs/DEVELOPER_GUIDE.md):
 
-- [Getting started](docs/developer-guide/getting-started.md)
-- [Architecture](docs/developer-guide/architecture.md)
-- [How to make changes](docs/developer-guide/how-to-make-changes.md)
-- [Testing](docs/developer-guide/testing.md)
-- [Build, release and deploy](docs/developer-guide/build-and-release.md)
+- [Getting started](docs/DEVELOPER_GUIDE.md#getting-started)
+- [Architecture](docs/DEVELOPER_GUIDE.md#architecture)
+- [How to make changes](docs/DEVELOPER_GUIDE.md#how-to-make-changes)
+- [Testing](docs/DEVELOPER_GUIDE.md#testing)
+- [Build, release and deploy](docs/DEVELOPER_GUIDE.md#build-release-and-deploy)
 
 ## License
 
