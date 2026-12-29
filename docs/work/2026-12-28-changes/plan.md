@@ -711,8 +711,11 @@ screen.
   for checked rows, Add and Edit budget, Add a transaction category, Add a budget category,
   Rename, Describe, Archive, Remove institution, Disconnect, Change servers. Change the schedule
   stays as it is.
-- Show the user a screenshot of any screen or wording they haven't approved before committing
-  it. Look at every changed screen in day, dusk and night, and narrow.
+- Don't stop to have a screen or wording approved: commit it, save a screenshot in
+  `~/goldman-ui-examples/0.39.0/` and list it under "To approve" in your Results (the user's
+  choice, 2026-12-29). Session 9 gathers them into `index.html` there; the build's report and
+  Review show them all to the user.
+- Look at every changed screen in day, dusk and night, and narrow.
 - Screenshots come only from `scripts/ui-harness.sh`, never this machine's own app, which is
   connected to the real server. Build first: the UI is embedded.
 
@@ -1234,7 +1237,9 @@ Read first: every session's Results; Notes, "Phase 7", Survey notes (Screens), P
 ### Steps
 
 1. Pick up anything sessions 1–8 moved here.
-2. Read every line of text on each screen against NFR-003; show the user anything to change.
+2. Read every line of text on each screen against NFR-003. Fix clear breaks and leave doubtful
+   ones; list both under "To approve". Then gather every session's list into
+   `~/goldman-ui-examples/0.39.0/index.html`.
 3. `scripts/screenshots.sh`, using `scripts/sample-data.sql`: Budgets in three themes, the ten
    sidebar pages and Connect in night, all at 936×961. Connect must not browse the real LAN.
 4. README: the three Budgets images side by side, no "Experimental" line, a link to the gallery
@@ -1279,7 +1284,7 @@ Goal: all nine sessions, slices 1 to 15.
 Current state: `feat/0.39.0` holds the work documents over `main` (0.38.0); no code changed for
 0.39.0. Not pushed.
 Verification: `scripts/capped.sh scripts/ci-check.sh`.
-Open issues: none.
+Open issues: none. Review starts by showing the user `~/goldman-ui-examples/0.39.0/`.
 
 Approved mockups, on portal only: `~/goldman-ui-examples/disconnect-dialogs.png` and
 `approved-other-screens.png`. The text in this file is authoritative.
