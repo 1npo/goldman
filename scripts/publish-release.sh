@@ -59,7 +59,7 @@ case $status in
             echo "$tag is already released from this commit"
             released true
         else
-            echo "$tag is already released from another commit; nothing to do"
+            echo "::warning::$tag is already released from another commit, so this commit isn't released. To release it, bump the version."
             released false
         fi
         exit 0
@@ -86,7 +86,8 @@ fi
 git -c user.name="github-actions[bot]" \
     -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     tag -f -a "$tag" -m "$tag"
-git push origin "refs/tags/$tag" || fail "Can't push the tag $tag."
+git push origin "refs/tags/$tag" ||
+    fail "Can't push the tag $tag, so nothing was released. Fix the cause the log shows, then re-run this job or push the fix."
 
 # gh makes a draft, uploads the assets, and publishes it last.
 if gh release create "$tag" --verify-tag --title "goldman $version" --notes-file "$notes" "$@"; then

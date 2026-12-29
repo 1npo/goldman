@@ -23,14 +23,27 @@ mkdir "$tmp/bin"
 
 # GitHub's state is in $FAKE: `published` and `drafts` list versions, one a line; a
 # file `down` means no answer, `limited` a 403, and `no-repo` a 404 for everything.
+# `tag-status` and `list-status` hold a status that only get-by-tag, or only the list
+# of releases, answers with. `args` keeps each call's arguments.
 cat >"$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 out="" url="" auth=none
+echo "$*" >>"$FAKE/args"
 while [ $# -gt 0 ]; do
     case $1 in
         -o) out=$2; shift ;;
         -w | --max-time) shift ;;
-        -H) case $2 in Authorization:*) auth=$2 ;; esac; shift ;;
+        -H)
+            case $2 in
+                Authorization:*) auth=$2 ;;
+                @-)
+                    while IFS= read -r header; do
+                        case $header in Authorization:*) auth=$header ;; esac
+                    done
+                    ;;
+            esac
+            shift
+            ;;
         https://*) url=$1 ;;
     esac
     shift
@@ -44,9 +57,11 @@ if [ -e "$FAKE/no-repo" ] || [ "$path" = "$url" ]; then printf 404; exit 0; fi
 case $path in
     "") printf 200 ;;
     /releases/tags/v*)
+        if [ -e "$FAKE/tag-status" ]; then cat "$FAKE/tag-status"; exit 0; fi
         if grep -qxF "${path#/releases/tags/v}" "$FAKE/published"; then printf 200; else printf 404; fi
         ;;
     "/releases?per_page=100")
+        if [ -e "$FAKE/list-status" ]; then cat "$FAKE/list-status"; exit 0; fi
         python3 -I - "$FAKE" >"$out" <<'PY'
 import json
 import pathlib
@@ -151,6 +166,17 @@ asked() {
     echo "$status"
 }
 
+# Makes the remote refuse every push that the shell test `$1` matches, given a ref
+# update's old and new ids.
+refuse() {
+    local hook
+    hook="$(git remote get-url origin)/hooks/pre-receive"
+    printf '#!/bin/sh\nwhile read -r old new ref; do\n    if %s; then exit 1; fi\ndone\n' "$1" >"$hook"
+    chmod +x "$hook"
+}
+refuse_deleting() { refuse '[ -z "${new#"${new%%[!0]*}"}" ]'; }
+refuse_creating() { refuse '[ -z "${old#"${old%%[!0]*}"}" ]'; }
+
 # --- version-is-new.sh ---------------------------------------------------------------
 
 test_version_without_a_release_is_new_even_if_tagged() {
@@ -184,6 +210,14 @@ test_a_token_is_sent_when_there_is_one() {
     : >"$FAKE/auth"
     GH_TOKEN=t0ken asked >/dev/null
     check "token sent" is "$(sort -u "$FAKE/auth")" "Authorization: Bearer t0ken"
+    check "token not an argument" eval '! grep -q t0ken "$FAKE/args"'
+}
+
+test_an_error_on_the_release_alone_cannot_tell() {
+    setup
+    echo 500 >"$FAKE/tag-status"
+
+    check "exit 2" is "$(asked)" 2
 }
 
 test_repository_comes_from_origin_outside_actions() {
@@ -222,6 +256,7 @@ test_release_of_another_commit_is_left_alone() {
 
     check "succeeds" publish 1.0.0
     check "tag unmoved" is "$(remote_tag v1.0.0)" "$(git rev-parse HEAD~1)"
+    check "warns" says "::warning::v1.0.0 is already released from another commit"
     check "no release made" is "$(gh_calls)" 0
     check "reports not released" is "$(released)" released=false
 }
@@ -291,11 +326,12 @@ test_no_answer_touches_nothing() {
 
 test_version_older_than_the_newest_release_is_refused() {
     setup
-    echo 1.10.0 >>"$FAKE/published"
-    stale_tag v1.1.0
+    # As numbers 1.10.0 is newer than 1.9.0 and 1.9.1; as text it is older than both.
+    printf '1.9.0\n1.10.0\n' >>"$FAKE/published"
+    stale_tag v1.9.1
 
-    check "fails" eval '! publish'
-    check "tag untouched" is "$(remote_tag v1.1.0)" "$(git rev-parse HEAD~1)"
+    check "fails" eval '! publish 1.9.1'
+    check "tag untouched" is "$(remote_tag v1.9.1)" "$(git rev-parse HEAD~1)"
     check "no release made" is "$(gh_calls)" 0
     check "names the newest" says "older than the newest Release, v1.10.0"
 }
@@ -311,7 +347,65 @@ test_missing_asset_touches_nothing() {
     setup
 
     check "fails" eval '! scripts/publish-release.sh 1.1.0 "$notes" "dist/*" >"$FAKE/log" 2>&1'
+    check "names the file" says "No such file: dist/*"
     check "not tagged" is "$(remote_tag v1.1.0)" ""
+}
+
+test_one_call_failing_touches_nothing() {
+    local call message
+    for call in tag list; do
+        setup
+        stale_tag v1.1.0
+        echo 500 >"$FAKE/$call-status"
+        message="Can't tell whether v1.1.0's Release is published"
+        [ "$call" = tag ] || message="Can't tell which version was released last"
+
+        check "fails when $call fails" eval '! publish'
+        check "tag untouched" is "$(remote_tag v1.1.0)" "$(git rev-parse HEAD~1)"
+        check "no release made" is "$(gh_calls)" 0
+        check "says why" says "$message"
+    done
+}
+
+test_release_listed_but_not_returned_touches_nothing() {
+    setup
+    echo 1.1.0 >>"$FAKE/published"
+    stale_tag v1.1.0
+    echo 404 >"$FAKE/tag-status"
+
+    check "fails" eval '! publish'
+    check "tag untouched" is "$(remote_tag v1.1.0)" "$(git rev-parse HEAD~1)"
+    check "no release made" is "$(gh_calls)" 0
+    check "says why" says "lists v1.1.0's Release but doesn't return it"
+}
+
+test_tag_that_cannot_be_deleted_stops_the_run() {
+    setup
+    stale_tag v1.1.0
+    refuse_deleting
+
+    check "fails" eval '! publish'
+    check "no release made" is "$(gh_calls)" 0
+    check "says why" says "Can't delete the tag v1.1.0 on origin"
+}
+
+test_tag_left_after_a_failed_release_says_so() {
+    setup
+    echo fail >"$FAKE/gh-does"
+    refuse_deleting
+
+    check "fails" eval '! publish'
+    check "tag still there" is "$(remote_tag v1.1.0)" "$(git rev-parse HEAD)"
+    check "says why" says "the tag v1.1.0 couldn't be deleted"
+}
+
+test_tag_that_cannot_be_pushed_releases_nothing() {
+    setup
+    refuse_creating
+
+    check "fails" eval '! publish'
+    check "no release made" is "$(gh_calls)" 0
+    check "says what to do" says "then re-run this job or push the fix"
 }
 
 # --- release-notes.sh ----------------------------------------------------------------
@@ -328,11 +422,21 @@ test_notes_start_from_the_newest_published_release_not_the_newest_tag() {
     check "lists the commit" says "- Bump version to 1.1.0"
 }
 
+test_notes_start_from_the_highest_release_below_the_version() {
+    setup
+    stale_tag v1.9.0
+    printf '1.9.0\n1.9.1\n1.10.0\n' >>"$FAKE/published"
+
+    check "succeeds" eval 'scripts/release-notes.sh 1.9.1 >"$FAKE/log" 2>&1'
+    check "since 1.9.0" says "### Commits since v1.9.0"
+}
+
 test_notes_fail_without_an_answer() {
     setup
     touch "$FAKE/down"
 
     check "fails" eval '! scripts/release-notes.sh 1.1.0 >"$FAKE/log" 2>&1'
+    check "says what to do" says "Re-run when GitHub answers"
 }
 
 tests=$(declare -F | awk '$3 ~ /^test_/ { print $3 }')

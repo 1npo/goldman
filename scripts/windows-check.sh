@@ -36,6 +36,10 @@ case "${1:-}" in
     ;;
   test)
     export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine WINEDEBUG=-all TZ=UTC
+    # The test binaries are in deps/, and WebView2Loader.dll is one folder up.
+    # Absolute, because cargo runs each test binary from its crate's folder.
+    WINEPATH="$(realpath -m "${CARGO_TARGET_DIR:-target}")/$target/debug${WINEPATH:+;$WINEPATH}"
+    export WINEPATH
     capped cargo test --target "$target" --locked --test guard --test unit --test integration
     ;;
   *)

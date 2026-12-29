@@ -1,14 +1,15 @@
 name: Release
 
 # Everything runs only when a push to main carries a version that isn't released yet,
-# i.e. a version bump (`cargo set-version --workspace --bump <part>`): the tests first
+# normally a version bump (`cargo set-version --workspace --bump <part>`): the tests first
 # (integration.yaml), then the builds, then the tag and the GitHub Release. Any other
 # push to main only asks whether the version is released and stops, so documentation
 # changes don't wait for a Rust build.
 #
-# A version is released only when its GitHub Release is published. So a release that
-# fails at any step is finished by re-running it or by pushing a fix, with no second
-# bump: scripts/publish-release.sh deletes and reapplies a tag left without a Release.
+# A version is released only when its GitHub Release is published. Until then a failed
+# release is finished by re-running it or by pushing a fix, with no second bump:
+# scripts/publish-release.sh deletes and reapplies a tag left without a Release. A
+# crates.io upload that fails afterwards is retried only by re-running the failed jobs.
 on:
   push:
     branches: [main]

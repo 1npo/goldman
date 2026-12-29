@@ -19,11 +19,12 @@ releases_repo() {
 # github_get PATH FILE: saves the answer to GET /repos/<repo>PATH in FILE and prints
 # the HTTP status, 000 if there was no answer.
 github_get() {
-    local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}" auth=()
-    [ -z "$token" ] || auth=(-H "Authorization: Bearer $token")
-    curl -sS --max-time 30 -o "$2" -w '%{http_code}' \
-        -H 'Accept: application/vnd.github+json' "${auth[@]}" \
-        "https://api.github.com/repos/$(releases_repo)$1" || true
+    local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+    # The token goes in on stdin: the process list shows arguments.
+    if [ -n "$token" ]; then printf 'Authorization: Bearer %s\n' "$token"; fi |
+        curl -sS --max-time 30 -o "$2" -w '%{http_code}' \
+            -H 'Accept: application/vnd.github+json' -H @- \
+            "https://api.github.com/repos/$(releases_repo)$1" || true
 }
 
 # release_published VERSION: 0 published, 1 not published, 2 can't tell (the reason is

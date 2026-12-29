@@ -60,7 +60,7 @@ impl Identity {
         let (cert, key) = (cert_path.display(), key_path.display());
         let unusable = |problem: String| {
             Error::Server(format!(
-                "Cannot use the server certificate: {problem}. Nothing was changed. To make \
+                "Cannot use the server certificate: {problem}. Neither file was changed. To make \
                  a new identity, delete both {cert} and {key} and start the server again; \
                  every client must then connect again."
             ))
@@ -77,7 +77,7 @@ impl Identity {
     }
 
     /// The stored pair, checked: both readable, both parse, and they belong together.
-    /// The error says which file is wrong and how.
+    /// The error names the file, or both when they disagree, and says why.
     fn load(cert_path: &Path, key_path: &Path) -> std::result::Result<Self, String> {
         let read = |path: &Path| {
             std::fs::read_to_string(path)

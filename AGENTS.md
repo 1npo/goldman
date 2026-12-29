@@ -15,21 +15,23 @@
   On another machine, check `gh auth status` first; if it isn't logged in there, don't ask
   for it and don't say you can't push or watch CI because of it.
 - Watch CI after a push with `scripts/ci-watch.sh` (it needs no login), or `gh run watch`.
-  CI only does work for a version bump (below); for any other push the run is a few seconds long.
+  CI only does work for an unreleased version (below), normally a version bump; for any other
+  push the run is a few seconds long.
 
-## Never push a version bump without a green `scripts/ci-check.sh`
+## Never push an unreleased version without a green `scripts/ci-check.sh`
 
 CI (the tests, the builds, the release) runs only when a push to main carries a version with
 no published GitHub Release. Other pushes, documentation above all, run nothing and need no
-checks (`scripts/version-is-new.sh` says whether the version is released). Code changes pushed
-without a bump are therefore untested by CI until the next bump, so run `scripts/ci-check.sh`
-before a bump push, and by hand whenever the code change is risky.
+checks (`scripts/version-is-new.sh` exits 0 when the version isn't released). Code changes
+pushed under a released version are therefore untested by CI until the next bump, so run
+`scripts/ci-check.sh` by hand whenever such a change is risky.
 
 CI has failed repeatedly after pushes that passed local checks, because the local run
 did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies, another OS).
 
-- Before a `git push` that carries a version bump, run `scripts/capped.sh scripts/ci-check.sh`
-  and push only if it passes. Nothing enforces this but you. It runs what
+- Before any `git push` to main of a version that isn't released (the one that carries the bump,
+  and every fix pushed after a failed release), run `scripts/capped.sh scripts/ci-check.sh` and
+  push only if it passes. Nothing enforces this but you. It runs what
   `.github/workflows/integration.yaml` runs on Linux: `cargo fmt --check`, `cargo clippy
   --all-targets --all-features -- -D warnings` and the same for the headless build
   (`--no-default-features`), the `guard`, `unit`, `integration`, `golden`, and `sandbox` test
@@ -44,7 +46,8 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
   or in the background). It polls GitHub's public API with curl and exits 0 only if the
   run succeeded. Report the result. Never say "CI should pass" or "CI will tag" without
   having looked.
-- A release that fails needs no second bump: re-run the failed jobs, or push the fix.
+- A release that fails before its GitHub Release is published needs no second bump: re-run
+  the failed jobs, or push the fix.
 - A test that depends on the machine (time zone, locale, terminal size, installed tools,
   file ordering) is a bug in the test. Pin the dependency in the test: build an `Env` by
   hand and use `FixedClock`, as the unit tests do, rather than reading the process.

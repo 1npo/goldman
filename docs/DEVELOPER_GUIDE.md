@@ -496,8 +496,8 @@ For development, keep a sandbox config outside the repository (or in an ignored 
   cargo set-version --workspace --bump minor   # or major, patch; also updates Cargo.lock
   ```
 
-- Before the push that carries the bump:
-  1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until a bump, and nothing enforces this.
+- Before any push of a version that isn't released (the one that carries the bump, and every fix pushed after a failed release):
+  1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until an unreleased version is pushed, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v1)`).
@@ -513,18 +513,22 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 - [`ci-check.sh`](../scripts/ci-check.sh) runs the Linux steps of `integration.yaml` locally. Keep the two in step.
 - Publishing to crates.io is skipped, with a notice, while the `CARGO_REGISTRY_TOKEN` repository secret is unset.
 - **A version is released only when its GitHub Release is published.** A tag alone doesn't count.
+- `version-is-new.sh` and `release-notes.sh` also run locally. Both need `curl`, `python3`, and an answer from GitHub's API (a `GH_TOKEN` is optional); `release-notes.sh` also needs the tags fetched.
 
 #### When a release fails
 
-Re-run the failed jobs, or push the fix to `main`. Either releases the same version: no second bump. If the run left the tag `vX.Y.Z` without a Release (a runner that died), the next run deletes the tag and applies it again, to the commit it is releasing. A published Release and its tag are never touched.
+Until the GitHub Release is published, a failed release needs no second bump: re-run the failed jobs, or push the fix to `main`. If the run left the tag `vX.Y.Z` without a Release (a runner that died), the next run deletes the tag and applies it again, to the commit it is releasing. A published Release and its tag are never touched.
 
 | The run says | What to do |
 |---|---|
-| `Can't tell whether vX.Y.Z is released` or `... Release is published` | GitHub didn't answer. Nothing changed: re-run the job. |
+| `Can't tell whether vX.Y.Z is released`, `Can't tell whether vX.Y.Z's Release is published`, `Can't tell which version was released last`, or `Can't tell which version was released before X.Y.Z` | GitHub didn't answer. Nothing changed: re-run the job. |
 | `X.Y.Z is older than the newest Release` | Bump the version above the newest one. |
+| `vX.Y.Z is already released from another commit` (a warning; the run passes) | This commit isn't released. Bump the version to release it. |
+| `Can't push the tag vX.Y.Z` | Fix the cause the log shows, then re-run or push. See the known limit below. |
 | `Creating the Release failed, so the tag vX.Y.Z was deleted` | Fix the cause the log shows, then re-run or push. |
+| `Creating the Release failed, and the tag vX.Y.Z couldn't be deleted`, or `... GitHub can't say whether it is published` | Re-run the job: if there is no Release, it deletes the tag and tries again. |
 
-- A failed crates.io upload is retried only by re-running the failed jobs: re-running all of them finds the version released and stops.
+- **After the Release is published, a failed crates.io upload is retried only by re-running the failed jobs.** A push, or re-running all jobs, finds the version released and stops.
 - A failed run can leave a draft Release. It has no effect; delete it on GitHub if you like.
 - Release jobs run one at a time, and waiting ones are queued, so two runs can't delete each other's tag.
 - **Known limit:** if you push a second version bump that also changes a workflow file while the first is still building, GitHub refuses to let the first run push its tag, and it fails. The second run releases its own version.
@@ -679,7 +683,7 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 | Symptom | Cause | Fix |
 |---|---|---|
 | `This machine is not connected to a goldman server. Run goldman connect.` | no `[client]` settings or token | `goldman connect` |
-| `... presented a certificate that does not match the one this machine trusts.` | the server's certificate changed: it was reinstalled, or both certificate files were deleted | restore the server's `server-cert.pem` and `server-key.pem`, or run `goldman connect` on every client |
+| `... presented a certificate that does not match the one this machine trusts.` | the server's certificate changed: it was reinstalled, or `server-cert.pem` and `server-key.pem` were both deleted | restore the server's `server-cert.pem` and `server-key.pem`, or run `goldman connect` on every client |
 | `Cannot use the server certificate: ...` when the server starts | one of the two files is missing, unreadable, or damaged, or they don't match; the message says which | restore it from a backup, or delete both and run `goldman connect` on every client |
 | `The server speaks API v... and this client speaks API v...` | different API versions | upgrade the side the message names |
 | `... the database is busy; try again` | another write held the database for over 5 seconds | run it again; if it persists, look for a long transaction |

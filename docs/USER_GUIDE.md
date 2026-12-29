@@ -1645,12 +1645,14 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5 --project go
 #                    webhook_type=TRANSACTIONS
 ```
 
-`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on. A request that isn't from Plaid gets `401`:
+`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on. A request without a Plaid signature, such as this one, gets `401`:
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://goldman-relay-532034962511.us-east1.run.app -d '{}'
 # 401
 ```
+
+A `503` from the relay means it couldn't get a key from Plaid; its logs say why.
 
 ### Turn on the webhook loop
 
@@ -1863,9 +1865,9 @@ To keep a copy off the server, download one from a client:
 goldman db backup --download ~/goldman-copy.db
 ```
 
-The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again. The server doesn't start with only one of its two certificate files: delete the other, and it makes a new pair.
+The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again. The server doesn't start with only one of `server-cert.pem` and `server-key.pem`: delete the other, and it makes a new pair.
 
-`backups/` and the copies in it are readable by you only. A `backups/` folder that an earlier version made keeps its permissions; on Linux, tighten it with:
+`backups/` and the copies in it are readable by you only. A `backups/` folder that an earlier version made keeps its permissions; on Linux, run `chmod 700` on the `backups/` folder beside your database. With the database in its default place:
 
 ```sh
 chmod 700 ~/.local/share/goldman/backups
@@ -2792,7 +2794,7 @@ Empty environment variables are ignored.
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
 | A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
-| `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message says which. The server changed nothing. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
+| `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |
 | `note: the server runs goldman X.Y.Z and this client X.Y.Z` | Not an error: the command still ran. Upgrade the older one when convenient. |
 | `error: Invalid configuration:` followed by a list | Each line names the file and the key, for example `/home/you/.config/goldman/config.toml: link.port must be between 1 and 65535 (got 0)`. Fix every listed key; goldman reports them all at once. |

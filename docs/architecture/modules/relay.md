@@ -63,7 +63,7 @@ Verification keys and refused key ids, in memory per instance.
 Request bodies, headers, and the Plaid secret are never logged.
 
 - **A 503 is only as good as Plaid's retry.** Plaid retries for up to 24 hours. Whether it signs a retry afresh is unverified: if it doesn't, the retry is refused once the signature is 5 minutes old, and the server's 4-hourly sync is the backstop.
-- **Forged key ids reach Plaid.** Each new one costs a call, against Plaid's rate limit for the endpoint. While limited, real webhooks with an uncached key get a 503. Accepted for now.
+- **Forged key ids reach Plaid.** Each new one costs a call, against Plaid's rate limit for the endpoint. While limited, a real webhook gets a 503 unless its key was fetched in the last hour: an older cached key isn't used when the refetch fails. Accepted for now.
 
 ## Dependencies
 

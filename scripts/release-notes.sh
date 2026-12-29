@@ -12,7 +12,7 @@ source scripts/github-releases.sh
 
 version="${1:?usage: scripts/release-notes.sh VERSION}"
 previous=$(newest_release "$version") || {
-    echo "Can't tell which version was released before $version." >&2
+    echo "Can't tell which version was released before $version. Re-run when GitHub answers." >&2
     exit 1
 }
 previous=${previous:+v$previous}

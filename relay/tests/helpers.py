@@ -1,4 +1,5 @@
-"""Signing keys, a fake key fetcher, and a fake publisher for relay tests."""
+"""Signing keys and fakes for relay tests: the key fetcher, Plaid's key endpoint, the
+publisher, and the clock."""
 
 import hashlib
 import io
