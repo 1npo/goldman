@@ -2596,29 +2596,49 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions: what to do with the checked rows, at the end of the toolbar. Stretched
-   to the search's height, so the toolbar doesn't grow when it appears. */
-.bulk-bar {
+/* Transactions: the filters in use, Columns, and Re-categorize; over them, what to do with
+   the checked rows, which grows downwards when its buttons wrap and moves nothing. */
+.selection-row {
+  position: relative;
+}
+
+.view-row {
   display: flex;
-  align-self: stretch;
   align-items: center;
-  gap: 0.375rem;
-  padding-inline: 0.75rem 0.125rem;
-  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
-  border-radius: var(--radius);
-  background: var(--gold-soft);
-  white-space: nowrap;
+  gap: 0.5rem;
+  min-height: 2rem;
 }
 
-.bulk-bar[hidden] {
-  display: none;
+.view-row.covered {
+  visibility: hidden;
 }
 
-.toolbar-end {
+.view-row .chips {
+  flex: 1;
+  min-width: 0;
+}
+
+.view-actions {
+  display: flex;
+  gap: 0.5rem;
   margin-inline-start: auto;
 }
 
-.toolbar-end[hidden] {
+.bulk-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 100%;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--gold-soft), var(--gold-soft)), var(--background);
+}
+
+.bulk-bar[hidden] {
   display: none;
 }
 

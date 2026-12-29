@@ -48,7 +48,7 @@ export class Table {
   /**
    * columns: [{key, label, cell(row) → markup, sort?(row) → number|string|null,
    * align?: "end", className?, hiddenByDefault?: true, fixed?: true}]; key(row) names a row; activate(row) is
-   * the main action; controls marked data-row-stop in a cell are tab stops while their
+   * the main action (with `{pointed: true}` when a double click named the row); controls marked data-row-stop in a cell are tab stops while their
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
    * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
    * page scrolls, beneath `--table-top`. `multiSelect` adds the checks; check(rows) hears
@@ -365,7 +365,9 @@ export class Table {
       </th>`)}</tr></thead>
       <tbody data-rows></tbody>
     </table></div>`);
-    this.window.start($(".table-container", root), $("tbody", root));
+    // Named before the window starts: a windowed table has other bodies around this one.
+    const body = $("tbody", root);
+    this.window.start($(".table-container", root), body);
     // Without its rows the page was short for a moment, and may have scrolled up for it.
     if (view && view.scrollTop !== at) view.scrollTop = at;
     // The row at the top stays where it was, if it is still about there: the room above it
@@ -380,7 +382,6 @@ export class Table {
       $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
       $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
     }
-    const body = $("tbody", root);
     body.addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-key]");
       if (!tr || e.target.closest("button, a, input:not([data-check])")) return;
@@ -409,7 +410,7 @@ export class Table {
     }
     body.addEventListener("dblclick", (e) => {
       const tr = e.target.closest("tr[data-key]");
-      if (tr && !e.target.closest("button, a, input")) this.activate(this.selected());
+      if (tr && !e.target.closest("button, a, input")) this.activate(this.selected(), { pointed: true });
     });
     // On the container, which has the focus while the selected row is not in the page.
     $(".table-container", root).addEventListener("keydown", (e) => {

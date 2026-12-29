@@ -3,8 +3,10 @@
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
 // PayPal purchase) to the charge that paid for it, or a refund to its purchase, unlink, and show what a row is linked
 // with. The columns can be rearranged (table.js). Rows can be checked (table.js's
-// multiSelect) to set one category on many at once, with an undo. A rule can be made
-// from a row, or from checked rows that share a merchant or description (rules.js).
+// multiSelect): what can be done with them shows as buttons above the table, and the keys
+// act on the one checked row, or on the highlighted row when none is checked. A category
+// set on several rows has an undo, and a rule can be made from rows that share a
+// merchant or description (rules.js).
 
 import { recategorize } from "../recategorize.js";
 import { api } from "../tauri.js";
@@ -12,7 +14,8 @@ import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { choose } from "../picker.js";
 import { form } from "../form.js";
-import { resultTable } from "../results.js";
+import { compactTable, resultTable } from "../results.js";
+import { alertBox } from "../alert.js";
 import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money, yearAndDay } from "../format.js";
@@ -70,6 +73,9 @@ const LIKENESS = {
   same_amount: "Same amount",
   other: "Other purchases",
 };
+
+/** Whether a row can be linked to the purchase it refunds. */
+const canRefund = (r) => Boolean(r && !r.covers && !r.transaction.pending && amountOf(r.transaction.amount) > 0);
 
 /** How long the toast with Undo stays up, in ms. */
 const UNDO_TIME = 12000;
@@ -129,26 +135,29 @@ export default {
     "transactions.bulk-category": (v) => v.bulkCategorize(),
     "transactions.bulk-recategorize": (v) => v.bulkRecategorize(),
     "transactions.make-rule": (v) => v.makeRule(),
-    "transactions.link": (v) => v.link(),
-    "transactions.link-refund": (v) => v.linkRefund(),
-    "transactions.unlink": (v) => v.unlink(),
-    "transactions.show-linked": (v) => v.showLinked(),
+    "transactions.link": (v) => v.onOneRow((row) => v.link(row)),
+    "transactions.link-refund": (v) => v.onOneRow((row) => v.linkRefund(row)),
+    "transactions.unlink": (v) => v.onOneRow((row) => v.unlink(row)),
+    "transactions.show-linked": (v) => v.onOneRow((row) => v.showLinked(row)),
     "transactions.sort": (v) => v.table.pickSort(),
     "transactions.sort.reverse": (v) => v.table.reverse(),
     "transactions.columns": (v) => v.table.pickColumns(),
   },
 
+  /** With several rows checked, the commands for one row stay, to say to check one. */
   can(id) {
-    const row = this.table?.selected();
+    const row = this.target();
+    const several = this.several();
     switch (id) {
       case "transactions.categorize":
+        return several || Boolean(row);
       case "transactions.sort":
       case "transactions.sort.reverse":
-        return Boolean(row);
+        return Boolean(this.table?.selected());
       case "transactions.link":
-        return Boolean(row?.is_detail);
+        return several || Boolean(row?.is_detail);
       case "transactions.link-refund":
-        return Boolean(row && !row.covers && !row.transaction.pending && amountOf(row.transaction.amount) > 0);
+        return several || canRefund(row);
       case "transactions.bulk-category":
       case "transactions.bulk-recategorize":
         return Boolean(this.table?.checked.size);
@@ -156,10 +165,31 @@ export default {
         return Boolean(this.ruleSource());
       case "transactions.unlink":
       case "transactions.show-linked":
-        return isLinked(row);
+        return several || isLinked(row);
       default:
         return Boolean(this.rows);
     }
+  },
+
+  several() {
+    return (this.table?.checked.size ?? 0) > 1;
+  },
+
+  /** The one row a command acts on: the checked one, else the highlighted one; none with
+      several checked. */
+  target() {
+    if (this.several()) return null;
+    return this.table?.checkedRows()[0] ?? this.table?.selected() ?? null;
+  },
+
+  /** Runs `run` on the target row, or says to check only one. */
+  onOneRow(run) {
+    if (this.several()) {
+      toast("info", "Check one transaction");
+      return;
+    }
+    const row = this.target();
+    if (row) return run(row);
   },
 
   /** Puts the keyboard focus on the table, so the arrow keys move through it. */
@@ -187,7 +217,8 @@ export default {
       reorderable: true,
       storageKey: "transactions.v2", // a new default order, over arrangements saved before it
       stickyHeader: true,
-      activate: () => this.categorize(),
+      // A double click means its own row; Enter, like E, the checked ones first.
+      activate: (row, { pointed = false } = {}) => this.categorize(pointed ? row : undefined),
       multiSelect: true,
       check: (rows) => this.drawBulkBar(rows),
       rowLabel: (r) => titleOf(r.transaction),
@@ -239,11 +270,6 @@ export default {
           cell: (r) => (r.covered?.length
             ? stacked(r.covered, (c) => c.budget_category?.name ?? null, r.covered_more, NONE)
             : r.budget_category ? named(r.budget_category.name) : NONE),
-        },
-        {
-          key: "actions", fixed: true, className: "actions-cell", label: html`<span class="sr-only">Actions</span>`,
-          cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${idOf(r)}"
-            aria-label="Actions for ${describe(r.transaction)}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
         },
       ],
     });
@@ -445,13 +471,19 @@ export default {
               <span class="badge filter-count" id="filter-count" hidden></span></button>
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
-          <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
-          <button type="button" class="btn toolbar-end" data-variant="outline" id="columns"
-            title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
-          <button type="button" class="btn" data-variant="outline" id="recategorize"
-            title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
         </div>
-        <div class="chips" id="chips" aria-label="Active filters" hidden></div>
+        <div class="selection-row">
+          <div class="view-row" id="view-row">
+            <div class="chips" id="chips" aria-label="Active filters" hidden></div>
+            <div class="view-actions">
+              <button type="button" class="btn" data-variant="outline" data-size="sm" id="columns"
+                title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
+              <button type="button" class="btn" data-variant="outline" data-size="sm" id="recategorize"
+                title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
+            </div>
+          </div>
+          <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
+        </div>
       </div>
       <div id="txn-results"></div>
     </div>`);
@@ -509,32 +541,35 @@ export default {
   },
 
   /**
-   * "N selected" and what to do with them, while any row is checked: in the toolbar's
-   * row, so the rows don't move under the pointer when it appears.
+   * "N selected" and what to do with them, while any row is checked. It lies over the row
+   * with Columns, and over the headings if its buttons wrap, so that no row moves when
+   * it appears or changes.
    */
   drawBulkBar(rows) {
     const bar = $("#bulk-bar", this.root);
     if (!bar) return;
     bar.hidden = !rows.length;
-    // The bulk bar takes their place, so the toolbar doesn't wrap and move the rows.
-    $("#columns", this.root).hidden = rows.length > 0;
-    $("#recategorize", this.root).hidden = rows.length > 0;
+    $("#view-row", this.root).classList.toggle("covered", rows.length > 0);
     if (!rows.length) {
       render(bar, html``);
       return;
     }
+    const one = rows.length === 1 ? rows[0] : null;
     const all = this.table.order.length;
+    const button = (id, glyph, label, tip, variant = "outline") => html`<button type="button" class="btn"
+      data-variant="${variant}" data-size="sm" data-bulk="${id}" title="${tip}${this.app.keyHint(id)}">${raw(icon(glyph))} ${label}</button>`;
     render(bar, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
-      <button type="button" class="btn" data-size="sm" id="bulk-category"
-        title="Set the category of the selected transactions${this.app.keyHint("transactions.bulk-category")}">${raw(icon("tag"))} Set category…</button>
-      <button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-recategorize"
-        title="Run rules and the decision model again on the selected transactions${this.app.keyHint("transactions.bulk-recategorize")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
-      ${this.ruleSource() ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" id="bulk-rule"
-        title="Make a rule for transactions like these${this.app.keyHint("transactions.make-rule")}">${raw(icon("list-checks"))} Make a rule…</button>` : ""}
+      ${button("transactions.bulk-category", "tag", "Set category…", "Set the category", "default")}
+      ${button("transactions.bulk-recategorize", "refresh-cw", "Re-categorize…", "Run rules and the decision model again")}
+      ${this.ruleSource() ? button("transactions.make-rule", "list-checks", "Create rule…", "Make a rule for transactions like these") : ""}
+      ${one?.is_detail ? button("transactions.link", "link", "Link to charge…", "Link to the charge that paid for it") : ""}
+      ${canRefund(one) ? button("transactions.link-refund", "undo-2", "Link to refunded purchase…", "Link to the purchase it refunds") : ""}
+      ${isLinked(one) ? html`${button("transactions.unlink", "unlink", one.covers > 0 ? "Unlink its purchases" : "Unlink", "Undo the link")}
+        ${button("transactions.show-linked", "receipt-text", "Show linked", "Show what it is linked with")}` : ""}
       <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
-    $("#bulk-category", bar).addEventListener("click", () => this.bulkCategorize());
-    $("#bulk-recategorize", bar).addEventListener("click", () => this.app.run("transactions.bulk-recategorize"));
-    $("#bulk-rule", bar)?.addEventListener("click", () => this.makeRule());
+    for (const b of $$("[data-bulk]", bar)) {
+      b.addEventListener("click", () => this.app.run(b.dataset.bulk));
+    }
     $("#bulk-clear", bar).addEventListener("click", () => {
       this.table.clearChecked();
       this.table.focus();
@@ -574,6 +609,8 @@ export default {
           <p class="muted small table-end" id="more"></p>`);
       }
       this.table.draw($("#txn-table", results));
+      // A checked row's buttons follow what it is now.
+      this.drawBulkBar(this.table.checkedRows());
       render($("#more", results), this.whole === f
         ? html`${count.toLocaleString()} ${count === 1 ? "transaction" : "transactions"}`
         : waiting("Loading older transactions…"));
@@ -608,15 +645,16 @@ export default {
 
   /** Clicks in the table, which redraws itself (a sort, a moved column). */
   tableClick(event) {
-    const button = event.target.closest("[data-actions], [data-link], [data-expand]");
+    const button = event.target.closest("[data-link], [data-expand]");
     if (!button) return;
     if ("expand" in button.dataset) {
       this.toggleRow(button);
       return;
     }
-    this.table.selectKey(button.dataset.actions ?? button.dataset.link);
-    if (button.dataset.actions) this.actions();
-    else this.showLinked();
+    const id = button.dataset.link;
+    this.table.selectKey(id);
+    const row = this.rows.find((r) => idOf(r) === id);
+    if (row) this.showLinked(row);
   },
 
   /** Shows a row's cut text in full, or cuts it again. Changed in place, so the button keeps the focus. */
@@ -629,28 +667,6 @@ export default {
     else this.expanded.delete(id);
     tr.classList.toggle("expanded", open);
     button.setAttribute("aria-expanded", String(open));
-  },
-
-  /** The actions for the selected row, as a list to pick from. */
-  async actions() {
-    const row = this.table.selected();
-    if (!row) return;
-    const checked = this.table.checked.size;
-    const offer = [
-      ["transactions.categorize", "Change the category…"],
-      ["transactions.bulk-category", `Change the category of the ${checked} selected…`],
-      ["transactions.bulk-recategorize", `Re-categorize the ${checked} selected…`],
-      ["transactions.make-rule", checked ? `Make a rule from the ${checked} selected…` : "Make a rule from this…"],
-      ["transactions.link", "Link to the charge that paid for it…"],
-      ["transactions.link-refund", "Link to the purchase it refunds…"],
-      ["transactions.unlink", row.covers > 0 ? "Unlink its purchases" : "Unlink"],
-      ["transactions.show-linked", "Show what it is linked with"],
-    ].filter(([id]) => this.can(id));
-    const id = await choose({
-      title: titleOf(row.transaction),
-      items: offer.map(([value, label]) => ({ value, label, detail: this.app.keyHint(value).replace(/[()]/g, "").trim() })),
-    });
-    if (id) this.commands[id](this);
   },
 
   /**
@@ -676,8 +692,11 @@ export default {
     return categoryId;
   },
 
-  async categorize() {
-    const row = this.table.selected();
+  /** Sets the category of `row`; with none named, of the checked rows, else the highlighted
+      one. One row's change offers to add a rule too. */
+  async categorize(row) {
+    if (!row && this.several()) return this.bulkCategorize();
+    row ??= this.target();
     if (!row) return;
     const t = row.transaction;
     const categoryId = await this.pickCategory(`Category for ${titleOf(t)} (${money(t.amount)}, ${fullDate(t.date)})`, row.category?.id);
@@ -702,6 +721,7 @@ export default {
       const sent = answer.alerts?.subjects?.length ?? 0;
       if (sent) lines.push(`${sent} budget ${sent === 1 ? "alert" : "alerts"} sent.`);
       toast("success", `${titleOf(t)}: ${answer.category.name}`, lines.join("\n"));
+      if (this.table.checked.has(idOf(row))) this.table.clearChecked();
       await this.refresh();
       this.table.focus();
     } catch (e) {
@@ -757,14 +777,15 @@ export default {
     this.table.focus();
   },
 
-  /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
   /** Rules and the decision model again, over the checked rows only. */
   async bulkRecategorize() {
     await recategorize({ ids: this.table.checkedRows().map((r) => r.transaction.transaction_id) });
   },
 
+  /** Sets one category on every checked row, after a confirm, with Undo in the toast. */
   async bulkCategorize() {
     const rows = this.table.checkedRows();
+    if (rows.length === 1) return this.categorize(rows[0]);
     if (!rows.length) return;
     const shared = new Set(rows.map((r) => r.category?.id ?? null));
     const categoryId = await this.pickCategory(
@@ -778,14 +799,20 @@ export default {
     const target = this.txnCategories.find((c) => c.id === categoryId);
     const counts = new Map();
     for (const r of rows) {
-      const name = r.category?.name ?? "without a category";
+      const name = r.category?.name ?? "Needs a category";
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
-    const now = [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${n} ${name}`).join(", ");
     const answer = await form({
       title: `Change ${transactions(rows.length)} to ${target?.name ?? "this category"}?`,
-      description: `Now: ${now}. Each becomes your choice, which rules and the decision model leave alone.`,
-      fields: html``,
+      fields: html`${alertBox("warning", "Rules and the decision model won't change these transactions afterwards.", { title: "Warning" })}
+        ${compactTable({
+          caption: "Their categories now",
+          columns: [
+            { label: "Current category", cell: ([name]) => name },
+            { label: "Transactions", num: true, cell: ([, n]) => n.toLocaleString() },
+          ],
+          rows: [...counts].sort((a, b) => b[1] - a[1]),
+        })}`,
       submit: `Change ${rows.length}`,
       errorFirst: true,
       save: () => api("PUT", "/transactions/category", { ids: rows.map(idOf), category_id: categoryId }),
@@ -820,9 +847,8 @@ export default {
     }
   },
 
-  async link() {
-    const row = this.table.selected();
-    if (!row?.is_detail) return;
+  async link(row) {
+    if (!row.is_detail) return;
     const t = row.transaction;
     try {
       const candidates = await api("GET", `/transactions/${segment(idOf(row))}/link-candidates`);
@@ -851,9 +877,8 @@ export default {
     }
   },
 
-  async linkRefund() {
-    const row = this.table.selected();
-    if (!row || !this.can("transactions.link-refund")) return;
+  async linkRefund(row) {
+    if (!canRefund(row)) return;
     const t = row.transaction;
     try {
       const candidates = await api("GET", `/transactions/${segment(idOf(row))}/refund-candidates`);
@@ -882,8 +907,7 @@ export default {
     }
   },
 
-  async unlink() {
-    const row = this.table.selected();
+  async unlink(row) {
     if (!isLinked(row)) return;
     try {
       let removed = 0;
@@ -902,8 +926,7 @@ export default {
     }
   },
 
-  async showLinked() {
-    const row = this.table.selected();
+  async showLinked(row) {
     if (!isLinked(row)) return;
     try {
       const ids = await api("GET", `/transactions/${segment(idOf(row))}/linked`);
