@@ -54,6 +54,10 @@ _Avoid_: detail, order (for one line)
 A card or bank transaction that takes money from an account, including one that paid for purchases recorded elsewhere.
 _Avoid_: settlement, funding charge, outflow
 
+**Payment**:
+Money paid out once, however many transactions record it. A charge and the purchases it paid for are one payment.
+_Avoid_: purchase (which is one thing bought)
+
 **Charge link**:
 The pairing of a purchase with the charge that paid for it, so that the money counts once. One charge can cover several purchases.
 _Avoid_: transaction link, link (on its own), match
@@ -85,7 +89,7 @@ Plaid's own description of a transaction, which a rule can match on. It is neith
 _Avoid_: PFC, personal finance category
 
 **Rule**:
-A condition on a transaction and the transaction category that matching transactions get.
+One or more conditions on a transaction and the transaction category that matching transactions get.
 
 **Decision model**:
 The outside model that picks a transaction category when no rule matches.
@@ -115,7 +119,11 @@ _Avoid_: delete, remove, retire
 
 **Budget**:
 The amount planned for a budget category over a week, month, quarter, or year. It is a limit, except for a contribution category, where it is a target.
-_Avoid_: cap, allocation, limit
+_Avoid_: cap, limit
+
+**Allocation**:
+The amount a budget sets for its budget category in one budget period.
+_Avoid_: cap, limit
 
 **Budget period**:
 The week, month, quarter, or year that a budget covers.

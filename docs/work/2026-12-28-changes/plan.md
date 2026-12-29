@@ -1,4 +1,385 @@
+---
+Status: Draft
+Date: 2026-12-29
+Design: design.md
+---
+
 # 010: Plan for the 2026-12-28 changes
+
+## Define progress (2026-12-29)
+
+- Level: Light, plus an independent challenge of the design (step 3.11), aimed at the rules
+  migration, Disconnect and the Re-categorize date range.
+- Done 2026-12-29: requirements, design, screens and interfaces approved. See [Next phase](#next-phase).
+- The user is strict about on-screen wording: follow `~/.agents/skills/ui-elements/SKILL.md`
+  in every screen (data as data, no subtext; input placeholders stay).
+
+### New rule layout (from the chosen prototype, since deleted)
+
+- Dialog about 40rem, title "New rule", no subtitle. One card per "or" alternative, with a
+  centered "OR" divider between cards and a "+ or" button below the last.
+- Card rows: a fixed left column holding "When" (first row) or "and" (later rows), field
+  select, kind select, value input (amount: `[any] to [any]`), remove button. "+ and" at the
+  card's foot. No column headings.
+- "Set transaction category to" and "Priority" labeled at the left, controls aligned. No
+  priority hint.
+- Matches: heading with a count badge; stat tiles (like `.redo-stats`) Will change, Already
+  there, Earlier rule, Set by hand, zeros omitted; table Date, Description, Current category,
+  Amount (4 sample rows), rows that won't change greyed with the reason in a tooltip. Hidden
+  until every condition is complete.
+- "Test here" box with a flask icon: Description input (placeholder "e.g. CHASE CREDIT CRD
+  AUTOPAY"), then Amount (placeholder "e.g. 75.00"), Account, Plaid category only when the
+  entered conditions use them. Result as tiles: Category, Decided by, Priority, This rule,
+  When; undetermined: "Depends on" tile and a table Category, When, Decided by.
+- Validation errors beside their field ("Required", "From or to required", "Not a number",
+  "From is above to", "Invalid regex: …"). Apply confirmation: "Apply to existing
+  transactions?", New category tile, the four counts, Cancel and Apply.
+- Conversion actions accepted, alongside the change: behavior IDs for rule matching
+  (`DOMAIN-B008`+); a committed screenshot script and sample data; no JavaScript test toolchain.
+- Glossary: added **Allocation** and **Payment**. No "Condition" entry (generic term; the user
+  rejected it). The **Rule** entry says "A condition": change to "one or more" with the docs
+  approval at 3.14.
+- `design.md` wins over the sections below, which are the 2026-12-28 plan against `22a5020`.
+  Stale there: release is 0.39.0 (`chore/release-0.39.0`); guides are `docs/USER_GUIDE.md` and
+  `docs/DEVELOPER_GUIDE.md`; skills are `git-workflow` and `/sdlc-release` (user-invoked);
+  portal now has the Windows gnu target and mingw; Disconnect now revokes on the server.
+- Window measured from the user's sway: 936×961 px.
+
+### Design notes (Part 3)
+
+- User answers: version refusal by moving to `/api/v2` ("standard practice"). Don't ask the
+  user to pick wire formats or schemas.
+- Payments: distinct `coalesce(settlement_id, transaction_id)` over rows with raw `amount < 0`
+  (refunds and earned interest are positive, so excluded). New `CategorySpend` field, not
+  `count`. No database view changes.
+- `devices.verify(token)` already returns the device name (`server/devices.rs` :152).
+- Backup prefix must not be `<stem>-` (`copies_to_delete`, `storage/mod.rs` :148).
+- Preview outcome `manual` includes inherited: label that tile "By hand or inherited".
+- `PreviewItem` already has the current category.
+- Disconnect also: reset `app.status`, notices, connection; remount System; new `follow_log` id.
+- Screenshot script: `scripts/screenshots.sh` with its SQL; gallery is
+  `docs/user-guide/screenshots.md`.
+- Seeds: dedup only against rules whose single condition is that Plaid category (FR-022).
+- `POST /rules/test` replaces the GET for the CLI too; add it to the bridge allow-list.
+- Found, not in scope: `rule_for_correction` on an Amazon line suggests `merchant is
+  "Amazon"`, which can't match it. Tell the user at design approval.
+
+### Independent challenge (step 3.11, done; fixes are in design.md)
+
+- `TransactionFilter.until` is exclusive (`sqlite.rs` :663): add a day or compare separately.
+- Matcher: don't let an empty group match (`iter().all`); a bad regex skips the whole rule
+  (`domain/classify.rs` :857).
+- Backup: `storage::backup` removes `dest` on failure (`storage/mod.rs` :87), so write to a
+  temp name and rename, under the migration's `BEGIN IMMEDIATE`.
+- Simple rule (one text condition, optional amount): used by `rules edit` flags
+  (`cli/write.rs` :446), seed dedup and the Plaid filter.
+- Held up: v2 refusal both ways, migration atomicity and ids, revoke-by-caller.
+
+### Second independent challenge (re-link and offline Disconnect; fixes are in design.md)
+
+- A hidden row keeps its links: `drop_stale` skips a settlement whose details are all removed
+  (`domain/reconcile.rs:420`, test `tests/cases/reconcile.rs:651`), so the charge stays taken
+  and both count (PayPal today, on Replace). Manual charge links leave the detail claimed
+  (`link_for_detail`); refunds: `domain/refunds.rs` `linked.contains_key`.
+- A category chosen while pending is `Inherited` on the posted row (`sync.rs:244`).
+- Old token left valid: `ui/bridge.rs:376`, `cli/connect.rs:58`.
+- `/about` already returns `device` (`server/api/mod.rs:449`), so no new route for the name.
+- A version refusal or an unreadable `devices.json` is neither unreachable nor 401, hence
+  "any other failure".
+- Held up: card-side auto links are remade; sync applies all pages in one transaction before
+  classification; `resumes` survives entry updates; 401 as already revoked is safe.
+
+### Disconnect dialog text
+
+The user's wording, approved 2026-12-29 after three rounds
+(`~/goldman-ui-examples/disconnect-dialogs.png`). "goldman v{version}" is bold and the server
+address is in code style. `{version}` is the last one the server reported; the commands use the
+token's device name.
+
+**Reachable, 1 of 2.** Title "Disconnect". Yellow alert "Destructive action": "This device will be
+unpaired. Its access token will be deleted here and on the server." Body: "Do you want to
+disconnect from the **goldman v{version}** server at `{server_uri}`?" Buttons Cancel, Continue.
+
+**Reachable, 2 of 2.** Title "Confirm destructive action". Body: "Are you sure? You will need to
+re-pair this device before using this server again." Space, label "Type `disconnect` to confirm",
+input. Buttons Cancel, Disconnect (off until typed).
+
+**Unreachable, 1 of 2 (the refusal).** Title "Disconnect". Red alert "Error" with an error icon
+(circle with a cross): "Unable to delete the token on the **goldman v{version}** server at
+`{server_uri}`." Then, spaced below, "Reason: {reason}". Under it, yellow alert "Destructive
+action": "This device will remain paired on the server, but will appear disconnected in this
+client." Body: "Do you want to disconnect from the **goldman v{version}** server at
+`{server_uri}`?" Buttons Disconnect anyway…, Close.
+
+**Unreachable, 2 of 2.** Title "Confirm destructive action". Body: "Are you sure?", a blank line,
+"Before you can use this server again, you will need to delete the old device token on the server
+and create a new one." Generous space, then "To revoke the old token" (`goldman server token
+revoke NAME`) and "To issue a new token" (`goldman server token add NAME`), each with a copy
+button, then space, the confirm label and input. Buttons Cancel, Disconnect (off until typed).
+
+### Old-token warning (FR-040)
+
+Approved 2026-12-29 (`~/goldman-ui-examples/approved-other-screens.png`). Title "Change
+servers". Red alert "Error": "Unable to delete the token on the **goldman v{version}** server at
+`{old_server_uri}`." Then "Reason: {reason}". Yellow alert "Warning": "This device will remain
+paired on `{old_server_uri}` until you revoke its token."
+"To revoke the old token" (`goldman server token revoke NAME`) with a copy button. Button Close.
+`goldman connect` prints the same words. A token saved by 0.38 has no saved name or version: show
+`goldman server token list` too.
+
+### Re-categorize progress dialog (24, 23, FR-041)
+
+Approved (same picture). A red error is the first element. Running: a blue information box "Keeps running on the
+server after closing this dialog", in regular weight; no stage heading above the progress bar;
+counts; the three totals; the Asking / Longest waiting / For table. Complete: the
+dialog stays open, titled "Re-categorization complete", with any error first, then the full
+bar, final counts and totals. The list of moved transactions opens after it is closed. A dialog reopened on a
+running job needs the finished run's last counts from the server.
+
+### Existing on-screen text
+
+User's decisions, 2026-12-29. Numbers, strings and `file:line` are in the list below; anything
+not named is kept. Analytics (32-55) and Alerts (56, 57) stay whole, pending their own review.
+The 13 "already going" items stay removed. Keep the command palette footer (03, asked for).
+
+| # | Where | Do |
+|---|---|---|
+| 01 | `main.js:436` attention banner line | Keep as is (bank name and reason) |
+| 02 | `main.js:431` connection banner | Title "Disconnected from the server"; drop "Retrying. What you see may be out of date."; red "Cannot reach the server at {server}: {reason}" (keep the reason); spinner + "Retrying" while retrying (`ui/app.rs:600`: always, when `lost`) |
+| 06 | `connect.js:58` | Alert: "No *goldman* servers found on the LAN" |
+| 07 | `connect.js:90` | One sentence per line |
+| 11 | `budgets.js:172` | Remove |
+| 16, 17 | `transactions.js:631`, `:653` | Remove |
+| 18 | `transactions.js:749` | Yellow alert "Warning" under the title: "Rules and the decision model won't change these transactions afterwards." Then a table Current category / Transactions, only as wide as its content, centered, tight rows (approved) |
+| 23 | `recategorize.js:77` | Red alert "Error", body in regular weight: "Request to decision model failed: {reason}". The grey progress line becomes a table Asking / Longest waiting / For. See the progress dialog below (approved) |
+| 24 | `recategorize.js:127` | Info alert "Keeps running on the server after closing this dialog" |
+| 25, 26, 28, 29, 30 | `balances.js:241,243,193,196,251` | Remove |
+| 31 | `balances.js:259` | Two lines: "Link an institution with `goldman link`." / "Balances will appear after the first sync." |
+| 58 | `institutions.js:129` | "Link an institution first." (a Link an account button is already there) |
+| 59 | `institutions.js:162` | Styled alert: "The Link will be deleted in Plaid and *goldman* will stop syncing its data until you re-add the institution. Existing transactions will remain." |
+| 63 | `categories.js:211` | "Add one here, or create a starter set with the button or command below." Button (label draft "Add the starting set") above the command, `POST /categories/init` with `with_transaction_categories` |
+| 65 | `categories.js:313` | Remove |
+| 66 | `categories.js:350` | Remove the "Name" field label and "(not for income or transfers)" |
+| 67, 68 | `categories.js:35` | Important alert: "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions." |
+| 69 | `categories.js:370` | Important alert: "Applies to all transactions using this category" |
+| 71 | `categories.js:416` | Regular text: "The *{category}* category will remain on existing transactions, but it won't be available to new transactions. You can restore it at any time." |
+| 72 | `categories.js:432` | "The *{category}* category will be removed from Budgets, and its budget of {amount} a {period} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports." |
+| 73 | `views/rules.js:92` | "Added by" column; the amount is part of When |
+| 74 | `views/rules.js:99` | "Budget Category" column |
+| 77 | `views/rules.js:266` | Remove |
+| 78 | `views/rules.js:370` | After When and Category fields: "The rule will be deleted and won't sort new transactions. Transactions it sorted will keep their category. To keep the rule, disable it instead." |
+| 79 | `js/rules.js:291` | Above the prototype's totals: "Matching transactions will move to the *{category}* category. Transactions you categorized by hand won't change." |
+| 88 | `system.js:344` | Columns for platform, address and connected time |
+| 89 | `system.js:480` | "Started" column |
+
+15 is kept: descriptions are only ever typed by the user (the starting set adds none).
+05 (`table.js:310` `pickSort`, the one sort picker, shared by every table): two entries per
+sortable column, "Date, ascending" and "Date, descending". Header clicks still cycle.
+
+61 and 62 are kept.
+
+Re-link after Remove (FR-037, added 2026-12-29, after the independent challenge, so not
+challenged): `sync.rs:339` `retire_replaced` runs only for Items in `replaces`, and
+`remove_linked` (`server/services.rs:778`) leaves the database Item and accounts as they were.
+Match at `link_exchange` (`services.rs:1225`); hide per account, by that account's earliest
+date, not the Item's.
+
+FR-038: the user said yes to carrying hand-chosen categories (2026-12-29). Do it in
+`retire_replaced` before classification runs; Replace pairs accounts the same way as FR-037.
+
+The inventory (also in the session scratchpad with screenshots, which may be cleared):
+
+| # | Screen | How to reach it | Exact text | File:line | Status |
+|---|---|---|---|---|---|
+| 01 | Any screen · attention banner | a linked bank needs a new login | Second Bank: sign in again in Institutions. | crates/goldman/ui/js/main.js:436 | debatable |
+| 02 | Any screen · connection banner | the server stops answering | Retrying. What you see may be out of date. (Cannot reach the server at https://127.0.0.1:18765: cannot connect) | crates/goldman/ui/js/main.js:431 | debatable |
+| 03 | Command palette · footer | Ctrl+K | ↑ ↓ move · PageUp PageDown page · Home End first, last · Enter run · ESC Ctrl+K close | crates/goldman/ui/index.html:58, crates/goldman/ui/js/palette.js:79 | debatable |
+| 04 | About dialog · footer | About button, or G A | ESC close | crates/goldman/ui/index.html:65 | debatable |
+| 05 | Any table · Sort by picker | S on a table, after a column is sorted | ascending; again for descending (also: descending; again for the default order) | crates/goldman/ui/js/table.js:316 |  |
+| 06 | Connect · find the server | first start, no server on the LAN | No server answered on the LAN. Give its address below. | crates/goldman/ui/js/views/connect.js:58 | debatable |
+| 07 | Connect · check the certificate | give an address, Continue | The server at 127.0.0.1 is presenting a certificate with this fingerprint. Run goldman server fingerprint on your server to confirm it's yours. | crates/goldman/ui/js/views/connect.js:90 | debatable |
+| 08 | Connect · device token | Continue from the certificate step | To authorize this device to access your goldman server, run goldman server token add portal on 127.0.0.1. | crates/goldman/ui/js/views/connect.js:124 | debatable |
+| 09 | Connect · found server in the list | first start, with a server on the LAN | <server URL> · goldman <version> (under the server's name) | crates/goldman/ui/js/views/connect.js:63 | not captured |
+| 10 | Budgets · month header | 1 | Dec 1 – Dec 31, 2026 · now | crates/goldman/ui/js/period.js:59 | debatable |
+| 11 | Budgets · empty | 1, with no budgets | Add one to see what is spent against it. | crates/goldman/ui/js/views/budgets.js:172 | debatable |
+| 12 | Budgets · Edit budget dialog | a budget row, edit | Now $50.00 a month, since Jan 1, 2026. | crates/goldman/ui/js/views/budgets.js:216 | debatable |
+| 13 | Transactions · Description column | 2 | AMC THEATRES (the bank's description under the merchant) | crates/goldman/ui/js/views/transactions.js:235 | debatable |
+| 14 | Transactions · category column | 2 | decision model (also: rule, inherited) | crates/goldman/ui/js/views/transactions.js:287 | already going in this work |
+| 15 | Transactions · category picker | E on a row; also the category picker in New rule | Cafes and coffee (the category's description) | crates/goldman/ui/js/views/transactions.js:629, crates/goldman/ui/js/rules.js:57 | debatable |
+| 16 | Transactions · category picker | E on a row, bottom of the list | add, rename, move, archive | crates/goldman/ui/js/views/transactions.js:631 |  |
+| 17 | Transactions · Also add a rule picker | set a row's category | only this transaction | crates/goldman/ui/js/views/transactions.js:653 |  |
+| 18 | Transactions · change selected dialog | check rows, set their category | Now: 1 entertainment, 1 groceries, 1 income, 1 housing. Each becomes your choice, which rules and the decision model leave alone. | crates/goldman/ui/js/views/transactions.js:749 | debatable |
+| 19 | Re-categorize dialog · subtitle | Re-categorize… on Transactions or Categories | Runs your rules and the decision model again, with the categories as they are now. | crates/goldman/ui/js/recategorize.js:164 | already going in this work |
+| 20 | Re-categorize dialog · preview | same dialog | Looks at 45 transactions: rules would move 3; 5 stay where a rule put them; 37 go to the decision model, which decides when you run it. | crates/goldman/ui/js/recategorize.js:45 | already going in this work |
+| 21 | Re-categorize dialog · selected rows | check rows, Re-categorize… | Looks at 2 transactions: 2 go to the decision model, which decides when you run it. 2 of the selected stay as is: chosen by hand, inherited, not this source, or covered by linked purchases. | crates/goldman/ui/js/recategorize.js:36 | already going in this work |
+| 22 | Re-categorize dialog · note | same dialog | Categories you chose by hand, and ones inherited from a pending transaction, are never changed. | crates/goldman/ui/js/recategorize.js:191 | already going in this work |
+| 23 | Re-categorize · progress | run it while the decision model fails | Decision model request failed: network error (could not connect). A transaction the decision model fails on keeps the category it has. | crates/goldman/ui/js/recategorize.js:77 | debatable |
+| 24 | Re-categorize · progress, reopened | close a running one, open it again | You can close this; the run goes on, on the server. | crates/goldman/ui/js/recategorize.js:127 |  |
+| 25 | Balances · Assets tile | 3 | bank and investment accounts | crates/goldman/ui/js/views/balances.js:241 |  |
+| 26 | Balances · Liabilities tile | 3 | cards and loans | crates/goldman/ui/js/views/balances.js:243 |  |
+| 27 | Balances · Net worth tile | 3 | −$1,166.91 since Oct 12 | crates/goldman/ui/js/views/balances.js:201 | debatable |
+| 28 | Balances · Net worth tile, one reading | 3, after only one day of syncs | assets less liabilities | crates/goldman/ui/js/views/balances.js:193 |  |
+| 29 | Balances · Net worth tile, zoomed in | 3, zoom the chart in between readings | fewer than two readings in view | crates/goldman/ui/js/views/balances.js:196 |  |
+| 30 | Balances · chart card | 3, after only one day of syncs | The line starts after a second day of syncs. | crates/goldman/ui/js/views/balances.js:251 | debatable |
+| 31 | Balances · empty | 3, with no accounts | Link an institution with goldman link; its balances appear after the first sync. | crates/goldman/ui/js/views/balances.js:259 | debatable |
+| 32 | Analytics · period header | 4 | Dec 1 – Dec 31, 2026 · now | crates/goldman/ui/js/period.js:59 | debatable |
+| 33 | Analytics · Spent tile | 4, current period | 92% of the month gone | crates/goldman/ui/js/views/analytics.js:176 | debatable |
+| 34 | Analytics · Spent tile, past period | 4, previous arrow | October 2026 | crates/goldman/ui/js/views/analytics.js:176 | debatable |
+| 35 | Analytics · Budget left tile | 4 | across the budgeted categories | crates/goldman/ui/js/views/analytics.js:179 |  |
+| 36 | Analytics · Budget left tile, no budgets | 4, Quarter | No quarterly budgets | crates/goldman/ui/js/views/analytics.js:179 |  |
+| 37 | Analytics · Savings rate tile | 4 | $3,100.00 came in | crates/goldman/ui/js/views/analytics.js:181 | debatable |
+| 38 | Analytics · Projected tile | 4, current period with budgets | against $1,040.00 budgeted | crates/goldman/ui/js/views/analytics.js:184 | debatable |
+| 39 | Analytics · Projected tile, no budgets | 4, Quarter | by the end of the period | crates/goldman/ui/js/views/analytics.js:184 |  |
+| 40 | Analytics · Projected tile, past period | 4, previous arrow | only for the current period | crates/goldman/ui/js/views/analytics.js:185 |  |
+| 41 | Analytics · Overview card | 4, current period | The line is how much of the period is gone: a bar past it is spending faster than time passes. | crates/goldman/ui/js/views/analytics.js:199 |  |
+| 42 | Analytics · Overview card, past period | 4, previous arrow | How much of each cap the period used. | crates/goldman/ui/js/views/analytics.js:198 |  |
+| 43 | Analytics · Overview, no budgets | 4, Quarter | No quarterly budgets. Add one in Budgets. | crates/goldman/ui/js/views/analytics.js:200 | debatable |
+| 44 | Analytics · Trends, fixed/variable card | 4, Trends | The month's spending by how much choice it leaves. | crates/goldman/ui/js/views/analytics.js:305 |  |
+| 45 | Analytics · Trends, bucket legend | 4, Trends | housing, utilities, subscriptions, health / groceries, transport, and the rest / dining, entertainment, shopping, travel | crates/goldman/ui/js/views/analytics.js:34 |  |
+| 46 | Analytics · Trends, Year over year | 4, Trends | 2025-12, and the year to date, against a year earlier. | crates/goldman/ui/js/views/analytics.js:319 |  |
+| 47 | Analytics · Trends, under a year of history | 4, Trends | Shown once there is a year of history. | crates/goldman/ui/js/views/analytics.js:319 | debatable |
+| 48 | Analytics · Trends, twelve months | 4, Trends | Income and spending each month. Click a month for its transactions. | crates/goldman/ui/js/views/analytics.js:241 |  |
+| 49 | Analytics · Trends, Categories | 4, Trends | December 2026 against the month before and the average of the three before that; new categories first, then the biggest change. | crates/goldman/ui/js/views/analytics.js:246 |  |
+| 50 | Analytics · Spending, by day of month | 4, Quarter, Spending | Every month of the quarter together. | crates/goldman/ui/js/views/analytics.js:353 |  |
+| 51 | Analytics · Spending, Top merchants | 4, Spending | Against the month before. | crates/goldman/ui/js/views/analytics.js:362 |  |
+| 52 | Analytics · Recurring, count tile | 4, Recurring | 1 went up | crates/goldman/ui/js/views/analytics.js:429 | debatable |
+| 53 | Analytics · Recurring, yearly tile | 4, Recurring | about $1,529.98 a month | crates/goldman/ui/js/views/analytics.js:431 | debatable |
+| 54 | Analytics · Recurring, table card | 4, Recurring | Found in the last two years of transactions: three charges at a steady amount and interval (two for a yearly one), the latest recent enough to be active. | crates/goldman/ui/js/views/analytics.js:435 |  |
+| 55 | Analytics · First-time merchants | 4, First-time merchants | $100 or more at a merchant not paid before. | crates/goldman/ui/js/views/analytics.js:476 |  |
+| 56 | Alerts · table footer | 5 | The server emails an alert when a budget crosses one of its thresholds or a single charge is large; see goldman alerts. | crates/goldman/ui/js/views/alerts.js:65 |  |
+| 57 | Alerts · empty | 5, with no alerts | The server emails an alert when a budget crosses one of its thresholds or a single charge is large. It needs [email] in its config.toml. | crates/goldman/ui/js/views/alerts.js:69 | debatable |
+| 58 | Institutions · empty | 6, with nothing linked | Link an institution to have the server sync its transactions and balances. | crates/goldman/ui/js/views/institutions.js:129 | debatable |
+| 59 | Institutions · Remove dialog | 6, a bank, Remove | goldman stops syncing its accounts, and the link is deleted at Plaid. Its transactions stay. This cannot be undone. | crates/goldman/ui/js/views/institutions.js:162 | debatable |
+| 60 | Link window · already linked | link a bank that is already linked | Some of the accounts you chose may already come from it. Plaid recommends fixing the existing link instead of linking the same accounts twice. Replacing links the new one and removes the old one. | crates/goldman/ui/js/link.js:76 | not captured |
+| 61 | Categories · line under a name | G Y | No transaction categories | crates/goldman/ui/js/views/categories.js:147 | debatable |
+| 62 | Categories · line under a name | G Y | 1 of its transactions is in archived categories | crates/goldman/ui/js/views/categories.js:146 | debatable |
+| 63 | Categories · empty | G Y, with no categories | Add one here, or make a starting set with goldman budget init --with-txn-categories | crates/goldman/ui/js/views/categories.js:211 | debatable |
+| 64 | Categories · all archived | G Y, with every category archived | Show the archived ones to restore them, or add another. | crates/goldman/ui/js/views/categories.js:210 | debatable |
+| 65 | Categories · Add a category picker | Add a category | what a transaction is / what budgets and reports add up | crates/goldman/ui/js/views/categories.js:313 |  |
+| 66 | Categories · Add a budget category dialog | Add a category, Budget category | (not for income or transfers) | crates/goldman/ui/js/views/categories.js:350 |  |
+| 67 | Categories · Add a transaction category dialog | Add a category, Transaction category | What belongs here. The decision model reads it when it chooses a category. | crates/goldman/ui/js/views/categories.js:35 |  |
+| 68 | Categories · Describe dialog | a transaction category, Describe | What belongs here. The decision model reads it when it chooses a category. | crates/goldman/ui/js/views/categories.js:35 |  |
+| 69 | Categories · Rename dialog | a category, Rename | Its past transactions show the new name too. | crates/goldman/ui/js/views/categories.js:370 |  |
+| 70 | Categories · Move picker | a transaction category, Move | not spending | crates/goldman/ui/js/views/categories.js:396 | debatable |
+| 71 | Categories · Archive dialog | a transaction category, Archive | 1 transaction is in it. No new transaction goes to it. The ones it has keep it, and their spending still counts. Nothing is deleted: you can restore it. | crates/goldman/ui/js/views/categories.js:416 | debatable |
+| 72 | Categories · Archive budget category dialog | a budget category, Archive | It leaves the lists and Budgets. Its budget of $50.00 a month ends now, this month included, and restoring the category doesn't bring it back. Past spending stays in reports. Nothing is deleted: you can restore it. | crates/goldman/ui/js/views/categories.js:432 | debatable |
+| 73 | Rules · line under each rule | G R | Added by you · at most $80.00 | crates/goldman/ui/js/views/rules.js:92 | debatable |
+| 74 | Rules · line under a category | G R, category with a differently named parent | in dining | crates/goldman/ui/js/views/rules.js:99 | debatable |
+| 75 | Rules · table end | G R, with a filter hiding rules | 1 more hidden by the filters. | crates/goldman/ui/js/views/rules.js:258 | debatable |
+| 76 | Rules · nothing matches | G R, search that matches nothing | 4 rules are hidden by the search or the filters. | crates/goldman/ui/js/views/rules.js:269 | debatable |
+| 77 | Rules · empty | G R, with no rules | Add one for transactions a category's description can't sort, such as transfers to a savings account. Or make one from a transaction: its … menu has Make a rule from this… | crates/goldman/ui/js/views/rules.js:266 | debatable |
+| 78 | Rules · Delete dialog | a rule, Delete | Merchant contains “netflix” → subscriptions. Transactions it sorted keep their category. To stop it for now and keep it, disable it instead. | crates/goldman/ui/js/views/rules.js:370 | debatable |
+| 79 | Rules · Apply to existing dialog | save a rule that matches past transactions | They move to subscriptions, set by this rule. Transactions you chose a category for by hand stay as they are. | crates/goldman/ui/js/rules.js:291 | debatable |
+| 80 | New rule dialog · subtitle | New rule | Rules are for what a category's description can't tell the decision model. A manual choice is never changed by a rule. | crates/goldman/ui/js/rules.js:229 | already going in this work |
+| 81 | New rule dialog · Text | New rule | Case is ignored. A regex may match anywhere in the text. | crates/goldman/ui/js/rules.js:114 | already going in this work |
+| 82 | New rule dialog · spend | New rule | Purchases are positive, refunds and income negative. Leave both empty for any amount. | crates/goldman/ui/js/rules.js:134 | already going in this work |
+| 83 | New rule dialog · Priority | New rule | Lower is tried first; the first rule that matches decides. Yours start at 100, those from Plaid's categories at 900 and 1000. | crates/goldman/ui/js/rules.js:139 | already going in this work |
+| 84 | New rule dialog · preview, no text | New rule | Type the text to match to see what the rule would catch. | crates/goldman/ui/js/rules.js:162 | already going in this work |
+| 85 | New rule dialog · preview, no category | New rule, type a text | Choose its category to see what the rule would catch. | crates/goldman/ui/js/rules.js:178 | already going in this work |
+| 86 | New rule dialog · preview | New rule, text and category | Matches 3 transactions: none would change; 3 decided by an earlier rule stay. | crates/goldman/ui/js/rules.js:187 | already going in this work |
+| 87 | New rule dialog · Try it on | New rule, give a sample | This rule matches it. Now rule 4 (Merchant contains “netflix”) sends it to subscriptions. | crates/goldman/ui/js/rules.js:216 | already going in this work |
+| 88 | System · Connected clients | G S | linux x86_64 · 127.0.0.1 / Connected: Dec 29, 2:00 AM | crates/goldman/ui/js/views/system.js:344 | debatable |
+| 89 | System · Latest jobs | G S | Dec 28, 10:30 PM (the start time under a job's name) | crates/goldman/ui/js/views/system.js:480 | debatable |
+| 90 | System · Server configuration header | G S, bottom | Secrets redacted | crates/goldman/ui/js/views/system.js:734 | debatable |
+| 91 | Settings · shortcuts, command column | Ctrl+, | palette.open (each command's id under its name) | crates/goldman/ui/js/views/settings.js:210 | debatable |
+| 92 | Settings · shortcut capture box | Ctrl+,, + on a command | Press keys or chord, ESC to cancel… | crates/goldman/ui/js/views/settings.js:217 | debatable |
+
+## Survey notes (2026-12-29, at `bd0e2ab`)
+
+Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`.
+
+### Transactions, pickers, Budgets, System
+
+- `choose()` callers: `ui/js/table.js` :144 :178 :322; `views/transactions.js` :624 :651 :794
+  :825; `views/categories.js` :274 :310 :392; `views/rules.js` :298; `rules.js` :253 (over a
+  form dialog); `views/balances.js` :172. Picker lacks footer hints, paging (`turnPage` is
+  private to `Palette`, `palette.js` :57), glide stop, palette width and animation
+  (`app.css` scoped by `#palette`/`#about`), multi-check mark.
+- A stay-open toggle can't reopen `choose()` as `pickColumns` does (loses filter and scroll).
+- `table.js`: "Reset to the default columns" (`rearrange([], [])`, :157) would unhide
+  hidden-by-default columns; `layOut` :92 needs a rule for columns saved prefs don't name;
+  hidden columns can still be sorted. `.data-table td.name-cell` widths are shared by Account
+  and both categories: give categories their own class.
+- Transaction rows already carry `pfc_primary`/`pfc_detailed` (the whole `Transaction` is
+  serialized), so Plaid Category needs no API change.
+- Covered purchases carry no `source` (`src/server/api/transactions.rs` :228): needs a field.
+- Selection bar: `setRows` fires `check` only when the count changes (`table.js` :196), so
+  redraw on every draw. The link pill selects its row then calls `showLinked()`
+  (`transactions.js` :579): give handlers an explicit target row. `categorize()` (:641) also
+  needs retargeting and is the only path offering "Also add a rule". Bulk limit 500
+  (`domain/classify.rs` :1080). Superseded charge: unlink label "Unlink its purchases".
+- Amounts: `.amount.inflow` is `--ok`; `tr.superseded .amount` is struck and muted.
+- Count: don't change `CategorySpend.count` (report emails use it); unbudgeted lines already
+  serialize `count` as rows, so use a new field. Budgeted lines come from `budget_status`
+  (no count), merge by category in `month_plan`. `v_spend` flips contribution income positive:
+  exclude it. Join `transaction_links` on `detail_id` (`sqlite.rs`, `memory.rs` :860).
+  `storage/query.rs` is irrelevant.
+- System: the fourth card is a table; narrow only the first three.
+- Disconnect: `client-token` is shared with the CLI (`src/cli/mod.rs` :994); `server token
+  add` refuses a taken name (`src/server/devices.rs` :108); `devices.revoke` :140 is CLI only,
+  no HTTP route. `state()` returns `server: None` without a token (`ui/bridge.rs` :300), so
+  Connect's URL is empty. `Fs` has no remove (`system/mod.rs` :25). Reset `app.status`,
+  `notices`, `connection`, remount System; the event follower (`ui/app.rs` :573) checks its
+  generation only when an event arrives. A bridge command also needs `build.rs` `COMMANDS`
+  and `capabilities/main.json`.
+
+### Rules
+
+- Also reads or writes the rule shape, beyond Phase 4's list: `NewRule` (`server/api/
+  manage.rs` :276), `PreviewBody` :440, `test_rule` :494; `cli/mod.rs` :468–545, :1270–1322;
+  `cli/review.rs` :156–220 (would accept new kinds silently); `cli/write.rs` `rules_apply`,
+  `find_rule`, `rules_init`, `categorize`; `ui/bridge.rs` :57 allows only `GET /rules/test`;
+  `ui/js/views/transactions.js` :641–700; `views/rules.js` `isSeed` :19, sort by `pattern`
+  :91; `storage/memory.rs` :705, `tx.rs` :225, `sqlite.rs` :315, :1137. No database view
+  exposes rules.
+- Migration 012 is next. Don't copy 008's rebuild: create `rule_conditions`, backfill, then
+  `ALTER TABLE rules DROP COLUMN` (checked: works with foreign keys on, classifications
+  untouched). Cascade delete and replace-on-update on both backends (`rule_id` values are
+  reused). Don't revalidate old patterns.
+- Golden dumps include `rules` rows: fold conditions back in `tests/support/dump.rs`, don't
+  edit `expected.json`. `LATEST = 11` in `tests/integration/storage.rs` :12.
+- Matching today (`domain/classify.rs`): by (priority, id), first match wins, a draft sorts
+  after its priority; lowercase compare; regex unanchored; merchant falls back to name; a bad
+  stored regex is skipped, but `rules test` errors on it.
+- `rule_for_correction` on an Amazon line proposes `merchant is "Amazon"`, which can't match
+  it (existing quirk).
+- Old server ignores unknown fields: never send legacy flat fields beside `conditions`.
+  clap derive loses the order between `--and` and `--or`: use `indices_of` or one flag.
+- Test seams: `tests/cases/classify.rs`, `cases/conformance.rs` :29 :906,
+  `integration/storage.rs`, `unit/server/api.rs` :694, :1193–1400, `unit/cli/`.
+- Docs: `docs/architecture/modules/{domain,server,storage,ui,cli,client}.md`, USER_GUIDE
+  :274, :700, :757, :1341, :2487; DEVELOPER_GUIDE :306 ("Add a rule field").
+
+### Re-categorize and versions
+
+- Skipped today (`domain/classify.rs` :594): removed, superseded settlements, `manual`,
+  `inherited`, filtered sources. Never-categorized rows are always included. Rules run first,
+  then the model (:503); a model failure keeps the category.
+- `inherited` covers any category copied from a pending transaction (`sync.rs` :244) and
+  Amazon refunds (`orders.rs` :381).
+- Only `since`, inclusive, on `period_date` (`server/services.rs` :563, `sqlite.rs` :657).
+  `TransactionFilter.until` is exclusive (+1 day). `requestOf` is `recategorize.js` :27.
+- No `deny_unknown_fields`: an old server ignores new fields. The client checks the API
+  version only after the server handled the request (`client/mod.rs` :227), so NFR-001 needs
+  a check before writes (both directions). Bumping `API_VERSION` trips `cli/mod.rs` :38.
+- `RedoPreview` has no `serde(default)` (`classify.rs` :936). Selected mode's "stay as is"
+  mixes manual, inherited, filtered, covered and removed: count separately.
+
+### Screens, docs, release
+
+- Replicas: `titlebar.js` :11 uses `window.__TAURI__`, so stub that global; ES modules need
+  http while capturing; saved pages script-free but for a small one; strip the CSP meta in
+  the copy; stub `window.Plaid`; DOM saves lose dialog top layer, input values, charts,
+  toasts. Only Firefox and WebKitGTK here (no Chromium). About 58 `toast()`, 16 `form()`, 14
+  `choose()` calls.
+- Screenshots: `scripts/ui-harness.sh` with `HARNESS_WIDTH=936 HARNESS_HEIGHT=961`; the data
+  behind the current `docs/images/budgets.png` isn't committed. Never connect it to a LAN
+  server.
+- Release: `cargo set-version --workspace --bump minor`; `ci-check.sh`; `windows-check.sh
+  clippy` and `test`; `ssh-add -l`; push; `ci-watch.sh`. CI may `cargo publish` (can't be
+  undone). `git fetch --tags` before `release-notes.sh`.
+
+## The 2026-12-28 plan
 
 The request is [010-changes-2026-12-28.md](../../requests/2026-12-28-changes.md). Read both. This plan
 was checked against the code at `22a5020` (version 0.37.7). It is seven phases, one session
@@ -257,3 +638,45 @@ From phase 1:
   palette's open animation by id in `app.css`.
 - Phase 7: the stub for `state` needs `build`, `author`, `repository`, and `license`, which
   About shows.
+
+## Next phase
+
+Read first: [design.md](design.md), then in this file the approved wording and layouts (New rule
+layout, Disconnect dialog text, Old-token warning, Re-categorize progress dialog, Existing
+on-screen text), both independent challenges, the survey notes and the 2026-12-28 plan's phases
+2–7. Where that older plan and design.md differ, design.md wins.
+
+Goal: the delivery plan for phases 2–7 and the additions, released as 0.39.0.
+
+Current state: branch `docs/define-0.39.0` holds these documents, not merged or pushed. `main` is
+at `bd0e2ab`, 0.38.0. No code has changed for 0.39.0.
+
+Verification: `scripts/capped.sh scripts/ci-check.sh` before the push that carries the version.
+
+Open issues: none.
+
+Keep when rewriting this file: the approved wording and layout sections (design.md links to two
+of them).
+
+Screen rules the user set in Define, for every session:
+
+- A red error is the first element of a dialog, titled "Error", with its sentence in the body.
+- A warning is a yellow alert with a short title, above the data it is about. A notice is tinted
+  blue. No sentence is a bold alert title.
+- A second confirmation asks "Are you sure?" with the consequence; the input's label says what to
+  type. No extra dialog step that only repeats a warning.
+- Small tables are only as wide as their content, centered, with tight rows.
+- No stage heading above a progress bar. A finished progress dialog stays open.
+- Show the user a screenshot of any screen or wording they haven't approved before committing it.
+
+Approved mockups, on portal only: `~/goldman-ui-examples/disconnect-dialogs.png` and
+`approved-other-screens.png`. The text in this file is authoritative.
+
+Priming prompt:
+
+Model: Sonnet 5.6, High (the plan has to order tightly connected changes: API v2, the rules
+migration and many screens)
+
+```text
+/sdlc-plan docs/work/2026-12-28-changes/design.md
+```
