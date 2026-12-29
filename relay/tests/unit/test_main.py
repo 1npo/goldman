@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import logging
@@ -30,9 +31,11 @@ from tests.helpers import (
     NOW,
     FakeClock,
     FakeKeyFetcher,
+    FakePlaid,
     FakePublisher,
     SigningKey,
     body_hash,
+    plaid_error,
 )
 
 SECRET = 'plaid-secret-00000000-test'
@@ -40,6 +43,30 @@ SECRET = 'plaid-secret-00000000-test'
 
 def cache_for(*keys: SigningKey, clock: FakeClock | None = None) -> KeyCache:
     return KeyCache(FakeKeyFetcher(*keys), clock or FakeClock())
+
+
+def relay_asking(plaid: FakePlaid, publisher: FakePublisher) -> Relay:
+    """A relay that fetches its keys from `plaid` through the real fetcher."""
+    fetcher = PlaidKeyFetcher('sandbox', 'client-test', SECRET, urlopen=plaid)
+    return Relay(KeyCache(fetcher, FakeClock()), publisher, FakeClock())
+
+
+UNKNOWN_KEY = (
+    400,
+    plaid_error('INVALID_INPUT', 'INVALID_WEBHOOK_VERIFICATION_KEY_ID'),
+)
+NO_KEY = {
+    'bad-credentials': (400, plaid_error('INVALID_INPUT', 'INVALID_API_KEYS')),
+    'rate-limited': (429, plaid_error('RATE_LIMIT_EXCEEDED', 'RATE_LIMIT')),
+    'server-error': (500, plaid_error('API_ERROR', 'INTERNAL_SERVER_ERROR')),
+    'error-not-json': (404, b'<html>not found</html>'),
+    'timeout': TimeoutError(),
+    'truncated': http.client.IncompleteRead(b'{"key"'),
+    'not-json': (200, b'not json'),
+    'empty-key': (200, b'{"key": {}}'),
+    'another-key': (200, b'{"key": {"kid": "kid-other", "alg": "ES256"}}'),
+    'broken-key': (200, json.dumps({'key': {'kid': KID, 'alg': 'ES256'}}).encode()),
+}
 
 
 class TestVerify:
@@ -263,8 +290,17 @@ class TestKeyCacheGet:
         key.jwk = tampered
         cache = KeyCache(fetcher, FakeClock())
 
-        with pytest.raises(VerificationError):
+        with pytest.raises(KeyFetchError) as caught:
             cache.get(KID)
+
+        assert caught.value.missing is False
+
+    def test_unreadable_expiry_raises_fetch_error(self):
+        key = SigningKey()
+        key.expired_at = 'soon'
+
+        with pytest.raises(KeyFetchError):
+            cache_for(key).get(KID)
 
 
 class FakeResponse(io.BytesIO):
@@ -301,19 +337,36 @@ class TestPlaidKeyFetcher:
         assert timeout == 5.0
 
     @pytest.mark.parametrize(
-        ('code', 'missing'), [(400, True), (404, True), (500, False), (503, False)]
+        ('status', 'error_code', 'missing'),
+        [
+            (400, 'INVALID_WEBHOOK_VERIFICATION_KEY_ID', True),
+            (400, 'INVALID_API_KEYS', False),
+            (429, 'RATE_LIMIT', False),
+            (503, 'INTERNAL_SERVER_ERROR', False),
+        ],
     )
-    def test_http_error_raises_fetch_error(self, code, missing):
-        def urlopen(request, timeout):
-            raise urllib.error.HTTPError(request.full_url, code, 'x', {}, None)
-
-        fetch = PlaidKeyFetcher('production', 'c', SECRET, urlopen=urlopen)
+    def test_http_error_is_missing_only_for_an_unknown_key_id(
+        self, status, error_code, missing
+    ):
+        plaid = FakePlaid((status, plaid_error('X', error_code)))
+        fetch = PlaidKeyFetcher('production', 'c', SECRET, urlopen=plaid)
 
         with pytest.raises(KeyFetchError) as caught:
             fetch(KID)
 
         assert caught.value.missing is missing
-        assert SECRET not in str(caught.value)
+        assert str(caught.value) == f'key fetch failed: HTTP {status} {error_code}'
+
+    def test_error_without_a_body_raises_fetch_error(self):
+        def urlopen(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, 400, 'x', {}, None)
+
+        fetch = PlaidKeyFetcher('sandbox', 'c', SECRET, urlopen=urlopen)
+
+        with pytest.raises(KeyFetchError) as caught:
+            fetch(KID)
+
+        assert caught.value.missing is False
 
     @pytest.mark.parametrize(
         'error', [urllib.error.URLError('down'), TimeoutError()], ids=['url', 'timeout']
@@ -401,16 +454,33 @@ class TestRelayHandle:
         assert 'token too old' in caplog.text
         assert 'item-test-1' not in caplog.text
 
-    def test_key_fetch_failure_returns_401(self):
-        key = SigningKey()
-        fetcher = FakeKeyFetcher(key, error=KeyFetchError('key fetch failed: HTTP 503'))
+    def test_unknown_key_id_returns_401_and_is_remembered(self, caplog):
+        plaid = FakePlaid(UNKNOWN_KEY)
         publisher = FakePublisher()
-        relay = Relay(KeyCache(fetcher, FakeClock()), publisher, FakeClock())
+        relay = relay_asking(plaid, publisher)
+        token = SigningKey().sign()
 
-        status = relay.handle(key.sign(), BODY)
+        statuses = [relay.handle(token, BODY), relay.handle(token, BODY)]
 
-        assert status == 401
+        assert statuses == [401, 401]
+        assert plaid.requests == 1
         assert publisher.messages == []
+        assert 'rejected webhook: unknown key id' in caplog.text
+
+    @pytest.mark.parametrize('answer', NO_KEY.values(), ids=NO_KEY.keys())
+    def test_no_usable_key_returns_503_and_asks_again(self, answer, caplog):
+        plaid = FakePlaid(answer)
+        publisher = FakePublisher()
+        relay = relay_asking(plaid, publisher)
+        token = SigningKey().sign()
+
+        statuses = [relay.handle(token, BODY), relay.handle(token, BODY)]
+
+        assert statuses == [503, 503]
+        assert plaid.requests == 2
+        assert publisher.messages == []
+        assert 'could not check webhook' in caplog.text
+        assert SECRET not in caplog.text
 
     @pytest.mark.parametrize('body', [b'not json', b'[1, 2]'], ids=['text', 'list'])
     def test_signed_non_object_body_returns_400(self, body):
