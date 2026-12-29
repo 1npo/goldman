@@ -1,9 +1,11 @@
-# Health check fixes: plan
-
+---
 Status: Done
 Date: 2026-12-28
-Design: [design.md](design.md)
+Design: design.md
 Work branch: fix/health-check-h01-h06
+---
+
+# Health check fixes: plan
 
 ## Notes
 

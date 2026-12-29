@@ -1,6 +1,8 @@
-# sync
-
+---
 Status: Implemented
+---
+
+# sync
 
 ## Purpose
 

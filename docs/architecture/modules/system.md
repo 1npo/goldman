@@ -1,6 +1,8 @@
-# system and logging
-
+---
 Status: Implemented
+---
+
+# system and logging
 
 ## Purpose
 

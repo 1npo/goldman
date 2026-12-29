@@ -1,6 +1,8 @@
-# config and secrets
-
+---
 Status: Implemented
+---
+
+# config and secrets
 
 ## Purpose
 

@@ -1,6 +1,8 @@
-# ui (desktop app)
-
+---
 Status: Implemented
+---
+
+# ui (desktop app)
 
 ## Purpose
 

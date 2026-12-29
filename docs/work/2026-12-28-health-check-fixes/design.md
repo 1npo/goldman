@@ -1,10 +1,12 @@
-# Health check fixes: H-01 to H-06
-
+---
 Status: Done
 Level: Light
 Date: 2026-12-28
 Plan: Not needed, one session
-Request: Fix findings H-01 to H-06 in [the 2026-12-28 health check](../../health-checks/2026-12-28.md), branching from `docs/health-check-2026-12-28`, without merging or pushing to `main` yet.
+Request: "Fix findings H-01 to H-06 in the 2026-12-28 health check (../../health-checks/2026-12-28.md), branching from `docs/health-check-2026-12-28`, without merging or pushing to `main` yet."
+---
+
+# Health check fixes: H-01 to H-06
 
 ## Summary
 
