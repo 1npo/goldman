@@ -12,8 +12,8 @@ use goldman::domain::refunds::{
 };
 use goldman::domain::reports::build_report;
 use goldman::domain::{
-    Budget, Category, Classification, ClassificationSource, Money, Period, PeriodKind,
-    TransactionCategory,
+    Budget, Category, Classification, ClassificationSource, LinkMethod, Money, Period, PeriodKind,
+    RefundLink, TransactionCategory, TransactionLink,
 };
 use goldman::storage::{Database, Tx};
 use jiff::civil::{Date, Weekday};
@@ -172,6 +172,43 @@ fn spent(tx: &impl Tx, m: Period, name: &str) -> i64 {
         .cents()
 }
 
+/// The payments of `name`'s line in December's plan, budgeted or not.
+fn payments(plan: &MonthPlan, name: &str) -> u64 {
+    let budgeted = plan.budgets.iter().find(|l| l.status.category.name == name);
+    budgeted.map_or_else(
+        || {
+            plan.unbudgeted
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap()
+                .payments
+        },
+        |l| l.payments,
+    )
+}
+
+/// Says that `detail` records what `settlement` paid for.
+fn explains(tx: &mut impl Tx, settlement: &str, detail: &str) {
+    tx.add_link(&TransactionLink {
+        detail_id: detail.to_owned(),
+        settlement_id: settlement.to_owned(),
+        method: LinkMethod::Auto,
+        created_at: t0(),
+        confidence: None,
+    })
+    .unwrap();
+}
+
+fn refund_of(tx: &mut impl Tx, purchase: &str, refund: &str) {
+    tx.add_refund_link(&RefundLink {
+        refund_id: refund.to_owned(),
+        purchase_id: purchase.to_owned(),
+        method: LinkMethod::Manual,
+        created_at: t0(),
+    })
+    .unwrap();
+}
+
 backend_cases! {
     // --- The plan --------------------------------------------------------------------
 
@@ -255,6 +292,63 @@ backend_cases! {
             })
             .collect();
         assert_eq!(names, ["housing"]);
+    }
+
+    // --- Payments ---------------------------------------------------------------------
+
+    fn a_paypal_purchase_and_its_card_charge_are_one_payment(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        put(&mut tx, "card", "30.00", day(2026, 12, 8), "PayPal", s.shopping);
+        put(&mut tx, "paypal", "30.00", day(2026, 12, 8), "Bookshop", s.shopping);
+        explains(&mut tx, "card", "paypal");
+        // s1, and the purchase that stands for the charge.
+        assert_eq!(payments(&plan(&tx), "shopping"), 2);
+    }
+
+    fn a_charge_for_three_items_is_one_payment_in_each_category_it_reaches(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        let (_, travel) = seed_category(&mut tx, "travel");
+        put(&mut tx, "card", "60.00", day(2026, 12, 8), "Amazon", s.shopping);
+        for (id, category) in [("i1", s.shopping), ("i2", s.shopping), ("i3", travel.id)] {
+            put(&mut tx, id, "20.00", day(2026, 12, 8), "Amazon", category);
+            explains(&mut tx, "card", id);
+        }
+        let p = plan(&tx);
+        assert_eq!(payments(&p, "shopping"), 2);
+        assert_eq!(payments(&p, "travel"), 1);
+    }
+
+    fn a_refund_is_no_payment_whether_or_not_it_is_linked_to_its_purchase(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        put(&mut tx, "r1", "-25.00", day(2026, 12, 8), "Bookshop", s.shopping);
+        put(&mut tx, "r2", "-10.00", day(2026, 12, 9), "Bookshop", s.shopping);
+        refund_of(&mut tx, "s1", "r2");
+        let p = plan(&tx);
+        assert_eq!(payments(&p, "shopping"), 1);
+        assert_eq!(payments(&p, "housing"), 1);
+    }
+
+    fn interest_earned_is_no_payment_and_interest_charged_is_one(db) {
+        let mut tx = db.begin().unwrap();
+        let s = seed(&mut tx);
+        into_savings(&mut tx, &s, "earned", "-4.00", day(2026, 12, 8), "INCOME");
+        let (_, fees) = seed_category(&mut tx, "fees");
+        put(&mut tx, "charged", "4.00", day(2026, 12, 8), "Card interest", fees.id);
+        let p = plan(&tx);
+        assert_eq!(payments(&p, "saving"), 1, "what went in, not what it earned");
+        assert_eq!(payments(&p, "fees"), 1);
+    }
+
+    fn spending_with_no_category_counts_its_payments(db) {
+        let mut tx = db.begin().unwrap();
+        seed(&mut tx);
+        for id in ["u1", "u2"] {
+            tx.upsert_transaction(&txn(id, "5.00", day(2026, 12, 9))).unwrap();
+        }
+        assert_eq!(payments(&plan(&tx), "unclassified"), 2);
     }
 
     // --- Expected income -------------------------------------------------------------

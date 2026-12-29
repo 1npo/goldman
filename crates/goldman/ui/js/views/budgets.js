@@ -95,6 +95,10 @@ export default {
           key: "category", label: "Category", sort: (s) => s.category.name,
           cell: (s) => html`<span class="${s.budget ? "strong" : "muted"}">${s.category.name}</span>`,
         },
+        {
+          key: "payments", label: "Transactions", align: "end", sort: (s) => s.payments,
+          cell: (s) => (s.payments ? s.payments.toLocaleString() : html`<span class="muted">0</span>`),
+        },
         { key: "spent", label: "Spent", align: "end", sort: (s) => amountOf(s.spent), cell: (s) => money(s.spent) },
         {
           key: "cap", label: "Budget", align: "end", sort: (s) => (s.budget ? amountOf(s.budget.cap) : null),
@@ -135,7 +139,9 @@ export default {
     this.marker = elapsed(plan.period);
     this.table.setRows([
       ...plan.budgets,
-      ...plan.unbudgeted.map((c) => ({ category: { id: c.category_id, name: c.name }, spent: c.spend })),
+      ...plan.unbudgeted.map((c) => ({
+        category: { id: c.category_id, name: c.name }, spent: c.spend, payments: c.payments,
+      })),
     ]);
     this.draw();
   },
@@ -169,7 +175,6 @@ export default {
         <div class="empty-state">
           ${raw(icon("wallet"))}
           <h2>No budgets in this month</h2>
-          <p>Add one to see what is spent against it.</p>
           <button type="button" class="btn" id="add">${raw(icon("plus"))} Add a budget</button>
         </div>`}
     </div>`);
