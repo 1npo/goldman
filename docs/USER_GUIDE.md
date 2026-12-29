@@ -808,6 +808,8 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 | Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. A server from before 0.37 can't send its log as it is written: there, **Reload** takes the place of Follow. |
 | Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
 
+In the first three cards, the button at the end of a row (versions, web engine, paths, address, and certificate) copies the value alone, and a notice says it was copied.
+
 ### About
 
 **About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
