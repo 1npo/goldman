@@ -383,9 +383,8 @@ fn quit(handle: AppHandle) {
 /// address, so it can open no other.
 #[tauri::command]
 fn open_repository() -> UiResult<()> {
-    crate::system::browser::open(env!("CARGO_PKG_REPOSITORY")).map_err(|e| {
-        UiError::from(Error::Client(format!("Cannot open the browser: {e}")))
-    })
+    crate::system::browser::open(env!("CARGO_PKG_REPOSITORY"))
+        .map_err(|e| UiError::from(Error::Client(format!("Cannot open the browser: {e}"))))
 }
 
 /// A JavaScript error or warning from the page, into the log (stderr).

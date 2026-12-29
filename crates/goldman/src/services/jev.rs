@@ -257,7 +257,9 @@ impl JevClient {
                 "the connection failed"
             };
             Failure {
-                error: transient(format!("Decision model request failed: network error ({kind})")),
+                error: transient(format!(
+                    "Decision model request failed: network error ({kind})"
+                )),
                 retry: true,
                 retry_after: None,
                 throttled: false,
@@ -345,8 +347,9 @@ impl Classifier for JevClient {
                 QUESTION: {"type": "choice", "instructions": INSTRUCTIONS, "criteria": criteria},
             },
         }))?;
-        let response: Response = serde_json::from_str(&text)
-            .map_err(|_| transient("The decision model's response was not what goldman expects".to_owned()))?;
+        let response: Response = serde_json::from_str(&text).map_err(|_| {
+            transient("The decision model's response was not what goldman expects".to_owned())
+        })?;
         let answer = response.answers.category;
         let category = categories
             .iter()

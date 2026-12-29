@@ -207,7 +207,10 @@ fn a_rejected_key_is_blamed_without_echoing_it_and_not_retried() {
 
         let error = ask(&rig).unwrap_err();
 
-        assert_eq!(error.message, "The decision model rejected the typesafe-api-key secret");
+        assert_eq!(
+            error.message,
+            "The decision model rejected the typesafe-api-key secret"
+        );
         assert!(!error.transient);
         assert_eq!(server.received().len(), 1);
     }

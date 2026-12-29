@@ -671,7 +671,8 @@ mod sync {
 
         let run = synced(&machine, &ops, |r| {
             r.items = vec!["First Platypus Bank: +3 ~1 -0".to_owned()];
-            r.classified = Some("Classified 3: 3 rule, 0 decision model, 0 queued for review".to_owned());
+            r.classified =
+                Some("Classified 3: 3 rule, 0 decision model, 0 queued for review".to_owned());
             r.alerts = Some(AlertReport::default());
         });
 
