@@ -46,13 +46,16 @@ export function choose({ title, placeholder = "Type to filter…", items, curren
           ${g.entries.map(option).join("")}</div>`
       : g.entries.map(option).join(""))).join("");
     dialog.querySelector(".command").refresh?.();
-    // Start on the current choice, when it is shown. Basecoat moves its active option
-    // to whatever the pointer passes over, so that is how to move it.
+    if (!words.length) showCurrent();
+  };
+
+  // Starts on the current choice, when it is shown. Basecoat moves its active option
+  // to whatever the pointer passes over, so that is how to move it.
+  const showCurrent = () => {
     const chosen = list.querySelector('[aria-selected="true"]');
-    if (chosen && !words.length) {
-      chosen.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-      chosen.scrollIntoView({ block: "nearest" });
-    }
+    if (!chosen) return;
+    chosen.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    chosen.scrollIntoView({ block: "nearest" });
   };
 
   return new Promise((resolve) => {
@@ -86,5 +89,8 @@ export function choose({ title, placeholder = "Type to filter…", items, curren
     fill();
     dialog.showModal();
     input.focus();
+    // A closed dialog has no layout to scroll: a current choice far down a long list
+    // is brought into view once it is open.
+    showCurrent();
   });
 }
