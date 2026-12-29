@@ -2,7 +2,7 @@
 
 Requested 2026-12-20. Eight items; the eighth (themes) already has its own plan, `005`. Seven
 items are split here into five phases. A session told "Start phase N as outlined in
-docs/plans/006-navigation-bulk-edit-rules-about-plan.md" reads [Shared context](#shared-context)
+docs/work/2026-12-20-navigation-bulk-edit-rules/plan.md" reads [Shared context](#shared-context)
 and then its own phase. Each phase ends with the line to type for the next session, and the
 model to start it on.
 
@@ -176,7 +176,7 @@ thing to cut.
 
 **Acceptance:** requests 1, 2, and 6 hold.
 
-**Next session:** type `Start phase 2 as outlined in docs/plans/006-navigation-bulk-edit-rules-about-plan.md`
+**Next session:** type `Start phase 2 as outlined in docs/work/2026-12-20-navigation-bulk-edit-rules/plan.md`
 and start it on **Opus 5.5** (design judgment).
 
 ---
@@ -268,7 +268,7 @@ alignment or spacing work.
 **Acceptance:** request 7 holds, by the checklist and by your own honest answer to the QA
 question for every screenshot.
 
-**Next session:** type `Start phase 3 as outlined in docs/plans/006-navigation-bulk-edit-rules-about-plan.md`
+**Next session:** type `Start phase 3 as outlined in docs/work/2026-12-20-navigation-bulk-edit-rules/plan.md`
 and start it on **Opus 5.5**.
 
 ---
@@ -334,7 +334,7 @@ works, with undo; endpoint tests; ci-check green; released; CI watched.
 
 **Acceptance:** request 3 holds.
 
-**Next session:** type `Start phase 4 as outlined in docs/plans/006-navigation-bulk-edit-rules-about-plan.md`
+**Next session:** type `Start phase 4 as outlined in docs/work/2026-12-20-navigation-bulk-edit-rules/plan.md`
 and start it on **Opus 5.5**.
 
 ---
@@ -417,7 +417,7 @@ count and the Plaid-seed filter go next.
 
 **Acceptance:** request 4 holds; the savings-transfer case is shown working.
 
-**Next session:** type `Start phase 5 as outlined in docs/plans/006-navigation-bulk-edit-rules-about-plan.md`
+**Next session:** type `Start phase 5 as outlined in docs/work/2026-12-20-navigation-bulk-edit-rules/plan.md`
 and start it on **Sonnet 5.5**.
 
 ---

@@ -4,7 +4,7 @@ Today the app has `system | light | dark`. This plan replaces them with the them
 **dusk**, and **night**, plus two ways of choosing one automatically: **system** (day or night,
 following the desktop) and **auto** (day, dusk, or night by the time of day). A theme picker
 goes in the sidebar. A session told "Start phase N as outlined in
-docs/plans/005-day-dusk-night-themes-plan.md" reads [Shared context](#shared-context) and then
+docs/work/2026-12-20-themes/plan.md" reads [Shared context](#shared-context) and then
 its own phase. The release is 0.25.0 (0.24.0 is current).
 
 ## Contents

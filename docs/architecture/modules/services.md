@@ -1,0 +1,92 @@
+---
+Status: Implemented
+---
+
+# services
+
+## Purpose
+
+The outside world, each part behind a trait that tests fake or a server they stand in for.
+
+## Responsibilities
+
+### Owns
+
+- Plaid, the `pass` token store, gpg, the Jev classifier, email rendering and sending, reading the Amazon export, and Pub/Sub
+
+### Does not own
+
+- When to call them: [server](server.md), [sync](sync.md)
+- What their answers mean for stored records: [domain](domain.md)
+- Sockets and files as such: [system](system.md)
+
+## Interface
+
+| Part | Defined in | What the types don't show |
+|---|---|---|
+| `Plaid`, `PlaidClient` | [`plaid.rs`](../../../crates/goldman/src/services/plaid.rs) | amounts come out in goldman's sign (this is the only flip); every failure is a `PlaidError` that names the call and holds no secret |
+| `TokenStore` | [`tokens.rs`](../../../crates/goldman/src/services/tokens.rs) | one JSON document in the `pass` entry `goldman/token.json`, changed under a file lock |
+| `Gpg`, `SystemGpg` | [`gpg.rs`](../../../crates/goldman/src/services/gpg.rs) | runs `gpg` without a shell, with a timeout |
+| `JevClient` (a `Classifier`) | [`jev.rs`](../../../crates/goldman/src/services/jev.rs) | paces and retries requests |
+| `SmtpNotifier` (a `Notifier`), `render_report`, `render_alert` | [`email.rs`](../../../crates/goldman/src/services/email.rs) | STARTTLS unless turned off |
+| `read_export_from` | [`amazon.rs`](../../../crates/goldman/src/services/amazon.rs) | never extracts the zip |
+| `MessageSource`, `PubSubClient` | [`pubsub.rs`](../../../crates/goldman/src/services/pubsub.rs) | unary calls only, so the caller decides when to acknowledge |
+
+Services are blocking, like the `Classifier` and `Notifier` traits; the server calls them on blocking threads. `PubSubClient` holds a one-thread tokio runtime of its own, because `google-cloud-auth` is async.
+
+## Behavior and guarantees
+
+### SERVICES-B001: A Plaid error never holds the access token
+
+Test: `the_message_never_contains_the_access_token` in [`unit/services/plaid.rs`](../../../crates/goldman/tests/unit/services/plaid.rs).
+
+### SERVICES-B002: A failed token-store read stops the write
+
+So a document that couldn't be read is not overwritten. Test: `a_failed_read_stops_the_write` in `unit/services/tokens.rs`.
+
+### SERVICES-B003: A rejected classifier key is not retried
+
+Test: `a_rejected_key_is_blamed_without_echoing_it_and_not_retried` in `unit/services/jev.rs`.
+
+### SERVICES-B004: An empty or timed-out pull is no messages
+
+Test: `an_empty_or_timed_out_pull_is_no_messages` in `unit/services/pubsub.rs`.
+
+## How it works
+
+### Decision model
+
+TypeSafe limits requests and tokens per second for each organization, and returns 429 (or 529 when overloaded) ([models](https://docs.typesafe.ai/models.md), [errors](https://docs.typesafe.ai/api/errors.md)). `JevClient` starts requests at least 15 ms apart (`REQUEST_SPACING`: 4,000 a minute, under 5,000,000 tokens while a request averages under 1,250), and adapts when refused: a throttled request pauses all of them for `retry-after-ms`/`retry-after` or a jittered exponential backoff (at most 10 s), then requests are spaced out (250 ms, doubling to 4 s, shrinking with each success). Throttled requests are retried 6 times within 2 minutes; other transient failures twice within 30 s.
+
+### Email
+
+[`services/email.rs`](../../../crates/goldman/src/services/email.rs): `render_report(&report)` fills `templates/email/report.html.j2` (extends `base.html.j2`, inline CSS) and `report.txt.j2`, embedded in the binary, with minijinja (strict undefined values, HTML escaping for `.html.j2` as the Python build escaped), and returns a `Notification` whose `key` is a `SentLogKey` of kind `report-<name>` and the period's start. `SmtpNotifier` (built by `Backend::notifier` with `SMTP_PASSWORD`) sends `text/plain` plus `text/html` through the `SmtpClient` seam (lettre): STARTTLS unless `email.starttls` is off, trusting only `email.ca_file` when it is set, a login, and a 30 second timeout. A failure becomes `NotifierError`, with secrets redacted. A config missing `host`, `username`, `from`, or `to` can't build one ("Email is not configured: ..."), and the server then treats mail as not configured.
+
+### Amazon export
+
+The server reads an uploaded export with `services::amazon::read_export_from` ([`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)): it opens the zip in memory and never extracts it, finds each CSV by name (also inside a folder), strips the byte-order mark from the headers, and refuses a file that lacks a needed column (`Error::ExportFormat`). It returns an `OrderExport` with the kept lines and refunds, rows read, and skip counts by reason.
+
+`Digital Content Orders.csv` is optional (older exports lack it). `digital_lines` writes one `OrderLine` per `Digital Order Item ID`, summing `Transaction Amount` over its rows (Amazon writes a price row and a tax row), dated by `Order Date`, with no card and `raw["Digital"] = "yes"`. Free items and items whose `Order Status` isn't `Success` (ignoring case) are skipped and counted. Digital lines go through `ClaimSource::Amazon` unchanged: no card makes the claim `unique_only`, so it links only to a single candidate.
+
+## Data and state
+
+The token document, in the `pass` store: the new ciphertext is written beside the entry and renamed into place.
+
+## Failure, security, and observability
+
+Secrets arrive as `Secret` and are redacted from error text. The Pub/Sub project id comes from the key or from Application Default Credentials, not from `config.toml`.
+
+## Dependencies
+
+- [domain](domain.md), [config](config.md), [system](system.md), `secrets`, `error`
+- `secrets` and `error` depend back on parts of services (see [improper dependencies](../overview.md#improper-dependencies))
+
+## Testing
+
+### Test seams
+
+`HttpTransport`, `SmtpClient`, `Gpg`, `Fs`, `Locks`, and the traits above.
+
+### Required scenarios
+
+`tests/unit/services/`, over recorded Plaid pages in `tests/fixtures/plaid/`; real files and loopback servers in `tests/integration/` (`email.rs`, `tokens.rs`, `amazon.rs`); the real sandbox in `tests/sandbox.rs`. Nothing re-records the fixtures. `FakeNotifier` is in `tests/support/`.

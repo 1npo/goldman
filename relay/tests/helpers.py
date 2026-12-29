@@ -1,7 +1,11 @@
-"""Signing keys, a fake key fetcher, and a fake publisher for relay tests."""
+"""Signing keys and fakes for relay tests: the key fetcher, Plaid's key endpoint, the
+publisher, and the clock."""
 
 import hashlib
+import io
 import json
+import urllib.error
+import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -89,6 +93,31 @@ class FakeKeyFetcher:
         if kid not in self.keys:
             raise KeyFetchError('key fetch failed: HTTP 400', missing=True)
         return self.keys[kid].jwk()
+
+
+class FakePlaid:
+    """`urlopen` standing in for Plaid's key endpoint. `answer` is what it does with
+    each request: an exception to raise, or a status and a body to answer with."""
+
+    def __init__(self, answer: Exception | tuple[int, bytes]):
+        self.answer = answer
+        self.requests = 0
+
+    def __call__(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        self.requests += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        status, body = self.answer
+        if status != 200:
+            raise urllib.error.HTTPError(
+                request.full_url, status, 'error', {}, io.BytesIO(body)
+            )
+        return io.BytesIO(body)
+
+
+def plaid_error(error_type: str, error_code: str) -> bytes:
+    """A body as Plaid sends it with an error status."""
+    return json.dumps({'error_type': error_type, 'error_code': error_code}).encode()
 
 
 class FakePublisher:

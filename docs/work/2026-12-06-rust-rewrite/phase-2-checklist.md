@@ -1,6 +1,6 @@
 # Phase 2 checklist: domain behaviours the Python tests pin down
 
-Step 1 of [phase 2](003-rust-rewrite-plan.md#phase-2-domain-core-and-repositories). Each line is a behaviour to port, or a Python detail skipped with the reason. `[x]` has a passing Rust test (file in brackets); `[ ]` is open.
+Step 1 of [phase 2](plan.md#phase-2-domain-core-and-repositories). Each line is a behaviour to port, or a Python detail skipped with the reason. `[x]` has a passing Rust test (file in brackets); `[ ]` is open.
 
 Sources: `tests/unit/goldman/core/`, `tests/unit/goldman/adapters/sqlite/`, `tests/integration/conformance/`.
 

@@ -1,5 +1,7 @@
 # goldman user guide
 
+This guide covers installing, setting up, and using goldman. To change goldman itself, see the [developer guide](DEVELOPER_GUIDE.md).
+
 ## Contents
 
 - [Overview](#overview)
@@ -15,7 +17,10 @@
   - [Connect a client](#connect-a-client)
   - [Check the connection](#check-the-connection)
   - [Manage device tokens](#manage-device-tokens)
+- [Getting started](#getting-started)
+- [Running it](#running-it)
   - [Commands that work differently from a client](#commands-that-work-differently-from-a-client)
+- [Safe test run](#safe-test-run)
 - [The desktop app](#the-desktop-app)
   - [Open it](#open-it)
   - [Connect it](#connect-it)
@@ -102,20 +107,20 @@
   - [On Windows](#on-windows)
 - [Querying your data](#querying-your-data)
   - [The database](#the-database)
-  - [Views](#views)
   - [With goldman db shell](#with-goldman-db-shell)
   - [With sqlite3](#with-sqlite3)
   - [With Datasette](#with-datasette)
   - [With DuckDB](#with-duckdb)
   - [Backups](#backups)
+  - [Views](#views)
 - [Configuration](#configuration)
   - [Where settings come from](#where-settings-come-from)
   - [Files](#files)
   - [Example config.toml](#example-configtoml)
+  - [Checking your configuration](#checking-your-configuration)
   - [Config keys](#config-keys)
   - [Schedule keys](#schedule-keys)
-  - [Secrets](#secrets)
-  - [Checking your configuration](#checking-your-configuration)
+- [Secrets](#secrets)
 - [Reference](#reference)
   - [`goldman`](#goldman)
   - [`goldman server`](#goldman-server)
@@ -166,6 +171,8 @@
   - [`goldman db shell`](#goldman-db-shell)
   - [Environment variables](#environment-variables)
 - [Troubleshooting](#troubleshooting)
+  - [Get detailed logs](#get-detailed-logs)
+- [Limitations](#limitations)
 
 ## Overview
 
@@ -184,7 +191,7 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 
 goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and a decision model (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
-The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, alerts, and linked institutions, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
+The desktop app (`goldman ui`) shows your budgets, transactions, analytics, balances, alerts, and linked institutions, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
 
 ## Installation
 
@@ -213,7 +220,7 @@ goldman --version
 ```
 
 ```text
-goldman 0.21.0 (api v1)
+goldman X.Y.Z (api v1)
 ```
 
 `api v1` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
@@ -317,11 +324,12 @@ On the machine that will hold your data:
    ```text
    goldman server listening on https://0.0.0.0:24443
    Certificate fingerprint (SHA-256): 3f9c0a…
+   (goldman server fingerprint prints it again.)
    ```
 
    Press Ctrl-C to stop it. To keep it running, use the systemd unit instead (see [Run it with systemd](#run-it-with-systemd)).
 
-On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory. It never replaces it, because clients pin its fingerprint. Note the fingerprint: you confirm it when a client connects. The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
+On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory. It never replaces it, because clients pin its fingerprint: if it can't use what it finds, it doesn't start (see [Troubleshooting](#troubleshooting)). Note the fingerprint: you confirm it when a client connects. The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
 
 The server reads `config.toml` when it starts. Restart it after you change the file.
 
@@ -358,7 +366,7 @@ Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
 > ****************************************************************
-Connected to https://192.168.1.10:24443 as 'laptop' (server goldman 0.21.0, API v1).
+Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v1).
 ```
 
 The token shows as `*` while you type or paste it: press Tab to see it, Tab again to hide it, Enter when done, or Ctrl-C to give up. When stdin isn't a terminal (`printf 'y\n%s\n' "$TOKEN" | goldman connect myserver`), connect reads the token as a plain line.
@@ -374,7 +382,7 @@ goldman server token add myserver
 goldman connect https://localhost:24443
 ```
 
-Every command except `server`, `connect`, `config show`, and `db shell` on the server machine needs the connection. Without one it stops with:
+Every command except `server`, `connect`, `config show`, and `db shell` on the server machine needs the connection. Without one, `goldman ui` opens on [Connect](#connect-it), `goldman doctor` reports `FAIL  connection: this machine is not connected to a goldman server (run goldman connect)`, and the others stop with:
 
 ```text
 error: This machine is not connected to a goldman server. Run goldman connect.
@@ -390,6 +398,8 @@ goldman doctor
 
 `doctor` prints the server's checks, then the client's: `connection` (the URL answers, and with which versions), `device token` (accepted, and as which device), and `versions`. See [`goldman doctor`](#goldman-doctor).
 
+To list or revoke tokens, see [Manage device tokens](#manage-device-tokens).
+
 ### Manage device tokens
 
 On the server:
@@ -403,6 +413,160 @@ goldman server token revoke laptop
 ```
 
 A revoked token stops working at once; the server needn't restart. A device's next command fails until it gets a new token (`server token add`, then `goldman connect`).
+
+## Getting started
+
+This tutorial sets a budget and previews a report on a throwaway server in one folder. It needs no Plaid account, links no bank, sends no email, and leaves your own goldman configuration and data alone. The commands are for a Linux shell (`bash` or `zsh`) after [installing](#installation) goldman.
+
+1. **Make a folder and a config file for the tutorial.**
+
+   ```sh
+   mkdir -p ~/goldman-tutorial
+   cat > ~/goldman-tutorial/config.toml <<'EOF'
+   database = "goldman.db"
+   token_entry = "goldman-tutorial/token.json"
+
+   [plaid]
+   environment = "sandbox"
+
+   [pubsub]
+   subscription = "goldman-tutorial-none"
+
+   [server]
+   bind = "127.0.0.1"
+   port = 24999
+   EOF
+   ```
+
+   The server listens only on this machine and doesn't announce itself on the network. The made-up subscription name keeps it from pulling real webhooks if this machine has Google Cloud credentials.
+
+2. **Start the server.** In the same terminal:
+
+   ```sh
+   export XDG_DATA_HOME="$HOME/goldman-tutorial/data"
+   goldman --config ~/goldman-tutorial/config.toml server
+   ```
+
+   It prints the address and the certificate's fingerprint, then log lines:
+
+   ```text
+   goldman server listening on https://127.0.0.1:24999
+   Certificate fingerprint (SHA-256): 10b43f…
+   (goldman server fingerprint prints it again.)
+   ```
+
+   `XDG_DATA_HOME` puts the server's certificate, device tokens, and log in the tutorial folder. Without Google Cloud credentials, it also logs a warning that it will pull again; that is expected. Leave it running.
+
+3. **Make a device token.** In a second terminal:
+
+   ```sh
+   export XDG_DATA_HOME="$HOME/goldman-tutorial/data"
+   alias tg='goldman --config ~/goldman-tutorial/config.toml'
+   tg server token add tutorial
+   ```
+
+   ```text
+   Token for 'tutorial' (shown only once):
+   7bfa4a…
+   ```
+
+4. **Connect to the server.** Answer `y`, then paste the token.
+
+   ```sh
+   tg connect 127.0.0.1:24999
+   ```
+
+   ```text
+   The server at https://127.0.0.1:24999 presents a certificate with this SHA-256 fingerprint:
+     10b43f…
+   Check that it matches the one `goldman server fingerprint` prints on the server.
+   Trust this server? [y/N]: y
+   Device token (from goldman server token add DEVICE on the server):
+   Connected to https://127.0.0.1:24999 as 'tutorial' (server goldman X.Y.Z, API v1).
+   ```
+
+   The connection is saved in the tutorial folder, so later commands don't ask again.
+
+   After about half a minute without Google Cloud credentials, commands also print `warning: the server cannot pull webhooks from Pub/Sub (...)`. Ignore it here.
+
+5. **Create the default budget categories.**
+
+   ```sh
+   tg budget init
+   ```
+
+   ```text
+   Created 14 categories
+   ```
+
+6. **Set a budget for groceries.**
+
+   ```sh
+   tg budget set groceries 600 --period month --now
+   ```
+
+   The date is the first day of the current month:
+
+   ```text
+   groceries: $600.00 per month, from 2026-12-01
+   ```
+
+7. **See where you stand.**
+
+   ```sh
+   tg budget status
+   ```
+
+   ```text
+   CATEGORY       CAP  SPENT  REMAINING  USED
+   groceries  $600.00  $0.00    $600.00    0%
+   ```
+
+8. **Preview this month's report.** Nothing is sent.
+
+   ```sh
+   tg report monthly --dry-run --period-of "$(date +%F)" --out ~/goldman-tutorial/report.html
+   ```
+
+   ```text
+   Wrote /home/you/goldman-tutorial/report.html
+   ```
+
+   Open the file in a browser. It shows $0.00 spent and the $600.00 groceries budget.
+
+9. **Open the desktop app** (skip this with `goldman-headless`).
+
+   ```sh
+   tg ui
+   ```
+
+   The app opens already connected to the tutorial server. Budgets shows the groceries budget. Close the window to go on.
+
+10. **Clean up.** Press Ctrl-C in the server's terminal, then:
+
+    ```sh
+    unalias tg
+    unset XDG_DATA_HOME     # in both terminals
+    rm -rf ~/goldman-tutorial
+    ```
+
+Next, [set up your real server](#set-up-the-server) and follow the [recipes](#safe-test-run), starting with [linking accounts](#linking-accounts) in Plaid's sandbox.
+
+## Running it
+
+```sh
+goldman [OPTIONS] [COMMAND]
+```
+
+`--config PATH` and `--log-level LEVEL` go before or after the command. With no command, goldman opens the desktop app where there is a desktop, and otherwise prints its help. See the [command reference](#reference) for every command and option.
+
+| Where | Example | What differs |
+|---|---|---|
+| Terminal (client) | `goldman budget status` | Needs a [connection to a server](#connect-a-client). |
+| Desktop app | `goldman ui` | Uses the same connection as the command line. See [The desktop app](#the-desktop-app). |
+| Server | `goldman server` | Holds the data and secrets. To keep it running, see [Running on a server](#running-on-a-server). |
+| Script or pipe (stdin isn't a terminal) | `goldman review --list` | `review` prints the queue instead of asking. `connect` reads the token as a plain line. `link import` and `link remove` still ask to confirm, so pass `--yes`. `budget list`, `budget history`, `budget status`, and `recurring` take `--json`. |
+| Windows | `goldman.exe server` | No service support; see [On Windows](#on-windows). |
 
 ### Commands that work differently from a client
 
@@ -421,9 +585,27 @@ Most commands behave the same wherever you run them. These differ because the da
 
 The server's configuration decides the rest: its Plaid environment, database, time zone for budget periods, and email setup. Setting `PLAID_ENV` or `GOLDMAN_DATABASE` on a client doesn't change what the server uses.
 
+## Safe test run
+
+Try things in Plaid's `sandbox` environment (the default), which has fake data and its own database (see [Sandbox and production data](#sandbox-and-production-data)). Email still goes to your real `email.to` addresses there.
+
+These options show what would happen and change nothing:
+
+| Command | What it shows |
+|---|---|
+| `goldman report monthly --dry-run --out FILE` | Writes the report's HTML to `FILE`; sends and records nothing. Works for every report kind. |
+| `goldman alerts check --dry-run` | The alerts it would send; sends and records nothing. |
+| `goldman reclassify --dry-run` | How many transactions it would examine and move; the decision model isn't asked. |
+| `goldman reconcile --dry-run` | The links it would make; add `--verbose` for the unmatched rows. |
+| `goldman import amazon "Your Orders.zip" --dry-run` | The order lines and refunds it would add or update. |
+
+`goldman rules test TEXT` and `goldman review --list` only read. `goldman link import` and `goldman link remove` ask to confirm first; answer `n` to change nothing.
+
+**Other commands act at once.** In particular, `sync`, `categorize`, `review`, and `reclassify` can send alert emails, `report` (without `--dry-run`), `alerts check` (without `--dry-run`), `email test`, and `alerts test` send email, `items set-webhook` and `link remove` change things at Plaid, and `db backup` deletes copies beyond `--keep`.
+
 ## The desktop app
 
-`goldman ui` opens goldman in a window of its own. It is a client like the command line: it reaches your server over the same pinned HTTPS connection, with the same device token, and shows what changes on the server as it happens. It has Budgets, Transactions, Analytics, Balances, Categories, Rules, Alerts, Institutions (linking accounts through Plaid), settings, and keyboard shortcuts.
+How to use `goldman ui`.
 
 ### Open it
 
@@ -450,7 +632,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 | Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in four groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), **Setup** (Institutions, Categories, Rules), and **Configuration** (System, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, and **About** (see [About](#about)). The theme buttons are last. |
 | Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
-| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
+| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -529,7 +711,7 @@ Every transaction, newest first (the newest 100 show at once, and the older ones
 
 ### The Analytics view
 
-Six views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only: what is spent, plus recurring charges still due, plus the last two weeks' daily rate, without recurring merchants, for the days left). The period works as in [Budgets](#the-budgets-view) (`[`, `]`, `.`, `K`). **Overview**, **Trends**, **Spending**, **Recurring**, **Largest purchases**, and **First-time merchants** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
+Six views of the period's spending, under a strip of four figures: what is spent (so far, in the current period), the budget left across budgeted categories, the savings rate (income less spending, over income), and the projected total for the period (the current period only: what is spent, plus recurring charges still due, plus the last two weeks' daily rate, without recurring merchants, for the days left). You step through periods as in [Budgets](#the-budgets-view) (`[`, `]`, `.`), and `K` switches between week, month, quarter, and year. **Overview**, **Trends**, **Spending**, **Recurring**, **Largest purchases**, and **First-time merchants** are tabs: click one, or press `V` and `Shift+V` for the next and previous (the left and right arrows move along the tabs when one has the focus).
 
 | View | Shows |
 |---|---|
@@ -577,7 +759,7 @@ Changes made from the command line show up in the open page.
 Your [rules](#rules), in the order they are tried: the priority, the condition as a sentence (`Description contains "to Savings account XXXXXX4751"`), the category it sends transactions to (with its budget category), the amount it is limited to, where it came from (**Added by you**, **From a correction**, or **Plaid category** for a rule on Plaid's own categories), how many transactions it matches now, and a switch that turns it on or off. On a narrow window, the amount and where it came from move under the sentence.
 
 - **Search** (`/`) the text, the category, or where a rule came from. **Hide disabled** (`V`) is on at first; **Hide Plaid categories** (`P`) hides the rules `goldman rules init` makes.
-- **New rule** (`A`) and **Edit** (`E`, or Enter): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
+- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
 - **Disable** or **Enable** (`D`, or the switch). A disabled rule stops sorting new transactions; those it sorted keep their category.
 - **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
 - **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
@@ -594,6 +776,8 @@ The institutions the server syncs (its Items, see [Linking accounts](#linking-ac
 
 | Status | Means |
 |---|---|
+| **Checking…** | The app is still asking Plaid. |
+| **Unknown** | Plaid couldn't be asked; the message says why. |
 | **Connected** | Plaid can read the institution. |
 | **Needs your login** | The institution wants you to sign in again: **Fix login**. |
 | **Institution unavailable** | The institution isn't answering Plaid; try again later. |
@@ -626,7 +810,7 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 
 ### About
 
-**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive or from crates.io), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
+**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
 
 ### Keyboard shortcuts
 
@@ -1062,16 +1246,16 @@ goldman budget category list
 
 ```sh
 goldman budget set groceries 600 --period month --now
-# Groceries: $600.00 per month, from 2026-11-01
+# groceries: $600.00 per month, from 2026-11-01
 goldman budget set groceries 650 --period month --effective 2026-12-01
-# Groceries: $650.00 per month, from 2026-12-01
+# groceries: $650.00 per month, from 2026-12-01
 goldman budget history groceries
 # EFFECTIVE       CAP  PERIOD
 # 2026-11-01  $600.00  month
 # 2026-12-01  $650.00  month
 goldman budget list
 # CATEGORY       CAP  PERIOD  EFFECTIVE
-# Groceries  $600.00  month   2026-11-01
+# groceries  $600.00  month   2026-11-01
 ```
 
 `list` shows the version in effect today, so the $650 version appears from 1 December. Amounts take dollars with at most two decimals (`600`, `49.99`, `$1,200`).
@@ -1081,7 +1265,7 @@ goldman budget list
 ```sh
 goldman budget status
 # CATEGORY       CAP  SPENT  REMAINING  USED
-# Groceries  $600.00  $0.00    $600.00    0%
+# groceries  $600.00  $0.00    $600.00    0%
 ```
 
 `--period week|month|quarter|year` shows budgets of that kind (default `month`); `--date YYYY-MM-DD` shows the period holding that day. Only budgets whose period matches are listed. Spending counts only transactions sorted into the category.
@@ -1098,7 +1282,7 @@ goldman links a refund by itself, after each sync and import, when there is no d
 
 ```sh
 goldman budget end groceries
-# Groceries: budget ends 2026-12-01
+# groceries: budget ends 2026-12-01
 goldman budget category archive Pets
 # Archived Pets
 ```
@@ -1174,12 +1358,12 @@ The other half of the transfer, on the savings account, reads `Internet transfer
 goldman rules init
 # Created 14 rules from Plaid categories
 goldman rules add merchant "Blue Bottle" dining --kind contains
-# Added rule 15: merchant contains 'Blue Bottle' -> Dining
+# Added rule 15: merchant contains 'Blue Bottle' -> dining
 goldman rules test "Blue Bottle Coffee"
-# Rule 15 matches: merchant contains 'Blue Bottle' -> Dining
+# Rule 15 matches: merchant contains 'Blue Bottle' -> dining
 goldman rules list
 # ID  PRIORITY  FIELD      MATCH     PATTERN                            SPEND  CATEGORY              ON
-# 15       100  merchant   contains  Blue Bottle                               Dining                yes
+# 15       100  merchant   contains  Blue Bottle                               dining                yes
 # ...
 ```
 
@@ -1215,8 +1399,8 @@ After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's
 
 ```sh
 goldman categorize txn-2 shopping --rule
-# txn-2 -> Shopping
-# Added rule 16: merchant 'Acme Hardware' -> Shopping
+# txn-2 -> shopping
+# Added rule 16: merchant 'Acme Hardware' -> shopping
 ```
 
 The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or the decision model. `--rule` also adds a rule for that merchant.
@@ -1387,21 +1571,21 @@ With the sandbox data and a $50 dining budget:
 goldman budget set dining 50 --period month --now
 goldman alerts check --dry-run
 # Would send 5 alerts:
-#   Dining at 1033% of $50 (2026-11)
+#   dining at 1033% of $50 (2026-11)
 #   Large charge: $500.00 at KFC
 #   ...
 goldman alerts check
 # Sent 5 alerts:
-#   Dining at 1033% of $50 (2026-11)
+#   dining at 1033% of $50 (2026-11)
 #   Large charge: $500.00 at KFC
 #   ...
 goldman alerts check
 # No new alerts
 goldman alerts list
 # WHEN              STATUS  KIND              CATEGORY  THRESHOLD  PERIOD      TRANSACTION
-# 2026-11-22 16:13  sent    budget_threshold  Dining    100%       2026-11-01
-# 2026-11-22 16:13  sent    budget_threshold  Dining    50%        2026-11-01
-# 2026-11-22 16:13  sent    budget_threshold  Dining    80%        2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    100%       2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    50%        2026-11-01
+# 2026-11-22 16:13  sent    budget_threshold  dining    80%        2026-11-01
 # 2026-11-22 16:13  sent    single_charge                                      KFC $500.00
 # ...
 ```
@@ -1426,7 +1610,7 @@ Webhooks don't make Plaid see a purchase sooner. Plaid still checks each bank 1 
 
 ### Set up webhooks
 
-1. Create the Google Cloud resources and deploy the relay, as in the developer guide's [GCP infrastructure](developer-guide.md#gcp-infrastructure). That ends with the relay's URL and a service-account key in `pass` at `gcp/home-key.json`.
+1. Create the Google Cloud resources and deploy the relay, as in the developer guide's [GCP infrastructure](DEVELOPER_GUIDE.md#gcp-infrastructure). That ends with the relay's URL and a service-account key in `pass` at `gcp/home-key.json`.
 2. Set the relay URL in the server's `config.toml`, and restart the server:
 
    ```toml
@@ -1443,7 +1627,7 @@ Webhooks don't make Plaid see a purchase sooner. Plaid still checks each bank 1 
    # Updated webhook for 1 Item to https://goldman-relay-532034962511.us-east1.run.app
    ```
 
-   Run it again after switching the server to the other Plaid environment, and whenever `webhook_url` changes. One relay serves one Plaid environment; see [GCP infrastructure](developer-guide.md#gcp-infrastructure) for switching it to production.
+   Run it again after switching the server to the other Plaid environment, and whenever `webhook_url` changes. One relay serves one Plaid environment; see [GCP infrastructure](DEVELOPER_GUIDE.md#gcp-infrastructure) for switching it to production.
 
 ### Check that webhooks arrive
 
@@ -1461,12 +1645,14 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5 --project go
 #                    webhook_type=TRANSACTIONS
 ```
 
-`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on. A request that isn't from Plaid gets `401`:
+`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on. A request without a Plaid signature, such as this one, gets `401`:
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://goldman-relay-532034962511.us-east1.run.app -d '{}'
 # 401
 ```
+
+A `503` from the relay means it couldn't get a key from Plaid; its logs say why.
 
 ### Turn on the webhook loop
 
@@ -1679,7 +1865,13 @@ To keep a copy off the server, download one from a client:
 goldman db backup --download ~/goldman-copy.db
 ```
 
-The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again.
+The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again. The server doesn't start with only one of `server-cert.pem` and `server-key.pem`: delete the other, and it makes a new pair.
+
+`backups/` and the copies in it are readable by you only. A `backups/` folder that an earlier version made keeps its permissions; on Linux, run `chmod 700` on the `backups/` folder beside your database. With the database in its default place:
+
+```sh
+chmod 700 ~/.local/share/goldman/backups
+```
 
 ### On Windows
 
@@ -1709,35 +1901,20 @@ goldman db path
 
 ```sh
 goldman db migrate
-# Migrated /home/you/.local/share/goldman/goldman.db to version 2 (production)
-# Migrated /home/you/.local/share/goldman/goldman-sandbox.db to version 2 (sandbox)
+# Migrated /home/you/.local/share/goldman/goldman.db to version N (production)
+# Migrated /home/you/.local/share/goldman/goldman-sandbox.db to version N (sandbox)
 goldman db migrate
-# /home/you/.local/share/goldman/goldman.db is up to date (version 2, production)
-# /home/you/.local/share/goldman/goldman-sandbox.db is up to date (version 2, sandbox)
+# /home/you/.local/share/goldman/goldman.db is up to date (version N, production)
+# /home/you/.local/share/goldman/goldman-sandbox.db is up to date (version N, sandbox)
 ```
+
+Query the [views](#views), not the tables.
 
 The examples below use the production file; put `goldman-sandbox.db` in their place for sandbox data.
 
 The database uses WAL mode: you can read it while goldman is writing, and goldman waits up to 5 seconds for another process that is writing.
 
 Amounts are whole cents: `amount_cents` is positive for money in and negative for purchases; `spend_cents` is the reverse (purchases positive, refunds negative). Dates are `YYYY-MM-DD` text. A transaction counts in the period of its `period_date`: the authorized date if the bank gave one, else the posted date.
-
-### Views
-
-Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change.
-
-| View | One row per | Columns |
-|---|---|---|
-| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. |
-| `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
-| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories, and interest in a contributions category is positive (contributed) | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
-| `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
-| `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
-| `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses SQLite's local time on the machine running the query. A budget change dated mid-month applies from the next month. |
-| `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
-| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
-
-Views have no order; add `ORDER BY`.
 
 ### With goldman db shell
 
@@ -1816,9 +1993,30 @@ On the server, SQLite's backup command copies the database safely while goldman 
 sqlite3 -readonly ~/.local/share/goldman/goldman.db ".backup /path/to/goldman-backup.db"
 ```
 
+### Views
+
+The database views you can query. For how to open the database, see [Querying your data](#querying-your-data).
+
+Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change.
+
+| View | One row per | Columns |
+|---|---|---|
+| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. |
+| `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
+| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories, and interest in a contributions category is positive (contributed) | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
+| `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
+| `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
+| `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses SQLite's local time on the machine running the query. A budget change dated mid-month applies from the next month. |
+| `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
+| `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
+
+Views have no order; add `ORDER BY`.
+
 ## Configuration
 
 goldman runs with no config file at all: every key has a default. Create `config.toml` only for what you want to change. The server reads the whole file; a client uses `[client]`, `[link]`, and `timezone` (for the times `goldman alerts list` prints). A machine that is both has one file with both.
+
+The keys are listed in [Config keys](#config-keys) and [Schedule keys](#schedule-keys).
 
 ### Where settings come from
 
@@ -1849,7 +2047,7 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
 | `backups/` | beside the database | The server's database backups. |
-| `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. |
+| `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. With only one of them, or a damaged one, the server doesn't start. |
 | `devices.json` | `~/.local/share/goldman/` | The device names and token hashes, on the server. |
 | `jobs.json` | `~/.local/share/goldman/` | The newest 500 scheduled job runs, on the server (see [See what ran](#see-what-ran)). |
 | `logs/server.jsonl`, `logs/server.1.jsonl` | `~/.local/share/goldman/` | The server's log, one JSON object per line (see [Day to day](#day-to-day)). |
@@ -1926,6 +2124,46 @@ auto_dusk_from = "18:00"             # dusk from here
 auto_night_from = "21:00"            # night from here, until auto_day_from
 ```
 
+### Checking your configuration
+
+```sh
+goldman config show
+```
+
+On a machine that isn't connected, it prints this machine's configuration. Output with no config file (paths shortened):
+
+```text
+# Config file: /home/you/.config/goldman/config.toml (not found; defaults)
+
+timezone = "America/New_York"
+week_start = "monday"
+database = "/home/you/.local/share/goldman/goldman.db"
+# sandbox database (derived): /home/you/.local/share/goldman/goldman-sandbox.db
+...
+# Secrets (environment variables only)
+# plaid-client-id: unset (env PLAID_CLIENT_ID)
+# plaid-secret: unset (env PLAID_SECRET)
+# smtp-password: unset (env SMTP_PASSWORD)
+# typesafe-api-key: unset (env TYPESAFE_API_KEY)
+# gcp-home-key: unset (env GCP_HOME_KEY)
+```
+
+With `[secrets]`, it lists the entries and says where each secret would come from, without reading them:
+
+```text
+[secrets]
+plaid-client-id = "pass:plaid/client_id"
+
+# Secrets (environment variables, then [secrets])
+# plaid-client-id: pass entry plaid/client_id (env PLAID_CLIENT_ID unset)
+# plaid-secret: unset (env PLAID_SECRET)
+...
+```
+
+On a connected machine, it prints `# Server: <url>`, the server's configuration as the server read it when it started (secrets shown only as `***`, a pass entry, or `unset`), then the client's `[client]` table and whether `client-token` exists. `[server]` and `[schedule]` are not shown.
+
+Every key in `config.toml`, by table. For where the file lives and an example, see [Configuration](#configuration).
+
 ### Config keys
 
 | Key | Type | Default | Meaning |
@@ -1991,7 +2229,7 @@ report-annual = "off"
 report-weekly = "fri 17:30"
 ```
 
-### Secrets
+## Secrets
 
 Secrets are the Plaid client ID and secret, the SMTP password, the decision model's API key (from TypeSafe, for Jev, the default), and the Google Cloud key. Only the server needs them. For each one, goldman uses the first of:
 
@@ -2023,45 +2261,9 @@ goldman never prints or logs a secret's value. Any secret goldman has loaded is 
 
 Plaid access tokens are not configured here. The server writes them to its `pass` entry when you link an account (see [Where tokens are stored](#where-tokens-are-stored)). The device token is in `client-token` (see [Files](#files)).
 
-### Checking your configuration
-
-```sh
-goldman config show
-```
-
-On a machine that isn't connected, it prints this machine's configuration. Output with no config file (paths shortened):
-
-```text
-# Config file: /home/you/.config/goldman/config.toml (not found; defaults)
-
-timezone = "America/New_York"
-week_start = "monday"
-database = "/home/you/.local/share/goldman/goldman.db"
-# sandbox database (derived): /home/you/.local/share/goldman/goldman-sandbox.db
-...
-# Secrets (environment variables only)
-# plaid-client-id: unset (env PLAID_CLIENT_ID)
-# plaid-secret: unset (env PLAID_SECRET)
-# smtp-password: unset (env SMTP_PASSWORD)
-# typesafe-api-key: unset (env TYPESAFE_API_KEY)
-# gcp-home-key: unset (env GCP_HOME_KEY)
-```
-
-With `[secrets]`, it lists the entries and says where each secret would come from, without reading them:
-
-```text
-[secrets]
-plaid-client-id = "pass:plaid/client_id"
-
-# Secrets (environment variables, then [secrets])
-# plaid-client-id: pass entry plaid/client_id (env PLAID_CLIENT_ID unset)
-# plaid-secret: unset (env PLAID_SECRET)
-...
-```
-
-On a connected machine, it prints `# Server: <url>`, the server's configuration as the server read it when it started (secrets shown only as `***`, a pass entry, or `unset`), then the client's `[client]` table and whether `client-token` exists. `[server]` and `[schedule]` are not shown.
-
 ## Reference
+
+
 
 ### `goldman`
 
@@ -2073,7 +2275,7 @@ With no command, goldman opens the [desktop app](#open-it) where there is a desk
 
 | Option | Default | Description |
 |---|---|---|
-| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman 0.21.0 (api v1)`, and exit. |
+| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v1)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
 | `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
@@ -2482,11 +2684,10 @@ Prints `OK`, `WARN`, `FAIL`, or `SKIP`, a name, and a detail for each check, and
 | `plaid-client-id`, `plaid-secret` | the server can't find the secret (environment or `[secrets]`) | never |
 | `smtp-password`, `typesafe-api-key`, `gcp-home-key` | never | the server can't find the secret (the feature that needs it won't work) |
 | `token store` | the `pass` entry can't be read (locked store, damaged entry) | it holds no Items for the server's environment |
-| `database` | the file is missing, not at the newest schema, or not in WAL mode | never |
+| `database` | the database can't be read | never |
 | `items` | never | there are no Items, or one needs attention |
 | `smtp` | the server can't be reached, or refuses the login (nothing is sent) | never |
 | `pubsub` | the subscription doesn't exist or can't be pulled (nothing is pulled) | never |
-
 | `webhook loop` | the loop stopped, or 3 or more pulls in a row failed | 1 or 2 pulls in a row failed |
 
 `smtp` is skipped when `[email] host` is unset, and `pubsub` when the server has no `gcp-home-key`. Then the client's:
@@ -2575,7 +2776,8 @@ Elsewhere, opens a read-only SQL prompt on the server's database: statements end
 | `GOLDMAN_TOKEN_ENTRY` | Overrides `token_entry`. Read by the server. |
 | `PLAID_ENV` | Overrides `plaid.environment` (`sandbox` or `production`, any case). Read by the server. |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `SMTP_PASSWORD`, `TYPESAFE_API_KEY`, `GCP_HOME_KEY` | Secret values, which beat `[secrets]` (see [Secrets](#secrets)). Read by the server. |
-| `GOOGLE_CLOUD_PROJECT` | The project for Application Default Credentials, when `gcp-home-key` isn't set. |
+| `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT` | The project for Application Default Credentials, when `gcp-home-key` isn't set; the first one set wins. |
+| `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` | Where Application Default Credentials are looked for, as gcloud uses them. |
 | `PASSWORD_STORE_DIR`, `PASSWORD_STORE_KEY`, `PASSWORD_STORE_GPG_OPTS` | Used as `pass` uses them, for the token entry and `[secrets]`. |
 | `XDG_RUNTIME_DIR` | Where the token lock lives (`goldman/token.lock`); else `~/.local/state/goldman/`. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | Move the default config and data directories. Ignored unless absolute. Not used on Windows, which uses `APPDATA`. |
@@ -2585,58 +2787,62 @@ Empty environment variables are ignored.
 
 ## Troubleshooting
 
-**`error: This machine is not connected to a goldman server. Run goldman connect.`** This machine has no `[client]` table or no `client-token`. See [Connect a client](#connect-a-client).
+| Message or symptom | Cause and fix |
+|---|---|
+| `error: This machine is not connected to a goldman server. Run goldman connect.` | This machine has no `[client]` table or no `client-token`. See [Connect a client](#connect-a-client). |
+| `No goldman server answered on the LAN` from `goldman connect` | The server isn't running, is bound to a loopback address, or multicast DNS doesn't cross your network. Give the address: `goldman connect myserver:24443`. |
+| `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
+| `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
+| A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
+| `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
+| `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |
+| `note: the server runs goldman X.Y.Z and this client X.Y.Z` | Not an error: the command still ran. Upgrade the older one when convenient. |
+| `error: Invalid configuration:` followed by a list | Each line names the file and the key, for example `/home/you/.config/goldman/config.toml: link.port must be between 1 and 65535 (got 0)`. Fix every listed key; goldman reports them all at once. |
+| `unknown key plaid.clientid` | The key is misspelled or in the wrong table. Compare it with [Config keys](#config-keys). |
+| `schedule.report-daily must be "HH:MM" or "off"` when the server starts | Fix the value in `[schedule]` (see [Schedule keys](#schedule-keys)). |
+| `alerts.single_charge_over must be a string such as "250.00"` | Quote the amount. goldman never reads money from TOML numbers, so it cannot pick up a rounding error. |
+| `plaid.secret looks like a secret` | Move the value out of `config.toml`: into its environment variable, or into `pass` with a `[secrets]` entry naming it (see [Secrets](#secrets)). If the key is not a secret, it is still not a valid key: check the spelling. |
+| `plaid.redirect_uri is no longer used: OAuth redirects are not supported. Remove it.` | A warning only. Delete the key from `config.toml`. |
+| `Cannot read the pass entry goldman/token.json` or `Cannot write the pass entry ...` | The server's password store is locked, or gpg can't use your key. On the server, run `encamp secrets unlock`, then check `pass show goldman/token.json > /dev/null`. |
+| `plaid-client-id is not set. Set the environment variable PLAID_CLIENT_ID, or name a pass entry for it in [secrets].` | The server has neither. Add a `[secrets]` entry (see [Before you start](#before-you-start)) and restart the server. |
+| The page says `Open the URL that goldman link printed (it has ?k=...).` | The address is missing the `?k=...` key, or `goldman link` was restarted and the key changed. Open the URL from the latest run. |
+| The page says `Wrong host` | The browser's address must be `127.0.0.1:<port>` or `localhost:<port>` with the same port goldman listens on. Use `ssh -L 8765:127.0.0.1:8765`, not a different local port. |
+| `Cannot listen on 127.0.0.1:8765` | Another program (or another `goldman link`) has the port. Stop it, or set a different `link.port` on this machine. |
+| `Plaid link/token/create failed (INVALID_API_KEYS)` | The client ID and secret don't match each other or the server's environment. Sandbox and production have different secrets. |
+| `<institution>: needs a new login; run goldman link and choose Fix login` from `goldman sync` | See [When an Item needs attention](#when-an-item-needs-attention). |
+| `--refresh calls Plaid /transactions/refresh, a separately billed add-on` | Set `refresh_enabled = true` under `[plaid]` in the server's `config.toml` if you want to pay for it (and restart the server), or run `goldman sync` without `--refresh`. |
+| The journal shows `Cannot read the linked Items: Cannot read the pass entry goldman/token.json` | The password store was locked when a sync ran. Run `encamp secrets unlock`. Webhooks wait in the queue, and the server syncs them on its next try (within 30 minutes); scheduled jobs retry too. |
+| The journal shows `No Google Cloud credentials. ...; pulling again in 60 s` every minute | The webhook loop has no credentials. Set up [real-time updates](#turn-on-the-webhook-loop), or ignore the warning: everything else works. |
+| Every command ends with `warning: the server cannot pull webhooks from Pub/Sub (...)` | The command still ran. The webhook loop has failed 3 or more pulls in a row, or stopped; the message gives the reason. See [Turn on the webhook loop](#turn-on-the-webhook-loop). A server with no Google Cloud credentials shows this too. |
+| `Pub/Sub pull on projects/.../subscriptions/goldman-plaid failed: PERMISSION_DENIED: ...` | The `gcp-home-key` isn't the `goldman-home` key, or `goldman-home` lost `roles/pubsub.subscriber` on the subscription. Check with `gcloud pubsub subscriptions get-iam-policy goldman-plaid --project goldman-1npo`. `NOT_FOUND` means the subscription name or project is wrong. |
+| Webhooks in the dead-letter queue | Pub/Sub moves a webhook to `goldman-plaid-dlq` after 5 deliveries that weren't acknowledged, which only happens if the server crashes or is restarted repeatedly while holding it. Look at them with `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo`. They're safe to discard (add `--auto-ack`): a webhook carries no data, and the next sync of the Item fetches everything it announced. |
+| `goldman sync` prints `+0 ~0 -0` right after linking | Plaid may still be loading the Item's history. Try again in a few minutes. |
+| A scheduled report didn't arrive after the server was down | Missed runs are not made up. Send it by hand: `goldman report daily --period-of YYYY-MM-DD`. |
+| `the database is busy; try again` | Another program held a write lock on the database for more than 5 seconds. A long-running `sqlite3` session with an open transaction (`BEGIN` without `COMMIT`) is the usual cause; end it. |
+| `The database is at schema version N, newer than this goldman supports` | A newer goldman upgraded the database. Install that version again (see [Installation](#installation)); goldman never downgrades a database. |
+| A bank's login window closes without linking | Use a desktop browser and allow pop-ups for the page. Banks that need an OAuth redirect aren't supported (see [Banks that use OAuth](#banks-that-use-oauth)). |
 
-**`No goldman server answered on the LAN`** from `goldman connect`. The server isn't running, is bound to a loopback address, or multicast DNS doesn't cross your network. Give the address: `goldman connect myserver:24443`.
+### Get detailed logs
 
-**`The server refused the token`**, or `device token` fails in `goldman doctor`. The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device.
+```sh
+goldman jobs                               # what the scheduled jobs did
+goldman logs --level warning --limit 200   # the server's warnings and errors, from any client
+goldman --log-level debug doctor           # debug messages from this command, on stderr
+journalctl --user -u goldman-server -f     # on the server, under systemd
+```
 
-**A command can't reach the server, or says `certificate does not match the pinned fingerprint`.** Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client.
+The server logs at `INFO` by default and keeps debug lines only when it runs with `--log-level debug` (or `GOLDMAN_LOG_LEVEL=debug`); then `goldman logs --level debug` shows them. To set that for the systemd service, add `Environment=GOLDMAN_LOG_LEVEL=debug` in a drop-in, as in [A binary outside /usr/bin](#a-binary-outside-usrbin). Logs never contain secrets: any secret goldman has loaded is replaced by `***`.
 
-**`The server speaks API vN and this client speaks API vM`.** The client and server are too far apart in version. Upgrade the side the message names.
+## Limitations
 
-**`error: Invalid configuration:` followed by a list.** Each line names the file and the key, for example `/home/you/.config/goldman/config.toml: link.port must be between 1 and 65535 (got 0)`. Fix every listed key; goldman reports them all at once.
-
-**`unknown key plaid.clientid`.** The key is misspelled or in the wrong table. Compare it with [Config keys](#config-keys).
-
-**`schedule.report-daily must be "HH:MM" or "off"`** when the server starts. Fix the value in `[schedule]` (see [Schedule keys](#schedule-keys)).
-
-**`alerts.single_charge_over must be a string such as "250.00"`.** Quote the amount. goldman never reads money from TOML numbers, so it cannot pick up a rounding error.
-
-**`plaid.secret looks like a secret`.** Move the value out of `config.toml`: into its environment variable, or into `pass` with a `[secrets]` entry naming it (see [Secrets](#secrets)). If the key is not a secret, it is still not a valid key: check the spelling.
-
-**`plaid.redirect_uri is no longer used: OAuth redirects are not supported. Remove it.`** A warning only. Delete the key from `config.toml`.
-
-**`Cannot read the pass entry goldman/token.json`** or **`Cannot write the pass entry ...`.** The server's password store is locked, or gpg can't use your key. On the server, run `encamp secrets unlock`, then check `pass show goldman/token.json > /dev/null`.
-
-**`plaid-client-id is not set. Set the environment variable PLAID_CLIENT_ID, or name a pass entry for it in [secrets].`** The server has neither. Add a `[secrets]` entry (see [Before you start](#before-you-start)) and restart the server.
-
-**The page says `Open the URL that goldman link printed (it has ?k=...).`** The address is missing the `?k=...` key, or `goldman link` was restarted and the key changed. Open the URL from the latest run.
-
-**The page says `Wrong host`.** The browser's address must be `127.0.0.1:<port>` or `localhost:<port>` with the same port goldman listens on. Use `ssh -L 8765:127.0.0.1:8765`, not a different local port.
-
-**`Cannot listen on 127.0.0.1:8765`.** Another program (or another `goldman link`) has the port. Stop it, or set a different `link.port` on this machine.
-
-**`Plaid link/token/create failed (INVALID_API_KEYS)`.** The client ID and secret don't match each other or the server's environment. Sandbox and production have different secrets.
-
-**`<institution>: needs a new login; run goldman link and choose Fix login`** from `goldman sync`. See [When an Item needs attention](#when-an-item-needs-attention).
-
-**`--refresh calls Plaid /transactions/refresh, a separately billed add-on`.** Set `refresh_enabled = true` under `[plaid]` in the server's `config.toml` if you want to pay for it (and restart the server), or run `goldman sync` without `--refresh`.
-
-**The journal shows `Cannot read the linked Items: Cannot read the pass entry goldman/token.json`.** The password store was locked when a sync ran. Run `encamp secrets unlock`. Webhooks wait in the queue, and the server syncs them on its next try (within 30 minutes); scheduled jobs retry too.
-
-**The journal shows `No Google Cloud credentials. ...; pulling again in 60 s` every minute.** The webhook loop has no credentials. Set up [real-time updates](#turn-on-the-webhook-loop), or ignore the warning: everything else works.
-
-**`Pub/Sub pull on projects/.../subscriptions/goldman-plaid failed: PERMISSION_DENIED: ...`.** The `gcp-home-key` isn't the `goldman-home` key, or `goldman-home` lost `roles/pubsub.subscriber` on the subscription. Check with `gcloud pubsub subscriptions get-iam-policy goldman-plaid --project goldman-1npo`. `NOT_FOUND` means the subscription name or project is wrong.
-
-**Webhooks in the dead-letter queue.** Pub/Sub moves a webhook to `goldman-plaid-dlq` after 5 deliveries that weren't acknowledged, which only happens if the server crashes or is restarted repeatedly while holding it. Look at them with `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo`. They're safe to discard (add `--auto-ack`): a webhook carries no data, and the next sync of the Item fetches everything it announced.
-
-**`goldman sync` prints `+0 ~0 -0` right after linking.** Plaid may still be loading the Item's history. Try again in a few minutes.
-
-**A scheduled report didn't arrive after the server was down.** Missed runs are not made up. Send it by hand: `goldman report daily --period-of YYYY-MM-DD`.
-
-**`the database is busy; try again`.** Another program held a write lock on the database for more than 5 seconds. A long-running `sqlite3` session with an open transaction (`BEGIN` without `COMMIT`) is the usual cause; end it.
-
-**`The database is at schema version N, newer than this goldman supports`.** A newer goldman upgraded the database. Install that version again (see [Installation](#installation)); goldman never downgrades a database.
-
-**A bank's login window closes without linking.** Use a desktop browser and allow pop-ups for the page. Banks that need an OAuth redirect aren't supported (see [Banks that use OAuth](#banks-that-use-oauth)).
+- **Banks that need an OAuth redirect can't be linked** where the bank's login can't open in a pop-up (see [Banks that use OAuth](#banks-that-use-oauth)).
+- **No Windows service.** Run the server in a terminal or from Task Scheduler (see [On Windows](#on-windows)).
+- **Releases are built for x86_64 (amd64) only**, and goldman is not on crates.io (see [Installation](#installation)).
+- **Missed scheduled jobs are not made up** (see [Schedules](#schedules)).
+- **New transactions aren't instant.** Plaid checks each bank about 1 to 4 times a day, and balances are as fresh as the bank's last report to Plaid (see [How often new transactions arrive](#how-often-new-transactions-arrive)).
+- **History is limited.** Balance history starts with the first sync, and `plaid.days_requested` can't change for an Item after linking.
+- **Emailed reports have monthly budgets only**, and count a paycheck on the day it was posted, not on its payday (see [Reports](#reports) and [Paydays](#paydays)).
+- **PayPal purchases show only the vendor**, not what you bought (see [PayPal](#paypal)).
+- **Currencies aren't converted.** Balances not in US dollars are left out of the totals.
+- **The desktop app can't import Items** from the Plaid Quickstart; use `goldman link import`.
+- **Real-time updates need Google Cloud.** Without credentials, the server's webhook loop keeps retrying and, after 3 failed pulls, clients print a warning after each command (see [Turn on the webhook loop](#turn-on-the-webhook-loop)).

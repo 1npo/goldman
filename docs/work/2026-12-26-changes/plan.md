@@ -1,6 +1,6 @@
 # 007: Plan for the 2026-12-26 changes
 
-The request is [007-changes-2026-12-26.md](007-changes-2026-12-26.md). This plan was checked
+The request is [007-changes-2026-12-26.md](../../requests/2026-12-26-changes.md). This plan was checked
 against the code at `b73edbc` (version 0.31.0). It is one branch (`feat/ui-changes-007`) and
 one release (0.32.0), small enough for one session.
 

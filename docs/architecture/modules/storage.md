@@ -1,0 +1,131 @@
+---
+Status: Implemented
+---
+
+# storage
+
+## Purpose
+
+Keeps goldman's records in SQLite, behind a transaction interface that an in-memory backend also implements.
+
+## Responsibilities
+
+### Owns
+
+- The `Database` and `Tx` interface and both backends
+- The schema, its migrations, and the views outside tools read
+- Opening, backing up, copying, and read-only querying of the database file
+
+### Does not own
+
+- What a record means or which changes are allowed beyond its own validity: [domain](domain.md)
+- When backups run: [server](server.md)
+
+## Interface
+
+Defined in [`storage/tx.rs`](../../../crates/goldman/src/storage/tx.rs); each `Tx` method's doc comment is its contract. Domain code reaches storage only through `storage::Database` and `storage::Tx` (see [Backends](#backends)).
+
+```rust
+let db = SqliteDb::open(&path)?; // creates and migrates the file; tests use MemoryDb::new()
+let mut tx = db.begin()?;        // one BEGIN IMMEDIATE transaction
+tx.upsert_item(&item)?;
+tx.set_sync_cursor(&cursor)?;
+tx.commit()?;                    // dropping `tx` instead rolls back
+let rows = db.begin()?.budget_status(&period)?; // reads are Tx methods too
+```
+
+## Behavior and guarantees
+
+### STORAGE-B001: Uncommitted changes are discarded
+
+Dropping a `Tx` rolls it back. Test: `dropping_without_commit_rolls_back` in [`cases/conformance.rs`](../../../crates/goldman/tests/cases/conformance.rs).
+
+### STORAGE-B002: A second writer waits
+
+Test: `a_writer_waits_for_another_writer_instead_of_failing` in [`integration/storage.rs`](../../../crates/goldman/tests/integration/storage.rs).
+
+### STORAGE-B003: A failing migration changes nothing
+
+It rolls back and keeps the version. Test: `a_failing_migration_rolls_back_and_keeps_the_version`.
+
+### STORAGE-B004: A newer database is refused
+
+Test: `a_database_newer_than_the_code_is_refused`.
+
+### STORAGE-B005: A database from the Python build opens
+
+Migrated, it matches what Python migrated it to. Test: `every_python_version_migrates_to_what_python_migrates_it_to`.
+
+## Transactions
+
+Transaction rules (the cases in [`tests/cases/conformance.rs`](../../../crates/goldman/tests/cases/conformance.rs) check them on both backends):
+
+- `commit` takes the `Tx` by value, so a committed transaction can't be used again. Start a new one for the next step: the send-once protocol is claim (commit), send, mark sent (commit), in two transactions ([`domain/notify.rs`](../../../crates/goldman/src/domain/notify.rs)).
+- Transactions are serialized. Every `SqliteTx` is `BEGIN IMMEDIATE` on a connection of its own, read-only ones included, so a second one waits up to `storage::BUSY_TIMEOUT` (5 s) instead of failing with a deadlock, then fails with `Error::Storage("... the database is busy; try again")`. `MemoryDb` holds a lock for the whole transaction. Keep transactions short, and never call Plaid, the decision model, or SMTP inside one.
+- WAL mode lets outside readers (`sqlite3`, Datasette) read while goldman writes. `POST /db/query` (`storage::query_read_only`) and `GET /db/download` (`storage::snapshot`) open the file read-only, outside any `Tx`.
+- Errors: a missing parent record is `Error::NotFound`, a unique-key clash `Error::Duplicate`, a record that breaks its own rules `Error::Invalid`. `fail` in [`storage/sqlite.rs`](../../../crates/goldman/src/storage/sqlite.rs) translates SQLite's foreign-key and unique-constraint failures, without statement parameters; `MemoryDb` checks the same things itself.
+
+`SqliteDb` holds only the path. Each transaction opens its own connection (`storage::connect`: WAL, the busy timeout, `foreign_keys = ON`, `synchronous = NORMAL`) and closes it when it ends, so a `SqliteDb` can be cloned and shared between threads.
+
+## Backends
+
+Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back. Two backends implement it: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection) and `MemoryDb` (a copy of the state under a lock). Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
+
+## Data and state
+
+### Schema
+
+Schema (the files in [`crates/goldman/migrations/`](../../../crates/goldman/migrations); all tables `STRICT`):
+
+| Table | Key columns and rules |
+|---|---|
+| `items` | `item_id` PK, `status` (`ok`, `login_required`, `pending_disconnect`, `removed`), `source` (migration 006: `plaid`, the default, or `amazon`). No secrets. |
+| `accounts` | `account_id` PK, `item_id` FK, `retired_at`. |
+| `transactions` | `transaction_id` PK, `account_id` FK, `lineage_id`, `amount_cents` (positive = in) and `currency`, `period_date` (authorized date, else date; stored so SQL can filter on it), `removed_at` (soft delete). `Tx::upsert_transaction` keeps `first_seen_at`. |
+| `categories` | The budget categories: `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`. (`description` is a leftover of migration 003; the hint for the decision model now lives on `transaction_categories`.) |
+| `transaction_categories` | (migration 008) `transaction_category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `budget_category_id` FK to `categories` (NOT NULL: spend is counted there), `description` (a hint for the decision model), `archived_at`. |
+| `budgets` | `budget_id` PK, `category_id` FK, `period_kind`, `cap_cents` (NULL ends the budget; otherwise > 0), `currency`, `effective_from`, `thresholds_json`. |
+| `classifications` | `id` PK, `transaction_id` FK, `transaction_category_id` FK to `transaction_categories` (NULL = needs review: the classifier failed), `source` (`rule`, `jev`, `manual`, `inherited`), `confidence`, `rule_id`, `model`, `is_current`; a partial unique index allows one current row per transaction. Migration 009 dropped the suggested category. |
+| `rules` | `rule_id` PK, `priority`, `field`, `pattern`, `match_kind`, `min_cents`/`max_cents` and `currency` (bounds on spend), `transaction_category_id` FK, `created_from`, `enabled`. |
+| `transaction_links` | (migration 006) `detail_id` PK and FK, `settlement_id` FK (indexed), `method` (`auto`, `manual`), `confidence`, `created_at`; a transaction can't link to itself. |
+| `refund_links` | (migration 010) `refund_id` PK and FK, `purchase_id` FK (indexed), `method` (`auto`, `manual`), `created_at`. Hides neither side. Undone automatic links are kept in `transaction_link_rejections`. |
+| `transaction_link_rejections` | (migration 007) (`detail_id`, `settlement_id`) PK, both FKs, `created_at`: pairs the user unlinked, which reconciliation never offers again. |
+| `settings` | (migration 011) `key` PK, `value`: settings every device shares, read with `Tx::setting`. `paydays` is the only key. |
+| `sync_cursors` | `item_id` PK and FK, `cursor`, `last_synced_at`. |
+| `balance_snapshots` | (migration 005) `snapshot_id` PK, `account_id` FK, `taken_at`, `current_cents`, `available_cents`, `limit_cents` (each nullable, as Plaid reports them: on credit and loan accounts `current` is what is owed, positive), `currency`. Insert-only; one row per live account per sync. Index on (`account_id`, `taken_at`). |
+| `sent_log` | UNIQUE(`kind`, `period_start`, `category_id`, `threshold`, `subject_id`), all `TEXT NOT NULL` with `''` for "not applicable", because SQLite treats NULLs in a unique key as distinct. `status` `claimed`/`sent`. |
+
+Values: money is `INTEGER` cents; calendar days are `YYYY-MM-DD` text; timestamps are UTC ISO 8601 with microseconds (`storage::ts`), so they compare correctly as text. Timestamps read back are UTC.
+
+### Values, views, and migrations
+
+SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
+
+A budget version applies to a whole period when its `effective_from <= period.start`; the latest such version (higher `budget_id` breaks ties) is in effect, whatever its `period_kind`. `Tx::budget_in_effect` returns it, and callers decide what a version of another kind means; `Tx::budget_status` shows only versions whose kind matches the period, for unarchived categories.
+
+Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](../../USER_GUIDE.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). Migration 006 redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column, and adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column. SQLite views can't take parameters, so `SqliteTx`'s analytics methods (`spend_by_category`, `budget_status`, `monthly_trend`) run parameterized queries over `v_transactions` for arbitrary periods.
+
+Two levels of category: classifications and rules point at `transaction_categories`; budgets, alerts, reports, and the analytics group by the budget category a transaction category belongs to. The views do the join (`v_transactions.category_id` is the budget category, `transaction_category_id` the finer one), and Rust code uses `domain::categories::budget_categories_by_transaction_category`. Migration 008 rebuilt `classifications` and `rules` (renaming `category_id` to `transaction_category_id`, and `suggested_category_id` to `suggested_transaction_category_id`), gave every existing category a transaction category with the same id, name, and description that belongs to itself, and redefined the views, renaming `v_review_queue`'s suggestion columns and adding `v_spend_by_transaction_category_month`. Migration 009 rebuilt `classifications` again without the suggestion, and `v_review_queue` without its suggestion columns.
+
+Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend): removed and superseded transactions are left out, a transaction's category is the budget category of its current classification's transaction category, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`). Aggregates assume one currency (USD).
+
+Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies each newer one in its own `BEGIN IMMEDIATE` transaction, re-reading the version under the lock, so concurrent processes can't apply one twice. A database newer than the code is `Error::Storage` ("... Upgrade goldman."). `storage::open`, and so `SqliteDb::open`, migrates on every open; `POST /db/migrate` migrates both environments' databases.
+
+## Failure, security, and observability
+
+See the error rules under [Transactions](#transactions). `query_read_only` ([`storage/query.rs`](../../../crates/goldman/src/storage/query.rs)) interrupts a statement that runs past its time limit.
+
+## Dependencies
+
+- [domain](domain.md) (the records it stores)
+- `rusqlite` with bundled SQLite, `error`
+
+## Testing
+
+### Test seams
+
+`Database`: the same cases run on both backends.
+
+### Required scenarios
+
+Tests: the contracts in `tests/cases/conformance.rs`, run on `MemoryDb` by the `unit` target and on a SQLite file by `integration` (see [Testing](../../DEVELOPER_GUIDE.md#testing)); opening, migrating, pragmas, and the Python databases in `tests/integration/storage.rs`.

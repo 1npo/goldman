@@ -1,6 +1,6 @@
 # 004: Fixes from the user's QA of goldman 0.22.0
 
-The user reviewed the desktop app (0.22.0) on 2026-12-19 and listed 40-odd changes, in no particular order. This plan groups them into five sessions and ends with release 0.23.0. A session told "Start phase N as outlined in docs/plans/004-qa-0-22-plan.md" reads [Shared context](#shared-context) and then its own phase.
+The user reviewed the desktop app (0.22.0) on 2026-12-19 and listed 40-odd changes, in no particular order. This plan groups them into five sessions and ends with release 0.23.0. A session told "Start phase N as outlined in docs/work/2026-12-19-qa-0-22/plan.md" reads [Shared context](#shared-context) and then its own phase.
 
 ## Contents
 
@@ -42,7 +42,7 @@ Every phase reads this section first.
 - **Pointer input** (hover, click, drag, wheel). The earlier note said pointer events don't reach the app on headless sway because it has no pointer device. Fix that in phase 1 rather than skipping the checks: in the harness, create a virtual pointer through the `zwlr_virtual_pointer_v1` protocol (try `wlrctl` if it is installed or installable, else a small Python or Rust client in `scripts/`; `ydotool` needs uinput, which is not wanted), so the harness can `move <x> <y>`, `click`, `drag <x1> <y1> <x2> <y2>`, and `scroll <n>`. Verify it with a click on a sidebar link and a hover on a button's tooltip. If after a time-boxed attempt (one hour) it still can't work, fall back to a debug-only hook: an env-gated (`GOLDMAN_UI_TEST=1`) script the page loads that dispatches synthetic pointer events (`pointerenter`, `mousedown`/`mousemove`/`mouseup`, `wheel`) on elements named by selector, driven by a file the harness writes; record the fallback in Results. Update the `headless-ui-testing` memory with what worked.
 - **Handing off to the next phase.** The user asked for this explicitly: the last thing a session says, after the Results are written and committed, is the model for the next phase and the one line to start it, so they can copy it. Use the [models table](#models-by-phase) and this form, with the next phase's number filled in and nothing else:
 
-  > Next: use **<model>**, then type: `Start phase <n> as outlined in docs/plans/004-qa-0-22-plan.md`
+  > Next: use **<model>**, then type: `Start phase <n> as outlined in docs/work/2026-12-19-qa-0-22/plan.md`
 
   If the session cut or moved work, say in one line before it which phase picks it up. After phase 5 there is no next line; say the release is done and what is left for the user.
 - At the end of a phase, write what was done, cut, and decided under its **Results** heading and commit the plan with the work. Each phase starts by reading earlier phases' Results and `git log` for work moved to it.
@@ -134,7 +134,7 @@ Branch `feat/qa-0-22-1-shell`. Every row of phase 1 in the map is done; nothing 
 - **Checked by hand (screenshots in `/tmp/claude-1000/s/756096951678/scratchpad/h/shots/`)**: `baseline-budgets`, `baseline-banks`, `base-palette` (0.22.0), `s1c` (new shell), `s1-nav-tx` and `s1-closed` (nav keeps it open; toggle), `s1-closed-restart` (persisted), `s1-palette`, `s1-picker`, `s1-form`, `s1-period` (light); `s1-connect1`, `s1-connect2`, `s1-connect3a`/`3c` (Connect, dark), `s1-fresh-dark`, `s1-dark-palette-1000b` (dark); `s1-prod-1000` (production pill, 1000 px). Light and dark, 1000 and 1400 px each seen for the shell; popups in both themes. Not checked: a Windows window, an actual LAN-found server (the throwaway one is on loopback; the found real server was deliberately left alone).
 - **Findings for later phases**: the fixture database has no linked Items, so Banks shows its empty state in the harness; phase 2 needs Items (seed a few rows into `items` and the token store, or test from the unit side). The harness server logs a Pub/Sub warning that shows as a banner and shifts click positions.
 
-**Handoff**: end the session with: Next: use **Sonnet 5.5**, then type: `Start phase 2 as outlined in docs/plans/004-qa-0-22-plan.md`
+**Handoff**: end the session with: Next: use **Sonnet 5.5**, then type: `Start phase 2 as outlined in docs/work/2026-12-19-qa-0-22/plan.md`
 
 ---
 
@@ -180,7 +180,7 @@ Branch `feat/qa-0-22-2-results`, branched from `feat/qa-0-22-1-shell` (phase 1 w
 - `ci-check.sh` passes. No Windows check (no path or `cfg` code).
 
 
-**Handoff**: end the session with: Next: use **Opus 5.5**, then type: `Start phase 3 as outlined in docs/plans/004-qa-0-22-plan.md`
+**Handoff**: end the session with: Next: use **Opus 5.5**, then type: `Start phase 3 as outlined in docs/work/2026-12-19-qa-0-22/plan.md`
 
 ---
 
@@ -223,7 +223,7 @@ Branch `feat/qa-0-22-3-transactions`. Every row of phase 3 in the map is done; n
 - **Harness**: `HARNESS_SQL=FILE` loads more rows over the fixture.
 - **Checked by hand** in the headless sway, with 600 extra rows, a charge with 5 purchases and one with 25, and long names: light at 1400 and 1600 px, dark at 1000 px (screenshots in `/tmp/goldman-harness-1000/shots/`: `tip1`, `tip2`, `a1`, `a2`, `b`, `C1`, `C3`, `C5`, `d1`, `d2`, `d3`, `E`): scrolling, search by category, the filter panel by keyboard with a bad date, the empty state, tooltips by pointer and by focus and at the bottom and right edges, dragging, moving by keyboard, hiding, resetting, and the order kept after a restart. Not checked: a Windows window.
 
-**Handoff**: end the session with: Next: use **Opus 5.5**, then type: `Start phase 4 as outlined in docs/plans/004-qa-0-22-plan.md`
+**Handoff**: end the session with: Next: use **Opus 5.5**, then type: `Start phase 4 as outlined in docs/work/2026-12-19-qa-0-22/plan.md`
 
 ---
 
@@ -273,7 +273,7 @@ Branch `feat/qa-0-22-4-categories`. Both phase 4 rows of the map are done; nothi
 - **Checked by hand** in the headless sway with 20 months of made-up balances, with the fixture's four readings, and with no categories; light at 1400 px, dark at 1000 and 1400 px, and Balances in dark at 1600 px. Chart: ranges, wheel, Shift+wheel, pan, both axis selections, Escape, the zoom keys, Fit and Reset, a theme change while zoomed. Categories: add (both kinds), rename, describe, move, archive (refused by a rule, refused by members, with a budget), restore (done and refused), the CLI showing the same names, a rename from the CLI appearing in the open page, "Manage categories…". The screenshots were in the session's temporary directory and are not kept. Not checked: a Windows window, a touchpad's sideways scroll, and the alert a move can cause (the fixture server has no mail).
 - **For phase 5**: the user guide still needs the Categories view, the Balances controls, and the new keys.
 
-**Handoff**: end the session with: Next: use **Sonnet 5.5**, then type: `Start phase 5 as outlined in docs/plans/004-qa-0-22-plan.md`
+**Handoff**: end the session with: Next: use **Sonnet 5.5**, then type: `Start phase 5 as outlined in docs/work/2026-12-19-qa-0-22/plan.md`
 
 ---
 

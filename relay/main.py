@@ -3,8 +3,9 @@
 Plaid signs every webhook with a JWT in the `Plaid-Verification` header. The relay
 accepts a request only if that JWT is ES256, signed by a key Plaid serves for the
 configured environment, at most five minutes old, and carries the SHA-256 of the
-exact request body. Anything else gets a bare 401; the reason is logged, the body
-and headers never are.
+exact request body. Anything else gets a bare 401. When Plaid can't be asked for a
+usable key, the relay can't judge the webhook and answers 503, so Plaid sends it
+again. The reason is logged, the body and headers never are.
 
 Config comes from the environment: `PLAID_ENV` (`sandbox` or `production`),
 `PLAID_CLIENT_ID` and `PLAID_SECRET` (from Secret Manager), and `PUBSUB_TOPIC`
@@ -14,6 +15,7 @@ Config comes from the environment: `PLAID_ENV` (`sandbox` or `production`),
 import functools
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
@@ -34,6 +36,8 @@ PLAID_HOSTS = {
     'production': 'https://production.plaid.com',
 }
 ALGORITHM = 'ES256'
+UNKNOWN_KEY_CODE = 'INVALID_WEBHOOK_VERIFICATION_KEY_ID'
+"""Plaid's `error_code` for a `kid` it has no key for."""
 MAX_AGE_S = 5 * 60
 """Reject a webhook whose `iat` is older than this (Plaid's rule)."""
 MAX_FUTURE_S = 60
@@ -58,8 +62,8 @@ class VerificationError(Exception):
 
 
 class KeyFetchError(Exception):
-    """Plaid couldn't be asked for a key (network, 5xx). `missing` is True when Plaid
-    answered that it has no such key."""
+    """No usable key could be had from Plaid. `missing` is True only when Plaid
+    answered that it has no key with that id."""
 
     def __init__(self, message: str, *, missing: bool = False):
         super().__init__(message)
@@ -104,16 +108,29 @@ class PlaidKeyFetcher:
             with self._urlopen(request, timeout=self._timeout_s) as response:
                 payload = json.loads(response.read())
         except urllib.error.HTTPError as e:
-            # 4xx: Plaid answered, and has no such key. 5xx: try again later.
+            # Any other error (bad credentials, rate limit, 5xx) says nothing about
+            # the key.
+            code = _error_code(e)
             raise KeyFetchError(
-                f'key fetch failed: HTTP {e.code}', missing=400 <= e.code < 500
+                f'key fetch failed: HTTP {e.code}' + (f' {code}' if code else ''),
+                missing=code == UNKNOWN_KEY_CODE,
             ) from None
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise KeyFetchError(f'key fetch failed: {type(e).__name__}') from None
         key = payload.get('key') if isinstance(payload, dict) else None
         if not isinstance(key, dict):
             raise KeyFetchError('key fetch failed: no key in response')
         return key
+
+
+def _error_code(error: urllib.error.HTTPError) -> str | None:
+    """The `error_code` in Plaid's error body, or None if none can be read."""
+    try:
+        payload = json.loads(error.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    code = payload.get('error_code') if isinstance(payload, dict) else None
+    return code if isinstance(code, str) else None
 
 
 @dataclass(slots=True)
@@ -134,7 +151,7 @@ class KeyCache:
 
     def get(self, kid: str) -> jwt.PyJWK:
         """The key for `kid`. Raises `VerificationError` for an unknown or expired
-        key, `KeyFetchError` when Plaid can't be reached."""
+        key, `KeyFetchError` when no usable key can be had."""
         now = self._clock()
         cached = self._keys.get(kid)
         if cached is None or now - cached.fetched_at >= KEY_TTL_S:
@@ -156,18 +173,16 @@ class KeyCache:
                 self._unknown.clear()
             self._unknown[kid] = now
             raise VerificationError('unknown key id') from None
+        # A wrong or broken key is Plaid's answer gone bad, not a bad webhook.
         if jwk.get('kid') != kid or jwk.get('alg') != ALGORITHM:
-            raise VerificationError('key does not match the token')
+            raise KeyFetchError('key from Plaid does not match the token')
         try:
             key = jwt.PyJWK(dict(jwk), algorithm=ALGORITHM)
-        except jwt.PyJWTError:
-            raise VerificationError('key is not a valid JWK') from None
-        expired_at = jwk.get('expired_at')
-        cached = _CachedKey(
-            key=key,
-            expired_at=float(expired_at) if expired_at is not None else None,
-            fetched_at=now,
-        )
+            expired_at = jwk.get('expired_at')
+            expired_at = float(expired_at) if expired_at is not None else None
+        except (jwt.PyJWTError, KeyError, TypeError, ValueError):
+            raise KeyFetchError('key from Plaid is not a valid JWK') from None
+        cached = _CachedKey(key=key, expired_at=expired_at, fetched_at=now)
         self._keys[kid] = cached
         return cached
 
@@ -259,8 +274,8 @@ class Relay:
             log.warning('rejected webhook: %s', e)
             return 401
         except KeyFetchError as e:
-            log.error('rejected webhook: %s', e)
-            return 401
+            log.error('could not check webhook: %s; Plaid will retry', e)
+            return 503
         try:
             payload = json.loads(body)
         except ValueError:

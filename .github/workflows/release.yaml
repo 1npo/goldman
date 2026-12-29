@@ -1,11 +1,15 @@
 name: Release
 
-# Everything runs only when a push to main carries a version with no tag yet, i.e. a
-# version bump (`cargo set-version --workspace --bump <part>`): the tests first
-# (integration.yaml), then the builds, then the tag. Any other push to main only reads
-# the version and stops, so documentation changes don't wait for a Rust build. The tag
-# is made only after every artifact builds, so a failed build can be fixed and pushed
-# again.
+# Everything runs only when a push to main carries a version that isn't released yet,
+# normally a version bump (`cargo set-version --workspace --bump <part>`): the tests first
+# (integration.yaml), then the builds, then the tag and the GitHub Release. Any other
+# push to main only asks whether the version is released and stops, so documentation
+# changes don't wait for a Rust build.
+#
+# A version is released only when its GitHub Release is published. Until then a failed
+# release is finished by re-running it or by pushing a fix, with no second bump:
+# scripts/publish-release.sh deletes and reapplies a tag left without a Release. A
+# crates.io upload that fails afterwards is retried only by re-running the failed jobs.
 on:
   push:
     branches: [main]
@@ -13,6 +17,8 @@ on:
 jobs:
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       new: ${{ steps.version.outputs.new }}
@@ -20,15 +26,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Read version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
-            echo "v$version already tagged; nothing to release"
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
+          status=0
+          scripts/version-is-new.sh "$version" || status=$?
+          case $status in
+            0) echo "new=true" >> "$GITHUB_OUTPUT" ;;
+            1)
+              echo "new=false" >> "$GITHUB_OUTPUT"
+              echo "v$version is already released; nothing to release"
+              ;;
+            *)
+              echo "::error::Can't tell whether v$version is released, so nothing was changed. Re-run this job when GitHub answers."
+              exit 1
+              ;;
+          esac
 
   integration:
     needs: version
@@ -115,10 +130,19 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    # One at a time: two runs could delete each other's tag. Waiting runs are queued,
+    # not cancelled.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
+    outputs:
+      released: ${{ steps.publish.outputs.released }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,28 +155,19 @@ jobs:
       - name: Release notes
         run: scripts/release-notes.sh "$VERSION" > notes.md
 
-      - name: Tag
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "v$VERSION" -m "v$VERSION"
-          git push origin "v$VERSION"
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VERSION }}
-          name: goldman ${{ env.VERSION }}
-          body_path: notes.md
-          files: dist/*
-          fail_on_unmatched_files: true
+      - name: Tag and release
+        id: publish
+        run: scripts/publish-release.sh "$VERSION" notes.md dist/*
 
   # Waits for the release, so crates.io never has a version GitHub doesn't. Skipped,
   # with a notice, until the CARGO_REGISTRY_TOKEN repository secret exists.
   publish:
     needs: [version, release]
+    if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - if: env.CARGO_REGISTRY_TOKEN == ''
         run: echo "::notice::CARGO_REGISTRY_TOKEN is not set; skipped cargo publish"
@@ -163,4 +178,12 @@ jobs:
       - if: env.CARGO_REGISTRY_TOKEN != ''
         uses: Swatinem/rust-cache@v2
       - if: env.CARGO_REGISTRY_TOKEN != ''
-        run: cargo publish --locked -p goldman
+        shell: bash
+        # An upload that an earlier attempt finished counts as success. The log goes
+        # outside the checkout, which cargo wants clean.
+        run: |
+          log="$RUNNER_TEMP/publish.log"
+          if ! cargo publish --locked -p goldman 2>&1 | tee "$log"; then
+            grep -Eq "goldman@$VERSION already exists on|crate version .$VERSION. is already uploaded" "$log"
+            echo "goldman $VERSION is already on crates.io"
+          fi

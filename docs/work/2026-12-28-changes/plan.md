@@ -1,6 +1,6 @@
 # 010: Plan for the 2026-12-28 changes
 
-The request is [010-changes-2026-12-28.md](010-changes-2026-12-28.md). Read both. This plan
+The request is [010-changes-2026-12-28.md](../../requests/2026-12-28-changes.md). Read both. This plan
 was checked against the code at `22a5020` (version 0.37.7). It is seven phases, one session
 each, released together as 0.38.0.
 

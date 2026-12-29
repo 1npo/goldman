@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs a command under this machine's build limits: a hard memory cap with no swap, at
-# low priority, in a systemd user scope. Builds and test runs go through it (the push
-# hook, windows-check.sh, and by hand: `scripts/capped.sh scripts/ci-check.sh`).
+# low priority, in a systemd user scope. Builds and test runs go through it
+# (windows-check.sh, and by hand: `scripts/capped.sh scripts/ci-check.sh`).
 #
 # The cap is GOLDMAN_BUILD_MEM_MAX if set, else the first line of .build-mem-max at the
 # repository root (not committed: one per machine), else 2000M, which is globule's.
-# CLAUDE.md says how to size it.
+# AGENTS.md says how to size it.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 

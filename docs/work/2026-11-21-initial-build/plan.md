@@ -2,7 +2,7 @@
 
 goldman is a personal finance tool for a home Linux server. It links bank and card accounts through Plaid, captures transactions in near-real time (Plaid webhook → Cloud Run relay → Pub/Sub → `goldman listen`), classifies them into budget categories (rules → Jev → review queue), stores them in SQLite, emails reports and budget alerts, and shows everything in a Textual TUI.
 
-This plan was written from [`00-initial-request.md`](00-initial-request.md). Each phase below is self-contained: a session told "Start phase N as outlined in docs/plans/001-plan.md" reads [Shared context](#shared-context) and then its own phase section, and nothing else is needed.
+This plan was written from [`00-initial-request.md`](../../requests/2026-11-21-initial-request.md). Each phase below is self-contained: a session told "Start phase N as outlined in docs/work/2026-11-21-initial-build/plan.md" reads [Shared context](#shared-context) and then its own phase section, and nothing else is needed.
 
 ## Contents
 
@@ -57,7 +57,7 @@ Load these at the start of every phase and follow them: `py-projects`, `py-unit-
 - **Hand off to the next session.** The last thing a phase's final reply contains is the exact line to start the next phase and the model to run it on, taken from [Session models](#session-models), for example:
 
   ```
-  Next: Start phase 3 as outlined in docs/plans/001-plan.md
+  Next: Start phase 3 as outlined in docs/work/2026-11-21-initial-build/plan.md
   Model: Opus 5.5 (/model opus)
   ```
 
@@ -497,7 +497,7 @@ git ls-remote --tags origin v0.1.0                     # <sha>  refs/tags/v0.1.0
 - Docs: create all four.
 - Release: the first push of `main` releases `0.1.0` (the template's starting version); no bump.
 
-- Handoff: end the final reply with `Start phase 1 as outlined in docs/plans/001-plan.md` and the Phase 1 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 1 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 1 model from [Session models](#session-models).
 
 ### Phase 0 Results
 
@@ -563,7 +563,7 @@ uv run goldman --config /nonexistent.toml config show   # prints defaults, exit 
 - Docs: user guide Configuration; developer guide Architecture (core) and Code conventions (money and dates rules).
 - Release: none.
 
-- Handoff: end the final reply with `Start phase 2 as outlined in docs/plans/001-plan.md` and the Phase 2 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 2 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 2 model from [Session models](#session-models).
 
 ### Phase 1 Results
 
@@ -678,7 +678,7 @@ uv run pytest -q                                    # N passed
 - Docs: user guide Linking accounts and command reference; developer guide Link section; README usage.
 - Release: `0.2.0` (minor: first user-visible feature).
 
-- Handoff: end the final reply with `Start phase 3 as outlined in docs/plans/001-plan.md` and the Phase 3 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 3 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 3 model from [Session models](#session-models).
 
 ### Phase 2 Results
 
@@ -796,7 +796,7 @@ sqlite3 /tmp/g.db 'PRAGMA journal_mode' 'PRAGMA user_version' '.tables'
 - Docs: developer guide Database; user guide Querying your data.
 - Release: none.
 
-- Handoff: end the final reply with `Start phase 4 as outlined in docs/plans/001-plan.md` and the Phase 4 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 4 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 4 model from [Session models](#session-models).
 
 ### Phase 3 Results
 
@@ -882,7 +882,7 @@ uv run goldman budget history Groceries          # two versions, 2026-11-01 $600
 - Docs: user guide Budgets and reference; README usage.
 - Release: `0.3.0`.
 
-- Handoff: end the final reply with `Start phase 5 as outlined in docs/plans/001-plan.md` and the Phase 5 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 5 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 5 model from [Session models](#session-models).
 
 ### Phase 4 Results
 
@@ -963,7 +963,7 @@ uv run goldman budget status            # spent is non-zero only for categorized
 - Docs: user guide Syncing transactions; developer guide sync section.
 - Release: `0.4.0`.
 
-- Handoff: end the final reply with `Start phase 6 as outlined in docs/plans/001-plan.md` and the Phase 6 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 6 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 6 model from [Session models](#session-models).
 
 ### Phase 5 Results
 
@@ -1041,7 +1041,7 @@ uv run goldman budget status              # spend now spread across categories
 - Docs: user guide Categorizing transactions; developer guide classification.
 - Release: `0.5.0`.
 
-- Handoff: end the final reply with `Start phase 7 as outlined in docs/plans/001-plan.md` and the Phase 7 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 7 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 7 model from [Session models](#session-models).
 
 ### Phase 6 Results
 
@@ -1124,7 +1124,7 @@ journalctl --user -u goldman-sync -n 20     # a summary line per Item, no secret
 - Docs: user guide Reports, Running on a server, Email; developer guide notifications, deploy.
 - Release: `0.6.0`.
 
-- Handoff: end the final reply with `Start phase 8 as outlined in docs/plans/001-plan.md` and the Phase 8 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 8 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 8 model from [Session models](#session-models).
 
 ### Phase 7 Results
 
@@ -1195,7 +1195,7 @@ uv run goldman alerts list                     # budget_threshold Dining 0.8, 1.
 - Docs: user guide Alerts; developer guide alerts.
 - Release: `0.7.0`.
 
-- Handoff: end the final reply with `Start phase 9 as outlined in docs/plans/001-plan.md` and the Phase 9 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 9 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 9 model from [Session models](#session-models).
 
 ### Phase 8 Results
 
@@ -1286,7 +1286,7 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5
 - Docs: developer guide GCP infrastructure and relay; user guide Real-time updates.
 - Release: `0.7.1`.
 
-- Handoff: end the final reply with `Start phase 10 as outlined in docs/plans/001-plan.md` and the Phase 10 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 10 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 10 model from [Session models](#session-models).
 
 ### Phase 9 Results
 
@@ -1370,7 +1370,7 @@ gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5   # Listed 0 items.
 - Docs: user guide Real-time updates, Running on a server, Troubleshooting; developer guide listen.
 - Release: `0.8.0`.
 
-- Handoff: end the final reply with `Start phase 11 as outlined in docs/plans/001-plan.md` and the Phase 11 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 11 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 11 model from [Session models](#session-models).
 
 ### Phase 10 Results
 
@@ -1449,7 +1449,7 @@ uv run pytest -q tests/integration/tui   # N passed (snapshots match)
 - Docs: user guide Using the TUI; README visual; developer guide TUI.
 - Release: `0.9.0`.
 
-- Handoff: end the final reply with `Start phase 12 as outlined in docs/plans/001-plan.md` and the Phase 12 model from [Session models](#session-models).
+- Handoff: end the final reply with `Start phase 12 as outlined in docs/work/2026-11-21-initial-build/plan.md` and the Phase 12 model from [Session models](#session-models).
 
 ### Phase 11 Results
 

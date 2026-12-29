@@ -2,7 +2,7 @@
 
 This plan rewrites goldman in Rust, splits it into a server and clients that talk over the LAN, replaces the Textual TUI with a native Tauri app (`goldman ui`), and ports the Cloud Run webhook relay to Rust.
 
-The decisions below came out of a design interview with the user on 2026-12-06. Each phase is self-contained: a session told "Start phase N as outlined in docs/plans/003-rust-rewrite-plan.md" reads [Shared context](#shared-context) and then its own phase section, and nothing else is needed.
+The decisions below came out of a design interview with the user on 2026-12-06. Each phase is self-contained: a session told "Start phase N as outlined in docs/work/2026-12-06-rust-rewrite/plan.md" reads [Shared context](#shared-context) and then its own phase section, and nothing else is needed.
 
 ## Contents
 
@@ -260,7 +260,7 @@ Done on 2026-12-06 (branch `feat/rust-foundations`, merged into `rewrite/rust`).
 
 **Results**
 
-Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b**, both done. The checklist from step 1 is [003-phase-2-checklist.md](003-phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or moved to a later phase.
+Phase 2 was split into two sessions, as [Risks](#risks) allows: **2a** and **2b**, both done. The checklist from step 1 is [003-phase-2-checklist.md](phase-2-checklist.md): every behaviour, ticked, skipped with a reason, or moved to a later phase.
 
 **Session 2a**, done on 2026-12-06 (branch `feat/rust-domain-core`, merged into `rewrite/rust`): the checklist, the storage interface with both backends and every conformance contract, budget categories, transaction categories, budgets, and classification.
 
@@ -373,7 +373,7 @@ Decisions:
 7. Webhook loop on the scheduler: hold TRANSACTIONS messages per Item, debounce, extend deadlines, ack only after the sync commits, retry with backoff, item-status messages at once; today's constants.
 8. Secrets loaded through the resolver at job time; locked store → retry.
 9. `deploy/goldman-server.service` (one user unit, replacing all of today's units).
-10. The work moved here from phase 2 (see the [checklist](003-phase-2-checklist.md#moved-to-phase-4)): insights, test-first from `test_insights.py`, for the analytics endpoints; `backup_database` with `db backup`. Add insights to `scripts/domain-snapshot.py` and `tests/parity.rs`, so the parity test covers them.
+10. The work moved here from phase 2 (see the [checklist](phase-2-checklist.md#moved-to-phase-4)): insights, test-first from `test_insights.py`, for the analytics endpoints; `backup_database` with `db backup`. Add insights to `scripts/domain-snapshot.py` and `tests/parity.rs`, so the parity test covers them.
 
 **Deliverables and checks**: integration tests that start the server on an ephemeral port with a temp data dir and exercise auth (missing, wrong, revoked token), version headers, every endpoint, SSE, the scheduler (fake clock), and the webhook loop (fake Pub/Sub).
 

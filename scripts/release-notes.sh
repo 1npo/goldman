@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 # Prints the GitHub Release notes for VERSION: the components that changed since the
-# previous release tag (server, client, CLI, UI, relay), whether the API version moved,
-# and the commits. The release workflow runs it; it works locally too.
+# previous release (server, client, CLI, UI, relay), whether the API version moved,
+# and the commits. The previous release is the newest published GitHub Release below
+# VERSION, so a tag left by a failed release doesn't count. The release workflow runs
+# it; it works locally too, on HEAD and with the tags fetched.
 #
-#   scripts/release-notes.sh 0.21.0
+#   scripts/release-notes.sh 0.38.0
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/github-releases.sh
 
 version="${1:?usage: scripts/release-notes.sh VERSION}"
-previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
+previous=$(newest_release "$version") || {
+    echo "Can't tell which version was released before $version. Re-run when GitHub answers." >&2
+    exit 1
+}
+previous=${previous:+v$previous}
+if [ -n "$previous" ] && ! git rev-parse -q --verify "refs/tags/$previous^{commit}" >/dev/null; then
+    echo "The tag $previous isn't in this checkout: git fetch --tags" >&2
+    exit 1
+fi
 range="${previous:+$previous..}HEAD"
 
 src=crates/goldman/src
@@ -61,7 +72,7 @@ cat <<NOTES
 | Linux (x86_64) | \`goldman-${version}-linux-x86_64.tar.gz\` | \`goldman-headless-${version}-linux-x86_64.tar.gz\` |
 | Windows (x86_64) | \`goldman-${version}-windows-x86_64.zip\` | \`goldman-headless-${version}-windows-x86_64.zip\` |
 
-The app's Linux builds need WebKitGTK 4.1 (the .deb installs it); on Windows it uses WebView2, part of Windows 10 and 11. See [Installation](https://github.com/1npo/goldman/blob/main/docs/user-guide.md#installation).
+The app's Linux builds need WebKitGTK 4.1 (the .deb installs it); on Windows it uses WebView2, part of Windows 10 and 11. See [Installation](https://github.com/1npo/goldman/blob/main/docs/USER_GUIDE.md#installation).
 
 NOTES
 echo "### Commits${previous:+ since $previous}"
