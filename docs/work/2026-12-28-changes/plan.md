@@ -1519,7 +1519,8 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 2. Transactions | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 3. Rules underneath | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 4. System and Disconnect | In progress, `feat/system-disconnect` |
-| 7. New rule dialog | In progress, `feat/rule-dialog` |
+| 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
+| 5. Budgets and text pages | In progress, `feat/budgets-text` |
 
 ## Deviations
 
