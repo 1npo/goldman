@@ -25,6 +25,10 @@
 #   scripts/ui-harness.sh stop                        stop everything it started
 #   scripts/ui-harness.sh status
 #
+# The server's token store is a throwaway GPG key and password store in the state directory,
+# holding a made-up token for each linked institution of the database, so Institutions
+# lists them. Plaid is never asked: the server is given no client ID or secret.
+#
 # $GOLDMAN_HARNESS_DIR is the state directory (default /tmp/goldman-harness-$UID-NAME, NAME
 # being the checkout's directory, so that two worktrees each run a harness of their own);
 # $GOLDMAN_BIN the binary (default target/debug/goldman, built by `cargo build`).
@@ -49,6 +53,11 @@ profile_env() {
 server_env() {
     export HOME="$DIR/server" XDG_CONFIG_HOME="$DIR/server/.config" XDG_DATA_HOME="$DIR/server/.local/share"
     export XDG_CACHE_HOME="$DIR/server/.cache" GOLDMAN_CONFIG="$DIR/server/.config/goldman/config.toml"
+    # The caller's secrets and password store are never the throwaway server's.
+    export PASSWORD_STORE_DIR="$DIR/server/password-store" GNUPGHOME="$DIR/server/gnupg"
+    unset PASSWORD_STORE_KEY PASSWORD_STORE_GPG_OPTS GPG_AGENT_INFO
+    unset PLAID_CLIENT_ID PLAID_SECRET SMTP_PASSWORD TYPESAFE_API_KEY GCP_HOME_KEY
+    unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_CLOUD_PROJECT
 }
 
 start_sway() {
@@ -115,6 +124,40 @@ PY
     if [ -n "${HARNESS_JOBS:-}" ]; then cp "$HARNESS_JOBS" "$DIR/server/.local/share/goldman/jobs.json"; fi
 }
 
+# A throwaway key and password store, holding a made-up access token for each linked
+# institution in the server's database.
+seed_tokens() {
+    local environment="$1" database="$2" key=harness@goldman.invalid
+    command -v gpg > /dev/null || { echo "harness: no gpg, so Institutions is empty" >&2; return; }
+    mkdir -p -m 700 "$GNUPGHOME"
+    gpg --batch --list-secret-keys "$key" > /dev/null 2>&1 ||
+        gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-generate-key "$key" default default never
+    mkdir -p "$PASSWORD_STORE_DIR/goldman"
+    echo "$key" > "$PASSWORD_STORE_DIR/.gpg-id"
+    python3 -I - "$database" "$environment" <<'PY' |
+import json, sqlite3, sys
+database, environment = sys.argv[1:]
+con = sqlite3.connect(database)
+items = {}
+for item_id, institution_id, name, at in con.execute(
+        "SELECT item_id, institution_id, institution_name, updated_at FROM items "
+        "WHERE source = 'plaid' AND status <> 'removed' ORDER BY item_id").fetchall():
+    accounts = [
+        {"account_id": a, "name": n, "mask": m, "type": t, "subtype": s, "official_name": o}
+        for a, n, m, t, s, o in con.execute(
+            "SELECT account_id, name, mask, type, subtype, official_name FROM accounts "
+            "WHERE item_id = ? ORDER BY account_id", (item_id,))
+    ]
+    items[item_id] = {
+        "access_token": "access-harness-" + item_id, "environment": environment,
+        "institution_id": institution_id, "institution_name": name,
+        "accounts": accounts, "linked_at": at,
+    }
+print(json.dumps({"version": 1, "items": items}))
+PY
+        gpg --batch --yes --quiet --trust-model always -r "$key" -o "$PASSWORD_STORE_DIR/goldman/token.json.gpg" --encrypt
+}
+
 port_free() { ! (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
 
 # $HARNESS_PORT, else the first free port from 18765.
@@ -134,7 +177,7 @@ pick_port() {
 
 start_server() {
     alive server && return
-    local environment="$1" port
+    local environment="$1" port name=goldman-sandbox.db
     port="$(pick_port)"
     server_env
     mkdir -p "$DIR/server/.config/goldman"
@@ -142,6 +185,8 @@ start_server() {
     # webhooks would be pulled.
     printf '[plaid]\nenvironment = "%s"\n[server]\nbind = "127.0.0.1"\nport = %s\n[pubsub]\nsubscription = "goldman-harness"\n' "$environment" "$port" > "$GOLDMAN_CONFIG"
     seed "$environment"
+    [ "$environment" = production ] && name=goldman.db
+    seed_tokens "$environment" "$DIR/server/.local/share/goldman/$name"
     ( exec "$BIN" server > "$DIR/server.log" 2>&1 ) &
     echo $! > "$DIR/server.pid"
     local n=0
@@ -228,6 +273,8 @@ cli) profile_env; exec "$BIN" "$@" ;;
 server-cli) server_env; exec "$BIN" "$@" ;;
 stop)
     for n in app vptr-holder vptr server sway; do kill_pid "$n"; done
+    # The throwaway key store's own agent, named by its home directory.
+    if [ -d "$DIR/server/gnupg" ]; then gpgconf --homedir "$DIR/server/gnupg" --kill all > /dev/null 2>&1 || true; fi
     sleep 1
     rm -f "$DIR/vptr.fifo"
     echo stopped
