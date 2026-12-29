@@ -1672,6 +1672,12 @@ p + .facts {
   max-width: none;
 }
 
+/* The card starts a third of the way down: in a short window it stops at the bottom edge,
+   and its list scrolls in what the title, the filter, and the keys leave. */
+#picker > .command {
+  max-height: min(640px, calc(67vh - 0.5rem));
+}
+
 /* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
    are off (see "Popups appear at once"), and this one touches nothing but the card. */
 #palette[open]::backdrop,
