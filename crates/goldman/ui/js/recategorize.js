@@ -7,6 +7,7 @@ import { $, html, raw, render, messageOf, toast } from "./dom.js";
 import { spinner } from "./spinner.js";
 import { icon } from "./icons.js";
 import { form } from "./form.js";
+import { statTiles } from "./results.js";
 import { fullDate } from "./format.js";
 
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -64,14 +65,17 @@ function duration(seconds) {
 function progressView(p, elapsed, waited, note) {
   const counting = p?.stage === "classifying" && p.total > 0;
   const left = counting && p.done > 2 && p.done < p.total ? (elapsed / p.done) * (p.total - p.done) : null;
-  const stat = (label, value) => html`<div><dt>${label}</dt><dd>${value.toLocaleString()}</dd></div>`;
   return html`
     <p class="redo-stage">${spinner()} ${p ? STAGES[p.stage] ?? p.stage : note}</p>
     ${counting ? html`<progress max="${p.total}" value="${p.done}" aria-label="Transactions done"></progress>`
       : html`<progress aria-label="Working"></progress>`}
     <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}
       <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
-    ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By decision model", p.jev)}${stat("Decision model failed", p.failed)}</dl>` : ""}
+    ${p?.total ? statTiles([
+      { label: "By a rule", value: p.rule },
+      { label: "By decision model", value: p.jev },
+      { label: "Decision model failed", value: p.failed },
+    ]) : ""}
     ${p?.current ? html`<p class="small muted redo-current">${p.in_flight > 1 ? `Asking the decision model about ${p.in_flight} at once, longest waiting: ` : "Now: "}${p.current}${waited >= 3 ? ` (no answer for ${duration(waited)})` : ""}</p>` : ""}
     ${p?.notice ? html`<p class="small redo-notice">${p.notice}.</p>` : ""}
     ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction the decision model fails on keeps the category it has.</p>` : ""}`;

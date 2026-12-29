@@ -1,5 +1,5 @@
-// Small read-only tables for results: the Sync toast, System's jobs and last sync, and
-// a bank's accounts. One helper so they all look alike.
+// Small read-only tables for results (the Sync toast, System's jobs and last sync, a
+// bank's accounts, a dialog's counts) and stat tiles. One helper so they all look alike.
 //
 // A column is `{label, cell(row) -> markup|text, num?: true, className?}`. Numeric
 // columns are right-aligned with tabular figures.
@@ -17,6 +17,20 @@ export function resultTable({ columns, rows, caption = "", className = "", heade
     ${header ? html`<thead><tr>${columns.map((c) => html`<th class="${cls(c)}">${c.label}</th>`)}</tr></thead>` : ""}
     <tbody>${rows.map((r) => html`<tr>${columns.map((c) => html`<td class="${cls(c)}">${c.cell(r)}</td>`)}</tr>`)}</tbody>
   </table>`;
+}
+
+/**
+ * A `resultTable` only as wide as its content, centered, with tight rows: the small
+ * table inside a dialog.
+ */
+export function compactTable({ className = "", ...table }) {
+  return resultTable({ ...table, className: `compact-table ${className}` });
+}
+
+/** Tiles of one value each, `[{label, value}]`, side by side; numbers are grouped. */
+export function statTiles(tiles) {
+  return html`<dl class="stat-tiles">${tiles.map(({ label, value }) => html`<div>
+    <dt>${label}</dt><dd>${typeof value === "number" ? value.toLocaleString() : value}</dd></div>`)}</dl>`;
 }
 
 /** `+3` in the good colour, `-1` in the bad colour, a muted `0`. */
