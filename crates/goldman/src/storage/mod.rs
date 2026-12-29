@@ -2,10 +2,11 @@
 //! backend for tests, and opening and migrating the SQLite file.
 //!
 //! Migrations are the numbered SQL files in `migrations/`, embedded in the binary. The
-//! database's `PRAGMA user_version` is the number of the last one applied. Each runs in
-//! its own `BEGIN IMMEDIATE` transaction and re-reads the version under that lock, so
-//! several processes can migrate at once. A database newer than the newest migration
-//! is refused.
+//! database's `PRAGMA user_version` is the number of the last one applied. The pending
+//! ones run under one `BEGIN IMMEDIATE` lock, after re-reading the version, so several
+//! processes can migrate at once; one that fails is undone and those before it stay. A
+//! database newer than the newest migration is refused. [`open`] copies an existing
+//! database aside first.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -58,19 +59,77 @@ pub static MIGRATIONS: &[Migration] = migrations![
     9 "009_drop_suggestions.sql",
     10 "010_contributions_and_refunds.sql",
     11 "011_paydays_and_earned_contributions.sql",
+    12 "012_rule_conditions.sql",
 ];
 
 /// Opens `path` (creating it, and its directory with mode 0700, if needed) and
 /// migrates it. Returns the connection and `(version_before, version_after)`.
+///
+/// An existing database with migrations to apply is first copied to
+/// `backups/pre-v<newest version>-<file name>` beside it, replacing an earlier such copy.
+/// If that fails, nothing is migrated.
 pub fn open(path: &Path) -> Result<(Connection, (u32, u32))> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         create_private_dir(dir)
             .map_err(|e| Error::Storage(format!("Cannot open database {}: {e}", path.display())))?;
     }
     let mut conn = connect(path)?;
-    let versions = migrate(&mut conn, MIGRATIONS)
-        .map_err(|e| Error::Storage(format!("Migrating {}: {e}", path.display())))?;
+    let versions = migrate_after(&mut conn, MIGRATIONS, |latest| {
+        copy_before_upgrade(path, latest)
+    })
+    .map_err(|e| Error::Storage(format!("Migrating {}: {e}", path.display())))?;
     Ok((conn, versions))
+}
+
+/// Copies the database at `path` before it is upgraded to version `latest`. The name is
+/// one [`copies_to_delete`] never lists. The copy is written aside and then renamed, so a
+/// failed one never replaces a good one. Call it holding the database's write lock: only
+/// one process then writes these files, and no change is missed.
+fn copy_before_upgrade(path: &Path, latest: u32) -> Result<()> {
+    let name = path.file_name().map_or_else(
+        || "goldman.db".to_owned(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let folder = path.with_file_name("backups");
+    let copy = folder.join(format!("pre-v{latest}-{name}"));
+    let partial = folder.join(format!(".pre-v{latest}-{name}.partial"));
+    let fail = |e: std::io::Error| {
+        Error::Storage(format!(
+            "Cannot back up to {} before upgrading: {e}",
+            copy.display()
+        ))
+    };
+    // What a process that died left. SQLite would apply a leftover journal to the new file.
+    remove_if_present(&partial).map_err(fail)?;
+    remove_journals(&partial).map_err(fail)?;
+    backup(path, &partial)?;
+    remove_journals(&copy)
+        .and_then(|()| std::fs::rename(&partial, &copy))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            fail(e)
+        })?;
+    tracing::info!(
+        "Copied the database to {} before upgrading it",
+        copy.display()
+    );
+    Ok(())
+}
+
+/// Deletes the files SQLite may keep beside the database `path`.
+fn remove_journals(path: &Path) -> std::io::Result<()> {
+    ["-journal", "-wal", "-shm"].iter().try_for_each(|suffix| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        remove_if_present(Path::new(&name))
+    })
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Copies the database at `source` to the new file `dest` with SQLite's online
@@ -210,27 +269,60 @@ pub fn connect(path: &Path) -> Result<Connection> {
 /// Applies every migration newer than the database. Returns
 /// `(version_before, version_after)`.
 pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(u32, u32)> {
+    migrate_after(conn, migrations, |_| Ok(()))
+}
+
+/// [`migrate`], calling `prepare` with the newest version before changing a database that
+/// holds anything, under the write lock. If it fails, nothing is changed.
+fn migrate_after(
+    conn: &mut Connection,
+    migrations: &[Migration],
+    prepare: impl FnOnce(u32) -> Result<()>,
+) -> Result<(u32, u32)> {
     let latest = migrations.last().map_or(0, |m| m.version);
-    let before = schema_version(conn)?;
-    if before > latest {
-        return Err(Error::Storage(format!(
-            "The database is at schema version {before}, newer than this goldman supports \
-             ({latest}). Upgrade goldman."
-        )));
-    }
-    for m in migrations {
-        let fail = |e: rusqlite::Error| Error::Storage(format!("{}: {}", m.name, message(&e)));
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(fail)?;
-        if schema_version(&tx)? < m.version {
-            tx.execute_batch(m.sql).map_err(fail)?;
-            tx.pragma_update(None, "user_version", m.version)
-                .map_err(fail)?;
+    let check = |version: u32| {
+        if version > latest {
+            return Err(Error::Storage(format!(
+                "The database is at schema version {version}, newer than this goldman supports \
+                 ({latest}). Upgrade goldman."
+            )));
         }
-        tx.commit().map_err(fail)?;
+        Ok(version)
+    };
+    let before = check(schema_version(conn)?)?;
+    let lock_failed = |e: rusqlite::Error| Error::Storage(message(&e));
+    // One lock for all of it: between two migrations, another process opening the database
+    // would find it half upgraded and replace the copy `prepare` made with that.
+    let mut tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(lock_failed)?;
+    // Another process may have upgraded it while this one waited.
+    let locked = check(schema_version(&tx)?)?;
+    let pending: Vec<_> = migrations.iter().filter(|m| m.version > locked).collect();
+    if locked > 0 && !pending.is_empty() {
+        prepare(latest)?;
     }
+    let mut failed = None;
+    for m in pending {
+        if let Err(e) = apply(&mut tx, m) {
+            failed = Some(Error::Storage(format!("{}: {}", m.name, message(&e))));
+            break;
+        }
+    }
+    let kept = tx.commit().map_err(lock_failed);
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    kept?;
     Ok((before, schema_version(conn)?))
+}
+
+/// Applies one migration, or none of it.
+fn apply(tx: &mut rusqlite::Transaction<'_>, m: &Migration) -> rusqlite::Result<()> {
+    let step = tx.savepoint()?;
+    step.execute_batch(m.sql)?;
+    step.pragma_update(None, "user_version", m.version)?;
+    step.commit()
 }
 
 fn schema_version(conn: &Connection) -> Result<u32> {

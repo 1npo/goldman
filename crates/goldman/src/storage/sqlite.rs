@@ -15,10 +15,10 @@ use rusqlite::{Connection, ErrorCode, Params, Row, ToSql, named_params, params};
 
 use super::tx::{Database, TransactionFilter, Tx, trend_months};
 use crate::domain::{
-    Account, BalanceSnapshot, Budget, BudgetStatus, Category, CategorySpend, Classification,
-    Currency, Item, ItemStatus, LinkMethod, Money, MonthSpend, Period, RefundLink, Rule,
-    SentLogEntry, SentLogKey, SyncCursor, Transaction, TransactionCategory, TransactionLink,
-    UNCLASSIFIED, python_float,
+    AMOUNT_FIELD, AMOUNT_OP, Account, AllOf, BalanceSnapshot, Budget, BudgetStatus, Category,
+    CategorySpend, Classification, Condition, Conditions, Currency, Item, ItemStatus, LinkMethod,
+    Money, MonthSpend, Period, RefundLink, Rule, SentLogEntry, SentLogKey, SyncCursor, Transaction,
+    TransactionCategory, TransactionLink, UNCLASSIFIED, python_float,
 };
 use crate::error::{Error, Result};
 
@@ -312,20 +312,34 @@ fn to_classification(row: &Row) -> Result<Classification> {
     })
 }
 
-fn to_rule(row: &Row) -> Result<Rule> {
-    let currency = col_currency(row)?;
+/// A rule without its conditions, which are in a table of their own.
+fn to_bare_rule(row: &Row) -> Result<Rule> {
     Ok(Rule {
         id: col(row, "rule_id")?,
         priority: col(row, "priority")?,
-        field: col_enum(row, "field")?,
-        pattern: col(row, "pattern")?,
-        match_kind: col_enum(row, "match_kind")?,
+        when: Conditions::default(),
         transaction_category_id: col(row, "transaction_category_id")?,
         created_from: col_enum(row, "created_from")?,
-        min_spend: col_money(row, "min_cents", currency)?,
-        max_spend: col_money(row, "max_cents", currency)?,
         enabled: col(row, "enabled")?,
     })
+}
+
+/// A condition, with its rule and the group it is in.
+fn to_condition(row: &Row) -> Result<(i64, i64, Condition)> {
+    let condition = if col::<String>(row, "field")? == AMOUNT_FIELD {
+        let currency = col_currency(row)?;
+        Condition::Amount {
+            min: col_money(row, "min_cents", currency)?,
+            max: col_money(row, "max_cents", currency)?,
+        }
+    } else {
+        Condition::Text {
+            field: col_enum(row, "field")?,
+            op: col_enum(row, "op")?,
+            value: col(row, "value")?,
+        }
+    };
+    Ok((col(row, "rule_id")?, col(row, "group_no")?, condition))
 }
 
 fn to_sync_cursor(row: &Row) -> Result<SyncCursor> {
@@ -391,6 +405,68 @@ impl SqliteTx {
 
     fn last_id(&self) -> i64 {
         self.conn.last_insert_rowid()
+    }
+
+    /// `rules` with their conditions read in.
+    fn with_conditions(&self, mut rules: Vec<Rule>) -> Result<Vec<Rule>> {
+        // All of them, unless there is only one rule to fill in.
+        let only = match rules.as_slice() {
+            [rule] => Some(rule.id),
+            _ => None,
+        };
+        let rows = self.all(
+            "Reading rule conditions",
+            "SELECT * FROM rule_conditions WHERE (?1 IS NULL OR rule_id = ?1) \
+             ORDER BY rule_id, group_no, position",
+            [only],
+            to_condition,
+        )?;
+        let mut groups: BTreeMap<i64, BTreeMap<i64, AllOf>> = BTreeMap::new();
+        for (rule, group, condition) in rows {
+            let group = groups.entry(rule).or_default().entry(group).or_default();
+            group.all.push(condition);
+        }
+        for rule in &mut rules {
+            rule.when.any = groups
+                .remove(&rule.id)
+                .unwrap_or_default()
+                .into_values()
+                .collect();
+        }
+        Ok(rules)
+    }
+
+    /// Makes `when` the conditions of the stored rule `id`, in place of any it has.
+    fn replace_conditions(&self, what: &str, id: i64, when: &Conditions) -> Result<()> {
+        self.run(what, "DELETE FROM rule_conditions WHERE rule_id = ?", [id])?;
+        for (group, AllOf { all }) in (0_i64..).zip(&when.any) {
+            for (position, condition) in (0_i64..).zip(all) {
+                let (field, op, value, min, max) = match condition {
+                    Condition::Text { field, op, value } => {
+                        (field.as_str(), op.as_str(), Some(value), None, None)
+                    }
+                    Condition::Amount { min, max } => (AMOUNT_FIELD, AMOUNT_OP, None, *min, *max),
+                };
+                let currency = (field == AMOUNT_FIELD).then(|| currency_of(&[min, max]));
+                self.run(
+                    what,
+                    "INSERT INTO rule_conditions (rule_id, group_no, position, field, op, \
+                     value, min_cents, max_cents, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    params![
+                        id,
+                        group,
+                        position,
+                        field,
+                        op,
+                        value,
+                        cents(min),
+                        cents(max),
+                        currency
+                    ],
+                )?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1137,65 +1213,51 @@ impl Tx for SqliteTx {
     fn insert_rule(&mut self, r: &Rule) -> Result<Rule> {
         self.run(
             "Adding a rule",
-            "INSERT INTO rules (priority, field, pattern, match_kind, min_cents, max_cents, \
-             currency, transaction_category_id, created_from, enabled) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO rules (priority, transaction_category_id, created_from, enabled) \
+             VALUES (?, ?, ?, ?)",
             params![
                 r.priority,
-                r.field.as_str(),
-                r.pattern,
-                r.match_kind.as_str(),
-                cents(r.min_spend),
-                cents(r.max_spend),
-                currency_of(&[r.min_spend, r.max_spend]),
                 r.transaction_category_id,
                 r.created_from.as_str(),
                 r.enabled,
             ],
         )?;
-        Ok(self.rule(self.last_id())?.expect("the row just inserted"))
+        let id = self.last_id();
+        self.replace_conditions("Adding a rule", id, &r.when)?;
+        Ok(self.rule(id)?.expect("the row just inserted"))
     }
 
     fn rule(&self, id: i64) -> Result<Option<Rule>> {
-        self.one(
+        let found = self.all(
             "Reading a rule",
             "SELECT * FROM rules WHERE rule_id = ?",
             [id],
-            to_rule,
-        )
+            to_bare_rule,
+        )?;
+        Ok(self.with_conditions(found)?.pop())
     }
 
     fn rules(&self, include_disabled: bool) -> Result<Vec<Rule>> {
-        self.all(
+        let found = self.all(
             "Listing rules",
             "SELECT * FROM rules WHERE (? OR enabled = 1) ORDER BY priority, rule_id",
             [include_disabled],
-            to_rule,
-        )
+            to_bare_rule,
+        )?;
+        self.with_conditions(found)
     }
 
     fn update_rule(&mut self, r: &Rule) -> Result<Rule> {
         let changed = self.run(
             "Changing a rule",
-            "UPDATE rules SET priority = ?, field = ?, pattern = ?, match_kind = ?, \
-             min_cents = ?, max_cents = ?, currency = ?, transaction_category_id = ?, \
-             enabled = ? WHERE rule_id = ?",
-            params![
-                r.priority,
-                r.field.as_str(),
-                r.pattern,
-                r.match_kind.as_str(),
-                cents(r.min_spend),
-                cents(r.max_spend),
-                currency_of(&[r.min_spend, r.max_spend]),
-                r.transaction_category_id,
-                r.enabled,
-                r.id,
-            ],
+            "UPDATE rules SET priority = ?, transaction_category_id = ?, enabled = ? \
+             WHERE rule_id = ?",
+            params![r.priority, r.transaction_category_id, r.enabled, r.id],
         )?;
         if changed == 0 {
             return Err(Error::NotFound(format!("No rule {}", r.id)));
         }
+        self.replace_conditions("Changing a rule", r.id, &r.when)?;
         Ok(self.rule(r.id)?.expect("the row just changed"))
     }
 

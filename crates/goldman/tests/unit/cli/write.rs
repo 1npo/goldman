@@ -364,7 +364,7 @@ mod rules {
 
         assert_eq!(
             ok(&run),
-            "Added rule 1: merchant contains \"Joe's\" -> Groceries\n"
+            "Added rule 1: merchant contains \"Joe's\" and amount between $10.00.. -> Groceries\n"
         );
         let listed = machine.run(&["rules", "list"]);
         assert!(listed.stdout.contains("$10.00.."), "{listed:?}");
@@ -447,11 +447,227 @@ mod rules {
         );
         let rule = machine.api().db.begin().unwrap().rule(1).unwrap().unwrap();
         assert_eq!(
-            (rule.priority, rule.max_spend, rule.enabled),
+            (rule.priority, rule.when.simple().unwrap().max, rule.enabled),
             (100, None, true)
         );
         let nothing = machine.run(&["rules", "edit", "1"]);
         assert_eq!(nothing.code, 2, "{nothing:?}");
+    }
+
+    /// The conditions of the one rule, as `rules list` shows them.
+    fn when(machine: &Machine) -> String {
+        let listed = machine.run(&["rules", "list"]);
+        let row = listed.stdout.lines().nth(1).unwrap().to_owned();
+        let row = row.trim_start().split_once("100  ").unwrap().1.to_owned();
+        row.split("  ").next().unwrap().to_owned()
+    }
+
+    #[test]
+    fn and_and_or_apply_in_the_order_given() {
+        let more = [
+            "--or",
+            "account contains Joint Card",
+            "--and",
+            "amount between 5..",
+            "--or",
+            "amount between ..-1,000.50",
+            "--and",
+            "plaid_pfc not-exact TRAVEL",
+            "--and=name not-contains  FEE ",
+        ];
+        for at in [5, 2] {
+            let (machine, _) = groceries();
+            let mut args = vec!["rules", "add", "name", "AUTOPAY", "Groceries"];
+            args.splice(at..at, more);
+            args.extend(["--min", "20", "--kind", "regex"]);
+
+            ok(&machine.run(&args));
+
+            assert_eq!(
+                when(&machine),
+                "name regex 'AUTOPAY' and amount between $20.00.. \
+                 or account contains 'Joint Card' and amount between $5.00.. \
+                 or amount between ..-$1,000.50 and plaid_pfc not-exact 'TRAVEL' \
+                 and name not-contains 'FEE '"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rule_may_start_with_an_amount_range() {
+        let (machine, _) = groceries();
+
+        let run = machine.run(&["rules", "add", "amount", "$5..20", "Groceries"]);
+
+        assert_eq!(
+            ok(&run),
+            "Added rule 1: amount between $5.00..$20.00 -> Groceries\n"
+        );
+    }
+
+    #[test]
+    fn conditions_that_make_no_sense_are_refused() {
+        let (machine, _) = groceries();
+        for (args, code, says) in [
+            (
+                vec!["name", "x", "Groceries", "--and", "name x"],
+                2,
+                "a condition is FIELD KIND VALUE",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--or", "memo exact x"],
+                2,
+                "'memo' is not a field",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--or", "name like x"],
+                2,
+                "'like' is not a kind",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--and", "amount between 5"],
+                2,
+                "is not an amount range",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--and", "amount exact 5"],
+                2,
+                "amount goes with between",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--kind", "between"],
+                1,
+                "between goes with amount",
+            ),
+            (
+                vec!["amount", "5..", "Groceries", "--kind", "exact"],
+                1,
+                "amount goes with between",
+            ),
+            (
+                vec!["amount", "..", "Groceries"],
+                1,
+                "needs a minimum or a maximum",
+            ),
+            (vec!["amount", "9..1", "Groceries"], 1, "above its maximum"),
+            (
+                vec!["name", "x", "Groceries", "--or", "name regex ("],
+                1,
+                "not a valid regular expression",
+            ),
+        ] {
+            let run = machine.run(&[vec!["rules", "add"], args].concat());
+            assert_eq!(run.code, code, "{run:?}");
+            assert!(run.stderr.contains(says), "{run:?}");
+        }
+        assert_eq!(machine.run(&["rules", "list"]).stdout, "No rules\n");
+    }
+
+    #[test]
+    fn edit_replaces_all_the_conditions_with_when() {
+        let (machine, _) = groceries();
+        machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--or",
+            "name exact y",
+        ]);
+
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--when",
+            "merchant contains A",
+            "--and",
+            "amount between 1..",
+            "--or",
+            "name exact B",
+            "--category",
+            "Dining",
+        ]);
+
+        assert_eq!(
+            ok(&run),
+            "Changed rule 1: merchant contains 'A' and amount between $1.00.. \
+             or name exact 'B' -> Dining\n"
+        );
+    }
+
+    #[test]
+    fn edits_of_one_condition_are_refused_on_a_rule_with_several() {
+        let (machine, _) = groceries();
+        machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--or",
+            "name exact y",
+        ]);
+
+        for flags in [
+            ["--pattern", "z"],
+            ["--kind", "regex"],
+            ["--field", "account"],
+            ["--min", "1"],
+        ] {
+            let run = machine.run(&[&["rules", "edit", "1"], &flags[..]].concat());
+            assert_eq!(
+                failed(&run),
+                "error: Rule 1 is name exact 'x' or name exact 'y': change its conditions with \
+                 --when, --and and --or\n"
+            );
+        }
+        // What isn't a condition can still be changed, and the conditions stay.
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--category",
+            "Dining",
+            "--priority",
+            "3",
+        ]);
+        assert_eq!(
+            ok(&run),
+            "Changed rule 1: name exact 'x' or name exact 'y' -> Dining\n"
+        );
+    }
+
+    #[test]
+    fn edit_refuses_and_without_when_and_when_with_the_flags_it_replaces() {
+        let (machine, _) = groceries();
+        machine.run(&["rules", "add", "name", "x", "Groceries"]);
+
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--priority",
+            "3",
+            "--and",
+            "name exact y",
+        ]);
+        assert!(
+            failed(&run).contains("--and and --or follow --when"),
+            "{run:?}"
+        );
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--when",
+            "name exact y",
+            "--pattern",
+            "z",
+        ]);
+        assert_eq!(run.code, 2, "{run:?}");
+        assert_eq!(when(&machine), "name exact 'x'");
     }
 
     #[test]

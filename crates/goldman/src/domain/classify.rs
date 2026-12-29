@@ -13,11 +13,14 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use regex::{Regex, RegexBuilder};
 
+use super::matching::{Matcher, place};
+pub use super::matching::{
+    Sample, SampleOutcome, SampleVerdict, rule_matches, test_sample, validate_rule,
+};
 use super::{
-    AMAZON_ACCOUNT_ID, Account, Classification, ClassificationSource, Clock, MatchKind, Rule,
-    RuleField, RuleOrigin, Transaction, TransactionCategory,
+    Account, Classification, ClassificationSource, Clock, Condition, Rule, RuleField, RuleOrigin,
+    TextOp, Transaction, TransactionCategory,
 };
 use crate::error::{Error, Result, quote};
 use crate::storage::{Database, TransactionFilter, Tx};
@@ -69,41 +72,6 @@ pub trait Classifier: Sync {
 
 // --- Rules -------------------------------------------------------------------------
 
-fn compile(pattern: &str) -> Result<Regex> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .build()
-        .map_err(|e| {
-            Error::Rule(format!(
-                "{} is not a valid regular expression: {e}",
-                quote(pattern)
-            ))
-        })
-}
-
-/// Refuses a blank pattern, a regex that doesn't compile, or bounds that disagree.
-pub fn validate_rule(rule: &Rule) -> Result<()> {
-    if rule.pattern.trim().is_empty() {
-        return Err(Error::Rule("A rule needs a pattern".to_owned()));
-    }
-    if rule.match_kind == MatchKind::Regex {
-        compile(&rule.pattern)?;
-    }
-    if let (Some(low), Some(high)) = (rule.min_spend, rule.max_spend) {
-        if low.currency() != high.currency() {
-            return Err(Error::Rule(
-                "A rule's minimum and maximum must use one currency".to_owned(),
-            ));
-        }
-        if low > high {
-            return Err(Error::Rule(
-                "A rule's minimum spend is above its maximum".to_owned(),
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Validates and stores `rule`.
 pub fn add_rule(tx: &mut impl Tx, rule: &Rule) -> Result<Rule> {
     validate_rule(rule)?;
@@ -123,101 +91,27 @@ pub fn delete_rule(tx: &mut impl Tx, id: i64) -> Result<()> {
     tx.delete_rule(id)
 }
 
-/// A rule ready to match: its regex compiled once.
-struct Matcher<'a> {
-    rule: &'a Rule,
-    regex: Option<Regex>,
-}
-
-impl<'a> Matcher<'a> {
-    fn new(rule: &'a Rule) -> Result<Self> {
-        let regex = match rule.match_kind {
-            MatchKind::Regex => Some(compile(&rule.pattern)?),
-            _ => None,
-        };
-        Ok(Self { rule, regex })
-    }
-
-    fn matches(&self, txn: &Transaction, account_name: &str, check_spend: bool) -> bool {
-        let rule = self.rule;
-        if !rule.enabled {
-            return false;
-        }
-        let texts: Vec<&str> = match rule.field {
-            // Every order line has the merchant "Amazon"; the product name is what
-            // tells them apart, so a merchant rule must not swallow them all.
-            RuleField::Merchant if txn.account_id == AMAZON_ACCOUNT_ID => vec![&txn.name],
-            RuleField::Merchant => vec![txn.merchant_or_name()],
-            RuleField::Name => vec![&txn.name],
-            RuleField::PlaidPfc => [&txn.pfc_primary, &txn.pfc_detailed]
-                .into_iter()
-                .flatten()
-                .map(String::as_str)
-                .filter(|p| !p.is_empty())
-                .collect(),
-            RuleField::Account => vec![account_name],
-        };
-        let pattern = rule.pattern.to_lowercase();
-        let text_matches = |text: &str| match &self.regex {
-            Some(regex) => regex.is_match(text),
-            None if rule.match_kind == MatchKind::Exact => text.to_lowercase() == pattern,
-            None => text.to_lowercase().contains(&pattern),
-        };
-        texts.into_iter().any(text_matches) && (!check_spend || spend_in_bounds(rule, txn))
-    }
-}
-
-fn spend_in_bounds(rule: &Rule, txn: &Transaction) -> bool {
-    let spend = txn.spend();
-    let bounds = [rule.min_spend, rule.max_spend];
-    if bounds
-        .iter()
-        .flatten()
-        .any(|b| b.currency() != spend.currency())
-    {
-        return false;
-    }
-    rule.min_spend.is_none_or(|low| spend >= low) && rule.max_spend.is_none_or(|high| spend <= high)
-}
-
-/// Whether an enabled `rule` applies to `txn`. Text matching ignores case; a regex
-/// may match anywhere in the text; spend bounds are inclusive and need the
-/// transaction's currency. `check_spend: false` ignores the bounds (for `rules test`,
-/// which has only a name).
-pub fn rule_matches(
-    rule: &Rule,
-    txn: &Transaction,
-    account_name: &str,
-    check_spend: bool,
-) -> Result<bool> {
-    Ok(Matcher::new(rule)?.matches(txn, account_name, check_spend))
-}
-
 /// The rule a manual correction suggests: this merchant (or name) belongs to
 /// `transaction_category_id`.
 #[must_use]
 pub fn rule_for_correction(txn: &Transaction, transaction_category_id: i64) -> Rule {
-    let (field, pattern) = match txn.merchant_name.as_deref().filter(|m| !m.is_empty()) {
+    let (field, value) = match txn.merchant_name.as_deref().filter(|m| !m.is_empty()) {
         Some(merchant) => (RuleField::Merchant, merchant),
         None => (RuleField::Name, txn.name.as_str()),
     };
     Rule {
         id: 0,
         priority: DEFAULT_RULE_PRIORITY,
-        field,
-        pattern: pattern.to_owned(),
-        match_kind: MatchKind::Exact,
+        when: Condition::text(field, TextOp::Exact, value).into(),
         transaction_category_id,
         created_from: RuleOrigin::ManualCorrection,
-        min_spend: None,
-        max_spend: None,
         enabled: true,
     }
 }
 
 // --- Previewing and applying a rule --------------------------------------------------
 
-/// What a rule would do to a transaction its condition matches.
+/// What a rule would do to a transaction its conditions match.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewOutcome {
@@ -254,7 +148,7 @@ pub struct RulePreview {
     pub recent: Vec<PreviewItem>,
 }
 
-/// Every current transaction `rule`'s condition matches, newest first, with what the
+/// Every current transaction `rule`'s conditions match, newest first, with what the
 /// rule would do to it. A disabled rule is judged as if it were on. A rule not yet
 /// stored (id 0) is placed where it would go: after those of its priority.
 fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
@@ -264,11 +158,10 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
         ..rule.clone()
     };
     let matcher = Matcher::new(&on)?;
-    let place = (rule.priority, if rule.id == 0 { i64::MAX } else { rule.id });
     let earlier_rules: Vec<Rule> = tx
         .rules(false)?
         .into_iter()
-        .filter(|r| r.id != rule.id && (r.priority, r.id) < place)
+        .filter(|r| r.id != rule.id && place(r) < place(rule))
         .collect();
     let earlier: Vec<Matcher> = earlier_rules
         .iter()
@@ -285,7 +178,7 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
             .get(&txn.account_id)
             .cloned()
             .unwrap_or_else(|| txn.account_id.clone());
-        if !matcher.matches(&txn, &account_name, true) {
+        if !matcher.matches(&txn, &account_name) {
             continue;
         }
         let current = tx.current_classification(&txn.transaction_id)?;
@@ -298,7 +191,7 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
             PreviewOutcome::Manual
         } else if category == Some(rule.transaction_category_id) {
             PreviewOutcome::Already
-        } else if earlier.iter().any(|m| m.matches(&txn, &account_name, true)) {
+        } else if earlier.iter().any(|m| m.matches(&txn, &account_name)) {
             PreviewOutcome::Earlier
         } else {
             PreviewOutcome::Change
@@ -438,14 +331,18 @@ pub const DEFAULT_PFC_SEEDS: [PfcSeed; 14] = [
     primary("TRAVEL", "travel"),
 ];
 
-/// Creates a rule per seed whose transaction category exists and that has no rule
-/// yet (disabled ones count). Returns the new rules and the names of transaction
+/// Creates a rule per seed whose transaction category exists and that has no rule yet
+/// (disabled ones count): one that asks only for its Plaid category, with or without an
+/// amount range. A rule with other conditions doesn't count. Returns the new rules and the names of transaction
 /// categories that don't exist, once each, in seed order.
 pub fn init_rules(tx: &mut impl Tx, seeds: &[PfcSeed]) -> Result<(Vec<Rule>, Vec<String>)> {
     let mut existing: HashSet<_> = tx
         .rules(true)?
         .into_iter()
-        .map(|r| (r.field, r.pattern.to_lowercase(), r.match_kind))
+        .filter_map(|r| {
+            let only = r.when.simple()?;
+            Some((only.field, only.value.to_lowercase(), only.op))
+        })
         .collect();
     let mut created = Vec::new();
     let mut missing: Vec<String> = Vec::new();
@@ -456,24 +353,16 @@ pub fn init_rules(tx: &mut impl Tx, seeds: &[PfcSeed]) -> Result<(Vec<Rule>, Vec
             }
             continue;
         };
-        let key = (
-            RuleField::PlaidPfc,
-            seed.pfc.to_lowercase(),
-            MatchKind::Exact,
-        );
+        let key = (RuleField::PlaidPfc, seed.pfc.to_lowercase(), TextOp::Exact);
         if !existing.insert(key) {
             continue;
         }
         created.push(tx.insert_rule(&Rule {
             id: 0,
             priority: seed.priority,
-            field: RuleField::PlaidPfc,
-            pattern: seed.pfc.to_owned(),
-            match_kind: MatchKind::Exact,
+            when: Condition::text(RuleField::PlaidPfc, TextOp::Exact, seed.pfc).into(),
             transaction_category_id: category.id,
             created_from: RuleOrigin::User,
-            min_spend: None,
-            max_spend: None,
             enabled: true,
         })?);
     }
@@ -509,7 +398,7 @@ fn decide(
     now: Timestamp,
 ) -> (Option<Classification>, Option<String>) {
     let id = &txn.transaction_id;
-    if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name, true)) {
+    if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name)) {
         let by_rule = Classification {
             confidence: Some(1.0),
             rule_id: Some(m.rule.id),

@@ -26,7 +26,7 @@ The rules about money and records: what a transaction, budget, or rule is, and w
 
 ## Interface
 
-Operations take a `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions. The files are in [`src/domain/`](../../../crates/goldman/src/domain/mod.rs): `money.rs`, `period.rs`, `clock.rs`, `model.rs` (records), `categories.rs`, `budgets.rs`, `classify.rs`, `notify.rs`, `alerts.rs`, `reports.rs`, `reconcile.rs`, `refunds.rs`, `recurring.rs`, `orders.rs`, `plan.rs`, `paydays.rs`, `insights.rs` (pace, trends, recurring, anomalies, net worth), `webhooks.rs`, and `pyjson.rs` (`raw_json` as the Python build wrote it).
+Operations take a `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions. The files are in [`src/domain/`](../../../crates/goldman/src/domain/mod.rs): `money.rs`, `period.rs`, `clock.rs`, `model.rs` (records), `categories.rs`, `budgets.rs`, `classify.rs`, `matching.rs` (which transactions a rule's conditions match), `notify.rs`, `alerts.rs`, `reports.rs`, `reconcile.rs`, `refunds.rs`, `recurring.rs`, `orders.rs`, `plan.rs`, `paydays.rs`, `insights.rs` (pace, trends, recurring, anomalies, net worth), `webhooks.rs`, and `pyjson.rs` (`raw_json` as the Python build wrote it).
 
 Two seams are defined here and implemented in [services](services.md): `Classifier` (the decision model) and `Notifier` (email). A failed send is `Error::Notifier`, so a caller can stop at a mail outage yet still return storage errors.
 
@@ -62,6 +62,30 @@ The rest are reported as not sent and are found again by the next check. Test: `
 
 Identical lines are untouched. Test: `importing_again_changes_nothing` in [`cases/orders.rs`](../../../crates/goldman/tests/cases/orders.rs).
 
+### DOMAIN-B008: "And" binds before "or"
+
+A rule matches when every condition of any one of its groups holds. Test: `and_binds_before_or` in [`cases/classify.rs`](../../../crates/goldman/tests/cases/classify.rs).
+
+### DOMAIN-B009: A "not" condition is the exact opposite of its pair
+
+So "Plaid category is not X" means that neither of a transaction's two codes is X, and it holds for a transaction with no Plaid category. Tests: `a_not_condition_is_the_opposite_of_its_pair`, `plaid_category_is_not_means_neither_of_the_two_and_holds_with_none`.
+
+### DOMAIN-B010: A rule that can't be read in full matches nothing
+
+A rule with no conditions, or an empty group, doesn't match through it. One pattern that doesn't compile takes the whole rule out, whatever its other conditions say. Tests: `a_rule_with_no_conditions_matches_nothing`, `one_bad_pattern_makes_the_whole_rule_unusable`.
+
+### DOMAIN-B011: Merchant conditions read the item's name on Amazon lines
+
+Each one does, wherever it is in the rule. Test: `each_merchant_condition_reads_the_item_name_on_the_amazon_account`.
+
+### DOMAIN-B012: `rules init` makes a seeded rule again once it has other conditions
+
+A rule counts as the seed while it asks for that Plaid category alone, with or without an amount range, disabled or not. Tests: `init_rules_seeds_existing_categories_once`, `init_rules_makes_again_a_rule_that_was_given_other_conditions`.
+
+### DOMAIN-B013: A tested sample says what its answer depends on
+
+A sample is judged by the code that judges transactions. A condition on a field the sample lacks is unknown, a "not" one included, and only the unknown fields that could change the answer are named. Tests: `a_sample_depends_only_on_the_unknown_fields_that_could_change_the_answer`, `an_or_that_already_holds_makes_unknown_conditions_moot`, `a_not_condition_on_an_unknown_field_is_unknown_too`, `a_complete_sample_agrees_with_classifying`.
+
 ## How it works
 
 ### Amazon import
@@ -81,7 +105,7 @@ Amazon is an Item (`AMAZON_ITEM_ID`, `amazon`, `source = 'amazon'`) with one acc
 | Re-import | an identical row is untouched (`updated_at` stays), a changed one is updated, nothing is removed |
 | Default start | the oldest `period_date` on any non-Amazon account (`orders::default_since`); `--since DAY` or `--all` overrides it |
 
-A merchant rule never matches an Amazon account's transactions by merchant: `classify.rs` matches it against the product name, so lines reach the decision model instead of one rule swallowing them all.
+A merchant condition never matches an Amazon account's transactions by merchant: `matching.rs` tries it against the product name, so lines reach the decision model instead of one rule swallowing them all.
 
 ### Budget plan, paydays, and refunds
 
@@ -128,9 +152,11 @@ Where it runs: the end of `goldman import amazon` (`import_orders`), `sync::clas
 
 ### Classification
 
-[`domain/classify.rs`](../../../crates/goldman/src/domain/classify.rs) holds the rules engine, the pipeline, and the review queue. The API calls it: rules in [`server/api/manage.rs`](../../../crates/goldman/src/server/api/manage.rs), corrections in `server/api/links.rs` (`PUT /transactions/{id}/category`, and for many `PUT /transactions/category` with its undo), and `Operations::reclassify` and `preview_reclassify` (`POST /classify` and `/classify/preview`).
+[`domain/classify.rs`](../../../crates/goldman/src/domain/classify.rs) holds the pipeline, the rule operations, and the review queue, and [`domain/matching.rs`](../../../crates/goldman/src/domain/matching.rs) what a rule matches. The API calls it: rules in [`server/api/manage.rs`](../../../crates/goldman/src/server/api/manage.rs), corrections in `server/api/links.rs` (`PUT /transactions/{id}/category`, and for many `PUT /transactions/category` with its undo), and `Operations::reclassify` and `preview_reclassify` (`POST /classify` and `/classify/preview`).
 
-- `rule_matches(rule, txn, account_name, check_spend)`: case-insensitive `exact`/`contains`/`regex` (a regex may match anywhere) against the field's text (`merchant` falls back to `name`, and on the Amazon account is the name; `plaid_pfc` tries primary and detailed; `account` is the account name). A disabled rule never matches. Spend bounds are inclusive and don't match across currencies; `check_spend: false` ignores them (`rules test`). `validate_rule` refuses a blank pattern, a regex that doesn't compile, or bounds that disagree (`Error::Rule`), and `add_rule` validates before `Tx::insert_rule`, which doesn't.
+- A `Rule`'s `when` is `Conditions`: groups joined by "or", each of conditions joined by "and". A `Condition` is `Text` (a `RuleField`, a `TextOp`, a value) or `Amount` (a range on the spend, either end open). `Conditions::simple` gives the parts of a rule that has one text condition, with or without an amount range, which is all a rule was before migration 012. `goldman rules edit`'s flags and `init_rules` use it. As JSON a condition is `{"field", "op", "value"}` or `{"field": "amount", "op": "between", "min"?, "max"?}`, amounts as decimal text in US dollars; an unknown key is refused. No interface can make an amount in another currency, and the JSON doesn't show one's currency.
+- `rule_matches(rule, txn, account_name)`: case-insensitive `contains`/`exact`, their opposites, and `regex` (which may match anywhere) against the field's text (`merchant` falls back to `name`, and on the Amazon account is the name; `plaid_pfc` tries primary and detailed; `account` is the account name). A disabled rule never matches. Amounts are inclusive and don't match across currencies. `validate_rule` refuses a rule with no condition or an empty group, a blank value, a regex that doesn't compile, and an amount range with no end or with ends that disagree (`Error::Rule`), and `add_rule` validates before `Tx::insert_rule`, which doesn't.
+- `test_sample(tx, sample, draft)` answers what the enabled rules, with a draft among them, would make of a `Sample`: its text stands for the merchant and the description, and the amount, account and Plaid category may be missing. The verdict lists every rule that could decide, in order, ending with "no rule" when that is possible. Rules are judged one at a time, so it can list two that exclude each other. A detailed Plaid category given matches its primary too, as it would on a transaction.
 - Regexes use the `regex` crate, which lacks the look-around and backreferences Python's `re` allowed. `classify_transactions` compiles each rule once per run and skips, with a warning, a stored rule that doesn't compile, rather than stopping every sync.
 - `classify(txn, account, rules, classifier, categories, now)` (`categories` are every non-archived transaction category) decides one transaction and touches nothing. `rules` must be in `Tx::rules` order (priority, then id). It returns None only when no rule matched and there is no classifier. A rule's classification has confidence 1.0 and its `rule_id`. The classifier's answer is always kept, whatever its confidence. A classifier error gives a queued classification (`transaction_category_id: None`, source `jev`), so a transaction isn't asked about again on every sync.
 - `classify_transactions(db, ids, classifier, clock, redo)` reads in one transaction, calls the classifier with none open, then writes in a second one that re-checks for a `manual` classification made meanwhile. It skips removed transactions, superseded settlements, and ones with a current classification, unless that classification's source is in `redo`. `manual` is never replaced. It returns `ClassifySummary { rule, jev, queued, unclassified }`, whose `Display` is the `Classified N: ...` line.
@@ -141,8 +167,8 @@ Where it runs: the end of `goldman import amazon` (`import_orders`), `sync::clas
 - The pipeline applies the rules first, then asks the classifier about the rest `Classifier::concurrency` at a time on scoped threads (1 by default, 64 for Jev); only the calling thread writes and reports progress. How `JevClient` handles the service's rate limit is in [services](services.md#decision-model).
 - `Classifier` is a trait; `services::jev::JevClient` is the real one, which `Backend::classifier` builds when `TYPESAFE_API_KEY` resolves. Without it the server classifies by rules only.
 - The review queue is `review_queue(tx)` (current, unsuperseded transactions whose current classification is missing or has no category, oldest first), not the `v_review_queue` view, which exists for outside tools and has the same rows. `categorize` and `review` send `PUT /transactions/{id}/category`, which records `correct` (a `manual` classification with confidence 1.0) and can add a rule, such as `rule_for_correction` (exact merchant, else exact name).
-- `update_rule` validates and replaces a stored rule (keeping `created_from`); `delete_rule` deletes one, and the classifications it made stay with no `rule_id`. `preview_rule(tx, rule, limit)` and `apply_rule(db, id, clock)` share `rule_effect`, which judges every current transaction the rule's condition matches: a manual or inherited choice stays, one already in the rule's category stays, one an earlier enabled rule (by priority, then id) also matches stays, the rest would change. The client's Rules page loads its Matches column from `POST /rules/preview` with `{id}`, four rules at a time.
-- `init_rules(tx, &DEFAULT_PFC_SEEDS)` seeds exact `plaid_pfc` rules (detailed categories at priority 900, primaries at 1000), skipping transaction categories that don't exist (returned as missing) and rules that already exist, disabled ones included.
+- `update_rule` validates and replaces a stored rule (keeping `created_from`); `delete_rule` deletes one, and the classifications it made stay with no `rule_id`. `preview_rule(tx, rule, limit)` and `apply_rule(db, id, clock)` share `rule_effect`, which judges every current transaction the rule's conditions match: a manual or inherited choice stays, one already in the rule's category stays, one an earlier enabled rule (by priority, then id) also matches stays, the rest would change. The client's Rules page loads its Matches column from `POST /rules/preview` with `{id}`, four rules at a time.
+- `init_rules(tx, &DEFAULT_PFC_SEEDS)` seeds exact `plaid_pfc` rules (detailed categories at priority 900, primaries at 1000), skipping transaction categories that don't exist (returned as missing) and rules that already exist, disabled ones included (DOMAIN-B012).
 
 Tests: `tests/cases/classify.rs`; the Jev client in `tests/unit/services/jev.rs`.
 

@@ -14,8 +14,8 @@ use goldman::domain::categories::{
     restore_category, restore_transaction_category,
 };
 use goldman::domain::{
-    Budget, Category, Classification, ClassificationSource, MatchKind, Money, Period, PeriodKind,
-    Rule, RuleField, RuleOrigin, TransactionCategory,
+    Budget, Category, Classification, ClassificationSource, Condition, Money, Period, PeriodKind,
+    Rule, RuleField, RuleOrigin, TextOp, TransactionCategory,
 };
 use goldman::storage::{Database, Tx};
 use jiff::civil::{Date, Weekday};
@@ -434,13 +434,9 @@ backend_cases! {
             .insert_rule(&Rule {
                 id: 0,
                 priority: 1,
-                field: RuleField::Name,
-                pattern: "GAS CO".to_owned(),
-                match_kind: MatchKind::Contains,
+                when: Condition::text(RuleField::Name, TextOp::Contains, "GAS CO").into(),
                 transaction_category_id: gas.id,
                 created_from: RuleOrigin::User,
-                min_spend: None,
-                max_spend: None,
                 enabled: true,
             })
             .unwrap();

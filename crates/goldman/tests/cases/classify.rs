@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::slice::from_ref;
 use std::sync::{Barrier, Mutex};
 
 use crate::backends::{backend_cases, unit_only};
@@ -10,14 +11,15 @@ use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
     Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    PreviewOutcome, RedoStage, Undo, add_rule, apply_rule, classify, classify_transactions,
+    PreviewOutcome, RedoStage, Sample, Undo, add_rule, apply_rule, classify, classify_transactions,
     correct, correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
-    review_queue, rule_for_correction, rule_matches, undo_corrections, update_rule, validate_rule,
+    review_queue, rule_for_correction, rule_matches, test_sample, undo_corrections, update_rule,
+    validate_rule,
 };
 use goldman::domain::{
-    Account, Classification, ClassificationSource, Currency, FixedClock, LinkMethod, MatchKind,
-    Money, Period, PeriodKind, Rule, RuleField, RuleOrigin, Transaction, TransactionCategory,
-    TransactionLink,
+    Account, AllOf, Classification, ClassificationSource, Condition, Conditions, Currency,
+    FixedClock, LinkMethod, Money, Period, PeriodKind, Rule, RuleField, RuleOrigin, TextOp,
+    Transaction, TransactionCategory, TransactionLink,
 };
 use goldman::storage::{Database, Tx};
 use jiff::tz::TimeZone;
@@ -105,18 +107,36 @@ fn clock() -> FixedClock {
     FixedClock::new(t0(), TimeZone::UTC)
 }
 
-fn rule(field: RuleField, pattern: &str, kind: MatchKind) -> Rule {
+fn rule(field: RuleField, value: &str, op: TextOp) -> Rule {
+    rule_when(Condition::text(field, op, value).into())
+}
+
+fn rule_when(when: Conditions) -> Rule {
     Rule {
         id: 7,
         priority: 100,
-        field,
-        pattern: pattern.to_owned(),
-        match_kind: kind,
+        when,
         transaction_category_id: 1,
         created_from: RuleOrigin::User,
-        min_spend: None,
-        max_spend: None,
         enabled: true,
+    }
+}
+
+/// Groups joined by "or", each of conditions joined by "and".
+fn any_of(groups: &[&[Condition]]) -> Conditions {
+    Conditions {
+        any: groups.iter().map(|g| AllOf { all: g.to_vec() }).collect(),
+    }
+}
+
+fn name(op: TextOp, value: &str) -> Condition {
+    Condition::text(RuleField::Name, op, value)
+}
+
+fn amount(min: Option<i64>, max: Option<i64>) -> Condition {
+    Condition::Amount {
+        min: min.map(Money::usd),
+        max: max.map(Money::usd),
     }
 }
 
@@ -125,7 +145,7 @@ fn purchase() -> Transaction {
 }
 
 fn matches(r: &Rule, t: &Transaction) -> bool {
-    rule_matches(r, t, "Plaid Checking", true).unwrap()
+    rule_matches(r, t, "Plaid Checking").unwrap()
 }
 
 fn rule_err(result: goldman::Result<impl std::fmt::Debug>) -> String {
@@ -142,14 +162,14 @@ unit_only! {
 fn a_disabled_rule_never_matches() {
     let r = Rule {
         enabled: false,
-        ..rule(RuleField::Merchant, "Trader Joe's", MatchKind::Exact)
+        ..rule(RuleField::Merchant, "Trader Joe's", TextOp::Exact)
     };
     assert!(!matches(&r, &purchase()));
 }
 
 #[test]
 fn exact_ignores_case_but_not_extra_text() {
-    let r = rule(RuleField::Merchant, "trader joe's", MatchKind::Exact);
+    let r = rule(RuleField::Merchant, "trader joe's", TextOp::Exact);
     assert!(matches(&r, &purchase()));
     let longer = Transaction {
         merchant_name: Some("Trader Joe's East".to_owned()),
@@ -161,26 +181,26 @@ fn exact_ignores_case_but_not_extra_text() {
 #[test]
 fn contains_matches_inside_the_text_and_regex_searches_it() {
     assert!(matches(
-        &rule(RuleField::Merchant, "JOE", MatchKind::Contains),
+        &rule(RuleField::Merchant, "JOE", TextOp::Contains),
         &purchase()
     ));
     assert!(matches(
-        &rule(RuleField::Merchant, "^trader joe.s$", MatchKind::Regex),
+        &rule(RuleField::Merchant, "^trader joe.s$", TextOp::Regex),
         &purchase()
     ));
     assert!(matches(
-        &rule(RuleField::Merchant, "joe", MatchKind::Regex),
+        &rule(RuleField::Merchant, "joe", TextOp::Regex),
         &purchase()
     ));
     assert!(!matches(
-        &rule(RuleField::Merchant, "^joe", MatchKind::Regex),
+        &rule(RuleField::Merchant, "^joe", TextOp::Regex),
         &purchase()
     ));
 }
 
 #[test]
 fn the_merchant_field_falls_back_to_the_name() {
-    let r = rule(RuleField::Merchant, "joes #", MatchKind::Contains);
+    let r = rule(RuleField::Merchant, "joes #", TextOp::Contains);
     assert!(!matches(&r, &purchase()));
     for merchant in [None, Some(String::new())] {
         let t = Transaction {
@@ -199,10 +219,10 @@ fn a_merchant_rule_reads_only_the_product_name_on_the_amazon_account() {
         name: "Test Widget".to_owned(),
         ..purchase()
     };
-    let amazon = rule(RuleField::Merchant, "amazon", MatchKind::Contains);
+    let amazon = rule(RuleField::Merchant, "amazon", TextOp::Contains);
     assert!(!matches(&amazon, &order_line));
     assert!(matches(
-        &rule(RuleField::Merchant, "test widget", MatchKind::Exact),
+        &rule(RuleField::Merchant, "test widget", TextOp::Exact),
         &order_line
     ));
     let card_charge = Transaction {
@@ -215,7 +235,7 @@ fn a_merchant_rule_reads_only_the_product_name_on_the_amazon_account() {
 #[test]
 fn the_name_field_reads_the_raw_name() {
     assert!(matches(
-        &rule(RuleField::Name, "joes #", MatchKind::Contains),
+        &rule(RuleField::Name, "joes #", TextOp::Contains),
         &purchase()
     ));
 }
@@ -224,7 +244,7 @@ fn the_name_field_reads_the_raw_name() {
 fn the_pfc_field_tries_the_primary_and_the_detailed_category() {
     for pattern in ["food_and_drink", "food_and_drink_groceries"] {
         assert!(matches(
-            &rule(RuleField::PlaidPfc, pattern, MatchKind::Exact),
+            &rule(RuleField::PlaidPfc, pattern, TextOp::Exact),
             &purchase()
         ));
     }
@@ -234,7 +254,7 @@ fn the_pfc_field_tries_the_primary_and_the_detailed_category() {
         ..purchase()
     };
     assert!(!matches(
-        &rule(RuleField::PlaidPfc, "", MatchKind::Contains),
+        &rule(RuleField::PlaidPfc, "", TextOp::Contains),
         &none
     ));
 }
@@ -242,18 +262,17 @@ fn the_pfc_field_tries_the_primary_and_the_detailed_category() {
 #[test]
 fn the_account_field_matches_the_account_name() {
     assert!(matches(
-        &rule(RuleField::Account, "plaid checking", MatchKind::Exact),
+        &rule(RuleField::Account, "plaid checking", TextOp::Exact),
         &purchase()
     ));
 }
 
 #[test]
 fn spend_bounds_are_inclusive() {
-    let r = Rule {
-        min_spend: Some(Money::usd(1000)),
-        max_spend: Some(Money::usd(5000)),
-        ..rule(RuleField::Merchant, "trader joe's", MatchKind::Exact)
-    };
+    let r = rule_when(any_of(&[&[
+        Condition::text(RuleField::Merchant, TextOp::Exact, "trader joe's"),
+        amount(Some(1000), Some(5000)),
+    ]]));
     for (spend, expected) in [
         ("9.99", false),
         ("10.00", true),
@@ -265,66 +284,206 @@ fn spend_bounds_are_inclusive() {
     }
     let refund = txn("t", "-20", day(2026, 11, 20));
     assert!(!matches(&r, &refund));
-    assert!(rule_matches(&r, &txn("t", "99", day(2026, 11, 20)), "x", false).unwrap());
 }
 
 #[test]
 fn bounds_in_another_currency_do_not_match() {
     let cad = Currency::new("CAD").unwrap();
-    let r = Rule {
-        min_spend: Some(Money::new(100, cad)),
-        ..rule(RuleField::Merchant, "trader joe's", MatchKind::Exact)
-    };
+    let r = rule_when(Condition::Amount { min: Some(Money::new(100, cad)), max: None }.into());
     assert!(!matches(&r, &purchase()));
 }
 
 #[test]
 fn rules_are_validated() {
-    let base = rule(RuleField::Merchant, "x", MatchKind::Regex);
+    let refused = |when: Conditions| rule_err(validate_rule(&rule_when(when)));
+    let good = name(TextOp::Regex, "a.*b");
+    for empty in [any_of(&[]), any_of(&[&[]]), any_of(&[from_ref(&good), &[]])] {
+        assert_eq!(
+            refused(empty),
+            "A rule needs a condition, and so does each \"or\" part of it"
+        );
+    }
+    let blank = name(TextOp::NotContains, "  ");
+    assert_eq!(refused(any_of(&[&[good.clone(), blank]])), "A condition needs a value");
+    let bad = refused(any_of(&[from_ref(&good), &[name(TextOp::Regex, "a(")]]));
+    assert!(bad.starts_with("'a(' is not a valid regular expression: "), "{bad}");
     assert_eq!(
-        rule_err(validate_rule(&Rule {
-            pattern: "  ".to_owned(),
-            ..base.clone()
-        })),
-        "A rule needs a pattern"
+        refused(amount(None, None).into()),
+        "An amount condition needs a minimum or a maximum"
     );
-    let bad = rule_err(validate_rule(&Rule {
-        pattern: "a(".to_owned(),
-        ..base.clone()
-    }));
-    assert!(
-        bad.starts_with("'a(' is not a valid regular expression: "),
-        "{bad}"
+    assert_eq!(
+        refused(amount(Some(2), Some(1)).into()),
+        "A minimum amount is above its maximum"
     );
-    // Only regex patterns are compiled.
-    validate_rule(&Rule {
-        pattern: "a(".to_owned(),
-        match_kind: MatchKind::Contains,
-        ..base.clone()
-    })
-    .unwrap();
-    validate_rule(&Rule {
-        pattern: "a.*b".to_owned(),
-        ..base.clone()
-    })
-    .unwrap();
-    let bounds = |low: Money, high: Money| Rule {
-        min_spend: Some(low),
-        max_spend: Some(high),
-        ..base.clone()
+    let cad = Currency::new("CAD").unwrap();
+    assert_eq!(
+        refused(Condition::Amount { min: Some(Money::usd(1)), max: Some(Money::new(2, cad)) }.into()),
+        "A minimum and maximum amount must use one currency"
+    );
+    // Only regex values are compiled, and rules of only amount or "not" are allowed.
+    for fine in [good, name(TextOp::Contains, "a("), name(TextOp::NotExact, "a"),
+                 amount(Some(1), Some(1)), amount(Some(-5), None)] {
+        validate_rule(&rule_when(fine.into())).unwrap();
+    }
+}
+
+/// DOMAIN-B008.
+#[test]
+fn and_binds_before_or() {
+    let (yes, no) = (name(TextOp::Contains, "joes"), name(TextOp::Contains, "costco"));
+    let cases: [(&[&[bool]], bool); 8] = [
+        (&[&[true, true]], true),
+        (&[&[true, false]], false),
+        (&[&[false], &[true]], true),
+        // A or (B and C), never (A or B) and C.
+        (&[&[true], &[true, false]], true),
+        (&[&[true, false], &[true]], true),
+        (&[&[true, false], &[false, true]], false),
+        (&[&[false], &[true, true]], true),
+        (&[&[false], &[false]], false),
+    ];
+    for (groups, expected) in cases {
+        let when = Conditions {
+            any: groups
+                .iter()
+                .map(|g| AllOf {
+                    all: g.iter().map(|t| if *t { yes.clone() } else { no.clone() }).collect(),
+                })
+                .collect(),
+        };
+        assert_eq!(matches(&rule_when(when), &purchase()), expected, "{groups:?}");
+    }
+}
+
+/// DOMAIN-B009.
+#[test]
+fn a_not_condition_is_the_opposite_of_its_pair() {
+    let nothing_known = Transaction {
+        merchant_name: None,
+        pfc_primary: None,
+        pfc_detailed: None,
+        ..purchase()
     };
-    assert_eq!(
-        rule_err(validate_rule(&bounds(Money::usd(2), Money::usd(1)))),
-        "A rule's minimum spend is above its maximum"
-    );
-    validate_rule(&bounds(Money::usd(1), Money::usd(1))).unwrap();
-    assert_eq!(
-        rule_err(validate_rule(&bounds(
-            Money::usd(1),
-            Money::new(2, Currency::new("CAD").unwrap())
-        ))),
-        "A rule's minimum and maximum must use one currency"
-    );
+    let values = ["", "joes", "TRADER JOES #123", "food_and_drink", "FOOD_AND_DRINK_GROCERIES", "plaid checking"];
+    for t in [purchase(), nothing_known] {
+        for field in RuleField::ALL {
+            for value in values {
+                for (op, not) in [(TextOp::Contains, TextOp::NotContains), (TextOp::Exact, TextOp::NotExact)] {
+                    assert_ne!(
+                        matches(&rule(*field, value, op), &t),
+                        matches(&rule(*field, value, not), &t),
+                        "{field} {op} {value:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// DOMAIN-B009.
+#[test]
+fn plaid_category_is_not_means_neither_of_the_two_and_holds_with_none() {
+    let is_not = |value: &str| rule(RuleField::PlaidPfc, value, TextOp::NotExact);
+    assert!(!matches(&is_not("FOOD_AND_DRINK"), &purchase()));
+    assert!(!matches(&is_not("FOOD_AND_DRINK_GROCERIES"), &purchase()));
+    assert!(matches(&is_not("TRAVEL"), &purchase()));
+    let none = Transaction { pfc_primary: None, pfc_detailed: None, ..purchase() };
+    assert!(matches(&is_not("FOOD_AND_DRINK"), &none));
+}
+
+/// DOMAIN-B010.
+#[test]
+fn a_rule_with_no_conditions_matches_nothing() {
+    for when in [any_of(&[]), any_of(&[&[]]), any_of(&[&[], &[name(TextOp::Contains, "costco")]])] {
+        assert!(!matches(&rule_when(when), &purchase()));
+    }
+}
+
+/// DOMAIN-B010.
+#[test]
+fn one_bad_pattern_makes_the_whole_rule_unusable() {
+    let r = rule_when(any_of(&[
+        &[name(TextOp::Contains, "joes")],
+        &[name(TextOp::Regex, "(?<=x)y")],
+    ]));
+    assert!(rule_err(rule_matches(&r, &purchase(), "x")).contains("not a valid regular expression"));
+}
+
+/// DOMAIN-B011.
+#[test]
+fn each_merchant_condition_reads_the_item_name_on_the_amazon_account() {
+    let line = Transaction {
+        account_id: "amazon-orders".to_owned(),
+        merchant_name: Some("Amazon".to_owned()),
+        name: "Test Widget".to_owned(),
+        ..purchase()
+    };
+    let merchant = |op, value: &str| Condition::text(RuleField::Merchant, op, value);
+    let r = |conditions: &[Condition]| rule_when(any_of(&[conditions]));
+    assert!(matches(&r(&[merchant(TextOp::Contains, "widget"), merchant(TextOp::NotExact, "amazon")]), &line));
+    assert!(!matches(&r(&[merchant(TextOp::Contains, "widget"), merchant(TextOp::Exact, "amazon")]), &line));
+}
+
+#[test]
+fn an_amount_condition_alone_may_be_open_at_either_end() {
+    let spends = |cents: i64| Transaction { amount: Money::usd(-cents), ..purchase() };
+    let at_least = rule_when(amount(Some(5000), None).into());
+    let at_most = rule_when(amount(None, Some(5000)).into());
+    assert_eq!([4999, 5000, 5001].map(|c| matches(&at_least, &spends(c))), [false, true, true]);
+    assert_eq!([4999, 5000, 5001].map(|c| matches(&at_most, &spends(c))), [true, true, false]);
+    // A refund is a negative amount.
+    let refunds = rule_when(amount(None, Some(-1)).into());
+    assert!(matches(&refunds, &spends(-2000)));
+    assert!(!matches(&refunds, &spends(2000)));
+}
+
+#[test]
+fn conditions_are_simple_when_one_text_condition_has_at_most_an_amount_range() {
+    let text = name(TextOp::Contains, "x");
+    let range = amount(Some(1), None);
+    for when in [any_of(&[from_ref(&text)]), any_of(&[&[text.clone(), range.clone()]])] {
+        assert_eq!(Conditions::from(when.simple().unwrap()), when);
+    }
+    let swapped = any_of(&[&[range.clone(), text.clone()]]);
+    assert_eq!(swapped.simple().unwrap().min, Some(Money::usd(1)));
+    for when in [
+        any_of(&[]),
+        any_of(&[from_ref(&range)]),
+        any_of(&[&[text.clone(), text.clone()]]),
+        any_of(&[from_ref(&text), from_ref(&text)]),
+        any_of(&[&[text, range.clone(), range]]),
+    ] {
+        assert_eq!(when.simple(), None, "{when:?}");
+    }
+}
+
+#[test]
+fn conditions_are_written_and_read_as_json() {
+    let when = any_of(&[&[name(TextOp::NotContains, "CREDIT"), amount(Some(5000), None)], &[amount(None, Some(-150))]]);
+    let json = serde_json::json!({"any": [
+        {"all": [
+            {"field": "name", "op": "not_contains", "value": "CREDIT"},
+            {"field": "amount", "op": "between", "min": "50.00"},
+        ]},
+        {"all": [{"field": "amount", "op": "between", "max": "-1.50"}]},
+    ]});
+    assert_eq!(serde_json::to_value(&when).unwrap(), json);
+    assert_eq!(serde_json::from_value::<Conditions>(json).unwrap(), when);
+    let read = |condition: serde_json::Value| {
+        serde_json::from_value::<Condition>(condition).unwrap_err().to_string()
+    };
+    for (bad, expected) in [
+        (serde_json::json!({"field": "amount", "op": "exact", "value": "5"}), "An amount condition is \"between\""),
+        (serde_json::json!({"field": "amount", "op": "between", "min": "lots"}), "Not an amount of money"),
+        (serde_json::json!({"field": "name", "op": "between", "value": "5"}), "Unknown TextOp"),
+        (serde_json::json!({"field": "name", "op": "exact"}), "A condition on name has a value"),
+        (serde_json::json!({"field": "name", "op": "exact", "value": "x", "min": "1"}), "A condition on name has a value"),
+        (serde_json::json!({"field": "nope", "op": "exact", "value": "x"}), "Unknown RuleField"),
+        (serde_json::json!({"field": "name", "op": "exact", "value": "x", "pattern": "y"}), "unknown field `pattern`"),
+    ] {
+        let error = read(bad);
+        assert!(error.contains(expected), "{error}");
+    }
 }
 
 #[test]
@@ -332,26 +491,18 @@ fn a_correction_suggests_a_rule_for_the_merchant_or_else_the_name() {
     let r = rule_for_correction(&purchase(), 4);
     assert_eq!(
         (
-            r.field,
-            r.pattern.as_str(),
-            r.match_kind,
+            r.when,
             r.transaction_category_id,
             r.created_from,
             r.priority,
             r.enabled,
-            r.min_spend,
-            r.max_spend
         ),
         (
-            RuleField::Merchant,
-            "Trader Joe's",
-            MatchKind::Exact,
+            Condition::text(RuleField::Merchant, TextOp::Exact, "Trader Joe's").into(),
             4,
             RuleOrigin::ManualCorrection,
             100,
             true,
-            None,
-            None
         )
     );
     let nameless = Transaction {
@@ -360,8 +511,8 @@ fn a_correction_suggests_a_rule_for_the_merchant_or_else_the_name() {
     };
     let r = rule_for_correction(&nameless, 4);
     assert_eq!(
-        (r.field, r.pattern.as_str()),
-        (RuleField::Name, "TRADER JOES #123")
+        r.when,
+        name(TextOp::Exact, "TRADER JOES #123").into()
     );
 }
 }
@@ -379,12 +530,12 @@ fn the_first_rule_in_order_wins_without_asking_the_classifier() {
     let first = Rule {
         id: 1,
         transaction_category_id: 10,
-        ..rule(RuleField::Name, "trader", MatchKind::Contains)
+        ..rule(RuleField::Name, "trader", TextOp::Contains)
     };
     let second = Rule {
         id: 2,
         transaction_category_id: 20,
-        ..rule(RuleField::Name, "joes", MatchKind::Contains)
+        ..rule(RuleField::Name, "joes", TextOp::Contains)
     };
     let fake = FakeClassifier::answering(99, 0.9);
     let c = decide(&[first, second], Some(&fake)).unwrap();
@@ -464,7 +615,7 @@ fn seed_transfers(db: &impl Database) -> (i64, i64) {
             id: 0,
             priority: 50,
             transaction_category_id: transfers.id,
-            ..rule(RuleField::Name, "ATM", MatchKind::Contains)
+            ..rule(RuleField::Name, "ATM", TextOp::Contains)
         },
     )
     .unwrap();
@@ -524,7 +675,7 @@ fn to_savings(category: i64) -> Rule {
         ..rule(
             RuleField::Name,
             "to savings account xxxxxx4751",
-            MatchKind::Contains,
+            TextOp::Contains,
         )
     }
 }
@@ -591,7 +742,7 @@ fn seed(db: &impl Database, merchants: &[&str]) -> (i64, i64) {
         &Rule {
             id: 0,
             transaction_category_id: groceries.id,
-            ..rule(RuleField::Merchant, "Trader Joe's", MatchKind::Exact)
+            ..rule(RuleField::Merchant, "Trader Joe's", TextOp::Exact)
         },
     )
     .unwrap();
@@ -828,7 +979,7 @@ backend_cases! {
         add_rule(&mut tx, &Rule {
             id: 0,
             transaction_category_id: electric.id,
-            ..rule(RuleField::Merchant, "Power Co", MatchKind::Exact)
+            ..rule(RuleField::Merchant, "Power Co", TextOp::Exact)
         })
         .unwrap();
         for (id, merchant) in [("t1", "Power Co"), ("t2", "Gas Co")] {
@@ -858,10 +1009,10 @@ backend_cases! {
     fn an_invalid_rule_is_refused_and_not_stored(db) {
         let mut tx = db.begin().unwrap();
         let (_, tc) = seed_category(&mut tx, "groceries");
-        let bad = Rule { transaction_category_id: tc.id, ..rule(RuleField::Name, " ", MatchKind::Exact) };
-        assert_eq!(rule_err(add_rule(&mut tx, &bad)), "A rule needs a pattern");
+        let bad = Rule { transaction_category_id: tc.id, ..rule(RuleField::Name, " ", TextOp::Exact) };
+        assert_eq!(rule_err(add_rule(&mut tx, &bad)), "A condition needs a value");
         assert!(tx.rules(true).unwrap().is_empty());
-        let err = add_rule(&mut tx, &Rule { transaction_category_id: 99, ..rule(RuleField::Name, "x", MatchKind::Exact) })
+        let err = add_rule(&mut tx, &Rule { transaction_category_id: 99, ..rule(RuleField::Name, "x", TextOp::Exact) })
             .unwrap_err();
         assert!(matches!(err, Error::NotFound(_)), "{err:?}");
     }
@@ -874,32 +1025,28 @@ backend_cases! {
             id: 0,
             transaction_category_id: groceries.id,
             created_from: RuleOrigin::ManualCorrection,
-            ..rule(RuleField::Merchant, "Cafe", MatchKind::Exact)
+            ..rule(RuleField::Merchant, "Cafe", TextOp::Exact)
         })
         .unwrap();
+        let when = any_of(&[&[name(TextOp::Contains, "COFFEE"), amount(Some(100), None)], &[amount(Some(900), None)]]);
         let edited = update_rule(&mut tx, &Rule {
-            pattern: "COFFEE".to_owned(),
-            field: RuleField::Name,
-            match_kind: MatchKind::Contains,
+            when: when.clone(),
             transaction_category_id: dining.id,
             priority: 5,
             enabled: false,
             created_from: RuleOrigin::User,
-            min_spend: Some(Money::usd(100)),
             ..stored.clone()
         })
         .unwrap();
         assert_eq!(
-            (edited.id, edited.pattern.as_str(), edited.field, edited.match_kind,
-             edited.transaction_category_id, edited.priority, edited.enabled,
-             edited.created_from, edited.min_spend),
-            (stored.id, "COFFEE", RuleField::Name, MatchKind::Contains, dining.id, 5, false,
-             RuleOrigin::ManualCorrection, Some(Money::usd(100)))
+            (edited.id, &edited.when, edited.transaction_category_id, edited.priority,
+             edited.enabled, edited.created_from),
+            (stored.id, &when, dining.id, 5, false, RuleOrigin::ManualCorrection)
         );
         assert_eq!(tx.rule(stored.id).unwrap(), Some(edited.clone()));
-        let bad = rule_err(update_rule(&mut tx, &Rule { pattern: "a(".to_owned(), match_kind: MatchKind::Regex, ..edited.clone() }));
+        let bad = rule_err(update_rule(&mut tx, &Rule { when: name(TextOp::Regex, "a(").into(), ..edited.clone() }));
         assert!(bad.starts_with("'a(' is not a valid regular expression: "), "{bad}");
-        assert_eq!(tx.rule(stored.id).unwrap().unwrap().pattern, "COFFEE");
+        assert_eq!(tx.rule(stored.id).unwrap().unwrap().when, when);
         let err = update_rule(&mut tx, &Rule { id: 999, ..edited.clone() }).unwrap_err();
         assert!(matches!(err, Error::NotFound(_)), "{err:?}");
         let err = update_rule(&mut tx, &Rule { transaction_category_id: 999, ..edited }).unwrap_err();
@@ -937,15 +1084,43 @@ backend_cases! {
             PfcSeed { pfc: "TRAVEL_FLIGHTS", category: "travel", priority: 900 },
         ];
         let (created, missing) = init_rules(&mut tx, &seeds).unwrap();
-        let made: Vec<_> = created.iter().map(|r| (r.pattern.as_str(), r.priority)).collect();
+        let made: Vec<_> = created
+            .iter()
+            .map(|r| (r.when.simple().unwrap().value, r.priority))
+            .collect();
         assert_eq!(made, [("FOOD_AND_DRINK", 1000), ("FOOD_AND_DRINK_GROCERIES", 900)]);
-        assert!(created.iter().all(|r| r.field == RuleField::PlaidPfc
-            && r.match_kind == MatchKind::Exact
-            && r.created_from == RuleOrigin::User));
+        assert!(created.iter().all(|r| {
+            let only = r.when.simple().unwrap();
+            (only.field, only.op, only.min, only.max) == (RuleField::PlaidPfc, TextOp::Exact, None, None)
+                && r.created_from == RuleOrigin::User
+        }));
         assert_eq!(missing, ["travel"]);
         tx.set_rule_enabled(created[0].id, false).unwrap();
         let (again, _) = init_rules(&mut tx, &seeds).unwrap();
         assert!(again.is_empty());
+    }
+
+    // DOMAIN-B012.
+    fn init_rules_makes_again_a_rule_that_was_given_other_conditions(db) {
+        let mut tx = db.begin().unwrap();
+        seed_category(&mut tx, "dining");
+        let seeds = [PfcSeed { pfc: "FOOD_AND_DRINK", category: "dining", priority: 1000 }];
+        let (created, _) = init_rules(&mut tx, &seeds).unwrap();
+        let plaid = Condition::text(RuleField::PlaidPfc, TextOp::Exact, "food_and_drink");
+        for (when, again) in [
+            (any_of(&[&[plaid.clone(), amount(Some(1), None)]]), 0),
+            (any_of(&[&[plaid.clone(), name(TextOp::Contains, "x")]]), 1),
+        ] {
+            tx.update_rule(&Rule { when, ..created[0].clone() }).unwrap();
+            assert_eq!(init_rules(&mut tx, &seeds).unwrap().0.len(), again);
+        }
+        // And one "or" part of a rule doesn't stand in for the seed either.
+        for r in tx.rules(true).unwrap() {
+            tx.delete_rule(r.id).unwrap();
+        }
+        let either = any_of(&[&[plaid], &[name(TextOp::Contains, "x")]]);
+        tx.insert_rule(&Rule { when: either, ..created[0].clone() }).unwrap();
+        assert_eq!(init_rules(&mut tx, &seeds).unwrap().0.len(), 1);
     }
 
     fn the_default_seeds_send_groceries_and_top_ups_where_they_belong(db) {
@@ -1090,7 +1265,7 @@ fn a_stored_rule_whose_regex_does_not_compile_is_skipped() {
         id: 0,
         priority: 1,
         transaction_category_id: groceries,
-        ..rule(RuleField::Name, "(?<=TRADER) JOES", MatchKind::Regex)
+        ..rule(RuleField::Name, "(?<=TRADER) JOES", TextOp::Regex)
     })
     .unwrap();
     tx.commit().unwrap();
@@ -1138,6 +1313,196 @@ mod meanwhile {
             assert_eq!(summary, ClassifySummary::default());
             assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Manual);
             assert_eq!(db.begin().unwrap().classification_history("t1").unwrap().len(), 1);
+        }
+    }
+}
+
+// --- Testing a sample ------------------------------------------------------------------
+
+fn sample(text: &str) -> Sample {
+    Sample {
+        text: text.to_owned(),
+        ..Sample::default()
+    }
+}
+
+/// Stores rules, first tried first, each sending to a category of its own named
+/// `c1`, `c2`, …; returns the categories' ids.
+fn seed_rules(tx: &mut impl Tx, rules: &[Conditions]) -> Vec<i64> {
+    rules
+        .iter()
+        .enumerate()
+        .map(|(i, when)| {
+            let (_, category) = seed_category(tx, &format!("c{}", i + 1));
+            tx.insert_rule(&Rule {
+                priority: i64::try_from(i).unwrap() * 10,
+                transaction_category_id: category.id,
+                ..rule_when(when.clone())
+            })
+            .unwrap();
+            category.id
+        })
+        .collect()
+}
+
+/// The verdict, as the category names (`-` for none, `*` after the draft's) and fields.
+fn verdict(tx: &impl Tx, sample: &Sample, draft: Option<&Rule>) -> (String, Vec<&'static str>) {
+    let found = test_sample(tx, sample, draft).unwrap();
+    assert_eq!(
+        found.outcomes.len() == 1,
+        found.depends_on.is_empty(),
+        "{found:?}"
+    );
+    let outcomes: Vec<String> = found
+        .outcomes
+        .iter()
+        .map(|o| {
+            assert_eq!(o.category.is_some(), o.rule.is_some());
+            let name = o.category.as_ref().map_or("-", |c| c.name.as_str());
+            format!("{name}{}", if o.draft { "*" } else { "" })
+        })
+        .collect();
+    (outcomes.join(" "), found.depends_on)
+}
+
+backend_cases! {
+    fn a_sample_goes_to_the_first_rule_that_matches_its_text(db) {
+        let mut tx = db.begin().unwrap();
+        seed_rules(&mut tx, &[
+            name(TextOp::Contains, "tea").into(),
+            Condition::text(RuleField::Merchant, TextOp::Contains, "coffee").into(),
+            name(TextOp::Contains, "coffee").into(),
+        ]);
+        assert_eq!(verdict(&tx, &sample("BLUE COFFEE"), None), ("c2".to_owned(), vec![]));
+        assert_eq!(verdict(&tx, &sample("green tea"), None), ("c1".to_owned(), vec![]));
+        assert_eq!(verdict(&tx, &sample("water"), None), ("-".to_owned(), vec![]));
+    }
+
+    // DOMAIN-B013.
+    fn a_sample_depends_only_on_the_unknown_fields_that_could_change_the_answer(db) {
+        let mut tx = db.begin().unwrap();
+        let account = Condition::text(RuleField::Account, TextOp::Contains, "checking");
+        seed_rules(&mut tx, &[
+            // Settled by its name: the unknown account can't make it match.
+            any_of(&[&[name(TextOp::Contains, "tea"), account]]),
+            any_of(&[&[name(TextOp::Contains, "coffee"), amount(Some(1000), None)]]),
+            name(TextOp::Contains, "coffee").into(),
+            // Never reached.
+            Condition::text(RuleField::PlaidPfc, TextOp::Exact, "TRAVEL").into(),
+        ]);
+        let unknown = sample("coffee");
+        assert_eq!(verdict(&tx, &unknown, None), ("c2 c3".to_owned(), vec!["amount"]));
+        let cheap = Sample { amount: Some(Money::usd(999)), ..unknown.clone() };
+        assert_eq!(verdict(&tx, &cheap, None), ("c3".to_owned(), vec![]));
+        let dear = Sample { amount: Some(Money::usd(1000)), ..unknown };
+        assert_eq!(verdict(&tx, &dear, None), ("c2".to_owned(), vec![]));
+        assert_eq!(verdict(&tx, &sample("water"), None), ("c4 -".to_owned(), vec!["plaid_pfc"]));
+    }
+
+    // DOMAIN-B013.
+    fn an_or_that_already_holds_makes_unknown_conditions_moot(db) {
+        let mut tx = db.begin().unwrap();
+        seed_rules(&mut tx, &[any_of(&[
+            &[amount(Some(1000), None)],
+            &[name(TextOp::Contains, "coffee")],
+        ])]);
+        assert_eq!(verdict(&tx, &sample("coffee"), None), ("c1".to_owned(), vec![]));
+        assert_eq!(verdict(&tx, &sample("tea"), None), ("c1 -".to_owned(), vec!["amount"]));
+    }
+
+    // DOMAIN-B013.
+    fn a_not_condition_on_an_unknown_field_is_unknown_too(db) {
+        let mut tx = db.begin().unwrap();
+        seed_rules(&mut tx, &[
+            Condition::text(RuleField::PlaidPfc, TextOp::NotExact, "TRAVEL").into(),
+            Condition::text(RuleField::Account, TextOp::NotContains, "x").into(),
+        ]);
+        let (outcomes, fields) = verdict(&tx, &sample("coffee"), None);
+        assert_eq!((outcomes.as_str(), fields), ("c1 c2 -", vec!["plaid_pfc", "account"]));
+    }
+
+    fn a_detailed_plaid_category_has_its_primary_too(db) {
+        let mut tx = db.begin().unwrap();
+        seed_rules(&mut tx, &[Condition::text(RuleField::PlaidPfc, TextOp::Exact, "FOOD_AND_DRINK").into()]);
+        let of = |category: &str| Sample { plaid_category: Some(category.to_owned()), ..sample("x") };
+        assert_eq!(verdict(&tx, &of("food_and_drink_coffee"), None).0, "c1");
+        assert_eq!(verdict(&tx, &of("FOOD_AND_DRINK"), None).0, "c1");
+        assert_eq!(verdict(&tx, &of("TRAVEL_FLIGHTS"), None).0, "-");
+    }
+
+    fn a_draft_takes_its_place_among_the_stored_rules(db) {
+        let mut tx = db.begin().unwrap();
+        let categories = seed_rules(&mut tx, &[
+            name(TextOp::Contains, "tea").into(),
+            name(TextOp::Contains, "coffee").into(),
+        ]);
+        let draft = |id, priority| Rule {
+            id,
+            priority,
+            transaction_category_id: categories[0],
+            // Judged as if it were on.
+            enabled: false,
+            ..rule_when(name(TextOp::Contains, "coffee").into())
+        };
+        // A new one goes after those of its priority.
+        assert_eq!(verdict(&tx, &sample("coffee"), Some(&draft(0, 10))).0, "c2");
+        assert_eq!(verdict(&tx, &sample("coffee"), Some(&draft(0, 9))).0, "c1*");
+        // An edited one replaces the stored one: rule 2 no longer decides.
+        let second = tx.rules(true).unwrap()[1].id;
+        assert_eq!(verdict(&tx, &sample("coffee"), Some(&draft(second, 10))).0, "c1*");
+        let matches = |draft: Option<&Rule>, text: &str| {
+            test_sample(&tx, &sample(text), draft).unwrap().draft_matches
+        };
+        assert_eq!(matches(Some(&draft(0, 10)), "coffee"), Some(true));
+        assert_eq!(matches(Some(&draft(0, 10)), "tea"), Some(false));
+        assert_eq!(matches(None, "coffee"), None);
+        let by_amount = Rule { when: amount(Some(1), None).into(), ..draft(0, 10) };
+        assert_eq!(matches(Some(&by_amount), "coffee"), None);
+        let broken = Rule { when: name(TextOp::Regex, "(").into(), ..draft(0, 10) };
+        rule_err(test_sample(&tx, &sample("coffee"), Some(&broken)));
+    }
+
+    fn a_sample_skips_disabled_and_broken_rules(db) {
+        let mut tx = db.begin().unwrap();
+        seed_rules(&mut tx, &[
+            name(TextOp::Contains, "coffee").into(),
+            any_of(&[&[name(TextOp::Contains, "coffee")], &[name(TextOp::Regex, "(?<=x)y")]]),
+            name(TextOp::Contains, "coffee").into(),
+        ]);
+        let first = tx.rules(true).unwrap()[0].id;
+        tx.set_rule_enabled(first, false).unwrap();
+        assert_eq!(verdict(&tx, &sample("coffee"), None).0, "c3");
+    }
+
+    // DOMAIN-B013: with every field given, a sample is judged as that transaction is.
+    fn a_complete_sample_agrees_with_classifying(db) {
+        let mut tx = db.begin().unwrap();
+        let conditions = [
+            name(TextOp::Contains, "joe"),
+            name(TextOp::NotExact, "trader joe's"),
+            Condition::text(RuleField::Merchant, TextOp::Regex, "^trader"),
+            Condition::text(RuleField::PlaidPfc, TextOp::Exact, "food_and_drink"),
+            Condition::text(RuleField::PlaidPfc, TextOp::NotContains, "groceries"),
+            Condition::text(RuleField::Account, TextOp::NotExact, "plaid checking"),
+            amount(Some(1000), Some(1000)),
+            amount(None, Some(999)),
+        ];
+        let (_, category) = seed_category(&mut tx, "c");
+        let t = Transaction { name: "Trader Joe's".to_owned(), ..purchase() };
+        let whole = Sample {
+            text: "Trader Joe's".to_owned(),
+            amount: Some(t.spend()),
+            account: Some("Plaid Checking".to_owned()),
+            plaid_category: t.pfc_detailed.clone(),
+        };
+        for a in &conditions {
+            for b in &conditions {
+                for when in [any_of(&[&[a.clone(), b.clone()]]), any_of(&[from_ref(a), from_ref(b)])] {
+                    let draft = Rule { id: 0, transaction_category_id: category.id, ..rule_when(when) };
+                    let found = test_sample(&tx, &whole, Some(&draft)).unwrap();
+                    assert_eq!(found.draft_matches, Some(matches(&draft, &t)), "{:?}", draft.when);
+                }
+            }
         }
     }
 }

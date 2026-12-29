@@ -46,7 +46,7 @@ Test: `a_writer_waits_for_another_writer_instead_of_failing` in [`integration/st
 
 ### STORAGE-B003: A failing migration changes nothing
 
-It rolls back and keeps the version. Test: `a_failing_migration_rolls_back_and_keeps_the_version`.
+It rolls back and keeps the version that those before it reached. Test: `a_failing_migration_rolls_back_and_keeps_the_version`.
 
 ### STORAGE-B004: A newer database is refused
 
@@ -55,6 +55,14 @@ Test: `a_database_newer_than_the_code_is_refused`.
 ### STORAGE-B005: A database from the Python build opens
 
 Migrated, it matches what Python migrated it to. Test: `every_python_version_migrates_to_what_python_migrates_it_to`.
+
+### STORAGE-B006: Rules match the same transactions after migration 012
+
+Test: `every_rule_matches_the_same_transactions_after_the_upgrade` in [`integration/upgrade.rs`](../../../crates/goldman/tests/integration/upgrade.rs), which compares with the matcher of version 0.38.0.
+
+### STORAGE-B007: An existing database is copied before it is upgraded
+
+`storage::open` writes `backups/pre-v<newest version>-<file name>` beside it. The copy is made under the lock that the migrations then run in, so it holds everything up to the upgrade, and only one of several openers makes it. It is written under another name and then renamed, and replaces an earlier copy for the same version. If it can't be made, nothing is migrated. The nightly pruning never matches its name. Tests: the rest of `integration/upgrade.rs`.
 
 ## Transactions
 
@@ -86,7 +94,8 @@ Schema (the files in [`crates/goldman/migrations/`](../../../crates/goldman/migr
 | `transaction_categories` | (migration 008) `transaction_category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `budget_category_id` FK to `categories` (NOT NULL: spend is counted there), `description` (a hint for the decision model), `archived_at`. |
 | `budgets` | `budget_id` PK, `category_id` FK, `period_kind`, `cap_cents` (NULL ends the budget; otherwise > 0), `currency`, `effective_from`, `thresholds_json`. |
 | `classifications` | `id` PK, `transaction_id` FK, `transaction_category_id` FK to `transaction_categories` (NULL = needs review: the classifier failed), `source` (`rule`, `jev`, `manual`, `inherited`), `confidence`, `rule_id`, `model`, `is_current`; a partial unique index allows one current row per transaction. Migration 009 dropped the suggested category. |
-| `rules` | `rule_id` PK, `priority`, `field`, `pattern`, `match_kind`, `min_cents`/`max_cents` and `currency` (bounds on spend), `transaction_category_id` FK, `created_from`, `enabled`. |
+| `rules` | `rule_id` PK, `priority`, `transaction_category_id` FK, `created_from`, `enabled`. Its conditions are in `rule_conditions` (`Tx` reads and writes a `Rule` whole). |
+| `rule_conditions` | (migration 012) (`rule_id`, `group_no`, `position`) PK, `rule_id` FK (deleting the rule deletes them), `field`, `op`, then `value` for a text field, or `min_cents`/`max_cents` (at least one) and `currency` for `amount`. Groups are joined by "or", the conditions in one by "and". |
 | `transaction_links` | (migration 006) `detail_id` PK and FK, `settlement_id` FK (indexed), `method` (`auto`, `manual`), `confidence`, `created_at`; a transaction can't link to itself. |
 | `refund_links` | (migration 010) `refund_id` PK and FK, `purchase_id` FK (indexed), `method` (`auto`, `manual`), `created_at`. Hides neither side. Undone automatic links are kept in `transaction_link_rejections`. |
 | `transaction_link_rejections` | (migration 007) (`detail_id`, `settlement_id`) PK, both FKs, `created_at`: pairs the user unlinked, which reconciliation never offers again. |
@@ -109,7 +118,7 @@ Two levels of category: classifications and rules point at `transaction_categori
 
 Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend): removed and superseded transactions are left out, a transaction's category is the budget category of its current classification's transaction category, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`). Aggregates assume one currency (USD).
 
-Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies each newer one in its own `BEGIN IMMEDIATE` transaction, re-reading the version under the lock, so concurrent processes can't apply one twice. A database newer than the code is `Error::Storage` ("... Upgrade goldman."). `storage::open`, and so `SqliteDb::open`, migrates on every open; `POST /db/migrate` migrates both environments' databases.
+Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies the newer ones in order inside one `BEGIN IMMEDIATE` transaction, a savepoint each, after re-reading the version under the lock, so concurrent processes can't apply one twice or see a database between two of them. A database newer than the code is `Error::Storage` ("... Upgrade goldman."). `storage::open`, and so `SqliteDb::open`, migrates on every open; `POST /db/migrate` migrates both environments' databases.
 
 ## Failure, security, and observability
 
