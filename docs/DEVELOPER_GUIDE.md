@@ -77,7 +77,7 @@ target/debug/goldman --version      # goldman X.Y.Z (api v1)
 scripts/capped.sh scripts/ci-check.sh   # everything CI runs on Linux, under the build cap
 ```
 
-`scripts/capped.sh` runs a command under the machine's build memory cap (see `CLAUDE.md`, "Size build limits to the machine"). Run every build and test command through it, including those below that are shown without it.
+`scripts/capped.sh` runs a command under the machine's build memory cap (see [AGENTS.md](../AGENTS.md), "Size build limits to the machine"). Run every build and test command through it, including those below that are shown without it.
 
 Debug builds keep line tables only (`[profile.dev]` in [Cargo.toml](../Cargo.toml)); for a debugger session that needs variables, set `CARGO_PROFILE_DEV_DEBUG=full`.
 
@@ -112,8 +112,7 @@ To check the Transactions page's speed there, see [Speed checks](#speed-checks).
 ```text
 Cargo.toml               workspace: one version for every crate, shared lints
 Cargo.lock               locked dependencies (cargo writes it; don't edit)
-CLAUDE.md                rules for Claude: pushing, CI checks, build limits
-.claude/settings.json    the hook that runs the checks before a release push
+AGENTS.md                rules for agents: pushing, CI checks, build limits (CLAUDE.md imports it)
 rust-toolchain.toml      the pinned stable toolchain
 clippy.toml              words clippy accepts in docs (SQLite, PayPal)
 crates/goldman/
@@ -151,9 +150,11 @@ scripts/capped.sh        runs a command under the machine's build memory cap
 scripts/draw-icon.py     rasterizes icons/icon.svg to icon.png and icon.ico (ImageMagick, Pillow)
 scripts/ci-watch.sh      follows a GitHub Actions run until it ends
 scripts/windows-check.sh lints and tests the Windows build under Wine
+scripts/version-is-new.sh  whether a version is still to be released
 scripts/release-notes.sh writes a release's notes
-scripts/version-is-new.sh  whether the version in Cargo.toml still has no tag
-scripts/claude-pre-push.sh the push hook: runs ci-check.sh before a version bump is pushed
+scripts/publish-release.sh tags and creates the GitHub Release (run by CI only)
+scripts/github-releases.sh asks GitHub which releases are published (sourced by those three)
+scripts/test-release.sh  tests the release scripts with stand-ins for GitHub
 scripts/ui-harness.sh    drives the desktop app in a headless sway
 scripts/ui-speed.sh      times the Transactions page in that harness
 scripts/vptr.c           the harness's virtual pointer (with wlr-virtual-pointer-unstable-v1.xml)
@@ -360,7 +361,7 @@ For the Rust crate:
 
 1. Add it to [`crates/goldman/Cargo.toml`](../crates/goldman/Cargo.toml). The existing entries turn default features off where they can and name the ones used. A crate only the app needs is `optional = true` and listed in the `ui` feature; a platform-specific one goes under its `[target.'cfg(...)'.dependencies]` table.
 2. Build, and commit the updated `Cargo.lock`: CI builds with `--locked`.
-3. Build without the app too: `scripts/capped.sh cargo build --no-default-features`. CI first does this during a release.
+3. Build without the app too: `scripts/capped.sh cargo build --no-default-features`.
 4. Run `scripts/capped.sh scripts/ci-check.sh`, and `scripts/windows-check.sh clippy` if the crate touches the operating system.
 5. Only if it needs a system library: add the package to the `apt-get` lines in both workflows and to [Getting started](#getting-started). The `.deb`'s `Depends` is read from the binary.
 
@@ -440,6 +441,10 @@ Tests (`relay/tests/unit/test_main.py`) sign JWTs with a fresh ES256 key pair fr
 uv run --directory relay pytest -q
 ```
 
+### Release script tests
+
+`scripts/test-release.sh` runs `version-is-new.sh`, `publish-release.sh`, and `release-notes.sh` against a throwaway git repository and remote, with stand-ins for `gh` and `curl` that play GitHub, so nothing reaches the network. It needs `git` and `python3` on Linux. CI and `ci-check.sh` run it. What it can't show is how the real GitHub treats the workflow's token; only a release does.
+
 ### What is tested by hand
 
 The window itself (Tauri and the JavaScript) has no automated tests; check it on Linux and Windows. No coverage gate is set. Per-module test files are listed in each [module doc](architecture/overview.md#module-map).
@@ -464,6 +469,7 @@ The window itself (Tauri and the JavaScript) has no automated tests; check it on
 ```sh
 cargo fmt --all --check
 scripts/capped.sh cargo clippy --all-targets --all-features --locked -- -D warnings
+scripts/capped.sh cargo clippy -p goldman --all-targets --no-default-features --locked -- -D warnings   # headless
 ```
 
 - Errors are one type, `goldman::Error` (see [error handling](#design-decisions)). Nothing enforces the money, time, or secret rules above; review for them.
@@ -491,7 +497,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
   ```
 
 - Before the push that carries the bump:
-  1. Run `scripts/capped.sh scripts/ci-check.sh`. CI tests nothing until a bump, and the push hook blocks a bump push whose checks fail.
+  1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until a bump, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v1)`).
@@ -500,14 +506,28 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 
 | Pipeline | Trigger | What it does |
 |---|---|---|
-| [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` | Reads the version. If `vX.Y.Z` has no tag: runs `integration.yaml`, builds and packages for Linux and Windows, tags, creates the GitHub Release with notes from [`release-notes.sh`](../scripts/release-notes.sh), then runs `cargo publish`. Otherwise it stops after reading the version. |
-| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy, and the test targets (sandbox tests are compiled, not run). `relay` job: ruff and pytest. |
+| [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` | Reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If not: runs `integration.yaml`, builds and packages for Linux and Windows, writes the notes ([`release-notes.sh`](../scripts/release-notes.sh)), tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh)), then runs `cargo publish`. If it is, it stops there. |
+| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](#release-script-tests) too. `relay` job: ruff and pytest. |
 
-- So CI runs only for a version bump. Other pushes, documentation included, run nothing but the version check.
+- So CI runs only for an unreleased version, normally a version bump. Other pushes, documentation included, run nothing but the version check.
 - [`ci-check.sh`](../scripts/ci-check.sh) runs the Linux steps of `integration.yaml` locally. Keep the two in step.
 - Publishing to crates.io is skipped, with a notice, while the `CARGO_REGISTRY_TOKEN` repository secret is unset.
-- The tag is pushed before the GitHub Release is created. If creating the Release fails, a rerun fails at `git tag`, and a later push treats the version as released.
-- The headless build (`--no-default-features`) is first compiled during a release.
+- **A version is released only when its GitHub Release is published.** A tag alone doesn't count.
+
+#### When a release fails
+
+Re-run the failed jobs, or push the fix to `main`. Either releases the same version: no second bump. If the run left the tag `vX.Y.Z` without a Release (a runner that died), the next run deletes the tag and applies it again, to the commit it is releasing. A published Release and its tag are never touched.
+
+| The run says | What to do |
+|---|---|
+| `Can't tell whether vX.Y.Z is released` or `... Release is published` | GitHub didn't answer. Nothing changed: re-run the job. |
+| `X.Y.Z is older than the newest Release` | Bump the version above the newest one. |
+| `Creating the Release failed, so the tag vX.Y.Z was deleted` | Fix the cause the log shows, then re-run or push. |
+
+- A failed crates.io upload is retried only by re-running the failed jobs: re-running all of them finds the version released and stops.
+- A failed run can leave a draft Release. It has no effect; delete it on GitHub if you like.
+- Release jobs run one at a time, and waiting ones are queued, so two runs can't delete each other's tag.
+- **Known limit:** if you push a second version bump that also changes a workflow file while the first is still building, GitHub refuses to let the first run push its tag, and it fails. The second run releases its own version.
 
 ### Artifacts and deployment
 
@@ -523,7 +543,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 
   The `.deb`s are built on `ubuntu-latest`, so they need its glibc (2.39) or newer. The desktop entry runs `goldman ui`; its `StartupWMClass` is `goldman`, the window's app id (GTK's program name, since Tauri's `enableGTKAppId` is off). Check a packaging change locally with `cargo deb -p goldman --no-build` after a release build, and `dpkg-deb -f`/`-c` on the result.
 - `goldman.exe` is a console program, because it is the CLI too. Started from Explorer, Windows gives it a console window; `ui::console` (Windows only) frees it when goldman is the only process attached, which closes it. It is goldman's one `unsafe` code, so the workspace lint is `unsafe_code = "deny"` with an `allow` on that function, not `forbid`.
-- Never create tags by hand; CI does. A build that fails leaves no tag, so fix it and push again.
+- Never create tags by hand; CI does.
 - Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](USER_GUIDE.md#running-on-a-server). `deploy/goldman-server.service` is the one systemd user unit: `Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`) so a locked store at boot doesn't log every 30 s; `TimeoutStopSec=2min` lets a sync finish on stop; `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`; write access only to the data and config directories, the token store folder, and the runtime directory (the token lock). Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing it, run `systemd-analyze verify --user deploy/goldman-server.service`.
 
 ## GCP infrastructure
@@ -668,7 +688,7 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 | Webhook warning on every command | the webhook loop is failing or stopped | `goldman doctor`, then `goldman logs` |
 | The app's `invoke` is refused | the command isn't in `build.rs` and a capability | [Add a bridge command](#add-a-bridge-command) |
 | The app's API call fails as `refused` | it isn't in `bridge::ALLOWED` | add it |
-| A build or test is killed | it passed the memory cap | size the cap in `.build-mem-max` (see `CLAUDE.md`) |
+| A build or test is killed | it passed the memory cap | size the cap in `.build-mem-max` (see [AGENTS.md](../AGENTS.md)) |
 
 ### Diagnostic scripts and tools
 

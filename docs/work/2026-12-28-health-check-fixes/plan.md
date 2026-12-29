@@ -132,6 +132,28 @@ Work branch: fix/health-check-h01-h06
 - Set H-01 to H-06 and H-34 in the health check's status column when done.
 - A relay change takes effect only after a manual redeploy (`DG`, day-to-day operations).
 
+## Progress
+
+One session, 2026-12-28, on portal.
+
+- [x] H-01, H-03: committed (`5daca06`).
+- [x] H-02: committed (`afc6749`).
+- [x] H-04, H-05, H-06, H-34: built, docs updated, health check status set.
+- [x] `ci-check.sh` and `windows-check.sh clippy`/`test` pass on the finished tree. The Windows tests
+  need `WINEPATH=$PWD/target/x86_64-pc-windows-gnu/debug`: the test binaries in `deps/` don't find
+  `WebView2Loader.dll` otherwise. The script isn't changed (see H-07).
+- [ ] Push the branch and run Integration on it.
+
+## Deviations
+
+- `scripts/github-releases.sh` is new: the three release scripts share it. The design names
+  only `version-is-new.sh` and `publish-release.sh`.
+- `publish-release.sh` also refuses, touching nothing, when GitHub lists the version's Release
+  but get-by-tag doesn't return it, and when an asset file is missing.
+- `windows-check.sh clippy` lints the headless build too, to stay in step with CI.
+- Three existing relay tests expected the old answers (401 for a 503 from Plaid, any 4xx as
+  unknown, `VerificationError` for a broken key). They now expect what FR-003 says.
+
 ## Next phase
 
 Read first: [design.md](design.md), this file, `CLAUDE.md`, `docs/architecture/modules/server.md`

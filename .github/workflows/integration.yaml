@@ -39,6 +39,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      # Without the desktop app, as the headless packages are built.
+      - run: cargo clippy -p goldman --all-targets --no-default-features --locked -- -D warnings
+      - name: Release script tests
+        if: runner.os == 'Linux'
+        run: scripts/test-release.sh
       - name: Unit tests
         run: cargo test --locked --test guard --test unit
       - name: Integration tests

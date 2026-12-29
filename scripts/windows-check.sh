@@ -32,6 +32,7 @@ case "${1:-}" in
     ;;
   clippy)
     capped cargo clippy --target "$target" --all-targets --all-features --locked -- -D warnings
+    capped cargo clippy --target "$target" -p goldman --all-targets --no-default-features --locked -- -D warnings
     ;;
   test)
     export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine WINEDEBUG=-all TZ=UTC

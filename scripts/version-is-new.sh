@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-# Exit 0 if the version in Cargo.toml has no tag on the remote yet (a version bump that
-# CI will test and release), 1 if it is already tagged (CI does nothing for the push).
-# If the remote can't be asked, say it is new: better to check than to skip.
+# Is this version still to be released? A version is released only when its GitHub
+# Release is published; a tag alone doesn't count. The release workflow asks before it
+# builds anything.
+#
+#   scripts/version-is-new.sh [VERSION]    # default: the version in Cargo.toml
+#
+# Exit 0: not released. 1: released. 2: can't tell.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])") || exit 0
-git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1
-case $? in
-    0) exit 1 ;;   # the tag exists
-    *) exit 0 ;;   # no tag (2) or the remote can't be reached
+source scripts/github-releases.sh
+
+version=${1:-$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")} || exit 2
+
+status=0
+release_published "$version" || status=$?
+case $status in
+    0) exit 1 ;;
+    1) exit 0 ;;
+    *)
+        echo "Can't tell whether v$version is released." >&2
+        exit 2
+        ;;
 esac
