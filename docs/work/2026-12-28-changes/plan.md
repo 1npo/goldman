@@ -911,18 +911,12 @@ from a clean tree; every line of text on each screen read.
 | 8. Re-categorize | Slice 14 | 3 | 2, 4–7 | Sonnet 5.6, High: the run must cover no more than asked, and counts must match |
 | 9. Screens and docs | Slice 15 | 1–8 | — | Sonnet 5.6, High: rendering every screen state takes a purpose-built stub |
 
-The user does not start each session. They start four times, and a start that covers several
-sessions gives each its own subagent (`sdlc-build`, Several sessions):
+One start builds all nine, with no stop between sessions; the user reviews once, at the end.
+The lead (Sonnet 5.6, High) gives every session, 1 and 9 included, its own subagent with the
+model and effort in the table (`sdlc-build`, Several sessions).
 
-| Start | Runs | Lead model |
-|---|---|---|
-| 1 | Session 1 | Sonnet 5.6, Medium |
-| 2 | Sessions 2–6 | Sonnet 5.6, High |
-| 3 | Sessions 7 and 8 | Sonnet 5.6, High |
-| 4 | Session 9 | Sonnet 5.6, High |
-
-Each subagent uses its session's model from the table above. Two at once on portal; in start 2,
-run 3 and 2 first, since 7 and 8 wait for them.
+Order: 1, then 2–6, then 7 and 8, then 9. A session starts as soon as the ones it depends on are
+merged, so 8 may start after 3, and 7 after 2 and 3. Two at once on portal: 3 and 2 first.
 
 Combining parallel branches: the lead checks each finished branch and merges it into
 `feat/0.39.0` (see Branches).
@@ -1280,8 +1274,8 @@ None.
 
 ## Next phase
 
-Read first: design.md; in this file Shared by every session, Session 1 and the notes it names.
-Goal: slices 1 and 2.
+Read first: design.md; in this file Shared by every session and Sessions.
+Goal: all nine sessions, slices 1 to 15.
 Current state: `feat/0.39.0` holds the work documents over `main` (0.38.0); no code changed for
 0.39.0. Not pushed.
 Verification: `scripts/capped.sh scripts/ci-check.sh`.
@@ -1292,8 +1286,8 @@ Approved mockups, on portal only: `~/goldman-ui-examples/disconnect-dialogs.png`
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (a mechanical API move and small shared pieces)
+Model: Sonnet 5.6, High (the lead orders nine sessions and merges their branches)
 
 ```text
-/sdlc-build session 1 of docs/work/2026-12-28-changes/plan.md
+/sdlc-build all sessions of docs/work/2026-12-28-changes/plan.md
 ```
