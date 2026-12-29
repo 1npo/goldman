@@ -10,6 +10,14 @@ Request: Fix findings H-01 to H-06 in [the 2026-12-28 health check](../../health
 
 Six fixes to the server, the relay, the release workflow and the agent rules. The two that matter most can lose things for good: the server can replace its own certificate, which breaks every client, and the relay can turn away webhooks that Plaid then never sends again.
 
+## Outcome
+
+All of FR-001 to FR-009 is built on `fix/health-check-h01-h06`, with docs. `ci-check.sh`, the Windows lint and tests under Wine, and [Integration on the pushed branch](https://github.com/1npo/goldman/actions/runs/52446114797) (Linux and Windows) pass. Nothing is merged or released, and the relay isn't redeployed.
+
+- **Not proven until the first real release:** tagging and releasing with the workflow's token, deleting a tag, and the release job's queue. The scripts are tested with stand-ins for GitHub; `release.yaml` itself only runs on `main`.
+- **Departures:** the release scripts share a new `scripts/github-releases.sh`. `publish-release.sh` also refuses when an asset is missing, or GitHub contradicts itself about a Release. `windows-check.sh` lints the headless build too.
+- **Still unverified:** whether Plaid signs a retried webhook afresh.
+
 ## Scope
 
 H-01 to H-06, plus H-34 (move the agent rules to `AGENTS.md`), since the rules are being rewritten anyway.

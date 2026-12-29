@@ -138,11 +138,11 @@ One session, 2026-12-28, on portal.
 
 - [x] H-01, H-03: committed (`5daca06`).
 - [x] H-02: committed (`afc6749`).
-- [x] H-04, H-05, H-06, H-34: built, docs updated, health check status set.
+- [x] H-04, H-05, H-06, H-34: committed (`9e45b95`), docs updated, health check status set.
 - [x] `ci-check.sh` and `windows-check.sh clippy`/`test` pass on the finished tree. The Windows tests
   need `WINEPATH=$PWD/target/x86_64-pc-windows-gnu/debug`: the test binaries in `deps/` don't find
   `WebView2Loader.dll` otherwise. The script isn't changed (see H-07).
-- [ ] Push the branch and run Integration on it.
+- [x] Branch pushed; Integration run 52446114797 passed on `9e45b95`.
 
 ## Deviations
 
@@ -156,23 +156,17 @@ One session, 2026-12-28, on portal.
 
 ## Next phase
 
-Read first: [design.md](design.md), this file, `CLAUDE.md`, `docs/architecture/modules/server.md`
-and `relay.md`, `docs/DEVELOPER_GUIDE.md` (release and CI).
-Goal: FR-001 to FR-009 built, tested, documented and committed on the work branch. Set H-01 to
-H-06 and H-34 in the health check's status column.
-Current state: branch `fix/health-check-h01-h06` at b570f9a; the Define docs (this folder,
-`docs/README.md`, `docs/GLOSSARY.md`, the health check) are uncommitted. No code changed. The push
-hook is still active until it is deleted.
-Verification: `scripts/capped.sh scripts/ci-check.sh`; `scripts/windows-check.sh clippy` and
-`test`; push the work branch and run Integration on it. No merge or push to `main`.
-Open issues: none blocking. Unverified: whether Plaid re-signs retried webhooks. The relay needs a
-manual redeploy afterwards; give you the steps in the final report.
+Review the whole branch against [design.md](design.md). Read first: design.md, this file, `AGENTS.md`.
+Current state: built, verified and pushed; not merged. Review writes "High-impact changes": the
+certificate check (`server/tls.rs`), tag deletion (`scripts/publish-release.sh`,
+`scripts/github-releases.sh`) and the relay's 401/503 split (`relay/main.py`).
+Open issues: none blocking. The first real release is the only test of the workflow with GitHub's
+token. The relay needs a manual redeploy. On portal, `windows-check.sh test` needs `WINEPATH` (above).
 
 Priming prompt:
 
-Model: Sonnet 5.6, High (connected release changes that delete tags and can't be tried for real
-before merge).
+Model: Sonnet 5.6, High (the release scripts delete tags and can't be tried for real before merge).
 
 ```text
-/sdlc-build docs/work/2026-12-28-health-check-fixes/design.md
+/sdlc-review docs/work/2026-12-28-health-check-fixes
 ```
