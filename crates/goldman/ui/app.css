@@ -2886,6 +2886,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   min-height: 1.25rem;
 }
 
+/* A Plaid code is one long word to wrapping but for its underscores: its column stays
+   wide enough for the longest of them, in every window. */
+#txn-results .category-cell .category-name.plaid-code {
+  max-width: 10rem;
+}
+
 /* Not only the cell's own: in the rows that size the columns, the cell is in a div. */
 .date-cell span {
   display: block;

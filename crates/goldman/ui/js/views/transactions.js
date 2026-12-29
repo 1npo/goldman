@@ -83,13 +83,13 @@ const UNDO_TIME = 12000;
 const NONE = html`<span class="muted">—</span>`;
 
 /** A name in a category column: whole, wrapped only when the window is narrow. */
-const named = (name, tip = name) => html`<span class="category-name" title="${tip}">${name}</span>`;
+const named = (name, tip = name, kind = "") => html`<span class="category-name ${kind}" title="${tip}">${name}</span>`;
 
 /** Plaid's detailed code for a transaction, else its primary one, else none. */
 const plaidOf = (t) => t.pfc_detailed || t.pfc_primary || null;
 
 /** A Plaid code, which may wrap after an underscore. */
-const plaidNamed = (code) => named(html`${code.split("_").map((part, i) => (i ? html`_<wbr>${part}` : part))}`, code);
+const plaidNamed = (code) => named(html`${code.split("_").map((part, i) => (i ? html`_<wbr>${part}` : part))}`, code, "plaid-code");
 
 /** An amount in red when money leaves the account, in green when it comes in. */
 function amountCell(value) {
