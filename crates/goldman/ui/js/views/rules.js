@@ -1,7 +1,7 @@
 // Rules: what `goldman rules` manages, in the order they are tried. Add, edit, disable,
 // apply, and delete them; each row shows how many transactions it matches now
 // (POST /rules/preview, loaded after the table). Categories with good descriptions stay
-// the main way to sort transactions (Jev reads them); a rule is for what a description
+// the main way to sort transactions (the decision model reads them); a rule is for what a description
 // can't tell, such as one account's transfers to another.
 
 import { api } from "../tauri.js";

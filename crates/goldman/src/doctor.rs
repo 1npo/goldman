@@ -106,7 +106,7 @@ fn use_of(name: SecretName) -> &'static str {
     match name {
         SecretName::PlaidClientId | SecretName::PlaidSecret => "syncing and linking",
         SecretName::SmtpPassword => "email reports and alerts",
-        SecretName::TypesafeApiKey => "Jev classification",
+        SecretName::TypesafeApiKey => "decision model classification (Jev)",
         SecretName::GcpHomeKey => "the webhook listener",
     }
 }

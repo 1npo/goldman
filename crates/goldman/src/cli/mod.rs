@@ -178,7 +178,7 @@ enum Command {
         #[arg(long, value_name = "INSTANT")]
         since: Option<jiff::Timestamp>,
     },
-    /// Run the rules and Jev again over automatic classifications (useful after adding
+    /// Run the rules and the decision model again over automatic classifications (useful after adding
     /// rules). Manual and inherited choices stay.
     Reclassify {
         /// From this day on.
@@ -424,6 +424,8 @@ fn parse_thresholds(text: &str) -> std::result::Result<Thresholds, String> {
 #[derive(Clone, Copy, ValueEnum)]
 enum RedoSourceArg {
     Rule,
+    /// The decision model (`jev` is the old name).
+    #[value(name = "model", alias = "jev")]
     Jev,
 }
 

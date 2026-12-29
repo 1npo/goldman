@@ -207,7 +207,7 @@ fn a_rejected_key_is_blamed_without_echoing_it_and_not_retried() {
 
         let error = ask(&rig).unwrap_err();
 
-        assert_eq!(error.message, "The TypeSafe API key was rejected");
+        assert_eq!(error.message, "The decision model rejected the typesafe-api-key secret");
         assert!(!error.transient);
         assert_eq!(server.received().len(), 1);
     }
@@ -223,7 +223,7 @@ fn a_bad_request_is_permanent_and_says_why() {
 
     assert_eq!(
         error.message,
-        "Jev request failed (HTTP 400): no such model"
+        "Decision model request failed (HTTP 400): no such model"
     );
     assert!(!error.transient);
     assert_eq!(server.received().len(), 1);
@@ -389,7 +389,7 @@ fn no_connection_is_transient_and_retried() {
     assert!(error.transient, "{error}");
     assert_eq!(
         error.message,
-        "Jev request failed: network error (could not connect)"
+        "Decision model request failed: network error (could not connect)"
     );
     assert_eq!(rig.server.received().len(), 3);
 }
@@ -406,6 +406,6 @@ fn a_timeout_is_named() {
 
     assert_eq!(
         error.message,
-        "Jev request failed: network error (timed out)"
+        "Decision model request failed: network error (timed out)"
     );
 }

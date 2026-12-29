@@ -39,8 +39,8 @@ function previewText(p, selected) {
   const parts = [
     p.rule_changes && `rules would move ${p.rule_changes.toLocaleString()}`,
     p.rule_same && `${p.rule_same.toLocaleString()} ${p.rule_same === 1 ? "stays" : "stay"} where a rule put ${p.rule_same === 1 ? "it" : "them"}`,
-    p.classifier && `${p.classifier.toLocaleString()} go to Jev, which decides when you run it`,
-    p.left && `${p.left.toLocaleString()} have no rule and there is no Jev to ask`,
+    p.classifier && `${p.classifier.toLocaleString()} go to the decision model, which decides when you run it`,
+    p.left && `${p.left.toLocaleString()} have no rule and there is no decision model to ask`,
   ].filter(Boolean);
   return `Looks at ${plural(p.examined, "transaction")}: ${parts.join("; ")}.${stay}`;
 }
@@ -71,10 +71,10 @@ function progressView(p, elapsed, waited, note) {
       : html`<progress aria-label="Working"></progress>`}
     <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}
       <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
-    ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By Jev", p.jev)}${stat("Jev failed", p.failed)}</dl>` : ""}
-    ${p?.current ? html`<p class="small muted redo-current">${p.in_flight > 1 ? `Asking Jev about ${p.in_flight} at once, longest waiting: ` : "Now: "}${p.current}${waited >= 3 ? ` (no answer for ${duration(waited)})` : ""}</p>` : ""}
+    ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By decision model", p.jev)}${stat("Decision model failed", p.failed)}</dl>` : ""}
+    ${p?.current ? html`<p class="small muted redo-current">${p.in_flight > 1 ? `Asking the decision model about ${p.in_flight} at once, longest waiting: ` : "Now: "}${p.current}${waited >= 3 ? ` (no answer for ${duration(waited)})` : ""}</p>` : ""}
     ${p?.notice ? html`<p class="small redo-notice">${p.notice}.</p>` : ""}
-    ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction Jev fails on keeps the category it has.</p>` : ""}`;
+    ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction the decision model fails on keeps the category it has.</p>` : ""}`;
 }
 
 /**
@@ -161,15 +161,15 @@ export async function recategorize({ ids } = {}) {
   let stop = () => {};
   const done = await form({
     title: ids ? `Re-categorize ${plural(ids.length, "selected transaction")}` : "Re-categorize transactions",
-    description: "Runs your rules and Jev again, with the categories as they are now.",
+    description: "Runs your rules and the decision model again, with the categories as they are now.",
     fields: html`
       <div class="redo-fields">
         <div class="field">
           <label for="redo-source">Which categories to redo</label>
           <select class="select" id="redo-source" name="source">
-            <option value="">Everything chosen by a rule or Jev</option>
+            <option value="">Everything chosen by a rule or the decision model</option>
             <option value="rule">Only what rules chose</option>
-            <option value="jev">Only what Jev chose</option>
+            <option value="jev">Only what the decision model chose</option>
           </select>
         </div>
         <div class="field-row" ${ids ? "hidden" : ""}>
@@ -254,7 +254,7 @@ function announce({ examined, changed, waiting, failed, alerts, summary }) {
     return;
   }
   const lines = [`${plural(examined, "transaction")} examined.`];
-  if (failed) lines.push(`Jev failed on ${failed.toLocaleString()}; run it again to retry.`);
+  if (failed) lines.push(`The decision model failed on ${failed.toLocaleString()}; run it again to retry.`);
   if (waiting) lines.push(`${waiting.toLocaleString()} still without a category.`);
   if (sent) lines.push(`${plural(sent, "budget alert")} sent.`);
   toast(failed ? "warning" : "success", changed ? `Moved ${plural(changed, "transaction")}` : "No category changed", lines.join(" "), failed ? 12000 : undefined);

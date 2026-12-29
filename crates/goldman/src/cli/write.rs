@@ -621,7 +621,7 @@ pub(super) fn reclassify(
     if dry_run {
         let p: RedoPreview = ctx.call(|c| c.post("/classify/preview", &body))?;
         ctx.print(&format!(
-            "Would examine {}: {} moved by a rule, {} unchanged by a rule, {} to ask Jev, \
+            "Would examine {}: {} moved by a rule, {} unchanged by a rule, {} to ask the decision model, \
              {} left alone\n",
             p.examined, p.rule_changes, p.rule_same, p.classifier, p.left
         ));

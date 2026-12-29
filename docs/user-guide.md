@@ -71,7 +71,7 @@
   - [Review what is left](#review-what-is-left)
   - [Correct a category](#correct-a-category)
   - [Run the pipeline again](#run-the-pipeline-again)
-  - [What is sent to Jev](#what-is-sent-to-jev)
+  - [What is sent to the decision model](#what-is-sent-to-the-decision-model)
 - [Reports](#reports)
   - [What a report contains](#what-a-report-contains)
   - [Preview a report](#preview-a-report)
@@ -175,13 +175,13 @@ goldman tracks your spending from bank and card accounts and tells you when you 
 | Server | The machine running `goldman server`. It holds the database and the Plaid access tokens, runs scheduled syncs, reports, and backups, and syncs when Plaid announces new transactions. |
 | Client | Any machine where you run the other `goldman` commands. It reaches the server over HTTPS with a device token. |
 | Item | One login at one institution in Plaid. It covers one or more accounts. |
-| Transaction category | What one transaction is, as finely as you like, such as `utility-electric` or `utility-gas`. Rules and Jev choose these. Each belongs to one budget category. |
+| Transaction category | What one transaction is, as finely as you like, such as `utility-electric` or `utility-gas`. Rules and the decision model choose these. Each belongs to one budget category. |
 | Budget category | A budget bucket such as utilities or groceries, made of one or more transaction categories. Transfers and card payments are excluded from spending. |
 | Budget | A spending cap for a budget category over a week, month, quarter, or year. |
 | Report | An emailed summary of spending for a period. |
 | Alert | An email sent when spending crosses a share of a budget, or a single charge is large. |
 
-goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and Jev (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
+goldman links accounts (`goldman link`), downloads their transactions (`goldman sync`, `goldman transactions`), lists the subscriptions Plaid finds (`goldman recurring`), manages categories and budgets (`goldman budget`), and imports Amazon order history (`goldman import amazon`). It sorts transactions into categories with rules and a decision model (`goldman rules`, `goldman review`), emails reports (`goldman report`) and budget and large-charge alerts (`goldman alerts`), and, with a small Google Cloud setup, syncs each Item as soon as Plaid announces new transactions (see [Real-time updates](#real-time-updates)).
 
 The terminal UI (`goldman tui`) of earlier releases is removed. Its replacement, the desktop app (`goldman ui`), shows your budgets, transactions, analytics, balances, alerts, and linked institutions, edits caps, changes categories, links purchases to charges, and links bank accounts through Plaid (see [The desktop app](#the-desktop-app)).
 
@@ -508,7 +508,7 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `jev`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
+Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `decision model`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
@@ -517,7 +517,7 @@ Every transaction, newest first (the newest 100 show at once, and the older ones
 - **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
 - **Set the category of the selected rows** (`Shift+E`, or **Set category…** in the bar that appears beside **Filter**): pick a category, then confirm. The confirm names the count and the category and what the rows have now ("Now: 7 transfers, 3 without a category"). Each becomes your choice, as with `E`; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
-- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and Jev again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
+- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
 - **Make a rule from this** (`M`, in the row's **…** list, or **Make a rule…** in the bar when the checked rows share a merchant or a description): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
@@ -566,7 +566,7 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Make its budget a target (contributions)**, or a limit again, in a budget category's **…** list: see [Budgets](#the-budgets-view).
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
-- **Re-categorize…**: runs your rules and Jev again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
+- **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
 - When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
 
 Changes made from the command line show up in the open page.
@@ -581,7 +581,7 @@ Your [rules](#rules), in the order they are tried: the priority, the condition a
 - **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
 - **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
 
-Jev and categories with clear descriptions stay the main way transactions are sorted. A rule is for what a description can't tell Jev, such as which of your accounts a transfer went to.
+The decision model and categories with clear descriptions stay the main way transactions are sorted. A rule is for what a description can't tell the model, such as which of your accounts a transfer went to.
 
 ### The Alerts view
 
@@ -972,7 +972,7 @@ Importing is safe to repeat on every new export. Lines already imported and unch
 
 By default goldman imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](#goldman-import-amazon).
 
-New lines are categorized like any other transaction: rules first, then Jev, then `goldman review`. A rule on the merchant `Amazon` does not match imported order lines (every line has that merchant), so write rules on the product name instead.
+New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. A rule on the merchant `Amazon` does not match imported order lines (every line has that merchant), so write rules on the product name instead.
 
 ### What an imported order looks like
 
@@ -1108,14 +1108,14 @@ Every new transaction gets a transaction category, and through it a budget categ
 ```sh
 goldman sync
 # First Platypus Bank: +48 ~0 -0
-# Classified 48: 40 rule, 5 jev, 3 queued for review
+# Classified 48: 40 rule, 5 decision model, 3 queued for review
 ```
 
 You need budget categories (`goldman budget init`) and transaction categories under them (`goldman txn-category add`) first. For rules from Plaid's own categories, `goldman rules init` needs transaction categories named like the default budget categories, which `goldman budget init --with-txn-categories` makes.
 
 ### Two levels: transaction categories and budget categories
 
-Goldman sorts each transaction into a **transaction category**, and each transaction category belongs to one **budget category**. Budgets, alerts, and reports count the budget category; Jev, rules, the review queue, and `goldman categorize` deal in transaction categories. That lets you tell Jev apart things a budget doesn't need to separate. To split `utilities` by kind of bill:
+Goldman sorts each transaction into a **transaction category**, and each transaction category belongs to one **budget category**. Budgets, alerts, and reports count the budget category; the decision model, rules, the review queue, and `goldman categorize` deal in transaction categories. That lets you tell the decision model apart things a budget doesn't need to separate. To split `utilities` by kind of bill:
 
 ```sh
 goldman txn-category add utility-electric utilities --description 'Electric company bills'
@@ -1129,9 +1129,9 @@ goldman txn-category list
 # ...
 ```
 
-The `utilities` budget now adds up all three. A database from an earlier release was upgraded by giving every category it had a transaction category of the same name, so spend and budgets came out as before. Archive any of those you don't want Jev to pick with `goldman txn-category archive` (it is refused while a rule sends transactions there).
+The `utilities` budget now adds up all three. A database from an earlier release was upgraded by giving every category it had a transaction category of the same name, so spend and budgets came out as before. Archive any of those you don't want the decision model to pick with `goldman txn-category archive` (it is refused while a rule sends transactions there).
 
-The description is a hint for Jev: it sees the transaction category names and their descriptions, and picks one. Jev is the main way transactions are sorted; rules are for tweaks and edge cases.
+The description is a hint for the decision model: it sees the transaction category names and their descriptions, and picks one. The model is the main way transactions are sorted; rules are for tweaks and edge cases.
 
 Moving a transaction category to another budget category (`goldman txn-category assign utility-phone subscriptions`) moves all of its transactions, past ones too, because a transaction's budget category is looked up when spend is counted. Reports and `v_spend_by_category_month` use the budget category; `v_spend_by_transaction_category_month` has the finer split.
 
@@ -1141,8 +1141,8 @@ For each transaction, in order:
 
 1. **Your choice.** A transaction category you set by hand is never changed.
 2. **A rule.** The first enabled rule that matches wins. Rules are tried by priority, lowest number first.
-3. **Jev.** If no rule matches and the server has the `typesafe-api-key` secret, Jev (TypeSafe's classifier) is offered every transaction category and picks the most probable one, which goldman keeps. Its confidence is saved alongside (`classification_confidence` in `v_transactions`).
-4. **The review queue.** If the call to Jev fails, the transaction waits for you with no category.
+3. **The decision model.** If no rule matches and the server has the `typesafe-api-key` secret, the decision model (by default Jev, TypeSafe's classifier) is offered every transaction category and picks the most probable one, which goldman keeps. Its confidence is saved alongside (`classification_confidence` in `v_transactions`).
+4. **The review queue.** If the call to the model fails, the transaction waits for you with no category.
 
 Without `typesafe-api-key`, only rules run. Transactions no rule matches stay uncategorized, show up in the review queue, and are counted as left for lack of a classifier when something else was classified in the same run.
 
@@ -1150,7 +1150,7 @@ A posted transaction keeps the transaction category of the pending one it replac
 
 ### Rules
 
-A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; Jev does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell Jev. A transfer to your savings account, for example, shows up only as a description that names the account:
+A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; the decision model does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell the model. A transfer to your savings account, for example, shows up only as a description that names the account:
 
 ```sh
 goldman rules add name "to Savings account XXXXXX4751" contribution-savings --kind contains
@@ -1183,9 +1183,9 @@ goldman rules list
 - **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
 - `goldman rules disable ID` stops using a rule, and `goldman rules delete ID` removes it; classifications it already made stay either way.
 - `goldman rules edit ID` changes only what you give it (`--pattern`, `--kind`, `--category`, `--priority`, `--min` or `--no-min`, ...).
-- `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and Jev again instead.
+- `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and the decision model again instead.
 
-`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; Jev or you decide.
+`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
 
 ### Review what is left
 
@@ -1213,7 +1213,7 @@ goldman categorize txn-2 shopping --rule
 # Added rule 16: merchant 'Acme Hardware' -> Shopping
 ```
 
-The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or Jev. `--rule` also adds a rule for that merchant.
+The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or the decision model. `--rule` also adds a rule for that merchant.
 
 ### Run the pipeline again
 
@@ -1221,23 +1221,23 @@ After you add rules, apply them to what is already stored:
 
 ```sh
 goldman reclassify
-# Classified 3: 3 rule, 0 jev, 0 queued for review
+# Classified 3: 3 rule, 0 decision model, 0 queued for review
 ```
 
-`reclassify` redoes transactions classified by a rule or Jev, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|jev` limits it to one source and `--since YYYY-MM-DD` to recent transactions. If Jev fails on a transaction that has a category, the category stays.
+`reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|model` limits it (`jev` also means `model`) to one source and `--since YYYY-MM-DD` to recent transactions. If the model fails on a transaction that has a category, the category stays.
 
-To see what it would do first, add `--dry-run`. Jev isn't asked, so it can't say where Jev would put a transaction:
+To see what it would do first, add `--dry-run`. The decision model isn't asked, so it can't say where it would put a transaction:
 
 ```sh
 goldman reclassify --dry-run
-# Would examine 29: 1 moved by a rule, 4 unchanged by a rule, 0 to ask Jev, 24 left alone
+# Would examine 29: 1 moved by a rule, 4 unchanged by a rule, 0 to ask the decision model, 24 left alone
 ```
 
-In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only Jev's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
+In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only the decision model's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
 
-While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or Jev decided and how many Jev failed on, the transactions Jev is being asked about, and Jev's last error. Jev is asked about up to 64 transactions at once, at most 4,000 a minute. If TypeSafe says to slow down, goldman pauses and says so in the dialog; your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits). Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
+While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, the transactions it is being asked about, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits). Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
 
-### What is sent to Jev
+### What is sent to the decision model
 
 Only for transactions no rule matched, and only when the server has `typesafe-api-key`. The server sends the transaction category names (and descriptions, when one has one) and, for the transaction: merchant name, name as the bank shows it, whether it is spending or income, the amount in whole dollars, Plaid's category, and the account type (such as `depository / checking`). It sends no ids, dates, account names, or account numbers.
 
@@ -1521,7 +1521,7 @@ A webhook reaches the server within a few seconds of Plaid sending it, and the s
    |---|---|---|
    | `plaid/client_id` | `plaid-client-id` | syncing and linking |
    | `plaid/secret` (or `plaid/secret_sandbox`) | `plaid-secret` | syncing and linking |
-   | `typesafe-api` | `typesafe-api-key` | Jev classification |
+   | `typesafe-api` | `typesafe-api-key` | decision model classification (Jev) |
    | `proton-bridge-smtp` | `smtp-password` | reports and alerts |
    | `gcp/home-key.json` | `gcp-home-key` | the webhook loop |
    | `goldman/token.json` | none: `token_entry`, which goldman writes itself | syncing and linking |
@@ -1987,7 +1987,7 @@ report-weekly = "fri 17:30"
 
 ### Secrets
 
-Secrets are the Plaid client ID and secret, the SMTP password, the TypeSafe API key, and the Google Cloud key. Only the server needs them. For each one, goldman uses the first of:
+Secrets are the Plaid client ID and secret, the SMTP password, the decision model's API key (from TypeSafe, for Jev, the default), and the Google Cloud key. Only the server needs them. For each one, goldman uses the first of:
 
 1. Its environment variable. Empty values are ignored and surrounding whitespace is stripped.
 2. The `pass` entry `[secrets]` names for it, as `"pass:<entry>"`. goldman decrypts it with `gpg` itself, as `pass show` would, and uses the first line (the whole entry for `gcp-home-key`).
@@ -1997,7 +1997,7 @@ Secrets are the Plaid client ID and secret, the SMTP password, the TypeSafe API 
 | `plaid-client-id` | `PLAID_CLIENT_ID` | syncing and linking |
 | `plaid-secret` | `PLAID_SECRET` | syncing and linking |
 | `smtp-password` | `SMTP_PASSWORD` | email reports and alerts |
-| `typesafe-api-key` | `TYPESAFE_API_KEY` | Jev classification |
+| `typesafe-api-key` | `TYPESAFE_API_KEY` | decision model classification (Jev) |
 | `gcp-home-key` | `GCP_HOME_KEY` (the whole service-account JSON) | the webhook loop |
 
 ```toml
@@ -2266,7 +2266,7 @@ goldman import amazon ZIP [--since YYYY-MM-DD | --all] [--dry-run]
 
 Uploads an Amazon "Your Orders" export to the server, which imports it. See [Importing Amazon orders](#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category, then runs [`goldman reconcile`](#goldman-reconcile) and prints its summary line.
 
-Classifying asks Jev about each new or changed order line, so a large export takes a while. The server logs each step; the command prints only the summary.
+Classifying asks the decision model about each new or changed order line, so a large export takes a while. The server logs each step; the command prints only the summary.
 
 | Option | Description |
 |---|---|
@@ -2298,7 +2298,7 @@ Manage classification rules; see [Rules](#rules). CATEGORY is a transaction cate
 goldman categorize TRANSACTION_ID... CATEGORY [--rule]
 ```
 
-Sets the category (a transaction category) of one or more transactions by hand; rules and Jev never replace it. `--rule` also adds a rule for the transaction's merchant (or name), and takes one transaction only. Several ids (at most 500) change together, all or none:
+Sets the category (a transaction category) of one or more transactions by hand; rules and the decision model never replace it. `--rule` also adds a rule for the transaction's merchant (or name), and takes one transaction only. Several ids (at most 500) change together, all or none:
 
 ```sh
 goldman categorize xfer-1 xfer-2 xfer-3 contribution-savings
@@ -2319,7 +2319,7 @@ goldman txn-category archive NAME
 goldman txn-category restore NAME
 ```
 
-Manage transaction categories; see [Two levels](#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint Jev reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. `restore` undoes that, and is refused while its budget category is archived. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
+Manage transaction categories; see [Two levels](#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint the decision model reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. `restore` undoes that, and is refused while its budget category is archived. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
 
 ### `goldman review`
 
@@ -2332,10 +2332,10 @@ Walks the transactions that have no category, oldest first; see [Review what is 
 ### `goldman reclassify`
 
 ```sh
-goldman reclassify [--since YYYY-MM-DD] [--source rule|jev] [--dry-run]
+goldman reclassify [--since YYYY-MM-DD] [--source rule|model] [--dry-run]
 ```
 
-Runs rules and Jev again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine. Exits 2 for a bad date.
+Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine. Exits 2 for a bad date.
 
 ### `goldman budget init`
 
