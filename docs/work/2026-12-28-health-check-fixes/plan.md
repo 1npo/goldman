@@ -1,6 +1,6 @@
 # Health check fixes: plan
 
-Status: Draft
+Status: Done
 Date: 2026-12-28
 Design: [design.md](design.md)
 Work branch: fix/health-check-h01-h06
@@ -154,20 +154,27 @@ One session, 2026-12-28, on portal.
 - Three existing relay tests expected the old answers (401 for a 503 from Plaid, any 4xx as
   unknown, `VerificationError` for a broken key). They now expect what FR-003 says.
 
+## Review (2026-12-28, on portal)
+
+- Spec, standards, architecture and bug reviews of `b570f9a..05f1152`, then one re-review of the
+  fixes. Nothing blocking. Approved fixes committed in `7d44f1f`.
+- `ci-check.sh`, `windows-check.sh clippy` and `test` (without `WINEPATH` set by hand) pass. 26
+  release script tests; deliberately broken copies of the scripts now fail them.
+- Left, as minor: the relay test helper `relay_asking` sits in the unit test folder; small
+  duplication in the relay tests and `integration/server.rs`; the release listing has no paging.
+- Not fixed, older than this branch: a cached relay key is dropped when its hourly refetch fails.
+
 ## Next phase
 
-Review the whole branch against [design.md](design.md). Read first: design.md, this file, `AGENTS.md`.
-Current state: built, verified and pushed; not merged. Review writes "High-impact changes": the
-certificate check (`server/tls.rs`), tag deletion (`scripts/publish-release.sh`,
-`scripts/github-releases.sh`) and the relay's 401/503 split (`relay/main.py`).
-Open issues: none blocking. The first real release is the only test of the workflow with GitHub's
-token. The relay is redeployed (2026-12-28,
-revision `goldman-relay-00003-cl7`); no signed webhook has been checked through it yet. On portal, `windows-check.sh test` needs `WINEPATH` (above).
+Release. Read first: design.md, `AGENTS.md`. The branch includes `docs/health-check-2026-12-28`
+and local `main`'s unpushed commits (plan 010, phase 1), so a release carries them too.
+Open issues: the first real release is the only test of the workflow with GitHub's token; no
+signed webhook has been checked through the redeployed relay.
 
 Priming prompt:
 
-Model: Sonnet 5.6, High (the release scripts delete tags and can't be tried for real before merge).
+Model: Sonnet 5.6, Medium (a routine release; watch the workflow's first run closely).
 
 ```text
-/sdlc-review docs/work/2026-12-28-health-check-fixes
+/sdlc-release fix/health-check-h01-h06
 ```

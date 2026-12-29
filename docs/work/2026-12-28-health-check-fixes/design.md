@@ -1,6 +1,6 @@
 # Health check fixes: H-01 to H-06
 
-Status: Approved
+Status: Done
 Level: Light
 Date: 2026-12-28
 Plan: Not needed, one session
@@ -12,11 +12,146 @@ Six fixes to the server, the relay, the release workflow and the agent rules. Th
 
 ## Outcome
 
-All of FR-001 to FR-009 is built on `fix/health-check-h01-h06`, with docs. `ci-check.sh`, the Windows lint and tests under Wine, and [Integration on the pushed branch](https://github.com/1npo/goldman/actions/runs/52446114797) (Linux and Windows) pass. Nothing is merged or released. You redeployed the relay from this branch on 2026-12-28 (revision `goldman-relay-00003-cl7`); it answers an unsigned request with 401.
+All of FR-001 to FR-009 is built on `fix/health-check-h01-h06`, with docs, and reviewed. `ci-check.sh` and the Windows lint and tests under Wine pass on the reviewed code. [Integration on the pushed branch](https://github.com/1npo/goldman/actions/runs/52446114797) (Linux and Windows) passed before review; the review's fixes aren't pushed. Nothing is merged or released. You redeployed the relay from this branch on 2026-12-28 (revision `goldman-relay-00003-cl7`); it answers an unsigned request with 401, and the review changed no relay code.
 
 - **Not proven until the first real release:** tagging and releasing with the workflow's token, deleting a tag, and the release job's queue. The scripts are tested with stand-ins for GitHub; `release.yaml` itself only runs on `main`.
-- **Departures:** the release scripts share a new `scripts/github-releases.sh`. `publish-release.sh` also refuses when an asset is missing, or GitHub contradicts itself about a Release. `windows-check.sh` lints the headless build too.
-- **Still unverified:** whether Plaid signs a retried webhook afresh.
+- **Still unverified:** whether Plaid signs a retried webhook afresh, and a signed webhook through the redeployed relay.
+- **Departures from the build:** the release scripts share a new `scripts/github-releases.sh`. `publish-release.sh` also refuses when an asset is missing, or GitHub contradicts itself about a Release. `windows-check.sh` lints the headless build too.
+- **Departures from review (approved 2026-12-28):** `ci-check.sh` is required before any push of an unreleased version, not only a version bump (FR-008). The certificate error says neither file was changed, because the server may already have migrated the database. A commit left out of a release gets a workflow warning. `windows-check.sh test` sets `WINEPATH` itself, which settles H-07.
+- **Accepted as they are:** if writing the certificate fails on the very first start (a full disk), you delete the key by hand. The test of the backup folder's permissions can't catch the old bug under a umask of 077; it does in CI.
+
+## High-impact changes
+
+### The server never replaces its certificate
+
+Every client pins the certificate, so a new one locks them all out. Before, the server made a new pair whenever it couldn't read either file, and wrote over the old one. Now it makes one only when nothing is at either path. Look at which of the four cases writes:
+
+```rust
+        match (
+            exists(&cert_path).map_err(unusable)?,
+            exists(&key_path).map_err(unusable)?,
+        ) {
+            (false, false) => Self::create(&cert_path, &key_path),
+            (true, true) => Self::load(&cert_path, &key_path).map_err(unusable),
+            (false, true) => Err(unusable(format!("{cert} is missing, but {key} exists"))),
+            (true, false) => Err(unusable(format!("{key} is missing, but {cert} exists"))),
+        }
+```
+
+The risk is in deciding that nothing is there. Only "not found" counts, and a symlink is looked at itself, not followed:
+
+```rust
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot look at {}: {e}", path.display())),
+    }
+```
+
+Any other error stops the server. Tests in [`integration/server.rs`](../../../crates/goldman/tests/integration/server.rs) cover a missing, damaged, mismatched, directory and broken-symlink file.
+
+Source: [`tls.rs`](../../../crates/goldman/src/server/tls.rs)
+
+### The release deletes a tag left without a Release
+
+Before, a tag alone meant "released", so a failed release was never retried. Now only a published GitHub Release does, and the job deletes a leftover tag. A mistake here could remove the tag of a real release, or release an old version. Look at how "not published" (`result=1`) is reached:
+
+```bash
+        404)
+            # A wrong or unreadable repository answers 404 to everything.
+            status=$(github_get "" "$body")
+            [ "$status" != 200 ] || result=1
+            ;;
+```
+
+It takes a 404 for the Release and a 200 for the repository. Anything else is "can't tell", which stops the job. Before deleting, two more checks refuse a version that isn't the newest:
+
+```bash
+[ "$newest" != "$version" ] ||
+    fail "GitHub lists $tag's Release but doesn't return it, so nothing was changed. Check the repository's releases, then re-run this job."
+if [ -n "$newest" ] && [ "$(printf '%s\n' "$version" "$newest" | sort -V | head -n1)" = "$version" ]; then
+```
+
+Only then is the tag deleted, and only the tag of the version being released. The other deletion follows a failed `gh release create`, after asking GitHub again, because publishing may have succeeded:
+
+```bash
+    1)
+        delete_tag ||
+```
+
+[`test-release.sh`](../../../scripts/test-release.sh) covers these with stand-ins that fail one GitHub call at a time. No test reaches the real GitHub. Release jobs run one at a time, which only GitHub enforces. The listing reads the newest 100 releases.
+
+Source: [`publish-release.sh`](../../../scripts/publish-release.sh), [`github-releases.sh`](../../../scripts/github-releases.sh)
+
+### crates.io gets a version only after its GitHub Release
+
+A crates.io upload can't be taken back. The `publish` job now runs only when the release job says this commit's Release is published:
+
+```yaml
+    if: needs.release.outputs.released == 'true'
+```
+
+An upload that an earlier attempt finished counts as success, recognized by cargo's message:
+
+```bash
+          if ! cargo publish --locked -p goldman 2>&1 | tee "$log"; then
+            grep -Eq "goldman@$VERSION already exists on|crate version .$VERSION. is already uploaded" "$log"
+```
+
+Neither line is tested, and the job is skipped while no crates.io token is set.
+
+Source: [`release.yaml`](../../../.github/workflows/release.yaml)
+
+### The relay asks Plaid to retry when it can't check a webhook
+
+Before, the relay answered 401 when it couldn't get Plaid's key, and Plaid never sends such a webhook again. Now it answers 503. The risk runs both ways: a lost webhook, or an unverified one accepted. Look at what counts as an unknown key:
+
+```python
+            code = _error_code(e)
+            raise KeyFetchError(
+                f'key fetch failed: HTTP {e.code}' + (f' {code}' if code else ''),
+                missing=code == UNKNOWN_KEY_CODE,
+            ) from None
+```
+
+Only that answer becomes a 401 and is remembered. Everything else is a 503:
+
+```python
+        except VerificationError as e:
+            log.warning('rejected webhook: %s', e)
+            return 401
+        except KeyFetchError as e:
+            log.error('could not check webhook: %s; Plaid will retry', e)
+            return 503
+```
+
+Both paths return before anything is published. [`test_main.py`](../../../relay/tests/unit/test_main.py) covers each kind of answer with a fake Plaid. A key fetched over an hour ago is not used when fetching it again fails, as before.
+
+Source: [`main.py`](../../../relay/main.py)
+
+### The GitHub token stays off the command line
+
+The release scripts send the token to `curl` on stdin, because other users of a machine can read a program's arguments:
+
+```bash
+    if [ -n "$token" ]; then printf 'Authorization: Bearer %s\n' "$token"; fi |
+```
+
+`printf` is built into the shell, so it starts no process that would show the token.
+
+Source: [`github-releases.sh`](../../../scripts/github-releases.sh)
+
+### The scheduled backup creates a private folder
+
+The database copies hold your financial data. The scheduled backup used to create `backups/` itself with default permissions; now only the backup code creates it, with mode 0700 on Unix:
+
+```rust
+        create_private_dir(dir).map_err(|e| fail(&e))?;
+```
+
+An existing folder keeps its permissions; the user guide says how to tighten it.
+
+Source: [`storage/mod.rs`](../../../crates/goldman/src/storage/mod.rs)
 
 ## Scope
 
