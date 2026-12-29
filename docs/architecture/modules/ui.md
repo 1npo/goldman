@@ -137,7 +137,7 @@ Vendored files are pinned with their hashes in `ui/vendor/README.md`. The icon i
 
 ### Data and pages
 
-The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once. On System, what is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence; an error gets a row of its own. Transactions asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`. Its arrangement of columns is saved under `table.transactions.v2`: a new default order needs a new name, or saved arrangements keep the old one.
+The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once. On System, what is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence; an error gets a row of its own. Transactions asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`. Its arrangement of columns is saved under `table.transactions.v2`: a new default order needs a new name, or saved arrangements keep the old one. Its narrow layouts ask the width of `#view`, not of the results: a size container can't grow with what it holds, and a table wider than the window (hidden columns shown, long names) must widen the page so that `#view` scrolls sideways under the bar.
 
 ## Data and state
 

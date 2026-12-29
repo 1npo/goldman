@@ -2928,8 +2928,16 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   white-space: normal;
 }
 
-#txn-results {
+/* The view, not the results, is what the narrow layouts below ask the width of: a size
+   container can't grow with what it holds, and a table with more columns than fit, or
+   long category names, must widen the page, so the view scrolls sideways under a bar that
+   stays. */
+#view:has(> .transactions-page) {
   container-type: inline-size;
+}
+
+.page.transactions-page {
+  min-width: min-content;
 }
 
 .link-pill .link-count {
@@ -2997,7 +3005,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   #txn-results .category-cell .category-name,
   #txn-results .category-cell .stacked > div,
   #txn-results .category-cell .needs-category {
-    max-width: 6.5rem;
+    max-width: 6rem;
   }
 
   #txn-results .needs-category .icon {
