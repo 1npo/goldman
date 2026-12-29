@@ -161,7 +161,8 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .dot-spinner { --speed: 3s; }
   #palette[open], #palette[open]::backdrop, #palette[open] > .command,
-  #about[open], #about[open]::backdrop, #about[open] > .command { animation: none; }
+  #about[open], #about[open]::backdrop, #about[open] > .command,
+  #picker[open], #picker[open]::backdrop, #picker[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
 
@@ -1664,20 +1665,29 @@ p + .facts {
   margin-left: auto;
 }
 
-/* Wide enough for the hints to be one line. */
-#palette > .command {
+/* The palette and the picker, wide enough for their hints to be one line. */
+#palette > .command,
+#picker > .command {
   width: min(40rem, calc(100vw - 2rem));
   max-width: none;
+}
+
+/* The card starts a third of the way down: in a short window it stops at the bottom edge,
+   and its list scrolls in what the title, the filter, and the keys leave. */
+#picker > .command {
+  max-height: min(640px, calc(67vh - 0.5rem));
 }
 
 /* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
    are off (see "Popups appear at once"), and this one touches nothing but the card. */
 #palette[open]::backdrop,
+#picker[open]::backdrop,
 #about[open]::backdrop {
   animation: palette-fade 100ms ease-out;
 }
 
 #palette[open] > .command,
+#picker[open] > .command,
 #about[open] > .command {
   animation: palette-open 100ms ease-out;
 }
@@ -1993,8 +2003,19 @@ p + .facts {
   height: 0.75rem;
 }
 
+/* Money in is green and money out red, each mixed with the text's colour far enough to
+   read on every theme's rows, the selected one included. */
 .amount.inflow {
-  color: var(--ok);
+  color: color-mix(in oklab, var(--ok) 70%, var(--foreground));
+}
+
+.amount.outflow {
+  color: color-mix(in oklab, var(--bad) 90%, var(--foreground));
+}
+
+/* A pending amount, and one whose purchases carry it, is grey. */
+.data-table tr:is(.pending, .superseded) .amount {
+  color: color-mix(in oklab, var(--muted-foreground) 85%, var(--foreground));
 }
 
 .needs-category {
@@ -2004,12 +2025,6 @@ p + .facts {
   gap: 0.3rem;
   color: var(--warn);
   font-weight: 500;
-}
-
-.source {
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  line-height: 1.2;
 }
 
 .actions-cell {
@@ -2587,29 +2602,49 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions: what to do with the checked rows, at the end of the toolbar. Stretched
-   to the search's height, so the toolbar doesn't grow when it appears. */
-.bulk-bar {
+/* Transactions: the filters in use, Columns, and Re-categorize; over them, what to do with
+   the checked rows, which grows downwards when its buttons wrap and moves nothing. */
+.selection-row {
+  position: relative;
+}
+
+.view-row {
   display: flex;
-  align-self: stretch;
   align-items: center;
-  gap: 0.375rem;
-  padding-inline: 0.75rem 0.125rem;
-  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
-  border-radius: var(--radius);
-  background: var(--gold-soft);
-  white-space: nowrap;
+  gap: 0.5rem;
+  min-height: 2rem;
 }
 
-.bulk-bar[hidden] {
-  display: none;
+.view-row.covered {
+  visibility: hidden;
 }
 
-.toolbar-end {
+.view-row .chips {
+  flex: 1;
+  min-width: 0;
+}
+
+.view-actions {
+  display: flex;
+  gap: 0.5rem;
   margin-inline-start: auto;
 }
 
-.toolbar-end[hidden] {
+.bulk-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 100%;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--gold-soft), var(--gold-soft)), var(--background);
+}
+
+.bulk-bar[hidden] {
   display: none;
 }
 
@@ -2818,9 +2853,9 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 /* Transactions cuts text short rather than grow past its width: the description first
-   (it has the width the others leave), then the account and the categories. Date,
-   amount, the checkbox, and the actions are never cut. A row expanded with its arrow
-   wraps everything instead. */
+   (it has the width the others leave), then the account. Category names show in full,
+   wrapping in a narrow window; date, amount, the checkbox, and the actions are never
+   cut. A row expanded with its arrow wraps everything instead. */
 .data-table td.txn-cell {
   min-width: 9rem;
 }
@@ -2829,6 +2864,43 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* As wide as the name, up to a limit that depends on the window, so that the column takes
+   what its longest name needs and the description gives it up. */
+.category-cell .category-name,
+.category-cell .stacked > div,
+.category-cell .needs-category {
+  width: max-content;
+  max-width: 13rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.category-cell .category-name {
+  display: block;
+}
+
+.category-cell .stacked > div {
+  height: auto;
+  min-height: 1.25rem;
+}
+
+/* A Plaid code is one long word to wrapping but for its underscores: its column stays
+   wide enough for the longest of them, in every window. */
+#txn-results .category-cell .category-name.plaid-code {
+  max-width: 10rem;
+}
+
+/* Not only the cell's own: in the rows that size the columns, the cell is in a div. */
+.date-cell span {
+  display: block;
+  white-space: nowrap;
+}
+
+.date-year {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
 }
 
 .txn-line {
@@ -2862,8 +2934,16 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   white-space: normal;
 }
 
-#txn-results {
+/* The view, not the results, is what the narrow layouts below ask the width of: a size
+   container can't grow with what it holds, and a table with more columns than fit, or
+   long category names, must widen the page, so the view scrolls sideways under a bar that
+   stays. */
+#view:has(> .transactions-page) {
   container-type: inline-size;
+}
+
+.page.transactions-page {
+  min-width: min-content;
 }
 
 .link-pill .link-count {
@@ -2883,16 +2963,16 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   .data-table td.name-cell {
     max-width: 7rem;
   }
+
+  .category-cell .category-name,
+  .category-cell .stacked > div,
+  .category-cell .needs-category {
+    max-width: 8rem;
+  }
 }
 
-.name-cell .needs-category > span {
+.category-cell .needs-category > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.data-table tr.expanded .needs-category > span {
-  white-space: normal;
 }
 
 /* The narrowest window: smaller text and less room between columns, so that the date
@@ -2926,6 +3006,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
   #txn-results .data-table td.name-cell {
     max-width: 3.5rem;
+  }
+
+  #txn-results .category-cell .category-name,
+  #txn-results .category-cell .stacked > div,
+  #txn-results .category-cell .needs-category {
+    max-width: 6rem;
   }
 
   #txn-results .needs-category .icon {
@@ -3246,6 +3332,37 @@ dialog::backdrop {
 #picker [role="option"][aria-selected="true"] .picker-label::after {
   content: " ✓";
   color: var(--gold);
+}
+
+/* A list that stays open (the columns): a check mark, or its room, before each name. */
+#picker .checklist [role="option"] {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.picker-check {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gold);
+}
+
+.picker-check[data-locked] {
+  color: var(--muted-foreground);
+}
+
+#picker [role="option"] .picker-check .icon {
+  width: 1rem;
+  height: 1rem;
+  color: inherit; /* not the colour Basecoat gives an option's icons */
+}
+
+#picker [role="option"][data-separate] {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 
 .picker-detail {

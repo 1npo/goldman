@@ -691,23 +691,50 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `decision model`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
+Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one). The columns, from the left:
+
+| Column | Shows |
+|---|---|
+| Date | The year, with the month and day under it. |
+| Account | The account's name. |
+| Link | What the row is linked with (below). |
+| Description | The merchant, with the bank's description under it. Pending transactions are marked. |
+| Amount | Money that left the account is red and money that came in green; a zero is uncolored. A pending amount is grey. |
+| Plaid Category (hidden at first) | Plaid's detailed code for the transaction, else its primary one. |
+| Transaction Category | The category, or **Needs a category**. |
+| Transaction Category From (hidden at first) | Who chose the category: **Rule**, **Decision model**, **By hand**, or **Inherited** (from the pending transaction). |
+| Budget Category | The budget category the transaction category belongs to. |
+
+A charge whose purchases were linked to it is struck through and grey: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike), with **Transaction Category From** listing each purchase's. The search and the column headings stay in view as you scroll. Category names show in full, wrapping in a narrow window, and the description and account are cut short with an ellipsis (point at it to read all of it). When the columns don't fit, the table scrolls sideways. The small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
 - **Filter** (`F`): a panel with the budget category (`C`), the transaction category (`T`), the account (`A`), the dates (`D`), linked or not, and only those that need a category (`R` switches this without the panel). Each change applies at once; Escape, **Done**, or a click outside closes the panel. The button counts the filters in use, and each is a chip under the search: **×** removes it, **Clear all** (`X`) removes every one and the search. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
-- **Columns** (`O`, or the button at the right of the headings): move, hide, or show a column, or go back to the default ones. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
-- **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
+- **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown. Enter or a click shows or hides the active one and the list stays open; **Shift+↑** and **Shift+↓** move it; at least one column stays shown; **Reset to the default columns** puts back the order and what is hidden. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
+- **Change the category** (`E`, or Enter, or a double click): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
-- **Set the category of the selected rows** (`Shift+E`, or **Set category…** in the bar that appears beside **Filter**): pick a category, then confirm. The confirm names the count and the category and what the rows have now ("Now: 7 transfers, 3 without a category"). Each becomes your choice, as with `E`; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
+- **With rows checked**, a bar takes the place of **Columns** and **Re-categorize…**, with a button for each thing that can be done with them; no row moves. In a narrow window it wraps over the column headings. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
+
+  | Button | Key | Shown |
+  |---|---|---|
+  | **Set category…** | `Shift+E`, `E` | Always. |
+  | **Re-categorize…** | `Shift+C` | Always. |
+  | **Create rule…** | `M` | One row, or several that share a merchant or a description. |
+  | **Link to charge…** | `L` | One Amazon or PayPal purchase. |
+  | **Link to refunded purchase…** | `Shift+L` | One row of money that came back. |
+  | **Unlink** (**Unlink its purchases** for a charge) | `U` | One linked row. |
+  | **Show linked** | `V` | One linked row. |
+  | **Clear** | `Escape` | Always. |
+
+  With several rows checked, `E` changes all of them, and `L`, `Shift+L`, `U`, and `V` say to check one transaction.
+- **Set the category of the selected rows** (`Shift+E` or `E`, or **Set category…**): pick a category, then confirm. The confirm names the count and the category, warns that rules and the decision model won't change these transactions afterwards, and counts the rows by the category they have now. Each becomes your choice; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since. With one row checked, this is **Change the category**, with its offer of a rule.
 - **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
-- **Make a rule from this** (`M`, in the row's **…** list, or **Make a rule…** in the bar when the checked rows share a merchant or a description): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
+- **Make a rule from this** (`M`, or **Create rule…** in the bar): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
-- **Re-categorize…** (at the right of the toolbar, hidden while rows are checked): the [re-categorize dialog](#run-the-pipeline-again).
-- **…** at the end of a row lists the actions that apply to it.
+- **Re-categorize…** (above the table, at the right, while no row is checked): the [re-categorize dialog](#run-the-pipeline-again).
 
 ### The Analytics view
 
@@ -889,6 +916,8 @@ These work only in their view:
 | S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `institutions.sort`, and `.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
+
+The other lists that open in the middle of the window (categories, accounts, charges, rules, sort orders, columns) work like the palette: type to filter, **↑** and **↓**, **PageUp** and **PageDown**, **Home** and **End**, **Enter**, and **ESC** or a click outside to close. The bar at the bottom lists the keys.
 
 "G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog, or the notices at the corner of the window when no dialog is open.
 
@@ -1352,7 +1381,7 @@ goldman rules apply 4
 #   ...
 ```
 
-The other half of the transfer, on the savings account, reads `Internet transfer from Spending account ...`, so the rule doesn't touch it. The desktop app does the same from the [Rules](#the-rules-view) page, or from a transaction (**Make a rule from this**).
+The other half of the transfer, on the savings account, reads `Internet transfer from Spending account ...`, so the rule doesn't touch it. The desktop app does the same from the [Rules](#the-rules-view) page, or from a transaction (check it, then **Create rule…**, or press `M`).
 
 ```sh
 goldman rules init
