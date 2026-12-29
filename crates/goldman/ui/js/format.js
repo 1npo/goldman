@@ -125,6 +125,13 @@ export function day(text) {
   return text.slice(0, 4) === today().slice(0, 4) ? shortDay.format(date) : fullDay.format(date);
 }
 
+const monthDay = civil({ month: "short", day: "2-digit" });
+
+/** A day as its year and its month and day, for a narrow column: ["2026", "Nov 05"]. */
+export function yearAndDay(text) {
+  return [text.slice(0, 4), monthDay.format(dayOf(text))];
+}
+
 /** A day with its year: "Nov 21, 2026". */
 export function fullDate(text) {
   return text ? fullDay.format(dayOf(text)) : "—";

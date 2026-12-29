@@ -17,12 +17,17 @@ let count = 0;
  * (a confirm, or one whose body only shows data) focuses its submit button, so Enter
  * submits. Resolves with what `save` returned, or null when cancelled.
  *
+ * `init(dialog, showError)` wires up the fields: `showError(message)` shows a failed
+ * request of theirs where a failed save shows, and `showError(null)` takes it away.
+ * `check()`, run before `save`, returns false to keep the dialog open without a message,
+ * for a form that says what is wrong beside its fields.
+ *
  * `cancel` is false for no cancel button, or its label. With `preferCancel` it is the main
  * choice: last, filled, and focused. With `confirmWord` an input follows the fields and
  * the submit button is off until that word is typed in it. With `holdOpen` the dialog
  * can't be closed while `save` runs, for a change that happens whether or not it is seen.
  */
-export function form({ title, description = "", fields, submit = "Save", cancel = true, preferCancel = false, confirmWord = "", holdOpen = false, danger = false, errorFirst = false, save, init = () => {} }) {
+export function form({ title, description = "", fields, submit = "Save", cancel = true, preferCancel = false, confirmWord = "", holdOpen = false, danger = false, errorFirst = false, save, init = () => {}, check = () => true }) {
   const id = `form-${++count}`;
   const cancelButton = cancel ? html`<button type="button" class="btn" ${preferCancel ? "" : raw('data-variant="outline"')} data-cancel>${cancel === true ? "Cancel" : cancel}</button>` : "";
   const submitButton = html`<button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>`;
@@ -52,9 +57,10 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
   const formElement = $("form", dialog);
   const error = $(errorFirst ? ".form-alert" : ".form-error", dialog);
   const showError = (message) => {
+    error.hidden = message === null;
+    if (message === null) return;
     if (errorFirst) render(error, alertBox("error", message, { title: "Error" }));
     else error.textContent = message;
-    error.hidden = false;
   };
   const button = $("button[type=submit]", dialog);
   const confirmInput = confirmWord ? $(`#${id}-confirm`, dialog) : null;
@@ -67,7 +73,7 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
   // A confirm with no fields: no empty band, and Enter confirms.
   const empty = !formElement.querySelector(":scope > :not(.form-error)");
   formElement.toggleAttribute("data-empty", empty);
-  init(dialog);
+  init(dialog, showError);
 
   return new Promise((resolve) => {
     let result = null;
@@ -93,6 +99,7 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       busy(true);
       error.hidden = true;
       try {
+        if (!(await check())) return;
         result = await save(Object.fromEntries(new FormData(formElement)));
         dialog.close();
       } catch (e) {

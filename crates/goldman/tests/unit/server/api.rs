@@ -581,6 +581,33 @@ fn a_charge_lists_its_live_purchases_with_their_categories() {
 }
 
 #[test]
+fn a_covered_purchase_says_how_its_category_was_chosen() {
+    let api = Api::start();
+    seed_transactions(&api);
+    cover_t3(
+        &api,
+        &[("d1", Some("Groceries")), ("d2", None), ("d3", None)],
+    );
+    let mut tx = api.db.begin().unwrap();
+    let dining = tx.transaction_category_by_name("Dining").unwrap().unwrap();
+    tx.insert_classification(&Classification::new(
+        "d2",
+        Some(dining.id),
+        ClassificationSource::Inherited,
+        t0(),
+    ))
+    .unwrap();
+    tx.commit().unwrap();
+
+    let row = only(&api, "t3");
+
+    let covered = row["covered"].as_array().unwrap();
+    assert_eq!(covered[0]["source"], "manual");
+    assert_eq!(covered[1]["source"], "inherited");
+    assert_eq!(covered[2]["source"], Value::Null);
+}
+
+#[test]
 fn a_charge_with_many_purchases_lists_twenty_and_counts_the_rest() {
     let api = Api::start();
     seed_transactions(&api);

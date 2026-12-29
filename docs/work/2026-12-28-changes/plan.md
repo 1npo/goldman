@@ -1069,6 +1069,74 @@ Shared by every session, Branches. One commit per slice at least.
 
 ### Results
 
+Done 2026-12-29, all five steps (slices 3, 4 and 5; items 16, 17 and 18), nothing cut.
+`ci-check.sh` passes.
+
+**For session 7**
+
+- "Also add a rule" (one row's category change, checked or highlighted) and **Create rule…** (one
+  checked row, or several sharing a merchant or description) work on this branch; both were tried
+  in the harness. They are `categorize` and `makeRule`/`ruleSource` in `views/transactions.js`.
+- The row "…" menu is gone, so `views/rules.js`'s empty state ("its **…** menu has **Make a rule
+  from this…**", item 77's place) is now wrong: a row is checked, then **Create rule…**, or `M`.
+
+**For session 9**
+
+- `USER_GUIDE.md`, "The Transactions view", is current. Its screenshots were not retaken.
+- The harness's sample data has more than 60 transactions, so Transactions is virtualized there.
+
+**Shared pieces** (`ui/js/`)
+
+- `list-card.js`: `pageKeys(input, list)`, `keyHints(footer, [[keys, what]])`, `MOVING`,
+  `fromTheTop(list)`; used by the palette and `picker.js`.
+- `picker.js`: `choose()` is unchanged; `checklist({title, placeholder, items, toggle, move})` is
+  the card that stays open (Columns).
+- `table.js`: a column may be `hiddenByDefault`; `activate(row, {pointed: true})` for a double
+  click.
+
+**Fixed on the way** (the first is on `main`; this branch's wider columns and taller card brought
+out the other two)
+
+- Past 60 rows, `table.js` bound the row click and double-click handlers to the virtual scroll's
+  spacer, so clicking a row or its checkbox did nothing to the table (the box only looked
+  checked). This affected every virtualized table.
+- A table wider than the window was clipped by its card. Transactions now scrolls sideways under
+  its bar: the narrow layouts ask `#view`'s width, not `#txn-results`'s.
+- The picker card ran past the bottom of a short window (880×800 for Columns); it now stops there
+  and its list scrolls.
+
+**Decisions**
+
+- Column headings are Title Case, as FR-003 writes them; other pages use sentence case.
+- Saved arrangements reset by the new storage name `table.transactions.v2`.
+- Amount red and green are mixed with the text color (and grey darkened a little) to reach 4.5:1
+  on plain, selected and hovered rows in day, dusk and night; lowest is 5.11 (computed from the
+  theme's colors, not measured on screen).
+- The checked-row bar lies over the Columns and Re-categorize row, so no row moves. At 880 px it
+  wraps to two lines and **covers the column headings, the select-all box included, while rows
+  are checked**. `Ctrl+A` and Escape still work.
+- Columns and Re-categorize moved from the search row to the row under it.
+- Category names wrap to at most 13rem, 8rem or 6rem by window width, so a narrow window has
+  tall rows for long names; a Plaid code wraps at 10rem, after underscores.
+- `E` and Enter act on the one checked row even when another is highlighted (FR-009); a double
+  click acts on the row clicked.
+- A change to one checked row's category clears the check.
+
+**Not checked:** `speed-check.js` was not run. The sideways scroll was tried with the pointer's
+horizontal wheel only. Not tried on Windows or macOS (no path, process or `cfg` code changed).
+
+**To approve** (in `~/goldman-ui-examples/0.39.0/`)
+
+- `s2-transactions-{day,dusk,night,narrow}.png`: the new columns.
+- `s2-transactions-checked-{day,dusk,night,narrow}.png`: a linked purchase checked.
+- `s2-columns-{day,dusk,night,narrow}.png`: the **Columns** card.
+- `s2-change-several-{day,dusk,night}.png`: the change-selected dialog (item 18).
+- `s2-hidden-columns-{night,narrow}.png`: Plaid Category and Transaction Category From shown,
+  scrolling sideways.
+- New wording: the toast "Check one transaction"; the dialog's headings "Current category" and
+  "Transactions"; the buttons "Set category…", "Create rule…", "Link to charge…", "Link to
+  refunded purchase…", "Show linked".
+
 ## Session 3: Rules underneath
 
 Branch: `feat/rules`
@@ -1399,6 +1467,63 @@ Shared by every session, Branches.
 
 ### Results
 
+Built on `feat/rule-dialog`, all five steps; nothing was cut. Items 73, 74, 77, 78 and 79 are
+done. Every state below was looked at in the harness with the made-up month (day, dusk, night,
+880 px and 936×961); there is no JavaScript test runner, so the app side is verified by those
+screens and `node --check`. `scripts/ci-check.sh` passed (cap 5000M); no Windows check, as
+nothing touches paths, files, locks or processes.
+
+What changed:
+
+- `js/rule-dialog.js` (new): the dialog. `js/rules.js` is now the wording (`whenText`,
+  `whenList`, `countTiles`, `isPlaidRule`) and the apply confirmation.
+- `form.js` took a `check` option (false keeps the dialog open) and `showError(null)`;
+  `resultTable` took `row` (class and tooltip), `statTiles` a `wide` tile.
+- The bridge allows `POST /rules/test` and no longer `GET /rules/test`.
+- Rules page: When as lines joined by "and" and "or"; Budget Category and Added by columns.
+  Transactions sends and prefills the new shape.
+
+Decisions and deviations:
+
+- The tile is **Set by hand**, as design.md's Prototype findings say, not "By hand or
+  inherited" as the Design notes (Part 3) say; a greyed row's tooltip says which of the two
+  ("Set by hand" or "Inherited").
+- The server's preview and test need a category in a draft. Before one is chosen the dialog
+  sends a stand-in and shows nothing that depends on it: the count and rows, no tiles or
+  greying; Test here says **Not chosen** for this rule's category.
+- A regex is checked by sending it alone to `POST /rules/test`; the message is shown beside its
+  field as `Invalid regex: …`.
+- "Required" shows on the rows that were there when you tried to save or test, not on ones
+  added afterwards.
+- "Set transaction category to" is not a `<label>`: in WebKit a click on one opened the picker
+  without the keyboard in it.
+- A Rules page narrower than 44rem closes its columns up and wraps headings; narrower than
+  37rem (the 880 px window) it leaves out **Added by**. All columns fit at 936×961.
+
+To approve (screenshots in `~/goldman-ui-examples/0.39.0/`):
+
+- `s7-new-rule-empty-night`, `s7-new-rule-required-night`, `s7-new-rule-matches-night`,
+  `s7-edit-rule-880-day`, `s7-create-rule-dusk`: the dialog.
+- `s7-test-result-night`, `s7-test-depends-night`: Test here.
+- `s7-amount-errors-880-day`, `s7-test-errors-880-day`, `s7-regex-error-day`,
+  `s7-request-error-day`: errors.
+- `s7-apply-night`, `s7-delete-night`, `s7-rules-day`, `s7-rules-night`, `s7-rules-empty-day`.
+- Text the design didn't fix: **Added by** values "You", "Correction", "Plaid categories";
+  condition words "contains", "does not contain", "is", "is not", "matches the regex",
+  "Amount at least $50.00", "Amount at most $80.00", "Amount $100.00 to $5,000.00"; "This rule"
+  values "Matches", "Doesn't match", "Unknown"; "Decided by" values "This rule", "Rule N",
+  "No rule"; "None", "Not chosen"; "Choose an account…"; placeholder "e.g. FOOD_AND_DRINK";
+  row tooltips "Set by hand", "Inherited", "Already there", "Earlier rule"; toast "The rule
+  dialog did not open".
+
+For session 9:
+
+- The sample data has no rule with several conditions. For a screenshot, add one in the harness:
+  `scripts/ui-harness.sh cli rules add name "CREDIT CRD" credit-card-payments --kind contains
+  --and "amount between 50.." --or "account contains Checking"`.
+- The dialog is centered, so it moves when its height does; take click positions from a fresh
+  screenshot.
+
 ## Session 8: Re-categorize
 
 Branch: `feat/recategorize`
@@ -1481,9 +1606,11 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 |---|---|
 | Plan | Approved 2026-12-29 |
 | 1. Shared pieces | Done 2026-12-29, on `feat/0.39.0` |
-| 2. Transactions | In progress, `feat/transactions` |
+| 2. Transactions | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 3. Rules underneath | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 4. System and Disconnect | In progress, `feat/system-disconnect` |
+| 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
+| 5. Budgets and text pages | In progress, `feat/budgets-text` |
 
 ## Deviations
 

@@ -63,7 +63,7 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Post, "/rules/{}/disable"),
     (Method::Post, "/rules/{}/apply"),
     (Method::Post, "/rules/preview"),
-    (Method::Get, "/rules/test"),
+    (Method::Post, "/rules/test"),
     (Method::Get, "/budgets/plan"),
     (Method::Get, "/budgets/current"),
     (Method::Get, "/budgets/history"),
