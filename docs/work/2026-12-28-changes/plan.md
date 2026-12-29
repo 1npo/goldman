@@ -733,12 +733,13 @@ screen.
 - `feat/0.39.0` collects the work. Sessions 1 and 9 commit on it directly, in the main checkout.
 - Sessions 2–8 each work in their own worktree, so the main checkout stays clean on
   `feat/0.39.0`: `git worktree add ../goldman-<slug> -b <branch> feat/0.39.0`.
-- To finish: in your worktree, `git merge feat/0.39.0`, resolve conflicts (ask if both sides
-  change the same behavior), run `scripts/capped.sh scripts/ci-check.sh`; then in the main
-  checkout `git merge --no-ff <branch>`, update Progress there and commit. Remove the worktree
-  and delete the branch. If the main checkout is dirty or mid-merge, wait or ask.
+- To finish, a session commits on its branch and reports. The lead then, one branch at a time,
+  merges `feat/0.39.0` into it in its worktree, resolves conflicts (asking the user if both sides
+  change the same behavior), runs `scripts/capped.sh scripts/ci-check.sh`, runs
+  `git merge --no-ff <branch>` in the main checkout, updates Progress, commits, removes the
+  worktree and deletes the branch. A session started on its own does these steps itself.
 - Commit as `git-workflow` says, never under the user's identity.
-- Write only under your own session heading until you have merged.
+- A session writes only under its own heading; the lead updates the rest.
 
 Once session 3 is merged, the app's rule screens on `feat/0.39.0` don't match the server until
 session 7. That is expected.
@@ -910,10 +911,21 @@ from a clean tree; every line of text on each screen read.
 | 8. Re-categorize | Slice 14 | 3 | 2, 4–7 | Sonnet 5.6, High: the run must cover no more than asked, and counts must match |
 | 9. Screens and docs | Slice 15 | 1–8 | — | Sonnet 5.6, High: rendering every screen state takes a purpose-built stub |
 
-Two at once on portal. Start 3 and 2 first, since 7 and 8 wait for them.
+The user does not start each session. They start four times, and a start that covers several
+sessions gives each its own subagent (`sdlc-build`, Several sessions):
 
-Combining parallel branches: each session merges its own into `feat/0.39.0` when it finishes
-(see Branches).
+| Start | Runs | Lead model |
+|---|---|---|
+| 1 | Session 1 | Sonnet 5.6, Medium |
+| 2 | Sessions 2–6 | Sonnet 5.6, High |
+| 3 | Sessions 7 and 8 | Sonnet 5.6, High |
+| 4 | Session 9 | Sonnet 5.6, High |
+
+Each subagent uses its session's model from the table above. Two at once on portal; in start 2,
+run 3 and 2 first, since 7 and 8 wait for them.
+
+Combining parallel branches: the lead checks each finished branch and merges it into
+`feat/0.39.0` (see Branches).
 
 ## Session 1: Shared pieces
 
