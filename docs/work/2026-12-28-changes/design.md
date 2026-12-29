@@ -88,15 +88,19 @@ The rest of the 2026-12-28 request: Transactions, Budgets, System, multi-conditi
 
 Numbers are your subtext inventory's; the [plan](plan.md#existing-on-screen-text) has each file and string. Text you didn't name stays.
 
+- 67–69 are blue notices; 59 is a yellow warning titled "Warning".
+- 72, for a category with no budget: "The *{category}* category will be removed from Budgets. You can restore it at any time. Past spending will remain in reports."
+- With 30 removed, the **Net worth over time** card is hidden until there are two days of readings.
+
 | ID | Requirement | Verified by |
 |---|---|---|
-| FR-032 | Removed: 11, 16, 17, 25, 26, 28, 29, 30, 65, 77. The Add a budget category dialog also loses its **Name** field label | Seen |
+| FR-032 | Removed: 11, 16, 17, 25, 26, 28, 29, 30, 65, 66, 77. The Add a budget category dialog also loses its **Name** field label | Seen |
 | FR-033 | Kept and reworded as regular text or a styled alert: 02, 06, 07, 24, 31, 58, 59, 63, 67–69, 71, 72, 78, 79, and the error in 23 | Seen; wording read against the plan |
 | FR-034 | Data shown as sentences or sublines becomes fields or columns: 18, the progress line beside 23, 73, 74, 88, 89 | Seen |
 | FR-035 | **Sort by** lists each sortable column twice, ascending and descending, in every table | Seen; each choice tried |
 | FR-036 | The empty Categories page has a button that adds the starting set, above the command | Bridge test; seen |
 | FR-041 | When a re-categorization completes, its progress dialog stays open, showing the final counts, until you close it. In the window that started the run, the list of moved transactions follows | Seen for a started and a reopened dialog |
-| FR-042 | In every dialog a red error is the first element, a form's save error included | Seen |
+| FR-042 | In the dialogs this work changes, a red error is the first element, a form's save error included; a check on one field stays beside its field. Other dialogs are left as they are, and this is not a rule for new ones | Seen |
 
 ### Linking a removed bank again
 
@@ -257,6 +261,7 @@ pub enum Method { Both, Model, Rules }                 // passed to redo and its
 | Scope and requirements, with the New rule layout | 2026-12-29 |
 | Disconnect dialogs; Replace by account and revoking the old token on connect, in 0.39.0 | 2026-12-29 |
 | Changing-rows, progress and old-token screens | 2026-12-29 |
+| FR-042 narrowed to this work's dialogs; colors for 59 and 67–69, 72 without a budget, the empty net worth card (at Plan) | 2026-12-29 |
 | Module responsibilities and seams, interfaces, dependencies and data ownership, with the glossary's **Rule** entry | 2026-12-29 |
 
 ## Open questions

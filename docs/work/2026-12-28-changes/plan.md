@@ -1,12 +1,15 @@
 ---
-Status: Draft
+Status: Approved
 Date: 2026-12-29
 Design: design.md
+Work branch: feat/0.39.0
 ---
 
 # 010: Plan for the 2026-12-28 changes
 
-## Define progress (2026-12-29)
+## Notes
+
+### Define progress (2026-12-29)
 
 - Level: Light, plus an independent challenge of the design (step 3.11), aimed at the rules
   migration, Disconnect and the Re-categorize date range.
@@ -14,7 +17,7 @@ Design: design.md
 - The user is strict about on-screen wording: follow `~/.agents/skills/ui-elements/SKILL.md`
   in every screen (data as data, no subtext; input placeholders stay).
 
-### New rule layout (from the chosen prototype, since deleted)
+#### New rule layout (from the chosen prototype, since deleted)
 
 - Dialog about 40rem, title "New rule", no subtitle. One card per "or" alternative, with a
   centered "OR" divider between cards and a "+ or" button below the last.
@@ -45,7 +48,7 @@ Design: design.md
   portal now has the Windows gnu target and mingw; Disconnect now revokes on the server.
 - Window measured from the user's sway: 936×961 px.
 
-### Design notes (Part 3)
+#### Design notes (Part 3)
 
 - User answers: version refusal by moving to `/api/v2` ("standard practice"). Don't ask the
   user to pick wire formats or schemas.
@@ -64,7 +67,7 @@ Design: design.md
 - Found, not in scope: `rule_for_correction` on an Amazon line suggests `merchant is
   "Amazon"`, which can't match it. Tell the user at design approval.
 
-### Independent challenge (step 3.11, done; fixes are in design.md)
+#### Independent challenge (step 3.11, done; fixes are in design.md)
 
 - `TransactionFilter.until` is exclusive (`sqlite.rs` :663): add a day or compare separately.
 - Matcher: don't let an empty group match (`iter().all`); a bad regex skips the whole rule
@@ -75,7 +78,7 @@ Design: design.md
   (`cli/write.rs` :446), seed dedup and the Plaid filter.
 - Held up: v2 refusal both ways, migration atomicity and ids, revoke-by-caller.
 
-### Second independent challenge (re-link and offline Disconnect; fixes are in design.md)
+#### Second independent challenge (re-link and offline Disconnect; fixes are in design.md)
 
 - A hidden row keeps its links: `drop_stale` skips a settlement whose details are all removed
   (`domain/reconcile.rs:420`, test `tests/cases/reconcile.rs:651`), so the charge stays taken
@@ -89,7 +92,7 @@ Design: design.md
 - Held up: card-side auto links are remade; sync applies all pages in one transaction before
   classification; `resumes` survives entry updates; 401 as already revoked is safe.
 
-### Disconnect dialog text
+#### Disconnect dialog text
 
 The user's wording, approved 2026-12-29 after three rounds
 (`~/goldman-ui-examples/disconnect-dialogs.png`). "goldman v{version}" is bold and the server
@@ -117,7 +120,7 @@ and create a new one." Generous space, then "To revoke the old token" (`goldman 
 revoke NAME`) and "To issue a new token" (`goldman server token add NAME`), each with a copy
 button, then space, the confirm label and input. Buttons Cancel, Disconnect (off until typed).
 
-### Old-token warning (FR-040)
+#### Old-token warning (FR-040)
 
 Approved 2026-12-29 (`~/goldman-ui-examples/approved-other-screens.png`). Title "Change
 servers". Red alert "Error": "Unable to delete the token on the **goldman v{version}** server at
@@ -127,7 +130,7 @@ paired on `{old_server_uri}` until you revoke its token."
 `goldman connect` prints the same words. A token saved by 0.38 has no saved name or version: show
 `goldman server token list` too.
 
-### Re-categorize progress dialog (24, 23, FR-041)
+#### Re-categorize progress dialog (24, 23, FR-041)
 
 Approved (same picture). A red error is the first element. Running: a blue information box "Keeps running on the
 server after closing this dialog", in regular weight; no stage heading above the progress bar;
@@ -136,7 +139,7 @@ dialog stays open, titled "Re-categorization complete", with any error first, th
 bar, final counts and totals. The list of moved transactions opens after it is closed. A dialog reopened on a
 running job needs the finished run's last counts from the server.
 
-### Existing on-screen text
+#### Existing on-screen text
 
 User's decisions, 2026-12-29. Numbers, strings and `file:line` are in the list below; anything
 not named is kept. Analytics (32-55) and Alerts (56, 57) stay whole, pending their own review.
@@ -153,17 +156,17 @@ The 13 "already going" items stay removed. Keep the command palette footer (03, 
 | 18 | `transactions.js:749` | Yellow alert "Warning" under the title: "Rules and the decision model won't change these transactions afterwards." Then a table Current category / Transactions, only as wide as its content, centered, tight rows (approved) |
 | 23 | `recategorize.js:77` | Red alert "Error", body in regular weight: "Request to decision model failed: {reason}". The grey progress line becomes a table Asking / Longest waiting / For. See the progress dialog below (approved) |
 | 24 | `recategorize.js:127` | Info alert "Keeps running on the server after closing this dialog" |
-| 25, 26, 28, 29, 30 | `balances.js:241,243,193,196,251` | Remove |
+| 25, 26, 28, 29, 30 | `balances.js:241,243,193,196,251` | Remove. With 30 gone, hide the whole chart card until there are two readings |
 | 31 | `balances.js:259` | Two lines: "Link an institution with `goldman link`." / "Balances will appear after the first sync." |
 | 58 | `institutions.js:129` | "Link an institution first." (a Link an account button is already there) |
-| 59 | `institutions.js:162` | Styled alert: "The Link will be deleted in Plaid and *goldman* will stop syncing its data until you re-add the institution. Existing transactions will remain." |
+| 59 | `institutions.js:162` | Yellow alert "Warning": "The Link will be deleted in Plaid and *goldman* will stop syncing its data until you re-add the institution. Existing transactions will remain." |
 | 63 | `categories.js:211` | "Add one here, or create a starter set with the button or command below." Button (label draft "Add the starting set") above the command, `POST /categories/init` with `with_transaction_categories` |
 | 65 | `categories.js:313` | Remove |
 | 66 | `categories.js:350` | Remove the "Name" field label and "(not for income or transfers)" |
-| 67, 68 | `categories.js:35` | Important alert: "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions." |
-| 69 | `categories.js:370` | Important alert: "Applies to all transactions using this category" |
+| 67, 68 | `categories.js:35` | Blue notice: "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions." |
+| 69 | `categories.js:370` | Blue notice: "Applies to all transactions using this category" |
 | 71 | `categories.js:416` | Regular text: "The *{category}* category will remain on existing transactions, but it won't be available to new transactions. You can restore it at any time." |
-| 72 | `categories.js:432` | "The *{category}* category will be removed from Budgets, and its budget of {amount} a {period} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports." |
+| 72 | `categories.js:432` | "The *{category}* category will be removed from Budgets, and its budget of {amount} a {period} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports." With no budget: "The *{category}* category will be removed from Budgets. You can restore it at any time. Past spending will remain in reports." |
 | 73 | `views/rules.js:92` | "Added by" column; the amount is part of When |
 | 74 | `views/rules.js:99` | "Budget Category" column |
 | 77 | `views/rules.js:266` | Remove |
@@ -284,11 +287,11 @@ The inventory (also in the session scratchpad with screenshots, which may be cle
 | 91 | Settings · shortcuts, command column | Ctrl+, | palette.open (each command's id under its name) | crates/goldman/ui/js/views/settings.js:210 | debatable |
 | 92 | Settings · shortcut capture box | Ctrl+,, + on a command | Press keys or chord, ESC to cancel… | crates/goldman/ui/js/views/settings.js:217 | debatable |
 
-## Survey notes (2026-12-29, at `bd0e2ab`)
+### Survey notes (2026-12-29, at `bd0e2ab`)
 
 Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`.
 
-### Transactions, pickers, Budgets, System
+#### Transactions, pickers, Budgets, System
 
 - `choose()` callers: `ui/js/table.js` :144 :178 :322; `views/transactions.js` :624 :651 :794
   :825; `views/categories.js` :274 :310 :392; `views/rules.js` :298; `rules.js` :253 (over a
@@ -323,7 +326,7 @@ Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`
   generation only when an event arrives. A bridge command also needs `build.rs` `COMMANDS`
   and `capabilities/main.json`.
 
-### Rules
+#### Rules
 
 - Also reads or writes the rule shape, beyond Phase 4's list: `NewRule` (`server/api/
   manage.rs` :276), `PreviewBody` :440, `test_rule` :494; `cli/mod.rs` :468–545, :1270–1322;
@@ -350,7 +353,7 @@ Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`
 - Docs: `docs/architecture/modules/{domain,server,storage,ui,cli,client}.md`, USER_GUIDE
   :274, :700, :757, :1341, :2487; DEVELOPER_GUIDE :306 ("Add a rule field").
 
-### Re-categorize and versions
+#### Re-categorize and versions
 
 - Skipped today (`domain/classify.rs` :594): removed, superseded settlements, `manual`,
   `inherited`, filtered sources. Never-categorized rows are always included. Rules run first,
@@ -365,7 +368,7 @@ Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`
 - `RedoPreview` has no `serde(default)` (`classify.rs` :936). Selected mode's "stay as is"
   mixes manual, inherited, filtered, covered and removed: count separately.
 
-### Screens, docs, release
+#### Screens, docs, release
 
 - Replicas: `titlebar.js` :11 uses `window.__TAURI__`, so stub that global; ES modules need
   http while capturing; saved pages script-free but for a small one; strip the CSP meta in
@@ -379,7 +382,66 @@ Paths relative to `crates/goldman/` unless they start with `docs/` or `scripts/`
   clippy` and `test`; `ssh-add -l`; push; `ci-watch.sh`. CI may `cargo publish` (can't be
   undone). `git fetch --tags` before `release-notes.sh`.
 
-## The 2026-12-28 plan
+### Plan-stage survey (2026-12-29, at `27caa58`)
+
+Paths relative to `crates/goldman/` unless they start with `scripts/` or `docs/`.
+
+#### Server side
+
+- NFR-001 needs only the prefix move: the other side's routes answer 401 or the fallback 404
+  with `X-Goldman-Api-Version`, so no handler runs. Change `src/lib.rs:25`, `src/cli/mod.rs:37`,
+  every route in `src/server/api/mod.rs:107-304`, `src/client/tls.rs:150`, `tests/fakes/api.rs`
+  and `remote.rs:35`, and "API v1" samples in `README.md` and `USER_GUIDE.md`. The `/api/`
+  routes of the local Link page are unrelated.
+- A 0.38 server has no `devices/self`: revoking there is a "can't delete", not "already revoked".
+- `migrate` takes only a `Connection` (`src/storage/mod.rs:212`); the pre-upgrade backup needs
+  the path, from `open` (:65).
+- `RedoRunning`'s `Drop` clears the redo state (`server/services.rs:424-449`), so `last` is
+  stored separately.
+- FR-037: match after `enrich` in `link_exchange`; name unmatched accounts in
+  `LinkResult.warnings`, which the app's toast and the Link page already show (no client
+  change). FR-038 needs a new query for unlinked pairs (`rejected_for` looks up by detail only,
+  `tx.rs:145`). New `TokenEntry`/`LinkedItem` fields break struct literals in tests.
+- Shared files, separate functions: `domain/classify.rs` (rules :72-490, redo :590-1050; redo
+  tests use the `rule()` helper rules work rewrites), `server/services.rs` (redo, re-link),
+  `storage/{sqlite,memory,tx}.rs` (rules, payments count, re-link), `ui/bridge.rs` allow-list,
+  `tests/unit/server/api.rs` (append collisions).
+
+#### App
+
+- Every `form()` save error is below the fields (`ui/js/form.js:26`): put an "Error" alert
+  directly under `<h2>`. Other red errors not first: `recategorize.js:77`, `.rule-invalid` in
+  `rules.js`.
+- `form.js` also needs: a custom cancel label, submit off until a word is typed, a keep-open
+  state (it closes when `save` succeeds, ~:57), and "no inputs" as the test for focusing the
+  submit button (:40).
+- Missing shared pieces: an `alert()` helper with warning and notice colors, a compact centered
+  table, a copy button and command block, a labeled row, generic stat tiles (`.redo-stats` is
+  fixed at three), `circle-x` and flask icons, and the palette's paging and hints shared with
+  `picker.js`.
+- Same functions, so same session or in sequence: `system.js` `client()`/`server()`/`click()`
+  (System and Disconnect); `transactions.js` `categorize`/`ruleSource`/`makeRule`
+  (Transactions and the New rule dialog).
+- With several rows checked, L, Shift+L, U and V need `can()` true and a message from the
+  handler (`main.js` `run` returns early otherwise).
+- Removing items 88 and 89 removes the narrow-card fallbacks; the new columns still need one.
+
+#### Harness and parallel work
+
+- `scripts/ui-harness.sh` can't run twice: port 18765 is fixed (:116) and the state directory
+  is shared (:30). Add `HARNESS_PORT`, set `GOLDMAN_HARNESS_DIR`, and start them one at a time.
+- A new worktree has no `.build-mem-max` (gitignored), so it falls back to 2000M. Its target
+  builds from cold (the current one is 35 GB; 612 GB free on portal).
+- The fixture database is made up and committed (`tests/fixtures/fixture-db/goldman.sql`,
+  schema v9): no Plaid categories, dates end 2026-11-21. Extra `HARNESS_SQL` is written for v9.
+- The harness has no Plaid (re-link is covered by tests) and no `pass` store, so Institutions
+  is empty until a throwaway GPG key and token store are set up.
+- Other states: unreachable = kill `$DIR/server.pid`; token not accepted = `server token revoke
+  harness-app`; other refusal = corrupt `devices.json`.
+- `HARNESS_FRESH=1` browses the real LAN, so a Connect screenshot could show the real server and
+  this machine's name: the screenshot script must prevent that (NFR-002).
+
+### The 2026-12-28 plan
 
 The request is [010-changes-2026-12-28.md](../../requests/2026-12-28-changes.md). Read both. This plan
 was checked against the code at `22a5020` (version 0.37.7). It is seven phases, one session
@@ -387,33 +449,10 @@ each, released together as 0.38.0.
 
 Paths below are relative to `crates/goldman/` unless they start with `docs/` or `scripts/`.
 
-## Phases
+Its phase table and per-phase git steps are superseded by the sessions below. The phase notes
+stay for their detail; where they differ from design.md or a session, those win.
 
-| # | Phase | Model | Branch | Done |
-|---|---|---|---|---|
-| 1 | Wording, sidebar, About | Sonnet 5.6 | `feat/010-shell` | 2026-12-28 |
-| 2 | Pickers and Transactions | Sonnet 5.6 | `feat/010-transactions` | |
-| 3 | Budgets count and System | Sonnet 5.6 | `feat/010-budgets-system` | |
-| 4 | Multi-condition rules: data, server, CLI | Opus 5.6 | `feat/010-rules` | |
-| 5 | The New rule dialog | Opus 5.6 | `feat/010-rules` (continues) | |
-| 6 | The Re-categorize dialog | Sonnet 5.6 | `feat/010-recategorize` | |
-| 7 | HTML replicas, docs sweep, release | Opus 5.6 | `chore/release-0.38.0` | |
-
-## Every phase
-
-- Branch from `main`. The `git-workflow` and `git-commit` skills apply.
-- Update `docs/user-guide.md` (and `docs/developer-guide.md` where it names what changed)
-  in the same commits.
-- Look at every changed screen with `scripts/ui-harness.sh`, in day, dusk, and night, and
-  narrow. Build first (`scripts/capped.sh cargo build --locked`); the UI is embedded.
-- Before merging: `scripts/capped.sh scripts/ci-check.sh`. A phase that touches paths,
-  files, or processes also runs `scripts/windows-check.sh clippy`.
-- Merge to `main`. No version bump until phase 7 (phase 4 is merged only with phase 5,
-  since the old dialog can't use the new API).
-- Mark the phase done in the table, note anything the later phases need under "Notes from
-  earlier phases", and end by giving the user the snippet for the next phase.
-
-## Decisions
+### Decisions
 
 Answered by the user on 2026-12-28:
 
@@ -436,7 +475,7 @@ Chosen while planning (change them if the user says otherwise):
 - **Disconnect** removes this machine's saved device token only. The URL and fingerprint
   stay, and the token stays valid on the server until revoked there; the dialog says so.
 
-## Phase 1: Wording, sidebar, About
+### Phase 1: Wording, sidebar, About
 
 - **12-hour times in tooltips:** `themeTitle()` in `ui/js/main.js` builds `HH:MM` by hand.
   Format with `hour12: true` (a helper in `format.js`), and sweep every `title`, `setTip`,
@@ -458,7 +497,7 @@ Chosen while planning (change them if the user says otherwise):
   - The link must open in the system browser. See how `src/ui/app.rs` uses its opener;
     a new command needs `build.rs`'s `COMMANDS` and a capability.
 
-## Phase 2: Pickers and Transactions
+### Phase 2: Pickers and Transactions
 
 **Pickers** (`ui/js/picker.js`, `palette.js`, `index.html`): every centered list card
 behaves like the palette: the key hints footer, PageUp and PageDown with the same glide,
@@ -497,7 +536,7 @@ it applies to the checked rows:
 - Let the toolbar wrap onto a second line in place of hiding controls, without the rows
   jumping under the pointer when the first box is checked (reserve the space, or overlay).
 
-## Phase 3: Budgets count and System
+### Phase 3: Budgets count and System
 
 **Budgets** (`src/domain/plan.rs`, `src/storage/{sqlite,memory,query}.rs`,
 `ui/js/views/budgets.js`): a **Transactions** column before Spent, counted as under
@@ -526,7 +565,7 @@ purchase with its card charge, a multi-item charge, a refund.
   server.
 - Tests in `tests/unit/ui/bridge.rs`; run `scripts/windows-check.sh clippy` and `test`.
 
-## Phase 4: Multi-condition rules (data, server, CLI)
+### Phase 4: Multi-condition rules (data, server, CLI)
 
 A rule is now: conditions, each `field kind value`, joined by AND/OR; one transaction
 category; one priority.
@@ -562,7 +601,7 @@ category; one priority.
 - For this phase alone, adapt `ui/js/rules.js` and `views/rules.js` only as far as they
   must to read the new shape.
 
-## Phase 5: The New rule dialog
+### Phase 5: The New rule dialog
 
 (`ui/js/rules.js`, `ui/js/views/rules.js`, `ui/app.css`)
 
@@ -580,7 +619,7 @@ category; one priority.
 - The Rules page's sentences and Amount column show multiple conditions readably.
 - "Create rule" from Transactions prefills one condition.
 
-## Phase 6: The Re-categorize dialog
+### Phase 6: The Re-categorize dialog
 
 (`ui/js/recategorize.js`, `src/domain/classify.rs` `RedoPreview` and `Redo`,
 `src/server/api/operations.rs`, `src/server/services.rs`)
@@ -599,7 +638,7 @@ category; one priority.
 - Selected-transactions mode gets the same two boxes, counting within the selection.
 - The progress view and its end states are not part of the request; leave them.
 
-## Phase 7: HTML replicas, docs sweep, release
+### Phase 7: HTML replicas, docs sweep, release
 
 **Replicas** in `~/goldman-screens/`, after all the changes, so they show the app as it is:
 - One static HTML page per screen or state, plus `index.html` listing them with when each
@@ -620,7 +659,7 @@ Then: sweep the user guide for the old names and screens, follow the `git-releas
 (0.38.0), check `ssh-add -l` lists the key, `git push`, watch with `scripts/ci-watch.sh`,
 and report the result.
 
-## Notes from earlier phases
+### Notes from earlier phases
 
 From phase 1:
 
@@ -639,44 +678,610 @@ From phase 1:
 - Phase 7: the stub for `state` needs `build`, `author`, `repository`, and `license`, which
   About shows.
 
-## Next phase
+## Scope and sources
 
-Read first: [design.md](design.md), then in this file the approved wording and layouts (New rule
-layout, Disconnect dialog text, Old-token warning, Re-categorize progress dialog, Existing
-on-screen text), both independent challenges, the survey notes and the 2026-12-28 plan's phases
-2–7. Where that older plan and design.md differ, design.md wins.
+Phases 2–7 of the 2026-12-28 request and the 2026-12-29 additions, built for release as
+0.39.0: every requirement in [design.md](design.md). The release itself is `/sdlc-release`,
+after `/sdlc-review`, which also covers phase 1 (`cb6d5fd`..`e860b87`).
 
-Goal: the delivery plan for phases 2–7 and the additions, released as 0.39.0.
+Sources: [design.md](design.md), the [request](../../requests/2026-12-28-changes.md) and the
+[Notes](#notes) above. Order of authority: design.md, then the session, then the Notes.
 
-Current state: branch `docs/define-0.39.0` holds these documents, not merged or pushed. `main` is
-at `bd0e2ab`, 0.38.0. No code has changed for 0.39.0.
+## Shared by every session
 
-Verification: `scripts/capped.sh scripts/ci-check.sh` before the push that carries the version.
+**Read first:** design.md, this section, your session and its slices, then the notes your
+session names. Start by checking `git log` and Progress for what earlier sessions cut or left.
 
-Open issues: none.
+**Skills:** `sdlc-build`, `git-workflow`, `unit-tests`, `documentation`; `ui-elements` for any
+screen.
 
-Keep when rewriting this file: the approved wording and layout sections (design.md links to two
-of them).
+**Screens**
 
-Screen rules the user set in Define, for every session:
-
-- A red error is the first element of a dialog, titled "Error", with its sentence in the body.
+- Data as fields, values and tables, not prose; no subtext under elements unless design.md keeps
+  it. Input placeholders stay.
 - A warning is a yellow alert with a short title, above the data it is about. A notice is tinted
   blue. No sentence is a bold alert title.
 - A second confirmation asks "Are you sure?" with the consequence; the input's label says what to
-  type. No extra dialog step that only repeats a warning.
+  type. No extra step that only repeats a warning.
 - Small tables are only as wide as their content, centered, with tight rows.
 - No stage heading above a progress bar. A finished progress dialog stays open.
-- Show the user a screenshot of any screen or wording they haven't approved before committing it.
+- FR-042 covers only this work's dialogs: a red alert titled "Error", its sentence in the body,
+  first in the dialog. A check on one field stays beside the field. The dialogs: New and Edit
+  rule, Apply to existing, Delete rule, Re-categorize, its progress and moved list, Set category
+  for checked rows, Add and Edit budget, Add a transaction category, Add a budget category,
+  Rename, Describe, Archive, Remove institution, Disconnect, Change servers. Change the schedule
+  stays as it is.
+- Show the user a screenshot of any screen or wording they haven't approved before committing
+  it. Look at every changed screen in day, dusk and night, and narrow.
+- Screenshots come only from `scripts/ui-harness.sh`, never this machine's own app, which is
+  connected to the real server. Build first: the UI is embedded.
+
+**Code and docs**
+
+- Interfaces change as design.md's Design section says. Anything else: ask first.
+- Tests go at the seams in design.md's Testing table. No JavaScript test toolchain.
+- The guides, module docs and glossary change in the same commits as the behavior.
+- Builds and tests run through `scripts/capped.sh`. With two sessions at once on portal, set
+  `GOLDMAN_BUILD_MEM_MAX=5000M` (lower `CARGO_BUILD_JOBS` if a build is killed); on stargate, up
+  to four at `10000M`.
+- A session that touches paths, files, locks or processes also runs
+  `scripts/windows-check.sh clippy` and `test`.
+- No version bump, push or merge to `main`.
+
+**Branches**
+
+- `feat/0.39.0` collects the work. Sessions 1 and 9 commit on it directly, in the main checkout.
+- Sessions 2–8 each work in their own worktree, so the main checkout stays clean on
+  `feat/0.39.0`: `git worktree add ../goldman-<slug> -b <branch> feat/0.39.0`.
+- To finish: in your worktree, `git merge feat/0.39.0`, resolve conflicts (ask if both sides
+  change the same behavior), run `scripts/capped.sh scripts/ci-check.sh`; then in the main
+  checkout `git merge --no-ff <branch>`, update Progress there and commit. Remove the worktree
+  and delete the branch. If the main checkout is dirty or mid-merge, wait or ask.
+- Commit as `git-workflow` says, never under the user's identity.
+- Write only under your own session heading until you have merged.
+
+Once session 3 is merged, the app's rule screens on `feat/0.39.0` don't match the server until
+session 7. That is expected.
+
+## Slices
+
+No walking skeleton: the app-to-server-to-storage path already exists.
+
+### Slice 1: old and new versions refuse each other
+
+Depends on: none
+Acceptance criteria: the API is under `/api/v2` and `API_VERSION` is 2; a 0.38 client and a new
+server, and the reverse, refuse before anything changes and name the side to upgrade.
+Verification: client and server tests in both directions.
+
+### Slice 2: errors come first, and Sort by offers both directions
+
+Depends on: none
+Acceptance criteria: in the existing dialogs listed under Screens, a failed save shows first;
+**Sort by** lists each sortable column ascending and descending in every table.
+Verification: screenshots; each sort choice tried.
+
+### Slice 3: list cards behave like the command palette, and Columns
+
+Depends on: 1, 2
+Acceptance criteria: FR-001 and FR-002; items 16 and 17 gone.
+Verification: screenshots; each key tried.
+
+### Slice 4: the Transactions table
+
+Depends on: 3
+Acceptance criteria: FR-003 to FR-007.
+Verification: screenshots at 880, 936 and 1400 px, with a new and an old profile; contrast
+checked; API test for covered purchases' `source`.
+
+### Slice 5: acting on checked rows
+
+Depends on: 4
+Acceptance criteria: FR-008 and FR-009; item 18.
+Verification: each kind of row and each key case tried, with screenshots.
+
+### Slice 6: multi-condition rules match and survive the upgrade
+
+Depends on: 1
+Acceptance criteria: FR-016, FR-017, FR-018, FR-021, FR-022.
+Verification: matching tests on both storage backends; migration and backup tests on a populated
+database; CLI and server tests; golden fixtures unchanged.
+
+### Slice 7: the server tests a sample against the rules
+
+Depends on: 6
+Acceptance criteria: `POST /rules/test` and `goldman rules test` answer as design.md says,
+including what the answer depends on.
+Verification: domain, API and CLI tests.
+
+### Slice 8: the System page
+
+Depends on: 1, 2
+Acceptance criteria: FR-011 and FR-012; items 88 and 89.
+Verification: screenshots, wide and narrow; each copied value pasted back.
+
+### Slice 9: Disconnect and reconnect
+
+Depends on: 8
+Acceptance criteria: FR-013 to FR-015, FR-039, FR-040; items 02, 06, 07.
+Verification: server, bridge and CLI tests; every dialog of both paths in screenshots.
+
+### Slice 10: Budgets counts payments
+
+Depends on: 1
+Acceptance criteria: FR-010; item 11.
+Verification: domain tests on both storage backends; screenshot.
+
+### Slice 11: Categories, Balances and Institutions text
+
+Depends on: 2
+Acceptance criteria: items 25, 26, 28–31, 58, 59, 63, 65–69, 71, 72, the Name label, and
+FR-036.
+Verification: bridge test for `categories/init`; screenshots, wording read against the Notes.
+
+### Slice 12: a re-linked bank counts nothing twice
+
+Depends on: 1
+Acceptance criteria: FR-037 and FR-038.
+Verification: sync and reconcile tests on both storage backends; token and API tests.
+
+### Slice 13: the New rule dialog and Rules page
+
+Depends on: 5, 6, 7
+Acceptance criteria: FR-019, FR-020 in the app; items 73, 74, 77, 78, 79.
+Verification: screenshots of the dialog in each state, the apply confirmation, the delete dialog
+and the Rules page.
+
+### Slice 14: Re-categorize
+
+Depends on: 6
+Acceptance criteria: FR-023 to FR-026, FR-041; items 23 and 24.
+Verification: classification, API and CLI tests; screenshots of the dialog, both boxes, and a
+started and a reopened run.
+
+### Slice 15: screens, screenshots and docs
+
+Depends on: 1–14
+Acceptance criteria: FR-027 to FR-030, FR-031 apart from the release, NFR-002, NFR-003.
+Verification: inventory by search; each page opened and each image looked at; the script run
+from a clean tree; every line of text on each screen read.
+
+## Coverage
+
+| Requirement or behavior | Slice | Verification |
+|---|---|---|
+| FR-001 list cards | 3 | Seen; each key tried |
+| FR-002 Columns card | 3 | Seen; each key tried |
+| FR-003 default columns | 4 | Seen, new and old profile |
+| FR-004 Plaid Category | 4 | Seen |
+| FR-005 date, category and source columns | 4 | Seen; API test |
+| FR-006 amount colors | 4 | Seen; contrast |
+| FR-007 widths | 4 | Seen at three widths |
+| FR-008 checked-row buttons | 5 | Seen |
+| FR-009 keys | 5 | Each case tried |
+| FR-010 Transactions count | 10 | Domain tests; seen |
+| FR-011 label widths | 8 | Seen |
+| FR-012 copy buttons | 8 | Pasted back |
+| FR-013 Disconnect button | 9 | Seen |
+| FR-014 revoke this device | 9 | Server and bridge tests |
+| FR-015 disconnected state | 9 | Bridge tests; seen |
+| FR-016 conditions | 6 | Matching tests |
+| FR-017 Amazon and no category | 6 | Matching tests |
+| FR-018 upgrade and backup | 6 | Migration tests |
+| FR-019 New rule dialog | 13 | Seen |
+| FR-020 Test here | 7, 13 | API tests; seen |
+| FR-021 CLI rules | 6 | CLI tests |
+| FR-022 Plaid filter and seeds | 6 | Tests |
+| FR-023 method | 14 | Classification tests; seen |
+| FR-024 date range | 14 | Tests; seen |
+| FR-025 What will and will not change | 14 | API tests; seen |
+| FR-026 CLI reclassify | 14 | CLI tests |
+| FR-027 HTML replicas | 15 | Inventory; opened |
+| FR-028 README images | 15 | Rendered page |
+| FR-029 gallery | 15 | Each image |
+| FR-030 screenshot script | 15 | Run from clean tree |
+| FR-031 "Experimental", docs, release | 15, `/sdlc-release` | Review; CI green |
+| FR-032 removals: 16, 17 / 11, 25, 26, 28–30, 65, 66, Name / 77 | 3 / 10, 11 / 13 | Seen |
+| FR-033 rewording: 02, 06, 07 / 31, 58, 59, 63, 67–69, 71, 72 / 78, 79 / 23, 24 | 9 / 11 / 13 / 14 | Seen, against Notes |
+| FR-034 data as fields: 88, 89 / 18 / 73, 74 / progress line | 8 / 5 / 13 / 14 | Seen |
+| FR-035 Sort by | 2 | Each choice tried |
+| FR-036 starting-set button | 11 | Bridge test; seen |
+| FR-037 re-link | 12 | Sync and API tests |
+| FR-038 carried choices | 12 | Sync and reconcile tests |
+| FR-039 refused Disconnect | 9 | Bridge tests; seen |
+| FR-040 old token on connect | 9 | CLI and bridge tests; seen |
+| FR-041 progress stays open | 14 | Seen |
+| FR-042 error first | 2, 9, 13, 14 | Seen |
+| NFR-001 version refusal | 1 | Client and server tests |
+| NFR-002 no real data | 15 | Each looked at |
+| NFR-003 data, not prose | every screen slice, 15 | Text read |
+
+## Sessions
+
+| Session | Delivers | Depends on | Can run in parallel with | Model and why |
+|---|---|---|---|---|
+| 1. Shared pieces | Slices 1, 2 | — | — | Sonnet 5.6, Medium |
+| 2. Transactions | Slices 3–5 | 1 | 3–6, 8 | Sonnet 5.6, High: columns, selection and keys are tightly connected |
+| 3. Rules underneath | Slices 6, 7 | 1 | 2, 4–6 | Opus 5.6: the migration rewrites your real rules, and a matching mistake is silent |
+| 4. System and Disconnect | Slices 8, 9 | 1 | 2, 3, 5–8 | Sonnet 5.6, High: token removal with several failure paths |
+| 5. Budgets and text pages | Slices 10, 11 | 1 | 2–4, 6–8 | Sonnet 5.6, Medium |
+| 6. Re-linking | Slice 12 | 1 | 2–5, 7, 8 | Sonnet 5.6, High: hidden rows, links and counts interact |
+| 7. New rule dialog | Slice 13 | 2, 3 | 4–6, 8 | Sonnet 5.6, High: a dense dialog over a new rule shape |
+| 8. Re-categorize | Slice 14 | 3 | 2, 4–7 | Sonnet 5.6, High: the run must cover no more than asked, and counts must match |
+| 9. Screens and docs | Slice 15 | 1–8 | — | Sonnet 5.6, High: rendering every screen state takes a purpose-built stub |
+
+Two at once on portal. Start 3 and 2 first, since 7 and 8 wait for them.
+
+Combining parallel branches: each session merges its own into `feat/0.39.0` when it finishes
+(see Branches).
+
+## Session 1: Shared pieces
+
+Branch: `feat/0.39.0`
+Read first: Notes, Plan-stage survey (all), "Existing on-screen text" item 05;
+`docs/architecture/modules/{server,client,ui}.md`.
+
+### Steps
+
+1. API v2 (survey, Server side). Add tests that `/api/v1` changes nothing on the new server and
+   that a client told version 1 says to upgrade the server. Update the "API v1" samples.
+2. `ui/js/form.js`: an option that puts a failed save in a red "Error" alert directly under the
+   title, outside the scrolling form. Pass it from the existing dialogs listed under Screens.
+   Focus the submit button when a dialog has no inputs, so a body of only an alert or table
+   keeps Enter.
+3. Shared pieces later sessions use: an alert helper (red, yellow, blue; `--warn`,
+   `--link-hue`), a compact centered table beside `resultTable`, stat tiles generalised from
+   `.redo-stats`.
+4. `ui/js/table.js` `pickSort`: two entries per sortable column; header clicks still cycle.
+5. `scripts/ui-harness.sh`: `HARNESS_PORT`, and two worktrees able to run it at once (state
+   directory, port, Wayland socket).
+6. `scripts/sample-data.sql`, made-up data for `HARNESS_SQL` (schema v9) that sessions 2, 5, 7,
+   8 and 9 share: Plaid categories, dates in the current period, a PayPal purchase with its card
+   charge, a multi-item charge, a refund, pending and struck-through rows, long category names.
+7. A throwaway GPG key and token store in the harness, so Institutions lists made-up banks.
+
+### Deliverables and checks
+
+Slices 1 and 2; `ci-check.sh` and `windows-check.sh` pass; two harnesses run side by side;
+DEVELOPER_GUIDE describes the harness settings and sample data.
+
+### Cut line
+
+Step 7 moves to session 5; then the stat tiles move to session 7.
+
+### Acceptance criteria
+
+Slices 1 and 2.
+
+### Branch and commit steps
+
+Commit on `feat/0.39.0`; small commits, one per step.
+
+### Results
+
+## Session 2: Transactions
+
+Branch: `feat/transactions`
+Read first: Notes, "Phase 2" of the 2026-12-28 plan, Survey notes (Transactions), Plan-stage
+survey (App), items 15–18 under Existing on-screen text; `docs/architecture/modules/ui.md`.
+
+### Steps
+
+1. List cards: move the palette's paging and key hints where `picker.js` can share them, without
+   changing `choose()`'s callers (FR-001).
+2. Columns: one card with check marks that stays open; Shift+↑/↓ moves (FR-002).
+3. Table: hidden-by-default columns in `table.js`, the new default order, storage key
+   `table.transactions.v2`, date, Plaid Category, centered categories, source column, amount
+   colors, widths (FR-003 to FR-007). Add `source` to covered purchases in
+   `server/api/transactions.rs`, with a test.
+4. Checked rows: buttons in place of the "…" column, handlers given an explicit target row, the
+   keys of FR-009 (`can()` true for L, Shift+L, U, V with several checked), and the
+   change-selected dialog (item 18).
+5. Remove items 16 and 17.
+
+### Deliverables and checks
+
+Slices 3–5 with screenshots; USER_GUIDE and `ui.md` updated. Check "Also add a rule" and
+"Create rule…" on your branch before merging `feat/0.39.0` into it: session 7 adapts them to the
+new rule shape.
+
+### Cut line
+
+Defer in this order: widths polish at 880 px, then slice 5's "several rows" messages.
+
+### Acceptance criteria
+
+Slices 3, 4 and 5.
+
+### Branch and commit steps
+
+Shared by every session, Branches. One commit per slice at least.
+
+### Results
+
+## Session 3: Rules underneath
+
+Branch: `feat/rules`
+Read first: design.md Design (all of it, Testing included); Notes, both independent challenges,
+"Phase 4", Survey notes (Rules), Design notes (Seeds);
+`docs/architecture/modules/{domain,storage,server,cli}.md`.
+
+### Steps
+
+1. Domain: `Rule.when`, `Conditions`, `Condition`, matching, negation, the Amazon exception,
+   validation; behavior IDs `DOMAIN-B008` onward in `domain.md`, referenced by tests.
+2. Storage: `012_rule_conditions.sql` (add the table, backfill, drop columns; no table rebuild),
+   both backends, cascade and replace-on-edit, the pre-upgrade backup. Fold conditions back in
+   `tests/support/dump.rs`; don't edit a golden `expected.json`.
+3. Server: the rule body on `POST`/`PUT`, previews, `rule-options`, `PUT …/category`, seeds.
+4. Sample test: three-valued evaluation and `POST /rules/test`, replacing the GET.
+5. CLI: `rules add --and/--or/--min/--max`, `rules edit --when`, `rules list` WHEN column,
+   `rules test` options (order kept with `indices_of` or one flag).
+
+Leave the app's JavaScript and bridge allow-list to session 7.
+
+### Deliverables and checks
+
+Slices 6 and 7; USER_GUIDE, DEVELOPER_GUIDE ("Add a rule field") and module docs. Run the
+migration on a copy of a populated v11 database made from the fixtures and compare what each
+rule matches before and after.
+
+### Cut line
+
+Nothing in slice 6. Slice 7 may move to session 7.
+
+### Acceptance criteria
+
+Slices 6 and 7.
+
+### Branch and commit steps
+
+Shared by every session, Branches. Migration and its tests in one commit.
+
+### Results
+
+## Session 4: System and Disconnect
+
+Branch: `feat/system-disconnect`
+Read first: Notes, "Phase 3" (System), "Disconnect dialog text", "Old-token warning", items 02,
+06, 07, 88, 89, Survey notes (Disconnect, System), both independent challenges, Plan-stage
+survey; `docs/architecture/modules/{ui,client,config,system,server,cli}.md`.
+
+### Steps
+
+1. System page: label widths, shared column widths, a copy button (and a command-and-copy block
+   for the dialogs), items 88 and 89 as columns with a narrow layout (FR-011, FR-012).
+2. Server and config: `DELETE /devices/self`, saved device name and server version, token
+   removal (`Fs::remove`).
+3. Bridge and app: `disconnect(local_only)`, `state.saved_url`, reset of status, notices and
+   connection, the event follower, `build.rs`, capability, palette command.
+4. Dialogs: `form.js` gains a cancel label and a typed confirmation; both Disconnect paths.
+5. Revoke the old token on connect, in the bridge and `goldman connect` (FR-040), with its
+   warning.
+6. Connect page and banner: items 02, 06, 07; the URL filled from `saved_url`.
+
+### Deliverables and checks
+
+Slices 8 and 9, with a screenshot of every dialog. Unreachable, rejected-token and other
+refusals produced as the Plan-stage survey says; the old-token warning with a second harness
+server. USER_GUIDE and module docs.
+
+### Cut line
+
+Nothing in steps 2–5. Step 1's narrow layout may move to session 9.
+
+### Acceptance criteria
+
+Slices 8 and 9.
+
+### Branch and commit steps
+
+Shared by every session, Branches.
+
+### Results
+
+## Session 5: Budgets and text pages
+
+Branch: `feat/budgets-text`
+Read first: Notes, "Phase 3" (Budgets), Design notes (Payments), Survey notes (Count), items 11,
+25–31, 58, 59, 63–72; `docs/architecture/modules/{domain,storage,ui}.md`.
+
+### Steps
+
+1. Payments count: a new `CategorySpend` field, both backends, `month_plan`, budgeted and
+   unbudgeted lines, the column (FR-010). Leave `count` alone.
+2. Remove item 11.
+3. Categories: items 63 (button, `POST /categories/init` in the bridge allow-list), 65–69, the
+   Name label in `addGroup` only, 71 and 72 with and without a budget.
+4. Balances: items 25, 26, 28, 29, 31; hide the chart card until two readings (30).
+5. Institutions: items 58 and 59.
+
+### Deliverables and checks
+
+Slices 10 and 11 with screenshots; USER_GUIDE and module docs.
+
+### Cut line
+
+Steps 4 and 5 move to session 9.
+
+### Acceptance criteria
+
+Slices 10 and 11.
+
+### Branch and commit steps
+
+Shared by every session, Branches.
+
+### Results
+
+## Session 6: Re-linking
+
+Branch: `fix/relink-accounts`
+Read first: design.md "Re-link and Replace"; Notes, second independent challenge, the Re-link and
+FR-038 paragraphs under Existing on-screen text, Plan-stage survey (FR-037);
+`docs/architecture/modules/{sync,services,server,storage,domain}.md`.
+
+### Steps
+
+1. Tests first: the cases of FR-037 and FR-038 and those in the second challenge.
+2. `TokenEntry.resumes`; match accounts at `link_exchange`; name unmatched ones in
+   `LinkResult.warnings`.
+3. Per-account retiring in `sync.rs`; an entry without `resumes` keeps the whole-Item cutoff.
+4. In the same transaction, move hand choices and links to the new copies; a query for unlinked
+   pairs.
+
+### Deliverables and checks
+
+Slice 12; USER_GUIDE (Replace and re-linking) and module docs. No app change.
+
+### Cut line
+
+None. If it doesn't fit, stop at a passing step and hand off the rest.
+
+### Acceptance criteria
+
+Slice 12.
+
+### Branch and commit steps
+
+Shared by every session, Branches. Don't merge part of the slice.
+
+### Results
+
+## Session 7: New rule dialog
+
+Branch: `feat/rule-dialog`
+Read first: sessions 2 and 3 Results; Notes, "New rule layout", "Phase 5", items 73–87,
+design.md Prototype findings; `docs/architecture/modules/ui.md`.
+
+### Steps
+
+1. The dialog as "New rule layout", with a labeled-row style and a flask icon.
+2. Test here against `POST /rules/test` (add it to the bridge allow-list, drop the GET and
+   `draftMatches`).
+3. Matches, field errors and the apply confirmation (item 79); request errors first.
+4. Rules page: conditions readably, "Added by" and "Budget Category" columns, items 73, 74, 77,
+   78.
+5. Transactions: `categorize`, `ruleSource`, `makeRule` to the new shape.
+
+### Deliverables and checks
+
+Slice 13 with screenshots of every state; USER_GUIDE and `ui.md`.
+
+### Cut line
+
+Step 4's filters and sort polish may move to session 9.
+
+### Acceptance criteria
+
+Slice 13.
+
+### Branch and commit steps
+
+Shared by every session, Branches.
+
+### Results
+
+## Session 8: Re-categorize
+
+Branch: `feat/recategorize`
+Read first: session 3 Results; Notes, "Re-categorize progress dialog", "Phase 6", items 19–24,
+Survey notes (Re-categorize), first independent challenge;
+`docs/architecture/modules/{domain,server,cli,ui}.md`.
+
+### Steps
+
+1. Domain: `Redo::Between`, `Method`, `by_hand` and `inherited` counts; refuse `until` before
+   `since`.
+2. Server: the classify bodies and previews; keep the finished run's counts as `last`.
+3. CLI: `reclassify --until --method` and the dry run's "won't change".
+4. Dialog: method, date range with Custom, the two boxes, button off until the current preview
+   arrives, a half-typed date refused.
+5. Progress: `form.js` keep-open state, items 23 and 24, the finished dialog, then the moved
+   list.
+
+### Deliverables and checks
+
+Slice 14 with screenshots, a model failure produced as the Plan-stage survey says (check it
+works); USER_GUIDE and module docs.
+
+### Cut line
+
+The reopened dialog's final counts (`last`) may move to session 9.
+
+### Acceptance criteria
+
+Slice 14.
+
+### Branch and commit steps
+
+Shared by every session, Branches.
+
+### Results
+
+## Session 9: Screens and docs
+
+Branch: `feat/0.39.0`
+Read first: every session's Results; Notes, "Phase 7", Survey notes (Screens), Plan-stage survey
+(Harness); `documentation` skill.
+
+### Steps
+
+1. Pick up anything sessions 1–8 moved here.
+2. Read every line of text on each screen against NFR-003; show the user anything to change.
+3. `scripts/screenshots.sh`, using `scripts/sample-data.sql`: Budgets in three themes, the ten
+   sidebar pages and Connect in night, all at 936×961. Connect must not browse the real LAN.
+4. README: the three Budgets images side by side, no "Experimental" line, a link to the gallery
+   `docs/user-guide/screenshots.md`; index it in `docs/README.md`.
+5. Docs sweep for old names and screens.
+6. Replicas in `~/goldman-screens/`: inventory by search, rendered from the real templates, an
+   index saying when each appears, day, dusk and night opening in night.
+
+### Deliverables and checks
+
+Slice 15; the script run from a clean tree; `ci-check.sh`.
+
+### Cut line
+
+Replica states left over go to a follow-up session, listed here. Never skip looking at each
+image and page for real data.
+
+### Acceptance criteria
+
+Slice 15.
+
+### Branch and commit steps
+
+Commit on `feat/0.39.0`. Replicas are outside the repository.
+
+### Results
+
+## Progress
+
+| Session | State |
+|---|---|
+| Plan | Approved 2026-12-29 |
+
+## Deviations
+
+None.
+
+## Next phase
+
+Read first: design.md; in this file Shared by every session, Session 1 and the notes it names.
+Goal: slices 1 and 2.
+Current state: `feat/0.39.0` holds the work documents over `main` (0.38.0); no code changed for
+0.39.0. Not pushed.
+Verification: `scripts/capped.sh scripts/ci-check.sh`.
+Open issues: none.
 
 Approved mockups, on portal only: `~/goldman-ui-examples/disconnect-dialogs.png` and
 `approved-other-screens.png`. The text in this file is authoritative.
 
 Priming prompt:
 
-Model: Sonnet 5.6, High (the plan has to order tightly connected changes: API v2, the rules
-migration and many screens)
+Model: Sonnet 5.6, Medium (a mechanical API move and small shared pieces)
 
 ```text
-/sdlc-plan docs/work/2026-12-28-changes/design.md
+/sdlc-build session 1 of docs/work/2026-12-28-changes/plan.md
 ```
