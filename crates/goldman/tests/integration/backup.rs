@@ -146,3 +146,50 @@ fn only_the_newest_copies_are_kept_and_other_files_are_left_alone() {
         ["goldman-20261201-000000.db", "goldman-20261202-000000.db"]
     );
 }
+
+/// The scheduled backup, run as the server runs it, with `home` as the home directory.
+/// Returns the `backups` folder it wrote to.
+#[cfg(unix)]
+fn scheduled_backup(home: &Path) -> std::path::PathBuf {
+    use goldman::server::services::{Backend, SystemBackend};
+    let env = goldman::config::Env::from_pairs([("HOME", home.to_str().unwrap())]);
+    let config = goldman::config::Config::load_in(None, &env, "UTC").unwrap();
+    let path = config.active_database();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    storage::open(&path).unwrap();
+    let folder = path.parent().unwrap().join("backups");
+
+    SystemBackend::new(config, env)
+        .backup_database("20260101-000000", 7)
+        .unwrap();
+
+    folder
+}
+
+#[cfg(unix)]
+#[test]
+fn the_scheduled_backup_makes_a_private_backups_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+
+    let folder = scheduled_backup(home.path());
+
+    let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_scheduled_backup_leaves_an_existing_folders_permissions_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let existing = home.path().join(".local/share/goldman/backups");
+    std::fs::create_dir_all(&existing).unwrap();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o750)).unwrap();
+
+    let folder = scheduled_backup(home.path());
+
+    assert_eq!(folder, existing);
+    let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o750);
+}

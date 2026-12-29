@@ -274,6 +274,167 @@ fn the_certificate_is_made_once_and_reused() {
     assert_eq!(fingerprint.len(), 64);
 }
 
+const CERT: &str = "server-cert.pem";
+const KEY: &str = "server-key.pem";
+
+/// A directory holding the pair a first start made.
+fn with_identity() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    goldman::server::Identity::load_or_create(dir.path()).unwrap();
+    dir
+}
+
+/// Every entry in `dir`: its name, and its bytes if it is a file.
+fn entries(dir: &Path) -> Vec<(String, Option<Vec<u8>>)> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let bytes = entry
+                .file_type()
+                .unwrap()
+                .is_file()
+                .then(|| std::fs::read(entry.path()).unwrap());
+            (entry.file_name().into_string().unwrap(), bytes)
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
+/// Starts a server that must refuse: it says what is wrong and how to start over, and
+/// leaves the data directory as it was.
+fn assert_refused(dir: &Path, problem: &str) {
+    let before = entries(dir);
+
+    let error = match RunningServer::start(&options(dir)) {
+        Ok(_) => panic!("the server started"),
+        Err(e) => e.to_string(),
+    };
+
+    assert!(error.contains(problem), "{error}");
+    let delete = format!(
+        "delete both {} and {}",
+        dir.join(CERT).display(),
+        dir.join(KEY).display()
+    );
+    assert!(error.contains(&delete), "{error}");
+    assert!(
+        error.contains("every client must then connect again"),
+        "{error}"
+    );
+    assert_eq!(entries(dir), before);
+}
+
+#[test]
+fn a_missing_certificate_is_not_replaced() {
+    let dir = with_identity();
+    std::fs::remove_file(dir.path().join(CERT)).unwrap();
+
+    let problem = format!("{} is missing", dir.path().join(CERT).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_missing_key_is_not_replaced() {
+    let dir = with_identity();
+    std::fs::remove_file(dir.path().join(KEY)).unwrap();
+
+    let problem = format!("{} is missing", dir.path().join(KEY).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_directory_at_the_certificate_path_keeps_the_key() {
+    let dir = with_identity();
+    std::fs::remove_file(dir.path().join(CERT)).unwrap();
+    std::fs::create_dir(dir.path().join(CERT)).unwrap();
+
+    let problem = format!("cannot read {}", dir.path().join(CERT).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_directory_at_the_key_path_is_refused() {
+    let dir = with_identity();
+    std::fs::remove_file(dir.path().join(KEY)).unwrap();
+    std::fs::create_dir(dir.path().join(KEY)).unwrap();
+
+    let problem = format!("cannot read {}", dir.path().join(KEY).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_certificate_that_does_not_parse_is_refused() {
+    let dir = with_identity();
+    std::fs::write(dir.path().join(CERT), "not a certificate").unwrap();
+
+    let problem = format!("{}: Not a certificate", dir.path().join(CERT).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_certificate_with_a_damaged_body_is_refused() {
+    let dir = with_identity();
+    let pem = "-----BEGIN CERTIFICATE-----\nZ2FyYmFnZQ==\n-----END CERTIFICATE-----\n";
+    std::fs::write(dir.path().join(CERT), pem).unwrap();
+
+    assert_refused(dir.path(), "do not work together");
+}
+
+#[test]
+fn a_key_that_does_not_parse_is_refused() {
+    let dir = with_identity();
+    std::fs::write(dir.path().join(KEY), "not a key").unwrap();
+
+    let problem = format!("{} is not a private key", dir.path().join(KEY).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn a_key_of_another_certificate_is_refused() {
+    let (dir, other) = (with_identity(), with_identity());
+    std::fs::copy(other.path().join(KEY), dir.path().join(KEY)).unwrap();
+
+    assert_refused(dir.path(), "do not work together");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_counts_as_a_certificate_that_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join(CERT)).unwrap();
+
+    let problem = format!("{} is missing", dir.path().join(KEY).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_symlinks_at_both_paths_are_not_written_through() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [CERT, KEY] {
+        std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join(name)).unwrap();
+    }
+
+    let problem = format!("cannot read {}", dir.path().join(CERT).display());
+    assert_refused(dir.path(), &problem);
+}
+
+#[test]
+fn deleting_both_files_makes_a_new_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = start(dir.path());
+    let fingerprint = first.fingerprint().to_owned();
+    first.stop();
+    std::fs::remove_file(dir.path().join(CERT)).unwrap();
+    std::fs::remove_file(dir.path().join(KEY)).unwrap();
+
+    let second = start(dir.path());
+
+    assert_ne!(second.fingerprint(), fingerprint);
+}
+
 #[test]
 fn the_fingerprint_is_the_sha256_of_the_certificate() {
     let dir = tempfile::tempdir().unwrap();

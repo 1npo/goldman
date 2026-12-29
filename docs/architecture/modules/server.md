@@ -33,7 +33,7 @@ The files are in the data directory (`~/.local/share/goldman`).
 
 | File | What |
 |---|---|
-| `server-cert.pem`, `server-key.pem` | A self-signed certificate (ECDSA P-256, naming `localhost`, the hostname, and the machine's addresses when it was made) and its key, mode 0600. Made on start when either file is missing or unreadable, replacing both; otherwise reused, because clients pin its SHA-256 fingerprint. To change it, delete both files and re-connect every client. |
+| `server-cert.pem`, `server-key.pem` | A self-signed certificate (ECDSA P-256, naming `localhost`, the hostname, and the machine's addresses when it was made) and its key, mode 0600. Made on start only when nothing is at either path (a directory or a broken symlink counts as something); otherwise reused, because clients pin its SHA-256 fingerprint. If the two can't be used (one missing, unreadable, or damaged, or the key isn't the certificate's), the server doesn't start and writes nothing, and the error names the file. To change it, delete both files and re-connect every client. |
 | `devices.json`, `devices.lock` | The device tokens: name, SHA-256 hash of the token, creation time. Mode 0600. Read on every request, so `server token revoke` works on a running server. The database isn't used, so the Python build, which refuses a newer schema, still works on it. |
 
 Unless it is bound to a loopback address, the server advertises itself with multicast DNS as `_goldman._tcp.local.` (instance name: the hostname; TXT `version`), so `goldman connect` can find it. A failure to advertise is a warning; clients can still be given the URL.
@@ -196,9 +196,9 @@ A missing or wrong one is a 401, and a revoked one stops working while the serve
 
 Test: `the_token_is_never_stored_only_its_hash` in `unit/server/devices.rs`.
 
-### SERVER-B003: The certificate is reused
+### SERVER-B003: The certificate is never replaced by the server
 
-While both files read. Test: `the_certificate_is_made_once_and_reused`.
+It is made when neither file exists and reused afterward. In any other state the server refuses to start and leaves the files as they are. Tests: `the_certificate_is_made_once_and_reused`, `a_missing_key_is_not_replaced`, `a_directory_at_the_certificate_path_keeps_the_key`, `a_key_of_another_certificate_is_refused`, and their neighbours in [`integration/server.rs`](../../../crates/goldman/tests/integration/server.rs).
 
 ### SERVER-B004: Webhooks are acknowledged only after the sync commits
 
@@ -222,7 +222,7 @@ Besides the database: the certificate and key, `devices.json`, `jobs.json`, and 
 
 ## Failure, security, and observability
 
-TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warning`, `GET /status`, and the doctor. Known gap: the scheduled backup creates `backups/` with default permissions before `storage::backup_into` would create it private; the copies themselves are private.
+TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warning`, `GET /status`, and the doctor. The scheduled backup's `backups/` folder (mode 0700) and copies are private, as [storage](storage.md) makes them; an existing folder keeps its permissions.
 
 ## Dependencies
 

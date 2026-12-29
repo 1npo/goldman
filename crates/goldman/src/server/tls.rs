@@ -52,20 +52,58 @@ impl Identity {
         }
     }
 
-    /// Reads the certificate and key in `dir`, or makes and stores them first.
+    /// Reads the certificate and key in `dir`, or, when nothing is at either path,
+    /// makes and stores them. In any other state it fails and writes nothing: a new
+    /// identity breaks every client's pin, so only deleting both files asks for one.
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let (cert_path, key_path) = (dir.join(CERT), dir.join(KEY));
-        if let (Ok(cert_pem), Ok(key_pem)) = (
-            std::fs::read_to_string(&cert_path),
-            std::fs::read_to_string(&key_path),
+        let (cert, key) = (cert_path.display(), key_path.display());
+        let unusable = |problem: String| {
+            Error::Server(format!(
+                "Cannot use the server certificate: {problem}. Nothing was changed. To make \
+                 a new identity, delete both {cert} and {key} and start the server again; \
+                 every client must then connect again."
+            ))
+        };
+        match (
+            exists(&cert_path).map_err(unusable)?,
+            exists(&key_path).map_err(unusable)?,
         ) {
-            let fingerprint = fingerprint_of_pem(&cert_pem)?;
-            return Ok(Self {
-                cert_pem,
-                key_pem,
-                fingerprint,
-            });
+            (false, false) => Self::create(&cert_path, &key_path),
+            (true, true) => Self::load(&cert_path, &key_path).map_err(unusable),
+            (false, true) => Err(unusable(format!("{cert} is missing, but {key} exists"))),
+            (true, false) => Err(unusable(format!("{key} is missing, but {cert} exists"))),
         }
+    }
+
+    /// The stored pair, checked: both readable, both parse, and they belong together.
+    /// The error says which file is wrong and how.
+    fn load(cert_path: &Path, key_path: &Path) -> std::result::Result<Self, String> {
+        let read = |path: &Path| {
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))
+        };
+        let (cert_pem, key_pem) = (read(cert_path)?, read(key_path)?);
+        let fingerprint =
+            fingerprint_of_pem(&cert_pem).map_err(|e| format!("{}: {e}", cert_path.display()))?;
+        PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+            .map_err(|e| format!("{} is not a private key: {e}", key_path.display()))?;
+        let identity = Self {
+            cert_pem,
+            key_pem,
+            fingerprint,
+        };
+        identity.server_config().map_err(|e| {
+            format!(
+                "{} and {} do not work together: {e}",
+                cert_path.display(),
+                key_path.display()
+            )
+        })?;
+        Ok(identity)
+    }
+
+    fn create(cert_path: &Path, key_path: &Path) -> Result<Self> {
         let fail = |what: &str, e: &dyn std::fmt::Display| {
             Error::Server(format!("Cannot make the server certificate: {what}: {e}"))
         };
@@ -85,8 +123,8 @@ impl Identity {
         let write = |path: &Path, text: &str| {
             write_private(path, text.as_bytes()).map_err(|e| fail(&path.display().to_string(), &e))
         };
-        write(&key_path, &identity.key_pem)?;
-        write(&cert_path, &identity.cert_pem)?;
+        write(key_path, &identity.key_pem)?;
+        write(cert_path, &identity.cert_pem)?;
         Ok(identity)
     }
 
@@ -107,6 +145,15 @@ impl Identity {
         .with_single_cert(certs, key)
         .map_err(|e| fail(&e))?;
         Ok(Arc::new(config))
+    }
+}
+
+/// Whether anything is at `path`: a directory or a dangling symlink counts.
+fn exists(path: &Path) -> std::result::Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot look at {}: {e}", path.display())),
     }
 }
 

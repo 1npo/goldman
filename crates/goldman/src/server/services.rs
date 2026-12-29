@@ -1847,8 +1847,6 @@ impl Backend for SystemBackend {
         let folder = database
             .parent()
             .map_or_else(|| "backups".into(), |p| p.join("backups"));
-        std::fs::create_dir_all(&folder)
-            .map_err(|e| Error::Storage(format!("Cannot create {}: {e}", folder.display())))?;
         let (copy, deleted) = crate::storage::backup_into(&database, &folder, stamp, keep)?;
         Ok(format!(
             "Backed up to {}; deleted {} old cop{}",

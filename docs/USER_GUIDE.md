@@ -329,7 +329,7 @@ On the machine that will hold your data:
 
    Press Ctrl-C to stop it. To keep it running, use the systemd unit instead (see [Run it with systemd](#run-it-with-systemd)).
 
-On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory. It never replaces it, because clients pin its fingerprint (but see [Limitations](#limitations)). Note the fingerprint: you confirm it when a client connects. The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
+On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory. It never replaces it, because clients pin its fingerprint: if it can't use what it finds, it doesn't start (see [Troubleshooting](#troubleshooting)). Note the fingerprint: you confirm it when a client connects. The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
 
 The server reads `config.toml` when it starts. Restart it after you change the file.
 
@@ -1863,7 +1863,13 @@ To keep a copy off the server, download one from a client:
 goldman db backup --download ~/goldman-copy.db
 ```
 
-The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again.
+The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again. The server doesn't start with only one of its two certificate files: delete the other, and it makes a new pair.
+
+`backups/` and the copies in it are readable by you only. A `backups/` folder that an earlier version made keeps its permissions; on Linux, tighten it with:
+
+```sh
+chmod 700 ~/.local/share/goldman/backups
+```
 
 ### On Windows
 
@@ -2039,7 +2045,7 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
 | `backups/` | beside the database | The server's database backups. |
-| `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. |
+| `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. With only one of them, or a damaged one, the server doesn't start. |
 | `devices.json` | `~/.local/share/goldman/` | The device names and token hashes, on the server. |
 | `jobs.json` | `~/.local/share/goldman/` | The newest 500 scheduled job runs, on the server (see [See what ran](#see-what-ran)). |
 | `logs/server.jsonl`, `logs/server.1.jsonl` | `~/.local/share/goldman/` | The server's log, one JSON object per line (see [Day to day](#day-to-day)). |
@@ -2786,6 +2792,7 @@ Empty environment variables are ignored.
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
 | A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
+| `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message says which. The server changed nothing. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |
 | `note: the server runs goldman X.Y.Z and this client X.Y.Z` | Not an error: the command still ran. Upgrade the older one when convenient. |
 | `error: Invalid configuration:` followed by a list | Each line names the file and the key, for example `/home/you/.config/goldman/config.toml: link.port must be between 1 and 65535 (got 0)`. Fix every listed key; goldman reports them all at once. |
@@ -2837,4 +2844,3 @@ The server logs at `INFO` by default and keeps debug lines only when it runs wit
 - **Currencies aren't converted.** Balances not in US dollars are left out of the totals.
 - **The desktop app can't import Items** from the Plaid Quickstart; use `goldman link import`.
 - **Real-time updates need Google Cloud.** Without credentials, the server's webhook loop keeps retrying and, after 3 failed pulls, clients print a warning after each command (see [Turn on the webhook loop](#turn-on-the-webhook-loop)).
-- **Known issue (2026-12-28): the server can replace its certificate.** If it can't read either `server-cert.pem` or `server-key.pem` when it starts, it makes a new pair over the old one, and every client must run `goldman connect` again. Keep both files readable and together.

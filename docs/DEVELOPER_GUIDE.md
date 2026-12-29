@@ -659,7 +659,8 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 | Symptom | Cause | Fix |
 |---|---|---|
 | `This machine is not connected to a goldman server. Run goldman connect.` | no `[client]` settings or token | `goldman connect` |
-| `... presented a certificate that does not match the one this machine trusts.` | the server's certificate changed: it was reinstalled, or its certificate or key file was missing or unreadable at start | restore the server's `server-cert.pem` and `server-key.pem`, or run `goldman connect` on every client |
+| `... presented a certificate that does not match the one this machine trusts.` | the server's certificate changed: it was reinstalled, or both certificate files were deleted | restore the server's `server-cert.pem` and `server-key.pem`, or run `goldman connect` on every client |
+| `Cannot use the server certificate: ...` when the server starts | one of the two files is missing, unreadable, or damaged, or they don't match; the message says which | restore it from a backup, or delete both and run `goldman connect` on every client |
 | `The server speaks API v... and this client speaks API v...` | different API versions | upgrade the side the message names |
 | `... the database is busy; try again` | another write held the database for over 5 seconds | run it again; if it persists, look for a long transaction |
 | `... Upgrade goldman.` when opening the database | the database was migrated by a newer goldman | install that version |
@@ -699,7 +700,7 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 - PayPal reconciliation facts from real data: Plaid returns a PayPal purchase twice (on the PayPal account and on the card or bank that funded it), the funding charge posts from 2 days before to 5 days after the PayPal date (most within a day), and more than half of PayPal-account transactions (food delivery, rides) have no funding charge in the data at all, so they are the only record and must keep counting. A +6 day window linked one $5.00 payment with two same-amount neighbours that nothing real needed, so the window stops at +5. A claim with no card and several equal-amount payments (the same $5.00 on several days) is the usual source of ambiguity.
 - Reconciliation facts from real data: every linked order sat 0 to 4 days before its ship date (inside the `(-5, 3)` window), the card's last four agreed on every link, and a shipment is the unit that matches a charge, not an order. Zero-dollar shipments (gift cards, free items) make no claim. Two orders of the same amount on the same card within the window share candidate charges, so they come out ambiguous rather than guessed.
 
-- **The server replaces its certificate if it can't read either file.** A missing or unreadable `server-cert.pem` or `server-key.pem` at start makes a new pair over the old one, and every client's pin fails. Back up both.
+- **The server won't start with half a certificate.** It makes one only when neither `server-cert.pem` nor `server-key.pem` exists; a new pair would break every client's pin. A crash during the very first start can leave the key alone: delete it. Back up both.
 
 ## LLM prompts
 
