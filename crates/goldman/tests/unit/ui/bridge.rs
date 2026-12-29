@@ -87,6 +87,10 @@ mod state {
         assert_eq!(state.server, None);
         assert_eq!(state.theme, "system");
         assert_eq!(state.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(!state.build.is_empty());
+        assert_eq!(state.author, "Nick OMalley");
+        assert_eq!(state.repository, "https://github.com/1npo/goldman");
+        assert_eq!(state.license, "MIT");
         assert_eq!(state.api_version, 1);
         assert_eq!(state.config_file, config_file().display().to_string());
     }

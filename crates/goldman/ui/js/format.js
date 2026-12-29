@@ -2,8 +2,9 @@
 // days and periods as the server names them (the server's days are civil dates, so
 // they are formatted in UTC to stay the same day everywhere).
 
+// Times of day are on a 12-hour clock, whatever the locale uses; a log's are not.
 const dateTime = new Intl.DateTimeFormat(undefined, {
-  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
 });
 
 /** An RFC 3339 instant as a local date and time; "—" for none. */
@@ -14,8 +15,15 @@ export function when(instant) {
 }
 
 const shortTime = new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
 });
+
+const timeOnly = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
+
+/** A Date's local time of day: "9:00 PM". */
+export function clockTime(date) {
+  return timeOnly.format(date);
+}
 
 /** An instant for a table column: "Dec 20, 1:46 PM", with the year (as `when`) when it
  * isn't this year's; "—" for none. */

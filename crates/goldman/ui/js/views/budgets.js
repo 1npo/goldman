@@ -215,7 +215,7 @@ export default {
       title: `Edit the ${s.category.name} budget`,
       description: `Now ${money(s.budget.cap)} a month, since ${fullDate(s.budget.effective_from)}.`,
       fields: html`<div class="field">
-          <label for="cap">Amount</label>
+          <label for="cap">Allocation</label>
           <input class="input mono" id="cap" name="cap" inputmode="decimal" autocomplete="off" required
             value="${s.budget.cap.amount}">
         </div>
@@ -244,7 +244,7 @@ export default {
           </select>
         </div>
         <div class="field">
-          <label for="cap">Amount</label>
+          <label for="cap">Allocation</label>
           <input class="input mono" id="cap" name="cap" inputmode="decimal" autocomplete="off" required placeholder="250.00">
         </div>
         ${this.effectiveField()}`,

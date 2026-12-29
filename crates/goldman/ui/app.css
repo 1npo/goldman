@@ -160,7 +160,8 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .dot-spinner { --speed: 3s; }
-  #palette[open], #palette[open]::backdrop, #palette[open] > .command { animation: none; }
+  #palette[open], #palette[open]::backdrop, #palette[open] > .command,
+  #about[open], #about[open]::backdrop, #about[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
 
@@ -1671,11 +1672,13 @@ p + .facts {
 
 /* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
    are off (see "Popups appear at once"), and this one touches nothing but the card. */
-#palette[open]::backdrop {
+#palette[open]::backdrop,
+#about[open]::backdrop {
   animation: palette-fade 100ms ease-out;
 }
 
-#palette[open] > .command {
+#palette[open] > .command,
+#about[open] > .command {
   animation: palette-open 100ms ease-out;
 }
 
@@ -1724,6 +1727,38 @@ p + .facts {
 
 .palette-hints > :last-child {
   margin-left: auto;
+}
+
+/* About: the palette's frame, narrower, with everything centred. */
+#about > .command {
+  width: min(22rem, calc(100vw - 2rem));
+  max-width: none;
+}
+
+.about-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 1.5rem 1rem 1.25rem;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.about-body:focus-visible {
+  outline: none;
+}
+
+.about-body > .logo {
+  width: 4rem;
+  height: 4rem;
+  background: var(--gold);
+}
+
+.about-body > h2 {
+  color: var(--gold);
+  font-size: 1.25rem;
+  font-weight: 600;
 }
 
 /* Budgets and Transactions */

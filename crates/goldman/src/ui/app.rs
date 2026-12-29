@@ -106,6 +106,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             quit,
             log,
             open_link,
+            open_repository,
             link_start,
             link_succeeded,
             link_choose,
@@ -376,6 +377,15 @@ fn ready(handle: AppHandle) {
 )]
 fn quit(handle: AppHandle) {
     handle.exit(0);
+}
+
+/// Opens the project's page, from About, in the system's browser. The page gives no
+/// address, so it can open no other.
+#[tauri::command]
+fn open_repository() -> UiResult<()> {
+    crate::system::browser::open(env!("CARGO_PKG_REPOSITORY")).map_err(|e| {
+        UiError::from(Error::Client(format!("Cannot open the browser: {e}")))
+    })
 }
 
 /// A JavaScript error or warning from the page, into the log (stderr).

@@ -29,6 +29,7 @@
   - [The Alerts view](#the-alerts-view)
   - [The Institutions view](#the-institutions-view)
   - [System](#system)
+  - [About](#about)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Change a shortcut](#change-a-shortcut)
   - [Theme](#theme)
@@ -440,13 +441,13 @@ On a machine that isn't connected yet, the app opens on **Connect**, which takes
 2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
-The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (at the bottom of the sidebar) and choose **Connect to another server**.
+The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (under **Configuration** in the sidebar) and choose **Connect to another server**.
 
 ### Find your way around
 
 | Part | What it shows |
 |---|---|
-| Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in three groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), and **Setup** (Institutions, Categories, Rules, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **System**, **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), and **Commands**. The theme buttons are last. |
+| Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in four groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), **Setup** (Institutions, Categories, Rules), and **Configuration** (System, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, and **About** (see [About](#about)). The theme buttons are last. |
 | Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. Close one with **×**; it comes back if the problem clears and returns. |
@@ -487,7 +488,7 @@ The **Categories** table follows. Each budget has a row with what was spent, wha
 
 - **Month**: the arrows (or `[` and `]`) step to the previous and next month, and **This month** (or `.`) comes back. Budgets are shown by the month; weekly, quarterly, and yearly ones are in Analytics and `goldman budget status`.
 - **Edit** (the pencil on each row, or `E` for the selected one): a new amount for that budget, from the start of the month shown or of the next one. The server keeps the earlier amount for the months before. On a row without a budget, the plus sets one.
-- **Add a budget** (at the top of the page, or `A`): an amount for a category that has no monthly budget.
+- **Add a budget** (at the top of the page, or `A`): an allocation for a category that has no monthly budget.
 - **Transactions** (the receipt on each row, or `T` or Enter for the selected one): the category's transactions in the month shown.
 
 To make a category's budget a target, choose **Make its budget a target (contributions)** in its **…** list in [Categories](#the-categories-view), or run `goldman budget category contribution NAME`. A category named `contributions` already is one.
@@ -608,7 +609,7 @@ Closing the Link window cancels: nothing is linked or changed. Importing Items s
 
 ### System
 
-Opened with **System** at the bottom of the sidebar, or with G then S. It works without a server too, with only the cards about the app. The cards are in three sections: **Client and server**, **Syncing and jobs**, and **Diagnostics**.
+Opened with **System** under **Configuration** in the sidebar, or with G then S. It works without a server too, with only the cards about the app. The cards are in three sections: **Client and server**, **Syncing and jobs**, and **Diagnostics**.
 
 | Card | What it shows |
 |---|---|
@@ -622,6 +623,10 @@ Opened with **System** at the bottom of the sidebar, or with G then S. It works 
 | Health checks | **Run the checks** runs `goldman doctor` on the server. |
 | Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. A server from before 0.37 can't send its log as it is written: there, **Reload** takes the place of Follow. |
 | Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
+
+### About
+
+**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive or from crates.io), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
 
 ### Keyboard shortcuts
 
@@ -642,6 +647,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | ? | Show keyboard shortcuts | `view.keybindings` |
 | G then S | Go to System | `view.system` |
 | G then C | Connect to a server | `view.connect` |
+| G then A | About goldman | `view.about` |
 | Ctrl+PageDown | Go to the next page | `view.next` |
 | Ctrl+PageUp | Go to the previous page | `view.previous` |
 | Ctrl+R, F5 | Refresh | `app.refresh` |
@@ -724,7 +730,7 @@ The app has three themes: **day** (light), **dusk** (dimmed and warm), and **nig
 - **Auto** goes by the time of day: day from 07:00, dusk from 18:00, and night from 21:00 until 07:00 the next morning.
 - **System** follows your desktop: night when it is dark, day when it is light. It changes when the desktop does.
 
-Pick one with the five buttons at the bottom of the sidebar (hover over **Auto** or **System** to see the theme they give now), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
+Pick one with the five buttons at the bottom of the sidebar (hover over **Auto** or **System** to see the theme they give now, and for Auto until what time, on a 12-hour clock), under **Settings**, **Appearance**, or press Ctrl+Shift+L to cycle through them. The default is **System**. The choice is saved as `theme` in `[client]` of `config.toml`.
 
 To change when Auto switches, set **Day from**, **Dusk from**, and **Night from** under **Settings**, **Appearance** (or **Reset to defaults**); they are shown while **Auto** is chosen. The times are local time and must come in that order within one day: a dusk that runs past midnight isn't possible. A change that breaks the order is refused under the fields and the saved times stay as they were. They are saved as `auto_day_from`, `auto_dusk_from`, and `auto_night_from` in `[client]`. Your system may show the time fields in 12-hour form; they are saved as 24-hour `HH:MM`.
 
