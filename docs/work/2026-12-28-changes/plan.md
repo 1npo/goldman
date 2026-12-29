@@ -968,6 +968,67 @@ Commit on `feat/0.39.0`; small commits, one per step.
 
 ### Results
 
+Done 2026-12-29, all seven steps, nothing cut. `ci-check.sh`, `windows-check.sh clippy` and
+`test` pass.
+
+**Shared pieces for later sessions** (`ui/js/`):
+
+- `form({…, errorFirst: true})`: a failed save shows as a red "Error" box directly under the
+  title. Every dialog listed under Screens passes it; give new ones (Disconnect, Change servers)
+  the same. It covers only what `save` throws: preview and load errors inside a dialog
+  (Re-categorize's preview line, `.rule-invalid`, the progress error) are sessions 7 and 8.
+- `form()` focuses the submit button when the dialog has no `input`, `select` or `textarea`, so a
+  body of only an alert or table keeps Enter. A `textarea` is now focused but not selected.
+- `alert.js` `alertBox(tone, body, { title })`: `tone` is `"error"` (red), `"warning"` (yellow) or
+  `"notice"` (blue); `body` is text or `html`; returns markup.
+- `results.js` `compactTable({ columns, rows, caption, header, className })`: `resultTable`'s
+  arguments, only as wide as its content, centered, tight rows.
+- `results.js` `statTiles([{ label, value }])`: tiles that wrap; numbers are grouped. Leave out
+  zeros at the call (the New rule dialog does that).
+- `table.js` `sortTo(key, descending)` sorts one way; `sortBy(key)` is the heading-click cycle.
+- `icons.js` has `circle-x`. The flask icon is still to be added (session 7).
+
+**Harness**
+
+- Two run at once: each checkout has its own state directory,
+  `/tmp/goldman-harness-$UID-<checkout directory>` (screenshots in its `shots/`), and takes the
+  first free port from 18765 (`HARNESS_PORT` overrides). Nothing to set in a second worktree.
+- `HARNESS_SQL=scripts/sample-data.sql scripts/ui-harness.sh start` adds a made-up current month
+  (see DEVELOPER_GUIDE). Its ids are `x-…` and `amazon:901-1:…`; categories, transaction
+  categories and rules it adds are 101 and up. It is schema v9, so no refund link: link
+  `x-target-refund` to `x-target` in the app if you need one.
+- The narrowest window is 880 px (`min_inner_size`); narrower only clips.
+- Institutions lists First Platypus Bank and Second Bank. Plaid is never asked, so their status
+  is **Unknown** and a "Could not ask Plaid" toast shows. About 30 s after start, a "The server
+  reports a problem" banner says webhooks can't be pulled (it did before too; × closes it).
+  Session 9: close both before the gallery shots.
+- `keys a` opens Add a budget on Budgets; after a `theme` change wait a few seconds before typing.
+
+**Decisions**
+
+- The server's config in the harness names a made-up Pub/Sub subscription, and the server gets
+  no Plaid, decision model, SMTP, password store or Google variables from the caller, so it can't
+  reach real services with them.
+- `scripts/sample-data.sql` also adds two rules (one with an amount range, for the migration to
+  meet) and balances for 45 days.
+- A picker now scrolls to its current choice when it opens: the longer **Sort by** list left it
+  out of sight. Session 2's picker work should keep that (`showCurrent` in `picker.js`).
+
+**Open, for session 5:** "Give it a name." (`views/categories.js` `nameOf`) is thrown from `save`,
+so in Rename and the two Add category dialogs it now shows in the top "Error" box. FR-042 says a
+check on one field stays beside its field; it was below all the fields before, not beside one.
+
+**Not checked:** the moved list and a running Re-categorize were not opened (no decision model
+here), so their error-first option and tiles in place were not seen; the tiles, compact table,
+warning and notice were seen in a temporary dialog in day, dusk and night, since removed. No
+real 0.38 binary was run against 0.39: the refusal is covered by tests of both sides.
+
+**To approve** (in `~/goldman-ui-examples/0.39.0/`):
+
+- `s1-save-error-{day,dusk,night,narrow}.png`: a save error at the top of a dialog.
+- `s1-save-error-confirm-day.png`: the same on a confirm.
+- `s1-sort-by-{day,dusk,night,narrow}.png`: **Sort by** with both directions.
+
 ## Session 2: Transactions
 
 Branch: `feat/transactions`
