@@ -195,6 +195,9 @@ The command line or the app, when it reaches the server.
 goldman's desktop window.
 _Avoid_: UI, GUI, desktop client
 
+**Server identity**:
+The server's certificate and key, made once, which clients recognize by the certificate's fingerprint.
+
 **Device**:
 A named machine allowed to use the server.
 

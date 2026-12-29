@@ -47,6 +47,9 @@ docs/                                           # Project documentation
     │   └── plan.md                             # Plan and progress
     ├── 2026-12-27-ui-performance-and-system/   # 009: UI performance, the Dot Spinner, and the System page
     │   └── plan.md                             # Plan and progress
-    └── 2026-12-28-changes/                     # 010: Plan for the 2026-12-28 changes
-        └── plan.md                             # Plan and progress
+    ├── 2026-12-28-changes/                     # 010: Plan for the 2026-12-28 changes
+    │   └── plan.md                             # Plan and progress
+    └── 2026-12-28-health-check-fixes/          # Fixes for health check findings H-01 to H-06
+        ├── design.md                           # What was asked, designed and produced
+        └── plan.md                             # Plan, notes and progress
 ```
