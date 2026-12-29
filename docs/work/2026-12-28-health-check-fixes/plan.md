@@ -161,7 +161,8 @@ Current state: built, verified and pushed; not merged. Review writes "High-impac
 certificate check (`server/tls.rs`), tag deletion (`scripts/publish-release.sh`,
 `scripts/github-releases.sh`) and the relay's 401/503 split (`relay/main.py`).
 Open issues: none blocking. The first real release is the only test of the workflow with GitHub's
-token. The relay needs a manual redeploy. On portal, `windows-check.sh test` needs `WINEPATH` (above).
+token. The relay is redeployed (2026-12-28,
+revision `goldman-relay-00003-cl7`); no signed webhook has been checked through it yet. On portal, `windows-check.sh test` needs `WINEPATH` (above).
 
 Priming prompt:
 
