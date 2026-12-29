@@ -783,12 +783,18 @@ Changes made from the command line show up in the open page.
 
 ### The Rules view
 
-Your [rules](#rules), in the order they are tried: the priority, the condition as a sentence (`Description contains "to Savings account XXXXXX4751"`), the category it sends transactions to (with its budget category), the amount it is limited to, where it came from (**Added by you**, **From a correction**, or **Plaid category** for a rule on Plaid's own categories), how many transactions it matches now, and a switch that turns it on or off. On a narrow window, the amount and where it came from move under the sentence.
+Your [rules](#rules), in the order they are tried: **Priority**, **When** (each condition on its own line, joined by "and" and "or"), **Category** and **Budget Category**, **Added by** (**You**, **Correction**, or **Plaid categories** for a rule on Plaid's own categories), **Matches** (how many transactions it matches now), and **On**, a switch. The narrowest window leaves out **Added by**; the search still finds it.
 
-- **Search** (`/`) the text, the category, or where a rule came from. **Hide disabled** (`V`) is on at first; **Hide Plaid categories** (`P`) hides the rules `goldman rules init` makes.
-- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
+- **Search** (`/`) the text, the category, or who added a rule. **Hide disabled** (`V`) is on at first. **Hide Plaid categories** (`P`) hides the rules whose only conditions are one Plaid category and, if any, an amount, such as those `goldman rules init` makes.
+- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions) open the same dialog:
+  - **When** and **and** rows: a field, how it matches, and the text, or **from** and **to** for an amount (leave one as `any`). **+ and** adds a condition that must hold too. **+ or** adds another card, and the rule matches when all the conditions of any one card hold. **×** removes a condition; a card goes with its last one.
+  - **Set transaction category to** (type to find one by name or description) and **Priority** (lower is tried first).
+  - **Matches**, once every condition is filled in: how many transactions, the newest four of them, and, once a category is chosen, how many **Will change**, are **Already there**, are decided by an **Earlier rule**, or were **Set by hand**. A row that won't change is grey; point at it to see why.
+  - **Test here**: type a description, which stands for the merchant too. Amount, account and Plaid category are asked when your conditions use them. It shows the category such a transaction would get with this rule added, which rule decides, and whether this one matches. When the answer depends on something not filled in, **Depends on** names it and lists what could happen.
+
+  What's wrong with a field (nothing typed, a regex that doesn't compile, **from** above **to**) is shown beside it, and the rule isn't saved until it is right.
 - **Disable** or **Enable** (`D`, or the switch). A disabled rule stops sorting new transactions; those it sorted keep their category.
-- **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
+- **Apply to existing transactions** (`R`): after a confirm with the new category and the counts, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. Saving a rule that would change any offers the same.
 - **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
 
 The decision model and categories with clear descriptions stay the main way transactions are sorted. A rule is for what a description can't tell the model, such as which of your accounts a transfer went to.

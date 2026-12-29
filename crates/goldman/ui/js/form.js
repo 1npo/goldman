@@ -15,9 +15,13 @@ let count = 0;
  * message is a red "Error" box directly under the title, above the fields and outside
  * the part that scrolls; without it, it follows the fields. A form with no inputs
  * (a confirm, or one whose body only shows data) focuses its submit button, so Enter
- * submits. Resolves with what `save` returned, or null when cancelled.
+ * submits. `init(dialog, showError)` wires up the fields: `showError(message)` shows a
+ * failed request of theirs where a failed save shows, and `showError(null)` takes it
+ * away. `check()`, run before `save`, returns false to keep the dialog open without a
+ * message, for a form that says what is wrong beside its fields. Resolves with what
+ * `save` returned, or null when cancelled.
  */
-export function form({ title, description = "", fields, submit = "Save", cancel = true, danger = false, errorFirst = false, save, init = () => {} }) {
+export function form({ title, description = "", fields, submit = "Save", cancel = true, danger = false, errorFirst = false, save, init = () => {}, check = () => true }) {
   const id = `form-${++count}`;
   const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
     <div>
@@ -41,15 +45,16 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
   const formElement = $("form", dialog);
   const error = $(errorFirst ? ".form-alert" : ".form-error", dialog);
   const showError = (message) => {
+    error.hidden = message === null;
+    if (message === null) return;
     if (errorFirst) render(error, alertBox("error", message, { title: "Error" }));
     else error.textContent = message;
-    error.hidden = false;
   };
   const button = $("button[type=submit]", dialog);
   // A confirm with no fields: no empty band, and Enter confirms.
   const empty = !formElement.querySelector(":scope > :not(.form-error)");
   formElement.toggleAttribute("data-empty", empty);
-  init(dialog);
+  init(dialog, showError);
 
   return new Promise((resolve) => {
     let result = null;
@@ -65,6 +70,7 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       button.disabled = true;
       error.hidden = true;
       try {
+        if (!(await check())) return;
         result = await save(Object.fromEntries(new FormData(formElement)));
         dialog.close();
       } catch (e) {

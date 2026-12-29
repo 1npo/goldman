@@ -396,7 +396,8 @@ mod the_allow_list {
             assert!(allowed(Method::Post, &format!("/rules/12/{action}")));
         }
         assert!(allowed(Method::Post, "/rules/preview"));
-        assert!(allowed(Method::Get, "/rules/test?text=Cafe"));
+        assert!(allowed(Method::Post, "/rules/test"));
+        assert!(!allowed(Method::Get, "/rules/test?text=Cafe"));
         assert!(!allowed(Method::Post, "/rules/init"));
         assert!(!allowed(Method::Post, "/rules/12"));
         assert!(!allowed(Method::Get, "/rules/12"));
