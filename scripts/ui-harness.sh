@@ -7,7 +7,9 @@
 #
 #   scripts/ui-harness.sh start [sandbox|production]  build vptr, start sway, server, app
 #                                                     (HARNESS_FRESH=1: no saved connection, so Connect shows)
-#                                                     (HARNESS_SQL=FILE: more rows, run after the fixture loads)
+#                                                     (HARNESS_SQL=FILE: more rows, run after the fixture loads;
+#                                                     scripts/sample-data.sql is a made-up month)
+#                                                     (HARNESS_PORT: the server's port; else the first free from 18765)
 #                                                     (HARNESS_JOBS=FILE: the server's job history, a jobs.json)
 #                                                     (HARNESS_WIDTH, HARNESS_HEIGHT: the window; HARNESS_RENDERER=gles2: the GPU)
 #   scripts/ui-harness.sh shot NAME                  screenshot to $DIR/shots/NAME.png
@@ -23,11 +25,12 @@
 #   scripts/ui-harness.sh stop                        stop everything it started
 #   scripts/ui-harness.sh status
 #
-# $GOLDMAN_HARNESS_DIR is the state directory (default /tmp/goldman-harness-$UID);
+# $GOLDMAN_HARNESS_DIR is the state directory (default /tmp/goldman-harness-$UID-NAME, NAME
+# being the checkout's directory, so that two worktrees each run a harness of their own);
 # $GOLDMAN_BIN the binary (default target/debug/goldman, built by `cargo build`).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-DIR="${GOLDMAN_HARNESS_DIR:-/tmp/goldman-harness-$(id -u)}"
+DIR="${GOLDMAN_HARNESS_DIR:-/tmp/goldman-harness-$(id -u)-$(basename "$root")}"
 BIN="${GOLDMAN_BIN:-$root/target/debug/goldman}"
 W0="${HARNESS_WIDTH:-1400}" H0="${HARNESS_HEIGHT:-900}"
 
@@ -51,23 +54,24 @@ server_env() {
 start_sway() {
     alive sway && return
     printf 'output HEADLESS-1 resolution %sx%s\n' "$W0" "$H0" > "$DIR/sway.conf"
+    # Sway says which display and IPC socket are its own: another harness may be
+    # starting a sway of its own at the same moment.
+    printf 'exec sh -c '\''printf "%%s\\n" "$WAYLAND_DISPLAY" "$SWAYSOCK" > "%s"'\''\n' "$DIR/sway.env" >> "$DIR/sway.conf"
     echo "$W0" > "$DIR/w"; echo "$H0" > "$DIR/h" # a size left from a resize is gone
-    local before; before="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' || true)"
+    rm -f "$DIR/sway.env"
     (
         unset SWAYSOCK I3SOCK
         export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER="${HARNESS_RENDERER:-pixman}" WAYLAND_DISPLAY=
         exec sway -c "$DIR/sway.conf" > "$DIR/sway.log" 2>&1
     ) < /dev/null > /dev/null 2>&1 &
     echo $! > "$DIR/sway.pid"
-    local n=0 found=""
-    while [ -z "$found" ]; do
-        # The display is the new wayland-N socket; sway does not log which it took.
-        found="$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' | grep -vxF "$before" | head -1 || true)"
+    local n=0
+    until [ -f "$DIR/sway.env" ] && [ "$(wc -l < "$DIR/sway.env")" -ge 2 ]; do
         n=$((n+1)); [ $n -gt 50 ] && { echo "harness: sway did not start; see $DIR/sway.log" >&2; exit 1; }
         sleep 0.2
     done
-    echo "$found" > "$DIR/display"
-    echo "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$(pid_of sway).sock" > "$DIR/ipc"
+    sed -n 1p "$DIR/sway.env" > "$DIR/display"
+    sed -n 2p "$DIR/sway.env" > "$DIR/ipc"
 }
 
 build_vptr() {
@@ -111,18 +115,41 @@ PY
     if [ -n "${HARNESS_JOBS:-}" ]; then cp "$HARNESS_JOBS" "$DIR/server/.local/share/goldman/jobs.json"; fi
 }
 
+port_free() { ! (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+
+# $HARNESS_PORT, else the first free port from 18765.
+pick_port() {
+    local p
+    if [ -n "${HARNESS_PORT:-}" ]; then
+        port_free "$HARNESS_PORT" || { echo "harness: port $HARNESS_PORT is in use" >&2; return 1; }
+        echo "$HARNESS_PORT"
+        return
+    fi
+    for p in $(seq 18765 18799); do
+        if port_free "$p"; then echo "$p"; return; fi
+    done
+    echo "harness: no free port from 18765 to 18799" >&2
+    return 1
+}
+
 start_server() {
     alive server && return
-    local environment="$1" port=18765
+    local environment="$1" port
+    port="$(pick_port)"
     server_env
     mkdir -p "$DIR/server/.config/goldman"
-    printf '[plaid]\nenvironment = "%s"\n[server]\nbind = "127.0.0.1"\nport = %s\n' "$environment" "$port" > "$GOLDMAN_CONFIG"
+    # A made-up subscription: with this machine's Google credentials, the real one's
+    # webhooks would be pulled.
+    printf '[plaid]\nenvironment = "%s"\n[server]\nbind = "127.0.0.1"\nport = %s\n[pubsub]\nsubscription = "goldman-harness"\n' "$environment" "$port" > "$GOLDMAN_CONFIG"
     seed "$environment"
     ( exec "$BIN" server > "$DIR/server.log" 2>&1 ) &
     echo $! > "$DIR/server.pid"
     local n=0
     until grep -q 'Certificate fingerprint' "$DIR/server.log" 2>/dev/null; do
-        n=$((n+1)); [ $n -gt 100 ] && { echo "harness: server did not start; see $DIR/server.log" >&2; exit 1; }
+        n=$((n+1))
+        if [ $n -gt 100 ] || ! alive server; then
+            echo "harness: server did not start; see $DIR/server.log" >&2; exit 1
+        fi
         sleep 0.2
     done
     sed -n 's/.*(SHA-256): //p' "$DIR/server.log" | head -1 > "$DIR/fingerprint"
@@ -207,5 +234,5 @@ stop)
     ;;
 status)
     for n in sway server app vptr; do if alive $n; then echo "$n: running ($(pid_of $n))"; else echo "$n: stopped"; fi; done ;;
-*) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
