@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use goldman::domain::{ClassificationSource, MatchKind};
+use goldman::domain::{ClassificationSource, Condition, RuleField, TextOp};
 use goldman::server::services::AlertReport;
 use goldman::storage::{Database, Tx};
 
@@ -107,8 +107,8 @@ fn an_edited_rule_uses_the_pattern_and_match_given() {
     );
     let rules = machine.api().db.begin().unwrap().rules(true).unwrap();
     assert_eq!(
-        (rules[0].pattern.as_str(), rules[0].match_kind),
-        ("Trader", MatchKind::Contains)
+        rules[0].when,
+        Condition::text(RuleField::Merchant, TextOp::Contains, "Trader").into()
     );
 }
 
@@ -120,8 +120,8 @@ fn an_edit_left_empty_keeps_the_proposed_rule() {
 
     let rules = machine.api().db.begin().unwrap().rules(true).unwrap();
     assert_eq!(
-        (rules[0].pattern.as_str(), rules[0].match_kind),
-        ("Trader Joe's", MatchKind::Exact)
+        rules[0].when,
+        Condition::text(RuleField::Merchant, TextOp::Exact, "Trader Joe's").into()
     );
 }
 

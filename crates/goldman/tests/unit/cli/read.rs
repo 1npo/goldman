@@ -5,8 +5,8 @@
 
 use goldman::domain::alerts::{CHARGE_KIND, THRESHOLD_KIND};
 use goldman::domain::{
-    Budget, Category, Classification, ClassificationSource, MatchKind, Money, PeriodKind, Rule,
-    RuleField, RuleOrigin, SentLogKey,
+    Budget, Category, Classification, ClassificationSource, Conditions, Money, PeriodKind, Rule,
+    RuleField, RuleOrigin, SentLogKey, SimpleConditions, TextOp,
 };
 use goldman::storage::{Database, Tx};
 
@@ -255,13 +255,15 @@ mod rules {
         let rule = |priority, pattern: &str, enabled, max: Option<&str>| Rule {
             id: 0,
             priority,
-            field: RuleField::Merchant,
-            pattern: pattern.to_owned(),
-            match_kind: MatchKind::Contains,
+            when: Conditions::from(SimpleConditions {
+                field: RuleField::Merchant,
+                op: TextOp::Contains,
+                value: pattern,
+                min: None,
+                max: max.map(|m| Money::parse(m).unwrap()),
+            }),
             transaction_category_id: tc.id,
             created_from: RuleOrigin::User,
-            min_spend: None,
-            max_spend: max.map(|m| Money::parse(m).unwrap()),
             enabled,
         };
         tx.insert_rule(&rule(10, "trader", true, Some("200")))
@@ -281,8 +283,8 @@ mod rules {
         assert_eq!(
             plain.stdout,
             [
-                "ID  PRIORITY  FIELD     MATCH     PATTERN  SPEND      CATEGORY   ON",
-                " 1        10  merchant  contains  trader   ..$200.00  Groceries  yes",
+                "ID  PRIORITY  WHEN                                                     CATEGORY   ON",
+                " 1        10  merchant contains 'trader' and amount between ..$200.00  Groceries  yes",
                 "",
             ]
             .join("\n")
@@ -305,12 +307,53 @@ mod rules {
     }
 
     #[test]
-    fn test_names_the_first_rule_that_matches() {
-        let run = with_rule().run(&["rules", "test", "TRADER JOE'S"]);
+    fn test_names_the_rule_that_decides() {
+        let machine = with_rule();
+
+        for amount in ["12", "-12"] {
+            let run = machine.run(&["rules", "test", "TRADER JOE'S", "--amount", amount]);
+
+            assert_eq!(
+                run.stdout,
+                "Rule 1 matches: merchant contains 'trader' and amount between ..$200.00 \
+                 -> Groceries\n"
+            );
+        }
+        let dear = machine.run(&["rules", "test", "TRADER JOE'S", "--amount", "200.01"]);
+        assert_eq!(dear.stdout, "No rule matches \"TRADER JOE'S\"\n");
+    }
+
+    #[test]
+    fn test_prints_what_the_answer_depends_on() {
+        let machine = with_rule();
+        let more = ["rules", "add", "plaid_pfc", "TRAVEL", "Groceries"];
+        assert_eq!(machine.run(&more).code, 0);
+
+        let run = machine.run(&["rules", "test", "TRADER JOE'S"]);
 
         assert_eq!(
             run.stdout,
-            "Rule 1 matches: merchant contains 'trader' -> Groceries\n"
+            [
+                "Depends on --amount, --pfc:",
+                "  Rule 1: merchant contains 'trader' and amount between ..$200.00 -> Groceries",
+                "  Rule 3: plaid_pfc exact 'TRAVEL' -> Groceries",
+                "  No rule",
+                "",
+            ]
+            .join("\n")
+        );
+        let told = machine.run(&[
+            "rules",
+            "test",
+            "x",
+            "--pfc",
+            "TRAVEL_FLIGHTS",
+            "--account",
+            "Checking",
+        ]);
+        assert_eq!(
+            told.stdout,
+            "Rule 3 matches: plaid_pfc exact 'TRAVEL' -> Groceries\n"
         );
     }
 

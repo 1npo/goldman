@@ -11,17 +11,16 @@ use crate::domain::categories::{
     add_category as add_budget_category, add_transaction_category as add_tc,
     archive_category as archive_budget_category, archive_transaction_category as archive_tc,
     assign_transaction_category as assign_tc, describe_transaction_category as describe_tc,
-    find_active, init_categories as init_budget_categories,
-    rename_category as rename_budget_category, rename_transaction_category as rename_tc,
-    restore_category as restore_budget_category, restore_transaction_category as restore_tc,
-    set_contribution,
+    init_categories as init_budget_categories, rename_category as rename_budget_category,
+    rename_transaction_category as rename_tc, restore_category as restore_budget_category,
+    restore_transaction_category as restore_tc, set_contribution,
 };
 use crate::domain::classify::{
-    DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, add_rule as store_rule, apply_rule as run_rule,
-    delete_rule as remove_rule, init_rules as seed_rules, preview_rule as preview, rule_matches,
-    update_rule,
+    DEFAULT_PFC_SEEDS, DEFAULT_RULE_PRIORITY, Sample, add_rule as store_rule,
+    apply_rule as run_rule, delete_rule as remove_rule, init_rules as seed_rules,
+    preview_rule as preview, test_sample, update_rule,
 };
-use crate::domain::{MatchKind, Money, Rule, RuleField, RuleOrigin, Transaction};
+use crate::domain::{Conditions, Money, Rule, RuleOrigin};
 use crate::error::{Error, Result, quote};
 use crate::storage::Tx;
 
@@ -272,42 +271,13 @@ pub(super) async fn rules<D: Store>(
     Ok(Json(json!(rules)))
 }
 
-#[derive(Deserialize)]
-pub(super) struct NewRule {
-    field: RuleField,
-    match_kind: MatchKind,
-    pattern: String,
-    /// The transaction category's name.
-    category: String,
-    /// Lower is tried first.
-    priority: Option<i64>,
-    /// Dollar bounds on the transaction's spend, inclusive.
-    min_spend: Option<String>,
-    max_spend: Option<String>,
-}
-
 pub(super) async fn add_rule<D: Store>(
     State(state): State<AppState<D>>,
-    Body(b): Body<NewRule>,
+    Body(b): Body<RuleBody>,
 ) -> Result<Json<Value>, ApiError> {
     change(state, Event::RulesChanged, move |tx, _| {
-        let category = find_active(tx, &b.category)?;
-        let bound = |text: &Option<String>| text.as_deref().map(Money::parse).transpose();
-        store_rule(
-            tx,
-            &Rule {
-                id: 0,
-                priority: b.priority.unwrap_or(DEFAULT_RULE_PRIORITY),
-                field: b.field,
-                pattern: b.pattern,
-                match_kind: b.match_kind,
-                transaction_category_id: category.id,
-                created_from: RuleOrigin::User,
-                min_spend: bound(&b.min_spend)?,
-                max_spend: bound(&b.max_spend)?,
-                enabled: true,
-            },
-        )
+        let rule = b.rule(tx, 0, None)?;
+        store_rule(tx, &rule)
     })
     .await
 }
@@ -351,21 +321,18 @@ async fn set_enabled<D: Store>(
     .await
 }
 
-/// A rule as the client writes it, to edit or to preview.
+/// A rule as the client writes it: to add, edit, preview or test.
 #[derive(Deserialize)]
 pub(super) struct RuleBody {
-    field: RuleField,
-    match_kind: MatchKind,
-    pattern: String,
+    /// Its [`Conditions`]. Read in [`RuleBody::rule`], so that a bad one is refused as
+    /// any other bad rule is.
+    when: Value,
     /// The transaction category, by name (an active one) or by id.
     category: Option<String>,
     category_id: Option<i64>,
     /// Lower is tried first.
     priority: Option<i64>,
-    /// Dollar bounds on the transaction's spend, inclusive.
-    min_spend: Option<String>,
-    max_spend: Option<String>,
-    /// Missing: as it was (or on, for a draft).
+    /// Missing: as it was (or on, for a new rule).
     enabled: Option<bool>,
 }
 
@@ -381,22 +348,12 @@ impl RuleBody {
                 quote(&category.name)
             )));
         }
-        let bound = |text: &Option<String>| {
-            text.as_deref()
-                .filter(|t| !t.trim().is_empty())
-                .map(Money::parse)
-                .transpose()
-        };
         Ok(Rule {
             id,
             priority: self.priority.unwrap_or(DEFAULT_RULE_PRIORITY),
-            field: self.field,
-            pattern: self.pattern.clone(),
-            match_kind: self.match_kind,
+            when: Conditions::deserialize(&self.when).map_err(|e| Error::Rule(e.to_string()))?,
             transaction_category_id: category.id,
             created_from: stored.map_or(RuleOrigin::User, |r| r.created_from),
-            min_spend: bound(&self.min_spend)?,
-            max_spend: bound(&self.max_spend)?,
             enabled: self.enabled.or(stored.map(|r| r.enabled)).unwrap_or(true),
         })
     }
@@ -433,6 +390,20 @@ pub(super) async fn delete_rule<D: Store>(
     .await
 }
 
+/// The rule a request is about: a draft, the stored rule `id`, or that rule as edited
+/// (both). None when it names neither.
+fn draft_or_stored(
+    tx: &impl Tx,
+    draft: Option<&RuleBody>,
+    id: Option<i64>,
+) -> Result<Option<Rule>> {
+    let stored = id.map(|id| stored_rule(tx, id)).transpose()?;
+    match draft {
+        Some(body) => Ok(Some(body.rule(tx, id.unwrap_or(0), stored.as_ref())?)),
+        None => Ok(stored),
+    }
+}
+
 /// How many transactions a preview lists.
 const PREVIEW_LIMIT: usize = 20;
 
@@ -452,12 +423,8 @@ pub(super) async fn preview_rule<D: Store>(
 ) -> Result<Json<Value>, ApiError> {
     let found = blocking(move || {
         let tx = state.db.begin()?;
-        let stored = b.id.map(|id| stored_rule(&tx, id)).transpose()?;
-        let rule = match (&b.rule, stored) {
-            (Some(body), stored) => body.rule(&tx, b.id.unwrap_or(0), stored.as_ref())?,
-            (None, Some(stored)) => stored,
-            (None, None) => return Err(Error::Invalid("Give a rule or an id".to_owned())),
-        };
+        let rule = draft_or_stored(&tx, b.rule.as_ref(), b.id)?
+            .ok_or_else(|| Error::Invalid("Give a rule or an id".to_owned()))?;
         Ok(json!(preview(&tx, &rule, PREVIEW_LIMIT)?))
     })
     .await?;
@@ -485,49 +452,38 @@ pub(super) async fn apply_rule<D: Store>(
 }
 
 #[derive(Deserialize)]
-pub(super) struct TestParams {
+pub(super) struct TestBody {
+    /// Tried as the merchant and the description.
     text: String,
+    /// Dollars, positive for a purchase. This and the rest: missing or blank, not known.
+    amount: Option<String>,
+    /// The account's name.
+    account: Option<String>,
+    plaid_category: Option<String>,
+    /// A rule not yet saved, tried as if it were on.
+    draft: Option<RuleBody>,
+    /// The stored rule that `draft` edits; without a draft, that rule is tried as one.
+    id: Option<i64>,
 }
 
-/// The first enabled rule that would match `text`, tried as merchant, name, Plaid
-/// category, and account. Spend limits are ignored.
-pub(super) async fn test_rule<D: Store>(
+/// What the enabled rules, with the draft among them, would make of a sample:
+/// [`SampleVerdict`](crate::domain::classify::SampleVerdict).
+pub(super) async fn test_rules<D: Store>(
     State(state): State<AppState<D>>,
-    Params(p): Params<TestParams>,
+    Body(b): Body<TestBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let found = blocking(move || {
-        let (now, today) = (state.clock.now(), state.clock.today());
-        let text = p.text;
-        let probe = Transaction {
-            transaction_id: "probe".to_owned(),
-            account_id: "probe".to_owned(),
-            lineage_id: "probe".to_owned(),
-            pending_transaction_id: None,
-            amount: Money::usd(-100),
-            date: today,
-            authorized_date: None,
-            name: text.clone(),
-            merchant_name: Some(text.clone()),
-            pfc_primary: Some(text.clone()),
-            pfc_detailed: Some(text.clone()),
-            pending: false,
-            raw_json: "{}".to_owned(),
-            first_seen_at: now.timestamp(),
-            updated_at: now.timestamp(),
-            removed_at: None,
+    let verdict = blocking(move || {
+        let given = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
+        let sample = Sample {
+            text: b.text,
+            amount: given(b.amount).map(|t| Money::parse(&t)).transpose()?,
+            account: given(b.account),
+            plaid_category: given(b.plaid_category).map(|t| t.trim().to_owned()),
         };
         let tx = state.db.begin()?;
-        for rule in tx.rules(false)? {
-            if rule_matches(&rule, &probe, &text, false)? {
-                let category = tx
-                    .transaction_categories(true)?
-                    .into_iter()
-                    .find(|c| c.id == rule.transaction_category_id);
-                return Ok(json!({"rule": rule, "category": category}));
-            }
-        }
-        Ok(json!({"rule": null, "category": null}))
+        let draft = draft_or_stored(&tx, b.draft.as_ref(), b.id)?;
+        Ok(json!(test_sample(&tx, &sample, draft.as_ref())?))
     })
     .await?;
-    Ok(Json(found))
+    Ok(Json(verdict))
 }

@@ -1191,7 +1191,7 @@ Importing is safe to repeat on every new export. Lines already imported and unch
 
 By default goldman imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](#goldman-import-amazon).
 
-New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. A rule on the merchant `Amazon` does not match imported order lines (every line has that merchant), so write rules on the product name instead.
+New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. On imported order lines, a `merchant` condition reads the product name, because every line has the merchant `Amazon`. So a rule on the merchant `Amazon` does not match them; write rules on the product name instead.
 
 ### What an imported order looks like
 
@@ -1369,7 +1369,7 @@ A posted transaction keeps the transaction category of the pending one it replac
 
 ### Rules
 
-A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; the decision model does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell the model. A transfer to your savings account, for example, shows up only as a description that names the account:
+A rule says: when these conditions hold, use this transaction category. Rules are for tweaks and edge cases; the decision model does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell the model. A transfer to your savings account, for example, shows up only as a description that names the account:
 
 ```sh
 goldman rules add name "to Savings account XXXXXX4751" contribution-savings --kind contains
@@ -1391,20 +1391,28 @@ goldman rules add merchant "Blue Bottle" dining --kind contains
 goldman rules test "Blue Bottle Coffee"
 # Rule 15 matches: merchant contains 'Blue Bottle' -> dining
 goldman rules list
-# ID  PRIORITY  FIELD      MATCH     PATTERN                            SPEND  CATEGORY              ON
-# 15       100  merchant   contains  Blue Bottle                               dining                yes
+# ID  PRIORITY  WHEN                                              CATEGORY  ON
+# 15       100  merchant contains 'Blue Bottle'                   dining    yes
 # ...
 ```
 
-- **Fields:** `merchant` (Plaid's merchant name, or the transaction name when there is none), `name` (the name as the bank shows it), `plaid_pfc` (Plaid's own category, primary or detailed, such as `FOOD_AND_DRINK`), and `account` (the account's name).
-- **Match kinds:** `exact`, `contains`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile.
-- **Spend limits:** `--min` and `--max` keep a rule to purchases of at least or at most an amount (inclusive).
+A rule can have several conditions, each written `"FIELD KIND VALUE"`. `--and` adds one that must hold too, and `--or` starts another set; the rule matches when every condition of any one set holds. In other words, "and" binds before "or": `A or B and C` is `A or (B and C)`.
+
+```sh
+goldman rules add name "CREDIT CRD" credit-card-payments --kind contains --and "amount between 50.." --or "name exact CARD AUTOPAY"
+# Added rule 16: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+```
+
+- **Fields:** `merchant` (Plaid's merchant name, or the transaction name when there is none), `name` (the name as the bank shows it), `plaid_pfc` (Plaid's own category, primary or detailed, such as `FOOD_AND_DRINK`), `account` (the account's name), and `amount` (what the transaction spends: a purchase is positive, a refund or income negative).
+- **Kinds, for text:** `contains`, `not-contains`, `exact`, `not-exact`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile. The two `not-` kinds are the exact opposite of their pair, so `plaid_pfc not-exact TRAVEL` also matches a transaction that has no Plaid category.
+- **Kind, for `amount`:** `between MIN..MAX`, both inclusive. Leave either out for any: `50..`, `..20`. `--min` and `--max` are a shorter way to add such a range to the first condition.
 - **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
 - `goldman rules disable ID` stops using a rule, and `goldman rules delete ID` removes it; classifications it already made stay either way.
-- `goldman rules edit ID` changes only what you give it (`--pattern`, `--kind`, `--category`, `--priority`, `--min` or `--no-min`, ...).
+- `goldman rules edit ID` changes only what you give it. `--when`, with any `--and` and `--or` after it, replaces all the conditions. `--field`, `--pattern`, `--kind`, `--min` and `--max` change part of a rule that has one text condition, with or without an amount range; goldman refuses them on any other rule.
+- `goldman rules test TEXT` shows which rule would decide a transaction with that merchant and description. When that depends on something else, it says which options to add and lists what could happen (see [`goldman rules`](#goldman-rules)).
 - `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and the decision model again instead.
 
-`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
+`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names of the categories it skipped. A Plaid category rule that you gave other conditions (an amount range aside) no longer counts as existing, so `rules init` makes the plain one again. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
 
 ### Review what is left
 
@@ -1429,7 +1437,7 @@ After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's
 ```sh
 goldman categorize txn-2 shopping --rule
 # txn-2 -> shopping
-# Added rule 16: merchant 'Acme Hardware' -> shopping
+# Added rule 17: merchant 'Acme Hardware' -> shopping
 ```
 
 The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or the decision model. `--rule` also adds a rule for that merchant.
@@ -1888,6 +1896,8 @@ See [`goldman doctor`](#goldman-doctor) for the checks.
 
 The server's `backup` job runs every day at 03:30. It copies the database of the server's Plaid environment with SQLite's online backup, which is safe while goldman runs, and keeps the newest 14 copies in `backups/` beside the database. It needs no secrets. `goldman db backup` does the same for both databases at once.
 
+Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies. If the copy can't be written, the database is left as it was and the server doesn't start. To go back to the version you had, stop the server, put that copy in place of `goldman.db` (delete `goldman.db-wal` and `goldman.db-shm` if they are there), and install the old version: anything newer than the copy is lost.
+
 To keep a copy off the server, download one from a client:
 
 ```sh
@@ -2075,7 +2085,7 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen. |
 | `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
-| `backups/` | beside the database | The server's database backups. |
+| `backups/` | beside the database | The server's database backups, and the copies made before an upgrade (`pre-vN-...`). |
 | `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. With only one of them, or a damaged one, the server doesn't start. |
 | `devices.json` | `~/.local/share/goldman/` | The device names and token hashes, on the server. |
 | `jobs.json` | `~/.local/share/goldman/` | The newest 500 scheduled job runs, on the server (see [See what ran](#see-what-ran)). |
@@ -2518,16 +2528,30 @@ Errors (a file that isn't a zip, a zip without `Order History.csv` or `Refund De
 ```sh
 goldman rules init
 goldman rules list [--all]
-goldman rules add FIELD PATTERN CATEGORY [--kind exact|contains|regex] [--priority N] [--min AMOUNT] [--max AMOUNT]
-goldman rules edit ID [--field FIELD] [--pattern TEXT] [--category CATEGORY] [--kind exact|contains|regex] [--priority N] [--min AMOUNT | --no-min] [--max AMOUNT | --no-max]
+goldman rules add FIELD PATTERN CATEGORY [--kind KIND] [--min AMOUNT] [--max AMOUNT] [--and "FIELD KIND VALUE"]... [--or "FIELD KIND VALUE"]... [--priority N]
+goldman rules edit ID [--when "FIELD KIND VALUE" [--and "FIELD KIND VALUE"]... [--or "FIELD KIND VALUE"]...] [--category CATEGORY] [--priority N]
+goldman rules edit ID [--field FIELD] [--pattern TEXT] [--kind KIND] [--min AMOUNT | --no-min] [--max AMOUNT | --no-max] [--category CATEGORY] [--priority N]
 goldman rules apply ID
 goldman rules disable ID
 goldman rules enable ID
 goldman rules delete ID
-goldman rules test TEXT
+goldman rules test TEXT [--amount AMOUNT] [--account NAME] [--pfc PLAID_CATEGORY]
 ```
 
-Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `edit` changes only the settings given (at least one); `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
+Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, `account`, or `amount`, and KIND `contains`, `not-contains`, `exact`, `not-exact`, or `regex`; `amount` takes only `between`, with PATTERN `MIN..MAX`. `--kind` defaults to `exact` (`between` for `amount`) and `--priority` to 100. `--and` and `--or` apply in the order given. `edit` changes only the settings given (at least one); `--when` replaces every condition and doesn't go with the flags that change one, and `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount, condition, or option value.
+
+`test` shows the rule that would decide a transaction whose merchant and description are TEXT. When the answer depends on something you didn't give, it names the options to add and lists every rule that could decide, in the order they are tried:
+
+```sh
+goldman rules test "CHASE CREDIT CRD AUTOPAY"
+# Depends on --amount, --pfc:
+#   Rule 16: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+#   Rule 1: plaid_pfc exact 'FOOD_AND_DRINK_GROCERIES' -> groceries
+#   ...
+#   No rule
+goldman rules test "CHASE CREDIT CRD AUTOPAY" --amount 75
+# Rule 16 matches: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+```
 
 ### `goldman categorize`
 
@@ -2769,7 +2793,7 @@ With no subcommand, prints each [schedule key](#schedule-keys), its value (marke
 goldman db migrate
 ```
 
-Has the server create the production and sandbox databases (and their directory, mode `700`) if they don't exist and apply any schema updates. Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
+Has the server create the production and sandbox databases (and their directory, mode `700`) if they don't exist and apply any schema updates, after copying an existing database to `backups/pre-vN-<name>.db` beside it (see [Back up the database](#back-up-the-database)). Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
 
 ### `goldman db backup`
 
