@@ -17,6 +17,7 @@ This guide covers installing, setting up, and using goldman. To change goldman i
   - [Connect a client](#connect-a-client)
   - [Check the connection](#check-the-connection)
   - [Manage device tokens](#manage-device-tokens)
+  - [Disconnect a device](#disconnect-a-device)
 - [Getting started](#getting-started)
 - [Running it](#running-it)
   - [Commands that work differently from a client](#commands-that-work-differently-from-a-client)
@@ -375,6 +376,20 @@ If it finds several servers, it lists them and asks which. If it finds none, or 
 
 `connect` writes the server's URL and fingerprint to `[client]` in `config.toml` (keeping the rest of the file and its comments) and the token to `client-token` beside it, readable only by you. Run it again to switch servers or replace the token.
 
+### Switch servers or replace the token
+
+Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind. Entering the same token again keeps it. If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it. The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
+
+```text
+Error: Unable to delete the token on the goldman vX.Y.Z server at https://192.168.1.10:24443.
+Reason: cannot connect
+Warning: This device will remain paired on https://192.168.1.10:24443 until you revoke its token.
+To revoke the old token
+  goldman server token revoke laptop
+```
+
+Run the command on the old server. A connection saved by version 0.38 or earlier that hasn't reached its server since has no record of the device's name: the command then ends in `NAME`, and `goldman server token list` is shown before it, to find the name.
+
 On a machine that is both server and client, connect to it by `localhost`:
 
 ```sh
@@ -413,6 +428,17 @@ goldman server token revoke laptop
 ```
 
 A revoked token stops working at once; the server needn't restart. A device's next command fails until it gets a new token (`server token add`, then `goldman connect`).
+
+### Disconnect a device
+
+To stop using a server from a machine, open the desktop app's **System** page and choose **Disconnect** on the **Client** card, or run **Disconnect from the server…** from the command palette. You confirm twice, the second time by typing `disconnect`. goldman then deletes this machine's token on the server, and only that one, and after that the copy here. The app stays on System, shows **Disconnected**, and offers **Connect to a server** with the old address filled in. The command line on the same machine shares the connection, so it is disconnected too. To connect again, make a new token (`goldman server token add DEVICE` on the server).
+
+If the server can't delete the token (it can't be reached, or it fails), nothing changes and a dialog says why. A token the server no longer accepts counts as deleted. **Disconnect anyway…**, confirmed the same way, forgets the token on this machine only. The server still holds it, so the dialog shows the commands to run there, each with a button that copies it:
+
+```sh
+goldman server token revoke laptop   # ends the old token
+goldman server token add laptop      # makes a new one, to connect again
+```
 
 ## Getting started
 
@@ -623,7 +649,7 @@ On a machine that isn't connected yet, the app opens on **Connect**, which takes
 2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
-The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (under **Configuration** in the sidebar) and choose **Connect to another server**.
+The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (under **Configuration** in the sidebar) and choose **Change servers**; see [Switch servers or replace the token](#switch-servers-or-replace-the-token) for what happens to the old token. To stop using a server, see [Disconnect a device](#disconnect-a-device).
 
 ### Find your way around
 
@@ -632,7 +658,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 | Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in four groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), **Setup** (Institutions, Categories, Rules), and **Configuration** (System, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, and **About** (see [About](#about)). The theme buttons are last. |
 | Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
-| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
+| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection (**Disconnected from the server**, with why, and **Retrying**), or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -798,8 +824,8 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 | Card | What it shows |
 |---|---|
 | goldman | The client's version and the server's, each with its API version. The older of the two is marked **Outdated**. |
-| Client | The connection, with the server's response time and the last error if there is one, the app's web engine, and where its configuration and shortcuts are saved. |
-| Server | Its address and certificate, its data folder, database, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions are uncategorized. **Connect to another server** is here. |
+| Client | The connection, with the server's response time and the last error if there is one, the app's web engine, and where its configuration and shortcuts are saved. **[Disconnect](#disconnect-a-device)** is here; it reads **Disconnected**, greyed, when there is no connection. |
+| Server | Its address and certificate, its data folder, database, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions are uncategorized. **Change servers** is here, or **Connect to a server** when there is no connection. |
 | Connected clients | The clients connected now, this device first (**You**): the program (**App**, or **CLI** for the command line) and its version (in yellow when outdated), its platform, its address, its status and since when (when it connected or, offline, its last call), and how many requests it has made since the server started. A client that lost the server for less than five minutes (while it restarted for an upgrade, say) keeps the time it first connected. Versions up to 0.36 don't report that, so theirs reads **Before** the time they came back when the server has restarted since; versions before 0.36 don't report a platform. After them, as **Offline**, come the others that have called since the server started, with their last call, and the devices that have a token but haven't called. Only an open desktop app stays connected; the command line calls and leaves. |
 | Institutions | When each last synced, and whether it is connected or needs a new login. |
 | Latest jobs | The last five jobs, or all the server remembers with **Show all**. A sync says which institutions changed and which failed. A job's arrow opens what each institution did, the exact times, and everything the server logged while it ran. A sync where an institution failed starts open. |
@@ -842,6 +868,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+B | Collapse or expand the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
 | none | Re-categorize transactions… | `classify.reclassify` |
+| none | Disconnect from the server… | `server.disconnect` |
 
 These work only in their view:
 
@@ -2055,7 +2082,8 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | File | Where (Linux) | Holds |
 |---|---|---|
 | `config.toml` | `~/.config/goldman/` | Settings, on server and clients. |
-| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen. |
+| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen; deleted by Disconnect. |
+| `client-about.json` | beside `config.toml` | What the server said about that token: the device's name and the server's version, with a hash of the token. Used to word the commands that revoke it. Safe to delete. |
 | `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
 | `backups/` | beside the database | The server's database backups, and the copies made before an upgrade (`pre-vN-...`). |
@@ -2348,7 +2376,7 @@ Run on the server. Ends `DEVICE`'s token at once, even while the server runs, an
 goldman connect [URL]
 ```
 
-Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).` See [Connect a client](#connect-a-client).
+Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).` Then it deletes the token this machine had before on the server that issued it, if it differs; if it can't, it says so on stderr, with the command that revokes it, and still exits 0. See [Connect a client](#connect-a-client) and [Switch servers or replace the token](#switch-servers-or-replace-the-token).
 
 Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
 
@@ -2819,6 +2847,7 @@ Empty environment variables are ignored.
 | `No goldman server answered on the LAN` from `goldman connect` | The server isn't running, is bound to a loopback address, or multicast DNS doesn't cross your network. Give the address: `goldman connect myserver:24443`. |
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
+| `Unable to delete the token on the goldman server at ...`, on connecting elsewhere or disconnecting | The server that issued the old token couldn't be reached or failed. Run the shown `goldman server token revoke` command on that server. See [Disconnect a device](#disconnect-a-device). |
 | A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
 | `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |

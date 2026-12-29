@@ -17,6 +17,7 @@ pub struct ServerEvent {
 /// the server closes the stream.
 pub struct EventStream {
     reader: BufReader<Box<dyn Read + Send>>,
+    wanted: Box<dyn Fn() -> bool + Send>,
 }
 
 impl EventStream {
@@ -24,7 +25,17 @@ impl EventStream {
     pub fn new(body: Box<dyn Read + Send>) -> Self {
         Self {
             reader: BufReader::new(body),
+            wanted: Box::new(|| true),
         }
+    }
+
+    /// Ends the stream at the next line the server sends once `wanted` says no. The
+    /// server's keep-alives are lines, so a stream nobody wants any more is dropped, and
+    /// its connection closed, within one keep-alive even when nothing happens.
+    #[must_use]
+    pub fn only_while(mut self, wanted: impl Fn() -> bool + Send + 'static) -> Self {
+        self.wanted = Box::new(wanted);
+        self
     }
 }
 
@@ -38,6 +49,7 @@ impl Iterator for EventStream {
             line.clear();
             match self.reader.read_line(&mut line) {
                 Ok(0) => return None,
+                Ok(_) if !(self.wanted)() => return None,
                 Ok(_) => {}
                 Err(e) => {
                     return Some(Err(Error::Client(format!(

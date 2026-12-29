@@ -6,6 +6,8 @@ import { invoke } from "../tauri.js";
 import { $, html, raw, render, messageOf, toast } from "../dom.js";
 import { spinner } from "../spinner.js";
 import { icon } from "../icons.js";
+import { alertBox } from "../alert.js";
+import { leftoverDialog } from "../disconnect.js";
 
 export default {
   id: "connect",
@@ -55,7 +57,7 @@ export default {
     if (s.searching) {
       list = html`<p class="muted searching">${spinner()} Looking for goldman servers on the LAN…</p>`;
     } else if (s.found && !found.length) {
-      list = html`<p class="muted">No server answered on the LAN. Give its address below.</p>`;
+      list = alertBox("notice", html`No <em>goldman</em> servers found on the LAN`);
     } else {
       list = html`<ul class="servers">${found.map((f) => html`<li>
         <button type="button" class="server-choice" data-url="${f.url}" data-name="${f.name}">
@@ -77,7 +79,7 @@ export default {
         <div role="group" class="field">
           <label for="url">Or give its address</label>
           <input class="input" id="url" name="url" placeholder="myserver:24443" autocomplete="off"
-                 spellcheck="false" value="${this.app.state.server?.url ?? ""}">
+                 spellcheck="false" value="${this.app.state.saved_url ?? ""}">
         </div>
         <footer><button type="submit" class="btn">Continue</button></footer>
       </form>`;
@@ -87,8 +89,8 @@ export default {
     const p = this.step.probe;
     return html`
       <div class="connect-block">
-        <p>The server at <strong>${this.serverName()}</strong> is presenting a certificate with this
-          fingerprint. Run <code>goldman server fingerprint</code> on your server to confirm it's yours.</p>
+        <p>The server at <strong>${this.serverName()}</strong> is presenting a certificate with this fingerprint.<br>
+          Run <code>goldman server fingerprint</code> on your server to confirm it's yours.</p>
         <div class="fingerprint-block">
           <span class="badge fingerprint-label" data-variant="secondary">SHA-256</span>
           <p class="fingerprint" aria-label="Certificate fingerprint (SHA-256)">${p.fingerprint}</p>
@@ -193,9 +195,10 @@ export default {
     this.step = { ...this.step, busy: true, error: null };
     this.draw();
     try {
-      const about = await invoke("connect", { url, fingerprint, token });
-      toast("success", `Connected as ${about.device}`, `Server goldman ${about.app_version}, API v${about.api_version}`);
+      const connected = await invoke("connect", { url, fingerprint, token });
+      toast("success", `Connected as ${connected.device}`, `Server goldman ${connected.app_version}, API v${connected.api_version}`);
       await this.app.connected();
+      if (connected.old_token) await leftoverDialog(connected.old_token);
     } catch (e) {
       this.step = { ...this.step, busy: false, error: messageOf(e) };
       this.draw();

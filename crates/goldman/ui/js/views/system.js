@@ -218,6 +218,7 @@ export default {
     const button = e.target.closest("button");
     if (!button) return;
     if (button.dataset.copy !== undefined) copyText(button.dataset.copy, button.dataset.what);
+    else if ("disconnect" in button.dataset) this.app.run("server.disconnect");
     else if (button.dataset.toggle) this.toggle(button.dataset.toggle);
     else if ("reconnect" in button.dataset) this.app.go("connect");
     else if ("allRuns" in button.dataset) {
@@ -285,20 +286,26 @@ export default {
     const { server } = app.state;
     const [tone, label] = { live: ["ok", "Live"], lost: ["warn", "Reconnecting"], connecting: ["neutral", "Connecting"], none: ["neutral", "Not connected"] }[
       server ? app.connection : "none"];
+    const button = server
+      ? html`<button type="button" class="btn" data-variant="destructive" data-size="sm" data-disconnect>Disconnect</button>`
+      : html`<button type="button" class="btn" data-variant="outline" data-size="sm" disabled>Disconnected</button>`;
     return card("client", "Client", facts([
       ["Status", withTags(chip([tone, label]), latency !== null && tag(`${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms`, "Response time"))],
       ["Error", app.connectionMessage || null],
       ["Web engine", d.webview, [d.webview, "Web engine version"]],
       ["Configuration", mono(d.config_file), [d.config_file, "Configuration path"]],
       ["Shortcuts", mono(d.keybindings_file), [d.keybindings_file, "Shortcuts path"]],
-    ]));
+    ]), button);
   },
 
   /** `server` is null for a server from before it described itself. */
   server(status, server) {
     const saved = this.app.state.server;
-    const button = html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect>
-      ${raw(icon("plug-zap"))} ${saved ? "Connect to another server" : "Connect"}</button>`;
+    const button = saved
+      ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect>
+          ${raw(icon("plug-zap"))} Change servers</button>`
+      : html`<button type="button" class="btn connect-go" data-size="sm" data-reconnect>
+          ${raw(icon("plug-zap"))} Connect to a server</button>`;
     if (!saved) {
       return card("server", "Server", html`<p class="about-empty muted">Not connected</p>`, button);
     }

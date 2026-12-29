@@ -18,6 +18,7 @@
     "allow-browse",
     "allow-probe",
     "allow-connect",
+    "allow-disconnect",
     "allow-call",
     "allow-set-theme",
     "allow-set-auto-hours",

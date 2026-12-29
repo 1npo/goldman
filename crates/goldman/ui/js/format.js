@@ -231,3 +231,13 @@ export function monthShort(start) {
   const name = civil({ month: "short" }).format(date);
   return start.slice(0, 4) === today().slice(0, 4) ? name : `${name} ’${start.slice(2, 4)}`;
 }
+
+/**
+ * Why a call to the server at `url` failed, for a message that has already named the
+ * server: the bridge's message without its own opening.
+ */
+export function reasonOf(error, url) {
+  const prefix = `Cannot reach the server at ${url}: `;
+  const why = error?.message ?? String(error);
+  return why.startsWith(prefix) ? why.slice(prefix.length) : why;
+}

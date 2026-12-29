@@ -228,7 +228,7 @@ Where new code goes:
 | Settings | `GOLDMAN_DATABASE`, `GOLDMAN_TOKEN_ENTRY`, and `PLAID_ENV`; then `config.toml`; then built-in defaults | `Config`, then `server::services::Settings` for the jobs |
 | Secrets | the secret's environment variable; then the `pass` entry `[secrets]` names | `Secrets::resolve`, returning a `Secret` |
 | Log level | `--log-level`, `GOLDMAN_LOG_LEVEL`; else `INFO` for `goldman server`, `WARNING` otherwise | `logging::init` |
-| Client connection | `[client] url` and `fingerprint` in `config.toml`, and `client-token` beside it (written by `goldman connect`) | `client::Client` |
+| Client connection | `[client] url` and `fingerprint` in `config.toml`, `client-token` beside it, and `client-about.json` (the device's name and the server's version for that token), written by `goldman connect` and the app | `client::Client`, `config::client` |
 
 `main.rs` reads the process environment once, into an `Env`, and passes it down. The user guide lists every [key and variable](USER_GUIDE.md#secrets).
 
