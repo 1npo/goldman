@@ -4,7 +4,7 @@ goldman gets one new data source, Amazon (a monthly order-history export), and l
 
 PayPal is **not** a new source: the user's PayPal account is already linked through Plaid (563 transactions), and the PayPal REST API is deliberately not used (see [Decision: no PayPal API](#decision-no-paypal-api)).
 
-Four implementation sessions (phase 4 added 2026-11-29). Each phase below is self-contained: a session told "Start phase N as outlined in docs/plans/002-paypal-amazon-ingest-plan.md" reads [Shared context](#shared-context), then its own phase section, and nothing else.
+Four implementation sessions (phase 4 added 2026-11-29). Each phase below is self-contained: a session told "Start phase N as outlined in docs/work/2026-11-29-paypal-amazon-ingest/plan.md" reads [Shared context](#shared-context), then its own phase section, and nothing else.
 
 Revision 2026-11-29: the PayPal API work (gateway, credentials, sync, CSV fallback) was dropped at the user's request. Phase 3 is now PayPal reconciliation over Plaid's data plus the TUI work.
 
