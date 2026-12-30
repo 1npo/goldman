@@ -739,12 +739,12 @@ A charge whose purchases were linked to it is struck through and grey: the purch
 - **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown. Enter or a click shows or hides the active one and the list stays open; **Shift+↑** and **Shift+↓** move it; at least one column stays shown; **Reset to the default columns** puts back the order and what is hidden. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
 - **Change the category** (`E`, or Enter, or a double click): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
-- **With rows checked**, a bar appears under the search and any filter chips, with a button for each thing that can be done with them, and the table moves down to make room. In a narrow window its buttons take two lines. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
+- **With rows checked**, the row with the search also shows how many, and a button for each thing that can be done with them. When they don't fit beside the others they take the lines below, and the table moves down to make room. **Re-categorize…**, always there, then covers just the checked rows. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
 
   | Button | Key | Shown |
   |---|---|---|
   | **Set category…** | `Shift+E`, `E` | Always. |
-  | **Re-categorize…** | `Shift+C` | Always. |
+  | **Re-categorize…** | `Shift+C` | Always, also with nothing checked. |
   | **Create rule…** | `M` | One row, or several that share a merchant or a description. |
   | **Link to charge…** | `L` | One Amazon or PayPal purchase. |
   | **Link to refunded purchase…** | `Shift+L` | One row of money that came back. |
@@ -754,13 +754,13 @@ A charge whose purchases were linked to it is struck through and grey: the purch
 
   With several rows checked, `E` changes all of them, and `L`, `Shift+L`, `U`, and `V` say to check one transaction.
 - **Set the category of the selected rows** (`Shift+E` or `E`, or **Set category…**): pick a category, then confirm. The confirm names the count and the category, warns that rules and the decision model won't change these transactions afterwards, and counts the rows by the category they have now. Each becomes your choice; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since. With one row checked, this is **Change the category**, with its offer of a rule.
-- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
-- **Make a rule from this** (`M`, or **Create rule…** in the bar): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
+- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** with rows checked): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
+- **Make a rule from this** (`M`, or **Create rule…**): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
-- **Re-categorize…** (beside the search): the [re-categorize dialog](#run-the-pipeline-again), for transactions by date. The **Re-categorize…** in the bar of checked rows covers only those.
+- **Re-categorize…** with no row checked: the [re-categorize dialog](#run-the-pipeline-again), for transactions by date.
 
 ### The Analytics view
 

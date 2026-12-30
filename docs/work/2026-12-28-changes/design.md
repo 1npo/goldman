@@ -37,7 +37,8 @@ Fixed at Review:
   categories** only for the rules `rules init` makes; category columns have one line per covered
   purchase.
 - The disconnected banner no longer repeats "Cannot reach the server at".
-- Your screen changes: the Transactions rows (FR-008, FR-043), headings instead of **Sort by**
+- Your screen changes: the Transactions rows (FR-008, FR-043), with no second set of buttons for
+  checked rows and one **Re-categorize…**, the empty Balances page's command below its button, headings instead of **Sort by**
   (FR-035), the arrow on a cut institution name (FR-044), **Link an account** on an empty Balances
   page (FR-045), **PgUp** and **PgDn**, the disconnect dialogs, "starter set", bold names, notices
   under their fields, banners as wide as the cards, the stuck card title's border, and horizontal
@@ -208,7 +209,7 @@ Source: [link.rs](../../../crates/goldman/src/server/link.rs), [sync.rs](../../.
 | FR-005 | Date shows the year with `MMM DD` below. Category cells are centered with no subtext; the source (Rule, Decision model, By hand, Inherited) is in its own column, one line per covered purchase | Seen; API test for covered purchases |
 | FR-006 | Amounts: money out red, money in green, pending grey, zero uncolored, struck-through grey | Seen; contrast checked |
 | FR-007 | Category names show in full; Description shrinks first, keeping its ellipsis, tooltip and expand arrow | Seen at 880, 936 and 1400 px |
-| FR-008 | No per-row "…" button. Checked rows get buttons: Set category…, Re-categorize…, Clear; with one row, Create rule…, Link to charge…, Link to refunded purchase…, Unlink and Show linked where each applies; with several, Create rule… only if they share a merchant or description. The buttons take a line of their own under the search row and any filter chips; checking the first box moves the table down by it | Seen for each kind of row |
+| FR-008 | No per-row "…" button. Checked rows get buttons: Set category…, Re-categorize…, Clear; with one row, Create rule…, Link to charge…, Link to refunded purchase…, Unlink and Show linked where each applies; with several, Create rule… only if they share a merchant or description. The buttons show in the search row, on the lines below when they don't fit, which moves the table down. Re-categorize… is the row's one button, and covers the checked rows while there are any | Seen for each kind of row |
 | FR-009 | With one row checked, keys act on it. With several, E sets the category of all, and L, Shift+L, U and V only say to check one. With none, they act on the highlighted row. Setting one row's category offers "Also add a rule" | Each case tried |
 
 ### Budgets
@@ -272,7 +273,7 @@ Numbers are your subtext inventory's; the [plan](plan.md#existing-on-screen-text
 
 | ID | Requirement | Verified by |
 |---|---|---|
-| FR-043 | Transactions keeps Search, Filter, Columns and Re-categorize on one row; the filter chips stay while rows are checked | Seen at 880, 936 and 1700 px |
+| FR-043 | Transactions keeps Search, Filter, Columns and Re-categorize on one row, checked rows or not; the filter chips stay while rows are checked | Seen at 880, 936 and 1700 px |
 | FR-044 | An institution name too long for its column has an arrow that shows it in full | Seen |
 | FR-045 | The empty Balances page has a **Link an account** button | Seen; clicked |
 
@@ -439,6 +440,7 @@ pub enum Method { Both, Model, Rules }                 // passed to redo and its
 | Module responsibilities and seams, interfaces, dependencies and data ownership, with the glossary's **Rule** entry | 2026-12-29 |
 | At Review: its fixes, with the changes to FR-025 and FR-040 and the glossary, and the departures under Outcome | 2026-12-29 |
 | At Review: your screen changes, FR-008 with no room kept for the buttons, FR-035 without the **Sort by** list, and FR-043 to FR-045 | 2026-12-29 |
+| After Review: checked rows reveal buttons in the search row, one Re-categorize…, and the Balances command below its button | 2026-12-29 |
 
 ## Open questions
 
