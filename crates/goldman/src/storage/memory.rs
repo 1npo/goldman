@@ -859,6 +859,7 @@ impl Tx for MemoryTx<'_> {
 
     fn spend_by_category(&self, period: &Period) -> Result<Vec<CategorySpend>> {
         let mut by_category: BTreeMap<Option<i64>, CategorySpend> = BTreeMap::new();
+        let mut paid: BTreeSet<(Option<i64>, &str)> = BTreeSet::new();
         for (txn, category) in self.counted(period.start(), period.end()) {
             let row = by_category
                 .entry(category.map(|c| c.id))
@@ -867,9 +868,18 @@ impl Tx for MemoryTx<'_> {
                     name: category.map_or(UNCLASSIFIED, |c| &c.name).to_owned(),
                     spend: Money::usd(0),
                     count: 0,
+                    payments: 0,
                 });
             row.spend = Money::usd(row.spend.cents() + txn.spend_in(category).cents());
             row.count += 1;
+            let payment = self
+                .work
+                .links
+                .get(&txn.transaction_id)
+                .map_or(&txn.transaction_id, |l| &l.settlement_id);
+            if txn.amount.cents() < 0 && paid.insert((row.category_id, payment)) {
+                row.payments += 1;
+            }
         }
         let mut rows: Vec<_> = by_category.into_values().collect();
         rows.sort_by(|a, b| {

@@ -754,6 +754,11 @@ pub struct CategorySpend {
     pub name: String,
     pub spend: Money,
     pub count: u64,
+    /// Money paid out, counted once however many transactions record it: a charge and
+    /// the purchases it paid for are one. Money coming in counts none. Only the month's
+    /// plan sends it ([`crate::domain::plan::MonthPlan`]).
+    #[serde(skip_serializing)]
+    pub payments: u64,
 }
 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]

@@ -190,10 +190,10 @@ export default {
   /** How net worth moved between the first and the last reading in view. */
   moved() {
     const { series } = this.data;
-    if (series.length < 2) return html`assets less liabilities`;
+    if (series.length < 2) return "";
     const [from, to] = this.zoom.x;
     const inView = series.filter((p) => dayNumber(p.day) >= from && dayNumber(p.day) <= to);
-    if (inView.length < 2) return html`fewer than two readings in view`;
+    if (inView.length < 2) return "";
     const [first, last] = [inView[0], inView.at(-1)];
     const by = cents(centsOf(last.worth.net) - centsOf(first.worth.net));
     const down = amountOf(by) < 0;
@@ -237,26 +237,24 @@ export default {
     render(this.root, html`<div class="page wide">
       ${rows.length ? html`
         <section class="stats" aria-label="Net worth">
-          <div class="stat"><span>Assets</span><strong>${money(now.assets)}</strong>
-            <small class="muted">bank and investment accounts</small></div>
-          <div class="stat"><span>Liabilities</span><strong>${money(now.liabilities)}</strong>
-            <small class="muted">cards and loans</small></div>
+          <div class="stat"><span>Assets</span><strong>${money(now.assets)}</strong></div>
+          <div class="stat"><span>Liabilities</span><strong>${money(now.liabilities)}</strong></div>
           <div class="stat"><span>Net worth</span><strong class="${amountOf(now.net) < 0 ? "negative" : ""}">${money(now.net)}</strong>
             <small class="muted" id="worth-moved">${this.moved()}</small></div>
         </section>
-        <section class="card">
+        ${series.length > 1 ? html`<section class="card">
           <header class="card-head"><h3>Net worth over time</h3></header>
-          ${series.length > 1 ? html`${this.zoomControls()}
-            <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>`
-            : html`<p class="card-empty muted">The line starts after a second day of syncs.</p>`}
-        </section>
+          ${this.zoomControls()}
+          <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>
+        </section>` : ""}
         <section class="card table-card">
           <header class="card-head"><h3>Overview</h3></header>
           <div id="accounts"></div>
         </section>`
         : html`<div class="empty-state">
           <h2>No accounts yet</h2>
-          <p>Link an institution with <code>goldman link</code>; its balances appear after the first sync.</p>
+          <p>Link an institution with <code>goldman link</code>.</p>
+          <p>Balances will appear after the first sync.</p>
         </div>`}
     </div>`);
     if (!rows.length) return;

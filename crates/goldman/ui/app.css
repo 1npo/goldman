@@ -2148,6 +2148,47 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   padding-block: 0.25rem;
 }
 
+/* A narrow window closes the budget table up: long names wrap and the bar shortens; the
+   narrowest leaves the percentage and warning without it. */
+.budget-categories {
+  container-type: inline-size;
+}
+
+@container (max-width: 44rem) {
+  .budget-categories .data-table {
+    font-size: 0.8125rem;
+  }
+
+  .budget-categories .data-table :is(th, td) {
+    padding-inline: 0.375rem;
+  }
+
+  .budget-categories .data-table td:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .budget-categories .bar-cell {
+    width: auto;
+  }
+
+  .budget-categories .bar-with-value {
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .budget-categories .budget-bar {
+    flex: none;
+    width: 3.5rem;
+  }
+}
+
+@container (max-width: 37rem) {
+  .budget-categories .budget-bar {
+    display: none;
+  }
+}
+
 .sum-card {
   padding: 0;
   overflow: hidden;
