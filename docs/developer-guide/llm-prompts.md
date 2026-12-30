@@ -10,7 +10,13 @@ Each prompt assumes the repository root as the working directory.
 
 **Add a feature**
 
-> Read `docs/DEVELOPER_GUIDE.md` (Architecture), `docs/developer-guide/making-changes.md`, and the module docs in `docs/architecture/modules/` for what you touch. Work test-first: unit tests over the fakes, an integration test only where a real disk, socket, or process is the point. Update `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md`, their pages, and `docs/architecture/`. Done means `scripts/capped.sh scripts/ci-check.sh` passes and the docs are updated.
+> Read `docs/DEVELOPER_GUIDE.md` (Architecture), `docs/developer-guide/making-changes.md`, and the module docs in `docs/architecture/modules/` for what you touch.
+>
+> Work test-first: unit tests over the fakes, an integration test only where a real disk, socket, or process is the point.
+>
+> Update `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md`, their pages, and `docs/architecture/`.
+>
+> Done means `scripts/capped.sh scripts/ci-check.sh` passes and the docs are updated.
 
 **Review a change**
 

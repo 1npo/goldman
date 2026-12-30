@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`.
+- The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`, and dense text across the docs is broken into lists and tables.
 
 ## [0.39.2] - 2026-12-30
 

@@ -64,15 +64,25 @@ goldman report daily
 # Daily report for 2026-11-21 already sent; skipping
 ```
 
-The server records each report it sends, keyed by kind and period, so a second run, scheduled or by hand, sends nothing new. If sending fails (Bridge is down), nothing is recorded as sent, the command exits 1, and the next run tries again. A run that crashed between sending and recording is retried after 30 minutes, so in that rare case you may get the same report twice. `--force` sends again even if the report was sent (it asks first on a terminal).
+The server records each report it sends, keyed by kind and period, so a second run, scheduled or by hand, sends nothing new.
+
+- **If sending fails** (Bridge is down), nothing is recorded as sent, the command exits 1, and the next run tries again.
+- **If a run crashed** between sending and recording, it is retried after 30 minutes, so in that rare case you may get the same report twice.
+- **`--force`** sends again even if the report was sent (it asks first on a terminal).
 
 ## Email setup
 
 Reports go out from the server through Proton Bridge's SMTP server. Fill in the `[email]` section of the server's config.toml (see [Config keys](configuration.md#config-keys)) and give the server the Bridge password as the `smtp-password` secret (see [Secrets](configuration.md#secrets)). That is Bridge's own password, not your Proton password; Bridge shows it under your account's settings.
 
-Bridge serves STARTTLS with a self-signed certificate. In the Bridge app, open Settings, then Advanced, then Export TLS certificates, copy `cert.pem` to the server, and set `email.ca_file` to it. Restart the server, then check the setup:
+Bridge serves STARTTLS with a self-signed certificate. To trust it:
 
-```sh
-goldman email test
-# Sent a test email to you@proton.me
-```
+1. In the Bridge app, open Settings, then Advanced, then Export TLS certificates.
+2. Copy `cert.pem` to the server.
+3. Set `email.ca_file` to it.
+4. Restart the server.
+5. Check the setup:
+
+   ```sh
+   goldman email test
+   # Sent a test email to you@proton.me
+   ```

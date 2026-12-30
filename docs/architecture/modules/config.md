@@ -42,7 +42,11 @@ Defined in: [`secrets.rs`](../../../crates/goldman/src/secrets.rs)
 ### Rules for callers
 
 - `[secrets]` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
-- `config::client` holds the connection: `save_connection` writes `[client]` and `client-token`, `saved` reads all of it, `remove_token` deletes the token and `client-about.json`, and `save_identity`/`load_identity` keep `client-about.json` (mode 0600), the device's name and the server's version as the server last gave them, tied to the token by its SHA-256 so that they are never read for another. The file is only for wording; losing it loses nothing.
+- `config::client` holds the connection:
+  - `save_connection` writes `[client]` and `client-token`.
+  - `saved` reads all of it.
+  - `remove_token` deletes the token and `client-about.json`.
+  - `save_identity`/`load_identity` keep `client-about.json` (mode 0600): the device's name and the server's version as the server last gave them. It is tied to the token by its SHA-256, so they are never read for another. The file is only for wording; losing it loses nothing.
 - `[server]` and `[schedule]` are used by `goldman server`, `[client]` by every other command (see [cli](cli.md#connecting)). `plaid.redirect_uri` still loads, with a warning, because OAuth redirects are not supported.
 
 ## Behavior and guarantees

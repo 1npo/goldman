@@ -36,13 +36,35 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
 
 ## Overview
 
-goldman is a personal finance tool for a home server. It captures transactions through Plaid, classifies them into transaction categories (which roll up into budget categories), stores them in SQLite, and emails reports and alerts. It is one Rust binary, `goldman`, that is the server (`goldman server`: an HTTPS API, the scheduled jobs, and the Plaid webhook loop), the command-line client (every other command), and, with the `ui` feature (on by default), the desktop app (`goldman ui`, Tauri v2). It targets Linux and Windows on x86_64. The webhook relay in `relay/` is a separate Python service on Cloud Run.
+goldman is a personal finance tool for a home server. It captures transactions through Plaid, classifies them into transaction categories (which roll up into budget categories), stores them in SQLite, and emails reports and alerts.
 
-goldman was a Python application until 0.20.0. The Rust rewrite kept its commands, outputs, config, database schema, and token store (the compatibility contract in [docs/work/plans/plan-2026-12-06-rust-rewrite.md](work/plans/plan-2026-12-06-rust-rewrite.md)), so a database or `config.toml` from a Python release works unchanged. The plan records the design decisions and their reasons, phase by phase.
+It is one Rust binary, `goldman`, that is three things:
+
+- **The server** (`goldman server`): an HTTPS API, the scheduled jobs, and the Plaid webhook loop.
+- **The command-line client:** every other command.
+- **The desktop app** (`goldman ui`, Tauri v2): built with the `ui` feature, which is on by default.
+
+It targets Linux and Windows on x86_64. The webhook relay in `relay/` is a separate Python service on Cloud Run.
+
+goldman was a Python application until 0.20.0. The Rust rewrite kept its commands, outputs, config, database schema, and token store, so a database or `config.toml` from a Python release works unchanged.
+
+That is the compatibility contract in [docs/work/plans/plan-2026-12-06-rust-rewrite.md](work/plans/plan-2026-12-06-rust-rewrite.md). The plan records the design decisions and their reasons, phase by phase.
 
 ## Getting started
 
-Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `make`, `perl` (SQLite and OpenSSL are built from source), and for the desktop app (the default `ui` feature) WebKitGTK and xdo: `sudo apt install libwebkit2gtk-4.1-dev libxdo-dev`. `cargo build --no-default-features` builds the headless binary without them. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it. The first build takes several minutes, mostly OpenSSL. For the relay, [uv](https://docs.astral.sh/uv/). For the app's JavaScript tests, [Node.js](https://nodejs.org) 22.7 or later (20.19 or later on the 20 line).
+Prerequisites:
+
+| Install | Needed for | Notes |
+|---|---|---|
+| [rustup](https://rustup.rs/), git | building | |
+| A C compiler, `make`, `perl` | building on Linux | SQLite and OpenSSL are built from source |
+| WebKitGTK and xdo | the desktop app on Linux (the default `ui` feature) | `sudo apt install libwebkit2gtk-4.1-dev libxdo-dev` |
+| [uv](https://docs.astral.sh/uv/) | the relay | |
+| [Node.js](https://nodejs.org) | the app's JavaScript tests | 22.7 or later (20.19 or later on the 20 line) |
+
+- `cargo build --no-default-features` builds the headless binary without WebKitGTK and xdo.
+- The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it.
+- The first build takes several minutes, mostly OpenSSL.
 
 ```sh
 git clone https://github.com/1npo/goldman.git
@@ -78,13 +100,31 @@ python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(open
 
 ### Run the desktop app in a headless harness
 
-To look at the app (and to check a UI change by eye) without touching the desktop session, use `scripts/ui-harness.sh`. `start [sandbox|production]` starts a headless sway of its own, a throwaway `goldman server` over a copy of the fixture database (its own XDG directories, on `HARNESS_PORT`, else the first free port from 18765), a client profile pinned to it, and the debug build of the app (`cargo build` first; `GOLDMAN_BIN` names another binary); `HARNESS_FRESH=1` leaves out the saved connection so the Connect card shows, `HARNESS_SQL=FILE` runs an SQL file over the fixture (more rows, long names; [`scripts/sample-data.sql`](../scripts/sample-data.sql) is a made-up current month with Plaid categories, every way a category is chosen, a PayPal purchase and its card charge, a charge for three Amazon items, a refund, pending and struck-through rows, long category names, and 45 days of balances), `HARNESS_JOBS=FILE` gives the server a job history (a `jobs.json`, the list of runs `GET /jobs` returns; without it the history starts empty), and `HARNESS_WIDTH`, `HARNESS_HEIGHT`, and `HARNESS_RENDERER` (`gles2` for the GPU; `pixman` by default) set the window. Then `shot NAME` (a PNG in the state directory, `$GOLDMAN_HARNESS_DIR`, default `/tmp/goldman-harness-$UID-NAME`, `NAME` being the checkout's directory), `keys` (wtype arguments), `move X Y`, `click`, `drag X1 Y1 X2 Y2`, `scroll N`, `resize W H`, `theme day|dusk|night|auto|system` (`light` and `dark` mean day and night), `cli` and `server-cli` (the CLI as the client or the server), and `stop`. Two worktrees can each run one at the same time: each has its own state directory and Wayland display, and takes a free port. The server's token store is a throwaway GPG key and `pass` store in the state directory, with a made-up token for each linked institution of the database, so Institutions lists them; the server gets none of your Plaid, decision model, SMTP, or Google Cloud secrets, so each one's status reads **Unknown**. To see the app when the decision model fails or is slow, set `HARNESS_MODEL_PROXY=http://127.0.0.1:PORT` to a proxy of your own that answers each request with an error, after any delay you like: the server then gets a made-up model key and sends its requests to that proxy, which must be on this machine. Everything it starts is stopped by PID. Every call targets the headless compositor's Wayland display and IPC socket, never the caller's. The UI is embedded at build time, so rebuild and `stop`/`start` after a frontend change. Pointer input comes from `scripts/vptr.c`, a client of `zwlr_virtual_pointer_v1` (built on first use with `wayland-scanner` and `gcc`; the two interfaces it needs are in `scripts/wlr-virtual-pointer-unstable-v1.xml`). It keeps one virtual pointer for the compositor's lifetime and takes its commands from a FIFO. Keys sent with `wtype` reach the app only once it has seen the virtual keyboard, so the harness pauses before them. The harness's mDNS browse also finds real servers on the LAN: never connect it to one. To keep it off your network, run it in a network namespace of its own, as `scripts/screenshots.sh` does (`unshare --map-current-user --keep-caps --net`, then `ip link set lo up`).
+Check a UI change by eye without touching your desktop session:
 
-To check the Transactions page's speed there, see [Speed checks](developer-guide/testing.md#speed-checks).
+```sh
+scripts/capped.sh cargo build
+scripts/ui-harness.sh start
+scripts/ui-harness.sh shot budgets   # a PNG in the harness's state directory
+scripts/ui-harness.sh stop
+```
+
+> [!IMPORTANT]
+> The app in the harness also finds real goldman servers on your LAN. Never connect it to one.
+
+[Desktop app harness](developer-guide/ui-harness.md) has every command and setting. To time the Transactions page in it, see [Speed checks](developer-guide/testing.md#speed-checks).
 
 ### Retake the screenshots
 
-`scripts/screenshots.sh` rewrites the images in `docs/images/`: Budgets in day, dusk and night for the README, and the other pages and Connect in night for the [screenshot gallery](user-guide/screenshots.md), all 936×961. It builds the debug app and drives it in the harness over `scripts/sample-data.sql`, in network and host-name namespaces of its own, so it needs what the harness needs and unprivileged user namespaces (`unshare`). The images carry the built version and dates relative to today, so retake them after a version bump, and look at each one before committing it: none may show real data.
+```sh
+scripts/screenshots.sh
+```
+
+It rewrites the images in `docs/images/`, all 936×961: Budgets in day, dusk and night for the README, and the other pages and Connect in night for the [screenshot gallery](user-guide/screenshots.md). It builds the debug app and drives it in the harness over `scripts/sample-data.sql`.
+
+- **It needs** what the harness needs, and unprivileged user namespaces (`unshare`): it runs in network and host-name namespaces of its own.
+- **Retake after a version bump.** The images show the built version and dates relative to today.
+- **Look at each image before committing it.** None may show real data.
 
 ## Repository layout
 
@@ -269,12 +309,28 @@ Tests are in five targets under `crates/goldman/tests/` (each is one binary; a d
 | Target | Run with | What it is |
 |---|---|---|
 | `unit/` | `cargo test --locked --test unit` | Unit tests. They read and write no disk and no network (loopback and subprocesses included) and fake every system boundary. A few seconds. |
-| `guard.rs` | `cargo test --locked --test guard` | Fails the build when a file in `unit/`, `fakes/`, or `cases/` mentions `std::fs`, `tokio::fs`, `std::net`, `tokio::net`, `std::process`, `tokio::process`, `tempfile`, `reqwest`, `rusqlite`, `SqliteDb`, `TcpListener`, `TcpStream`, or `Command::new` (comment lines are skipped). |
-| `integration/` | `cargo test --locked --test integration` | Real SQLite files, TLS and SSE, loopback HTTP and SMTP, file locks, gpg, the `goldman` binary, and the server over a socket. Never counted as unit tests. The tests that need gpg or a network interface for multicast are ignored; run them with `-- --ignored`, as CI does on Linux. |
-| `golden/` | `cargo test --locked --test golden` | Golden tests: goldman's results on fixtures must equal the Python build's, recorded before the cutover (see below). |
+| `guard.rs` | `cargo test --locked --test guard` | Fails the build when unit test code can reach the system (below). |
+| `integration/` | `cargo test --locked --test integration` | Tests against real files, sockets, and processes (below). |
+| `golden/` | `cargo test --locked --test golden` | Golden tests: goldman's results on fixtures must equal the Python build's, recorded before the cutover (see [Golden tests](developer-guide/testing.md#golden-tests)). |
 | `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |
 
-The app's JavaScript has its own tests in `crates/goldman/tests/js/`, run by Node's test runner with no packages to install: `node --test crates/goldman/tests/js/*.test.mjs`. They cover its pure functions (money, dates, escaping, sums). They live outside `ui/`, which is embedded in the app, and each test file imports `support.mjs` first to pin the locale and time zone.
+**`guard.rs`** fails the build when a file in `unit/`, `fakes/`, or `cases/` mentions one of these (comment lines are skipped):
+
+- **Files:** `std::fs`, `tokio::fs`, `tempfile`
+- **Network:** `std::net`, `tokio::net`, `TcpListener`, `TcpStream`, `reqwest`
+- **Processes:** `std::process`, `tokio::process`, `Command::new`
+- **Database:** `rusqlite`, `SqliteDb`
+
+**`integration/`** is never counted as unit tests.
+
+- **It covers** real SQLite files, TLS and SSE, loopback HTTP and SMTP, file locks, gpg, the `goldman` binary, and the server over a socket.
+- **Ignored tests:** those that need gpg or a network interface for multicast. Run them with `-- --ignored`, as CI does on Linux.
+
+The app's JavaScript has its own tests in `crates/goldman/tests/js/`. Node's test runner runs them, with no packages to install: `node --test crates/goldman/tests/js/*.test.mjs`.
+
+- They cover its pure functions (money, dates, escaping, sums).
+- They live outside `ui/`, which is embedded in the app.
+- Each test file imports `support.mjs` first to pin the locale and time zone.
 
 More in [Testing](developer-guide/testing.md):
 
@@ -288,16 +344,34 @@ More in [Testing](developer-guide/testing.md):
 
 ### Seams
 
-Code that touches the outside world takes a trait from [`goldman::system`](../crates/goldman/src/system/mod.rs): `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient`, plus `Clock` from `domain`. Constructors keep real defaults (`new()`) and have a `with_system`/`with_transport` form that takes fakes. The API is generic over its database (`AppState<D: Store>`), and what it does to the database file (path, migrate, backup) goes through `Maintenance`. To add a seam: define the narrowest trait that the code needs, give it an `Os*` implementation, add a fake to `tests/fakes/`, and write the unit tests over the fake. Keep one integration test that uses the real implementation.
+Code that touches the outside world takes a trait from [`goldman::system`](../crates/goldman/src/system/mod.rs): `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient`, plus `Clock` from `domain`.
+
+- **Constructors** keep real defaults (`new()`) and have a `with_system`/`with_transport` form that takes fakes.
+- **The API** is generic over its database (`AppState<D: Store>`). What it does to the database file (path, migrate, backup) goes through `Maintenance`.
+
+To add a seam:
+
+1. Define the narrowest trait that the code needs.
+2. Give it an `Os*` implementation.
+3. Add a fake to `tests/fakes/`.
+4. Write the unit tests over the fake.
+5. Keep one integration test that uses the real implementation.
 
 ### Support code
 
 Shared by the targets; the guard scans `fakes/` and `cases/`, not `harness/`.
 
-- `tests/fakes/`: `MemFs`, `MemLocks`, `SeqRandom`, `FakeSleeper`, `FakeHttp`, `MemoryMail`, the fake Plaid and services, in-memory Amazon export zips (`amazon.rs`), `api.rs`, which runs the real router over `MemoryDb` with no socket (`Api::start()`, `get`, `put`, `post`, `delete`, `send`, `events`), and `remote.rs`: `ScriptedTransport` (canned answers for the client) and `RouterRemote`, the CLI's `Remote` over that router.
+- `tests/fakes/`: the fakes.
+  - `MemFs`, `MemLocks`, `SeqRandom`, `FakeSleeper`, `FakeHttp`, `MemoryMail`, and the fake Plaid and services.
+  - `amazon.rs`: in-memory Amazon export zips.
+  - `api.rs`: runs the real router over `MemoryDb` with no socket (`Api::start()`, `get`, `put`, `post`, `delete`, `send`, `events`).
+  - `remote.rs`: `ScriptedTransport` (canned answers for the client) and `RouterRemote`, the CLI's `Remote` over that router.
 - `tests/harness/`: real loopback servers (`mock_http`, `fake_smtp`) and the Amazon zip writer, for integration tests.
 - `tests/support/`: builders (`item`, `account`, `txn`, `seed_category`, ...), `FakeNotifier`, and `dump.rs` (every table, for the golden tests).
-- `tests/cases/`: the backend cases (storage, sync, notify, ...), included by both `unit` and `integration`. Each target defines `backend_cases!` in its own `backends.rs`: `unit` runs them on `MemoryDb`, `integration` on a SQLite file in a temporary directory. `unit_only!` keeps the plain unit tests in `unit` and drops them in `integration`. Run one backend's cases with a filter such as `cargo test --test unit cases::`.
+- `tests/cases/`: the backend cases (storage, sync, notify, ...), included by both `unit` and `integration`.
+  - Each target defines `backend_cases!` in its own `backends.rs`: `unit` runs them on `MemoryDb`, `integration` on a SQLite file in a temporary directory.
+  - `unit_only!` keeps the plain unit tests in `unit` and drops them in `integration`.
+  - Run one backend's cases with a filter such as `cargo test --test unit cases::`.
 
 ### Adding a test
 
@@ -337,7 +411,14 @@ cargo run -- config show
 cargo run -- --config ./dev.toml config show
 ```
 
-For development, keep a sandbox config outside the repository (or in an ignored path), run `cargo run -- server --config ./dev.toml` with `[server] port` set to a free port, and connect a client to it with its own `XDG_CONFIG_HOME`. Export `PLAID_CLIENT_ID` and `PLAID_SECRET` from `pass` (`export PLAID_SECRET="$(pass show plaid/secret_sandbox)"`), or name the entries in `[secrets]`. `.gitignore` already excludes `token.json`, `*.db`, `.env`, `*.pem`, and `*-key.json`.
+For development:
+
+1. Keep a sandbox config outside the repository (or in an ignored path), with `[server] port` set to a free port.
+2. Export `PLAID_CLIENT_ID` and `PLAID_SECRET` from `pass` (`export PLAID_SECRET="$(pass show plaid/secret_sandbox)"`), or name the entries in `[secrets]`.
+3. Run `cargo run -- server --config ./dev.toml`.
+4. Connect a client to it with its own `XDG_CONFIG_HOME`.
+
+`.gitignore` already excludes `token.json`, `*.db`, `.env`, `*.pem`, and `*-key.json`.
 
 ## Build, release, and deploy
 
@@ -360,10 +441,27 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 
 ### CI/CD pipelines
 
-| Pipeline | Trigger | What it does |
-|---|---|---|
-| [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` | Reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If not: runs `integration.yaml`, builds and packages for Linux and Windows, writes the notes ([`release-notes.sh`](../scripts/release-notes.sh)), tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh)), then runs `cargo publish`. If it is, it stops there. |
-| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](developer-guide/testing.md#release-script-tests), the JavaScript tests, and the ignored integration tests too. `relay` job: ruff and pytest. |
+| Pipeline | Trigger |
+|---|---|
+| [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` |
+| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) |
+
+**Release** reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If it is, it stops there. If not, it:
+
+1. runs `integration.yaml`;
+2. builds and packages for Linux and Windows;
+3. writes the notes ([`release-notes.sh`](../scripts/release-notes.sh));
+4. tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh));
+5. runs `cargo publish`.
+
+**Integration** has two jobs:
+
+- **`rust`**, on `ubuntu-latest` and `windows-latest`:
+  - format check;
+  - clippy (all features, then headless);
+  - the test targets (sandbox tests are compiled, not run);
+  - on Linux only, also the [release script tests](developer-guide/testing.md#release-script-tests), the JavaScript tests, and the ignored integration tests.
+- **`relay`:** ruff and pytest.
 
 - So CI runs only for an unreleased version, normally a version bump. Other pushes, documentation included, run nothing but the version check.
 - [`ci-check.sh`](../scripts/ci-check.sh) runs the Linux steps of `integration.yaml` locally. Keep the two in step.
@@ -391,20 +489,46 @@ Until the GitHub Release is published, a failed release needs no second bump: re
 
 ### Artifacts and deployment
 
-- Artifacts: each OS builds headless (`--no-default-features`) and packages it, then builds with the app and packages that, since both builds write `target/release/goldman`.
+Each OS builds headless (`--no-default-features`) and packages it, then builds with the app and packages that, since both builds write `target/release/goldman`.
 
-  | Artifact | Holds |
-  |---|---|
-  | `goldman_X.Y.Z_amd64.deb` | cargo-deb, the default metadata in `crates/goldman/Cargo.toml`: `/usr/bin/goldman`, the user unit (not enabled), `deploy/goldman.desktop`, the icon (PNG and SVG in `hicolor`). `Depends` comes from the binary (`$auto`), so it lists `libwebkit2gtk-4.1-0`; the workflow fails if it doesn't. |
-  | `goldman-headless_X.Y.Z_amd64.deb` | the `headless` variant: the binary and the user unit. The two packages conflict and replace each other. |
-  | `goldman-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md`, `goldman.desktop`, `goldman.png` |
-  | `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md` |
-  | `goldman-X.Y.Z-windows-x86_64.zip`, `goldman-headless-X.Y.Z-windows-x86_64.zip` | `goldman.exe`, `LICENSE`, `README.md` |
+| Artifact | Holds |
+|---|---|
+| `goldman_X.Y.Z_amd64.deb` | the app's package (below) |
+| `goldman-headless_X.Y.Z_amd64.deb` | the `headless` variant: the binary and the user unit. The two packages conflict and replace each other. |
+| `goldman-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md`, `goldman.desktop`, `goldman.png` |
+| `goldman-headless-X.Y.Z-linux-x86_64.tar.gz` | the binary, `LICENSE`, `README.md` |
+| `goldman-X.Y.Z-windows-x86_64.zip`, `goldman-headless-X.Y.Z-windows-x86_64.zip` | `goldman.exe`, `LICENSE`, `README.md` |
 
-  The `.deb`s are built on `ubuntu-latest`, so they need its glibc (2.39) or newer. The desktop entry runs `goldman ui`; its `StartupWMClass` is `goldman`, the window's app id (GTK's program name, since Tauri's `enableGTKAppId` is off). Check a packaging change locally with `cargo deb -p goldman --no-build` after a release build, and `dpkg-deb -f`/`-c` on the result.
-- `goldman.exe` is a console program, because it is the CLI too. Started from Explorer, Windows gives it a console window; `ui::console` (Windows only) frees it when goldman is the only process attached, which closes it. It is goldman's one `unsafe` code, so the workspace lint is `unsafe_code = "deny"` with an `allow` on that function, not `forbid`.
+`goldman_X.Y.Z_amd64.deb` is built by cargo-deb from the default metadata in `crates/goldman/Cargo.toml`. It holds:
+
+- `/usr/bin/goldman`;
+- the user unit (not enabled);
+- `deploy/goldman.desktop`;
+- the icon (PNG and SVG in `hicolor`).
+
+Its `Depends` comes from the binary (`$auto`), so it lists `libwebkit2gtk-4.1-0`; the workflow fails if it doesn't.
+
+Packaging notes:
+
+- The `.deb`s are built on `ubuntu-latest`, so they need its glibc (2.39) or newer.
+- The desktop entry runs `goldman ui`; its `StartupWMClass` is `goldman`, the window's app id (GTK's program name, since Tauri's `enableGTKAppId` is off).
+- Check a packaging change locally with `cargo deb -p goldman --no-build` after a release build, and `dpkg-deb -f`/`-c` on the result.
+- `goldman.exe` is a console program, because it is the CLI too.
+  - Started from Explorer, Windows gives it a console window; `ui::console` (Windows only) frees it when goldman is the only process attached, which closes it.
+  - That is goldman's one `unsafe` code, so the workspace lint is `unsafe_code = "deny"` with an `allow` on that function, not `forbid`.
 - Never create tags by hand; CI does.
-- Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](user-guide/running-on-a-server.md#running-on-a-server). `deploy/goldman-server.service` is the one systemd user unit: `Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`) so a locked store at boot doesn't log every 30 s; `TimeoutStopSec=2min` lets a sync finish on stop; `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`; write access only to the data and config directories, the token store folder, and the runtime directory (the token lock). Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing it, run `systemd-analyze verify --user deploy/goldman-server.service`.
+
+Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](user-guide/running-on-a-server.md#running-on-a-server).
+
+`deploy/goldman-server.service` is the one systemd user unit. It sets:
+
+- `Type=simple`;
+- `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`), so a locked store at boot doesn't log every 30 s;
+- `TimeoutStopSec=2min`, which lets a sync finish on stop;
+- `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`;
+- write access only to the data and config directories, the token store folder, and the runtime directory (the token lock).
+
+Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing the unit, run `systemd-analyze verify --user deploy/goldman-server.service`.
 
 ## GCP infrastructure
 
@@ -425,7 +549,8 @@ Logs, running one part alone and common failures are in [Debugging](developer-gu
 
 ## Gotchas
 
-- TLS uses rustls with the `aws-lc-rs` provider, which compiles C. Checking the Windows target from Linux (`cargo clippy --target x86_64-pc-windows-gnu`) therefore needs `x86_64-w64-mingw32-gcc`. Without it, point `CC_x86_64_pc_windows_gnu` and `AR_x86_64_pc_windows_gnu` at stub scripts that only create their output files, and use a separate `CARGO_TARGET_DIR`: clippy never links.
+- TLS uses rustls with the `aws-lc-rs` provider, which compiles C. Checking the Windows target from Linux (`cargo clippy --target x86_64-pc-windows-gnu`) therefore needs `x86_64-w64-mingw32-gcc`.
+  - Without it, point `CC_x86_64_pc_windows_gnu` and `AR_x86_64_pc_windows_gnu` at stub scripts that only create their output files, and use a separate `CARGO_TARGET_DIR`: clippy never links.
 - SMTP is the exception to rustls: lettre uses `native-tls` (vendored OpenSSL on Linux, SChannel on Windows). Proton Bridge's certificate is marked as a CA and presented by the server itself, which rustls refuses.
 - The email templates in `crates/goldman/templates/email/` are copies of the Python ones, except that dates arrive as text. `services/email.rs` escapes HTML as Jinja does, not as minijinja does by default.
 - goldman writes `token.json` with non-ASCII characters as UTF-8, where the Python build wrote `\u` escapes. It reads either.
@@ -438,9 +563,33 @@ Logs, running one part alone and common failures are in [Debugging](developer-gu
 - `redact()` skips values under 6 characters (`MIN_REDACT_CHARS`), so very short strings in logs are not mangled. Real secrets are much longer.
 - `COLLATE NOCASE` folds ASCII only, so `Café` and `CAFÉ` are different category names. The in-memory fake folds the same way.
 - Plaid sandbox can report `HISTORICAL_UPDATE_COMPLETE` for a new Item before any transactions exist, and raises `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` while history is still loading. `sync_item` restarts when that happens.
-- Amazon's export has quirks the parser handles and the tests reproduce: one row per order *line*; `Total Amount` is per line and includes tax; two timestamps joined by ` and ` in `Ship Date` (the first wins); `Not Available` for unshipped; amounts like `'-0.65'` with literal quotes; a blank `Payment Method Type`; non-USD rows (kept in their own currency); cancelled orders (skipped); and a UTF-8 BOM, which `utf-8-sig` strips. `Digital Content Orders.csv` has two rows per item (`Price Amount` and `Tax`) and about 80 columns including addresses; the charge is the sum of `Transaction Amount`, its `Payment Information` names no card, and only a whitelist of columns is kept.
-- PayPal reconciliation facts from real data: Plaid returns a PayPal purchase twice (on the PayPal account and on the card or bank that funded it), the funding charge posts from 2 days before to 5 days after the PayPal date (most within a day), and more than half of PayPal-account transactions (food delivery, rides) have no funding charge in the data at all, so they are the only record and must keep counting. A +6 day window linked one $5.00 payment with two same-amount neighbours that nothing real needed, so the window stops at +5. A claim with no card and several equal-amount payments (the same $5.00 on several days) is the usual source of ambiguity.
-- Reconciliation facts from real data: every linked order sat 0 to 4 days before its ship date (inside the `(-5, 3)` window), the card's last four agreed on every link, and a shipment is the unit that matches a charge, not an order. Zero-dollar shipments (gift cards, free items) make no claim. Two orders of the same amount on the same card within the window share candidate charges, so they come out ambiguous rather than guessed.
+- Amazon's export has quirks the parser handles and the tests reproduce:
+  - one row per order *line*;
+  - `Total Amount` is per line and includes tax;
+  - two timestamps joined by ` and ` in `Ship Date` (the first wins);
+  - `Not Available` for unshipped;
+  - amounts like `'-0.65'` with literal quotes;
+  - a blank `Payment Method Type`;
+  - non-USD rows (kept in their own currency);
+  - cancelled orders (skipped);
+  - a UTF-8 BOM, which the importer strips from the headers.
+- Amazon's `Digital Content Orders.csv`:
+  - has two rows per item (`Price Amount` and `Tax`);
+  - has about 80 columns, including addresses; only a whitelist of columns is kept;
+  - gives the charge as the sum of `Transaction Amount`;
+  - names no card in its `Payment Information`.
+- PayPal reconciliation facts from real data:
+  - Plaid returns a PayPal purchase twice: on the PayPal account and on the card or bank that funded it.
+  - The funding charge posts from 2 days before to 5 days after the PayPal date (most within a day).
+  - More than half of PayPal-account transactions (food delivery, rides) have no funding charge in the data at all, so they are the only record and must keep counting.
+  - A +6 day window linked one $5.00 payment with two same-amount neighbours that nothing real needed, so the window stops at +5.
+  - A claim with no card and several equal-amount payments (the same $5.00 on several days) is the usual source of ambiguity.
+- Reconciliation facts from real data:
+  - Every linked order sat 0 to 4 days before its ship date (inside the `(-5, 3)` window).
+  - The card's last four agreed on every link.
+  - A shipment is the unit that matches a charge, not an order.
+  - Zero-dollar shipments (gift cards, free items) make no claim.
+  - Two orders of the same amount on the same card within the window share candidate charges, so they come out ambiguous rather than guessed.
 
 - **The server won't start with half a certificate.** It makes one only when neither `server-cert.pem` nor `server-key.pem` exists; a new pair would break every client's pin. A crash during the very first start can leave the key alone: delete it. Back up both.
 

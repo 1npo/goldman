@@ -51,7 +51,19 @@ flowchart TD
 | system | Operating system seams and logging | Implemented | [system](modules/system.md) |
 | relay | Webhook relay (Python) | Implemented | [relay](modules/relay.md) |
 
-The diagram leaves out `config`, `system`, `secrets`, `error`, `logging`, and `protocol`, which most modules use. Smaller files are covered by a module doc: `secrets.rs` in config, `logging` in system, `mdns.rs` in client, `doctor.rs` and `protocol.rs` (what the server and its clients both know) in server. `error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc, and the tests that cover them name them.
+The diagram leaves out `config`, `system`, `secrets`, `error`, `logging`, and `protocol`, which most modules use.
+
+Smaller files are covered by a module doc:
+
+| File | Module doc |
+|---|---|
+| `secrets.rs` | config |
+| `logging` | system |
+| `mdns.rs` | client |
+| `doctor.rs` | server |
+| `protocol.rs` (what the server and its clients both know) | server |
+
+`error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc, and the tests that cover them name them.
 
 ## Dependencies
 

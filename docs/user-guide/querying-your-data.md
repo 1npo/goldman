@@ -9,12 +9,18 @@ Part of the [goldman user guide](../USER_GUIDE.md).
 - [With DuckDB](#with-duckdb)
 - [Backups](#backups)
 - [Views](#views)
+  - [v_transactions columns](#v_transactions-columns)
 
 goldman keeps everything except secrets in one SQLite file per Plaid environment, on the server. You can read it with any SQLite tool there, or with `goldman db shell` from any client.
 
 ## The database
 
-There are two databases, one per Plaid environment. The production one is `~/.local/share/goldman/goldman.db` by default (`$XDG_DATA_HOME/goldman/goldman.db`); change it with the `database` config key or `GOLDMAN_DATABASE` on the server. The sandbox one is always beside it, with `-sandbox` added to the name: `goldman-sandbox.db` (or `money-sandbox.db` for `database = "~/money.db"`). The server uses the one for its environment. Print its path on the server:
+There are two databases, one per Plaid environment:
+
+- **Production:** `~/.local/share/goldman/goldman.db` by default (`$XDG_DATA_HOME/goldman/goldman.db`). Change it with the `database` config key or `GOLDMAN_DATABASE` on the server.
+- **Sandbox:** always beside the production one, with `-sandbox` added to the name: `goldman-sandbox.db` (or `money-sandbox.db` for `database = "~/money.db"`).
+
+The server uses the one for its environment. Print its path on the server:
 
 ```sh
 goldman db path
@@ -44,7 +50,10 @@ Amounts are whole cents: `amount_cents` is positive for money in and negative fo
 
 `goldman db shell` works two ways.
 
-**On the server machine**, where the database file is, it migrates both databases, then opens an interactive `sqlite3` session on the configured environment's database (read-write; type `.quit` to leave). It needs `sqlite3` installed (on Debian: `sudo apt install sqlite3`) and no connection. A write to a goldman table from outside goldman can break it, so stick to `SELECT`.
+**On the server machine**, where the database file is, it migrates both databases, then opens an interactive `sqlite3` session on the configured environment's database (read-write; type `.quit` to leave).
+
+- It needs `sqlite3` installed (on Debian: `sudo apt install sqlite3`) and no connection.
+- A write to a goldman table from outside goldman can break it, so stick to `SELECT`.
 
 **From any other client**, it opens a read-only SQL prompt; the server runs each statement:
 
@@ -119,19 +128,60 @@ sqlite3 -readonly ~/.local/share/goldman/goldman.db ".backup /path/to/goldman-ba
 
 ## Views
 
-The database views you can query.
-
-Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change.
+Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change. Views have no order; add `ORDER BY`.
 
 | View | One row per | Columns |
 |---|---|---|
-| `v_transactions` | Transaction, not removed and not superseded | `transaction_id`, `account_id`, `item_id`, `account_name`, `lineage_id`, `pending_transaction_id`, `amount_cents`, `spend_cents`, `currency`, `date`, `authorized_date`, `period_date`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending` (0/1), `category_id`, `category_name` (the budget category; empty until categorized), `counts_toward_spend` (0/1), `classification_source` (`rule`, `jev`, `manual`, `inherited`), `classification_confidence`, `first_seen_at`, `updated_at`, `linked_settlement_id` (set on a transaction linked to the card or bank charge that paid for it), `transaction_category_id`, `transaction_category_name` (the finer category that was chosen). A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend. |
+| `v_transactions` | Transaction, not removed and not superseded | See [v_transactions columns](#v_transactions-columns) |
 | `v_transaction_links` | Link between a detail and the charge that paid for it | `detail_id`, `detail_name`, `detail_cents`, `detail_date`, `settlement_id`, `settlement_name`, `settlement_cents`, `settlement_date`, `method` (`auto` or `manual`), `confidence`, `created_at` |
-| `v_spend` | Transaction, as spending counts it: as in `v_transactions`, but a refund linked to a purchase has the purchase's day and categories, and interest in a contributions category is positive (contributed) | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
-| `v_spend_by_category_month` | Month and budget category | `month` (`YYYY-MM`), `category_id`, `category_name` (`unclassified` when not yet categorized), `spend_cents`, `transaction_count`. Leaves out categories that don't count toward spending, such as transfers. |
-| `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name` (`unclassified` when not yet categorized), `category_id`, `category_name` (its budget category), `spend_cents`, `transaction_count`. The same transactions as the view above, split finer. |
-| `v_budget_status` | Monthly budget, this month | `period_start`, `period_end` (exclusive), `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` (spent / cap, 4 places). "This month" uses SQLite's local time on the machine running the query. A budget change dated mid-month applies from the next month. |
-| `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability` (0/1: credit and loan accounts), `taken_at` (UTC), `current_cents`, `available_cents`, `limit_cents` (any may be empty), `currency`. The newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions. `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number. |
+| `v_spend` | Transaction, as spending counts it | `transaction_id`, `spend_cents`, `currency`, `period_date`, `category_id`, `category_name`, `counts_toward_spend`, `transaction_category_id`, `transaction_category_name`, `refunded_purchase_id` |
+| `v_spend_by_category_month` | Month and budget category | `month`, `category_id`, `category_name`, `spend_cents`, `transaction_count` |
+| `v_spend_by_transaction_category_month` | Month and transaction category | `month`, `transaction_category_id`, `transaction_category_name`, `category_id`, `category_name`, `spend_cents`, `transaction_count` |
+| `v_budget_status` | Monthly budget, this month | `period_start`, `period_end`, `category_id`, `category_name`, `budget_id`, `cap_cents`, `spent_cents`, `remaining_cents`, `fraction` |
+| `v_account_balances` | Account that is not retired and has been read | `account_id`, `institution_name`, `account_name`, `official_name`, `mask`, `type`, `subtype`, `is_liability`, `taken_at`, `current_cents`, `available_cents`, `limit_cents`, `currency` |
 | `v_review_queue` | Transaction with no category yet | `transaction_id`, `account_name`, `period_date`, `amount_cents`, `spend_cents`, `currency`, `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed`, `pending`, `classification_source`, `classification_confidence` |
 
-Views have no order; add `ORDER BY`.
+Notes on the views:
+
+- **`v_spend`**
+  - It is as `v_transactions`, but a refund linked to a purchase has the purchase's day and categories.
+  - Interest in a contributions category is positive (contributed).
+- **`v_spend_by_category_month`**
+  - `month` is `YYYY-MM`.
+  - `category_name` is `unclassified` when not yet categorized.
+  - It leaves out categories that don't count toward spending, such as transfers.
+- **`v_spend_by_transaction_category_month`**
+  - It has the same transactions as `v_spend_by_category_month`, split finer.
+  - `transaction_category_name` is `unclassified` when not yet categorized.
+  - `category_name` is its budget category.
+- **`v_budget_status`**
+  - `period_end` is exclusive.
+  - `fraction` is spent / cap, 4 places.
+  - "This month" uses SQLite's local time on the machine running the query.
+  - A budget change dated mid-month applies from the next month.
+- **`v_account_balances`**
+  - It has the newest reading only. The history is in the `balance_snapshots` table (one row per account per sync), which, like other tables, may change between versions.
+  - `is_liability` is 0 or 1: credit and loan accounts.
+  - `taken_at` is UTC.
+  - `current_cents`, `available_cents`, and `limit_cents` may each be empty.
+  - `current_cents` is as the bank reports it: on a credit or loan account it is what you owe, as a positive number.
+
+### v_transactions columns
+
+| Columns | Notes |
+|---|---|
+| `transaction_id`, `account_id`, `item_id`, `lineage_id`, `pending_transaction_id` | |
+| `account_name` | |
+| `amount_cents`, `spend_cents`, `currency` | |
+| `date`, `authorized_date`, `period_date` | |
+| `name`, `merchant_name`, `plaid_pfc_primary`, `plaid_pfc_detailed` | |
+| `pending` | 0/1 |
+| `category_id`, `category_name` | The budget category; empty until categorized |
+| `transaction_category_id`, `transaction_category_name` | The finer category that was chosen |
+| `counts_toward_spend` | 0/1 |
+| `classification_source` | `rule`, `jev`, `manual`, `inherited` |
+| `classification_confidence` | |
+| `first_seen_at`, `updated_at` | |
+| `linked_settlement_id` | Set on a transaction linked to the card or bank charge that paid for it |
+
+A charge that has been linked to the order lines it paid for is superseded: left out here, so the lines carry the spend.

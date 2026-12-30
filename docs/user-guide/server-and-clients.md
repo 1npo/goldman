@@ -40,7 +40,12 @@ On the machine that will hold your data:
 
    Press Ctrl-C to stop it. To keep it running, use the systemd unit instead (see [Run it with systemd](running-on-a-server.md#run-it-with-systemd)).
 
-On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory. It never replaces it, because clients pin its fingerprint: if it can't use what it finds, it doesn't start (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)). Note the fingerprint: you confirm it when a client connects. The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
+On first start the server makes a self-signed certificate for its name, `localhost`, and its addresses, and keeps it in its data directory.
+
+- **The server never replaces it,** because clients pin its fingerprint: if it can't use what it finds, it doesn't start (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)).
+- **Note the fingerprint:** you confirm it when a client connects.
+
+The server also announces itself on the local network (multicast DNS) so clients can find it, unless `[server] bind` is a loopback address.
 
 The server reads `config.toml` when it starts. Restart it after you change the file.
 
@@ -88,7 +93,13 @@ If it finds several servers, it lists them and asks which. If it finds none, or 
 
 ## Switch servers or replace the token
 
-Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind. Entering the same token again keeps it. When that server only moved to a new address (its certificate is the same), the old token is deleted through the new one. If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it. The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
+Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind.
+
+- Entering the same token again keeps it.
+- When that server only moved to a new address (its certificate is the same), the old token is deleted through the new one.
+- If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it.
+
+The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
 
 ```text
 Error: Unable to delete the token on the goldman vX.Y.Z server at https://192.168.1.10:24443.
@@ -141,9 +152,21 @@ A revoked token stops working at once; the server needn't restart, and a log or 
 
 ## Disconnect a device
 
-To stop using a server from a machine, open the desktop app's **System** page and choose **Disconnect** on the **Client** card, or run **Disconnect from the server…** from the command palette. You confirm twice, the second time by typing `disconnect`. goldman then deletes this machine's token on the server, and only that one, and after that the copy here. The app stays on System, shows **Disconnected**, and offers **Connect to a server** with the old address filled in. The command line on the same machine shares the connection, so it is disconnected too. To connect again, make a new token (`goldman server token add DEVICE` on the server).
+To stop using a server from a machine:
 
-If the server can't delete the token (it can't be reached, or it fails), nothing changes and a dialog says why. A token the server no longer accepts counts as deleted. **Disconnect anyway…**, confirmed the same way, forgets the token on this machine only. The server still holds it, so the dialog shows the commands to run there, each with a button that copies it:
+1. Open the desktop app's **System** page and choose **Disconnect** on the **Client** card, or run **Disconnect from the server…** from the command palette.
+2. Confirm.
+3. Confirm again by typing `disconnect`.
+
+goldman then deletes this machine's token on the server, and only that one, and after that the copy here.
+
+- The app stays on System, shows **Disconnected**, and offers **Connect to a server** with the old address filled in.
+- The command line on the same machine shares the connection, so it is disconnected too.
+- To connect again, make a new token (`goldman server token add DEVICE` on the server).
+
+If the server can't delete the token (it can't be reached, or it fails), nothing changes and a dialog says why. A token the server no longer accepts counts as deleted.
+
+**Disconnect anyway…**, confirmed the same way, forgets the token on this machine only. The server still holds it, so the dialog shows the commands to run there, each with a button that copies it:
 
 ```sh
 goldman server token revoke laptop   # ends the old token

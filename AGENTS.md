@@ -21,23 +21,28 @@
 ## Never push an unreleased version without a green `scripts/ci-check.sh`
 
 CI (the tests, the builds, the release) runs only when a push to main carries a version with
-no published GitHub Release. Other pushes, documentation above all, run nothing and need no
-checks (`scripts/version-is-new.sh` exits 0 when the version isn't released). Code changes
-pushed under a released version are therefore untested by CI until the next bump, so run
-`scripts/ci-check.sh` by hand whenever such a change is risky.
+no published GitHub Release.
+
+- Other pushes, documentation above all, run nothing and need no checks
+  (`scripts/version-is-new.sh` exits 0 when the version isn't released).
+- Code changes pushed under a released version are therefore untested by CI until the next bump,
+  so run `scripts/ci-check.sh` by hand whenever such a change is risky.
 
 CI has failed repeatedly after pushes that passed local checks, because the local run
 did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies, another OS).
 
 - Before any `git push` to main of a version that isn't released (the one that carries the bump,
   and every fix pushed after a failed release), run `scripts/capped.sh scripts/ci-check.sh` and
-  push only if it passes. Nothing enforces this but you. It runs what
-  `.github/workflows/integration.yaml` runs on Linux: `cargo fmt --check`, `cargo clippy
-  --all-targets --all-features -- -D warnings` and the same for the headless build
-  (`--no-default-features`), the `guard`, `unit`, `integration`, `golden`, and `sandbox` test
-  targets and the library and binary tests (the sandbox tests are ignored, so they only
-  compile), on the toolchain pinned in `rust-toolchain.toml` with `--locked` and `TZ=UTC`; the
-  release script tests (`scripts/test-release.sh`); and the relay's ruff and pytest.
+  push only if it passes. Nothing enforces this but you.
+- It runs what `.github/workflows/integration.yaml` runs on Linux, on the toolchain pinned in
+  `rust-toolchain.toml` with `--locked` and `TZ=UTC`:
+  - `cargo fmt --check`;
+  - `cargo clippy --all-targets --all-features -- -D warnings`, and the same for the headless
+    build (`--no-default-features`);
+  - the `guard`, `unit`, `integration`, `golden`, and `sandbox` test targets and the library and
+    binary tests (the sandbox tests are ignored, so they only compile);
+  - the release script tests (`scripts/test-release.sh`);
+  - the relay's ruff and pytest.
 - CI also runs the Rust job on Windows. When a change touches paths, files, locks, processes,
   or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` (and `test`) first.
 - If the repo's CI workflow gains a step (a new test target, for example), add it to
@@ -57,19 +62,22 @@ did not match CI (a different toolchain, a non-UTC clock, unlocked dependencies,
 ## Ask before changing an interface, dependency, or data ownership
 
 An interface is everything a caller must know: the HTTP API, CLI commands and output, config
-keys, the database views, file formats, and module behavior. Before changing one, a module
-dependency, or which module owns some data, say what changes and which callers it affects,
-and get the user's approval. Then update the code, callers, tests, and docs in the same
-change.
+keys, the database views, file formats, and module behavior.
+
+Before changing one, a module dependency, or which module owns some data, say what changes and
+which callers it affects, and get the user's approval. Then update the code, callers, tests, and
+docs in the same change.
 
 ## Keep the docs in step with the code
 
-`docs/README.md` lists the docs. A change to behavior, options, output, setup, architecture,
-or the build and release process updates `README.md`, `docs/USER_GUIDE.md`,
-`docs/DEVELOPER_GUIDE.md` (or their pages in `docs/user-guide/` and `docs/developer-guide/`), or
-`docs/architecture/` in the same change (new terms go in
-`docs/GLOSSARY.md`), and the index when a doc is added, removed, or
-renamed. If a doc and the code disagree, find out which is right before changing either.
+`docs/README.md` lists the docs.
+
+- A change to behavior, options, output, setup, architecture, or the build and release process
+  updates `README.md`, `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md` (or their pages in
+  `docs/user-guide/` and `docs/developer-guide/`), or `docs/architecture/` in the same change.
+- New terms go in `docs/GLOSSARY.md`.
+- Update the index when a doc is added, removed, or renamed.
+- If a doc and the code disagree, find out which is right before changing either.
 
 ## Size build limits to the machine
 

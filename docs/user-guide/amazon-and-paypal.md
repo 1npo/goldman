@@ -39,18 +39,31 @@ New lines are categorized like any other transaction: rules first, then the deci
 - Each line is a transaction in an account named `Amazon orders` (it shows in `goldman accounts` and has no balance, so it never appears in balances or net worth).
 - The amount is the line's total including tax. The date is the ship date; until the order ships the line is pending and dated by the order date.
 - A refund is a deposit named `Refund: <product>`. It gets the category of its order's lines when they all share one (shown as `inherited`); otherwise it is classified like any other transaction.
-- Digital purchases (Kindle books, Prime Video, the annual Prime fee) come from the export's `Digital Content Orders.csv` and are imported the same way, dated by the order date. Amazon doesn't say which card paid for them, so goldman links one only when exactly one charge of that amount fits. Free digital items are skipped.
+- Digital purchases (Kindle books, Prime Video, the annual Prime fee) come from the export's `Digital Content Orders.csv` and are imported the same way, dated by the order date.
+  - Amazon doesn't say which card paid for them, so goldman links one only when exactly one charge of that amount fits.
+  - Free digital items are skipped.
 - Non-dollar orders keep their own currency and are not converted.
 
 An order line and the card charge that paid for it are the same purchase, so goldman links them and counts it once. See [How Amazon and PayPal purchases are reconciled](#how-amazon-and-paypal-purchases-are-reconciled).
 
 ## How Amazon and PayPal purchases are reconciled
 
-A $25 order is an order line in the Amazon export and a $25 charge on your card. Counting both would double your spending, so goldman links the two: the order line carries the description and the category, and the card charge is left out of budgets, reports, spending totals, and the review queue. Nothing is deleted; unlinking brings the charge back.
+A $25 order is an order line in the Amazon export and a $25 charge on your card. Counting both would double your spending, so goldman links the two:
+
+- the order line carries the description and the category;
+- the card charge is left out of budgets, reports, spending totals, and the review queue.
+
+Nothing is deleted; unlinking brings the charge back.
 
 goldman links automatically after `goldman import amazon` and after every sync, scheduled or webhook-driven. You can also run it any time with [`goldman reconcile`](reference.md#goldman-reconcile).
 
-**The rule is exact totals only.** Lines of one order that shipped on the same day are added up, and that total must equal a card charge to the cent, on the card the order was paid with (the last four digits in Amazon's export), dated from five days before to three days after the ship date. An order whose shipments were charged as one lump is matched as a lump. A refund links to the credit of the same amount on your card.
+**The rule is exact totals only.** Lines of one order that shipped on the same day are added up. A card charge matches that total when it:
+
+- equals it to the cent;
+- is on the card the order was paid with (the last four digits in Amazon's export);
+- is dated from five days before to three days after the ship date.
+
+An order whose shipments were charged as one lump is matched as a lump. A refund links to the credit of the same amount on your card.
 
 If more than one charge fits, goldman prefers the nearest date, then a charge whose merchant looks like Amazon. If it still can't tell, it links nothing and lists the case as *ambiguous*. It never guesses.
 
@@ -60,13 +73,35 @@ What "unmatched" means, as `goldman reconcile --verbose` shows:
 - **no order**: a charge that looks like Amazon but no order line explains it (a Prime fee that isn't in the digital export, an order newer than your last export). It still counts, once.
 - **ambiguous**: several charges fit. Both sides still count until you decide.
 
-To decide by hand, `goldman reconcile link LINE-ID CHARGE-ID` links an order line to a charge, and `goldman reconcile unlink LINE-ID` undoes a link. `goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`. A link you make by hand is never removed by the automatic run; if its totals stop adding up, `--verbose` flags it.
+To decide by hand:
 
-`unlink` on an automatic link sticks: goldman remembers the pair and never links it again, though the claim is still listed as unmatched. Linking the pair by hand forgets that, and a link you make by hand is never undone by the automatic run.
+| Command | Does |
+|---|---|
+| `goldman reconcile link LINE-ID CHARGE-ID` | Links an order line to a charge |
+| `goldman reconcile unlink LINE-ID` | Undoes a link |
+
+`goldman reconcile --verbose` prints the ids of the charges it listed; order line ids look like `amazon:<order id>:<asin>:1`.
+
+A link you make by hand is never removed by the automatic run; if its totals stop adding up, `--verbose` flags it.
+
+`unlink` on an automatic link sticks: goldman remembers the pair and never links it again, though the purchase is still listed as unmatched. Linking the pair by hand forgets that.
 
 ### PayPal
 
-PayPal is linked to your bank through Plaid like any other account, so goldman sees each PayPal payment twice: once on the PayPal account (`Payment to ETSY INC`) and once on the card or bank account that funded it (`ETSY INC`, or `PAYPAL *ETSY`). The same rule applies, with PayPal's side as the *purchase* and the funding charge as the *charge*: the PayPal payment links to the card or bank charge of exactly the same amount, dated from two days before to five days after the PayPal date. PayPal does not say which card paid, so any card or bank account can match; when several charges fit, the nearest date wins, then a charge that says PayPal, and a tie that remains is reported as ambiguous. A PayPal refund (money in) links to the matching credit the same way.
+PayPal is linked to your bank through Plaid like any other account, so goldman sees each PayPal payment twice: once on the PayPal account (`Payment to ETSY INC`) and once on the card or bank account that funded it (`ETSY INC`, or `PAYPAL *ETSY`).
+
+The same rule applies, with PayPal's side as the *purchase* and the funding charge as the *charge*. The PayPal payment links to a card or bank charge that:
+
+- is exactly the same amount;
+- is dated from two days before to five days after the PayPal date.
+
+PayPal does not say which card paid, so any card or bank account can match. When several charges fit:
+
+1. The nearest date wins.
+2. Then a charge that says PayPal wins.
+3. A tie that remains is reported as ambiguous.
+
+A PayPal refund (money in) links to the matching credit the same way.
 
 What is **not** de-duplicated, and why:
 

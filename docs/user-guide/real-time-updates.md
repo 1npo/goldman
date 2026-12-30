@@ -17,7 +17,14 @@ Instead of waiting for the next scheduled sync, the server can react when Plaid 
 Plaid ──webhook──▶ relay (Cloud Run) ──▶ Pub/Sub goldman-plaid ──pull──▶ goldman server
 ```
 
-Plaid sends a webhook to the relay when an Item has new transactions (`TRANSACTIONS/SYNC_UPDATES_AVAILABLE`) or needs attention (`ITEM/ERROR`, `ITEM/PENDING_EXPIRATION`). The relay checks Plaid's signature on every request and rejects anything not signed by Plaid. It queues each verified webhook in the Pub/Sub subscription `goldman-plaid`, which keeps it for 7 days. A webhook says only that something changed; it has no transaction data or tokens in it. The server pulls the queue, syncs the Item (then categorizes and checks alerts, as `goldman sync` does), and only then removes the webhook from the queue. If the server stops or a sync fails, the webhook stays queued and is handled later.
+Plaid sends a webhook to the relay when an Item has new transactions (`TRANSACTIONS/SYNC_UPDATES_AVAILABLE`) or needs attention (`ITEM/ERROR`, `ITEM/PENDING_EXPIRATION`). A webhook says only that something changed; it has no transaction data or tokens in it.
+
+1. The relay checks Plaid's signature on every request and rejects anything not signed by Plaid.
+2. It queues each verified webhook in the Pub/Sub subscription `goldman-plaid`, which keeps it for 7 days.
+3. The server pulls the queue and syncs the Item (then categorizes and checks alerts, as `goldman sync` does).
+4. Only then does the server remove the webhook from the queue.
+
+If the server stops or a sync fails, the webhook stays queued and is handled later.
 
 Webhooks don't make Plaid see a purchase sooner. Plaid still checks each bank 1 to 4 times a day (see [How often new transactions arrive](syncing.md#how-often-new-transactions-arrive)). They let goldman sync within seconds of Plaid seeing a purchase, instead of at the next scheduled sync.
 
@@ -58,7 +65,12 @@ gcloud pubsub subscriptions pull goldman-plaid --auto-ack --limit 5 --project go
 #                    webhook_type=TRANSACTIONS
 ```
 
-`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too. `--auto-ack` removes the messages you pulled; leave it off to only look. While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on. A request without a Plaid signature, such as this one, gets `401`:
+`set-webhook` also makes Plaid send `ITEM/WEBHOOK_UPDATE_ACKNOWLEDGED` to the new URL, so that message shows up in the queue too.
+
+- `--auto-ack` removes the messages you pulled; leave it off to only look.
+- While the server's webhook loop runs, it takes the messages first, so this check is for before you turn it on.
+
+A request without a Plaid signature, such as this one, gets `401`:
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://goldman-relay-532034962511.us-east1.run.app -d '{}'
@@ -78,7 +90,9 @@ gcp-home-key = "pass:gcp/home-key.json"
 
 `config.toml` needs no other Google Cloud settings. `goldman doctor` shows a `pubsub` check that passes once the subscription can be pulled.
 
-Until the server has credentials (or while its password store is locked), the loop logs a warning, such as `No Google Cloud credentials. ...; pulling again in 60 s`, and tries again every minute; the API and the scheduled jobs carry on. If the machine has Application Default Credentials from `gcloud` for another purpose, the server uses them, so make sure they can't pull a subscription you don't mean it to.
+Until the server has credentials (or while its password store is locked), the loop logs a warning, such as `No Google Cloud credentials. ...; pulling again in 60 s`, and tries again every minute; the API and the scheduled jobs carry on.
+
+If the machine has Application Default Credentials from `gcloud` for another purpose, the server uses them, so make sure they can't pull a subscription you don't mean it to.
 
 Clients are told too. After 3 failed pulls in a row, or if the loop stops for good, every command on every client prints the reason on stderr after its output, until a pull works again (or, for a stopped loop, until the server restarts):
 
@@ -104,7 +118,13 @@ The server reads the linked Items from the token entry on every sync, so an Item
 | Other `ITEM` webhooks (other errors, revoked access, new accounts available) | Logged as a warning, with what to do. |
 | Anything else, or a webhook for an Item not linked in this environment | Logged and dropped. |
 
-Status emails go out once per Item, status, and day, and only when the status changes. If email isn't configured, the status is still recorded and a warning is logged. If sending fails (the mail server is down), the status is still recorded and the email is tried again after 1 minute, then 2, 4, 8, 16, and 32 minutes: 7 tries over about an hour. After the last it is dropped, with an error in the log. The retries are kept in memory, so a restart drops them.
+Status emails go out once per Item, status, and day, and only when the status changes. The status is recorded even when the email can't go out:
+
+- **Email isn't configured:** a warning is logged.
+- **Sending fails** (the mail server is down):
+  - The email is tried again after 1 minute, then 2, 4, 8, 16, and 32 minutes: 7 tries over about an hour.
+  - After the last it is dropped, with an error in the log.
+  - The retries are kept in memory, so a restart drops them.
 
 When a sync fails (Plaid is down, the password store is locked), the server keeps the Item's webhooks and tries again after 1 minute, then 2, 4, and so on up to every 30 minutes, until a sync succeeds.
 
