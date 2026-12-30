@@ -351,18 +351,18 @@ export default {
     const platform = (c) => c.platform ?? NONE;
     // Connected since then, or offline since its last call.
     const since = (c) => (c.connected_since ? this.connectedAt(c, server) : c.last_seen ? whenShort(c.last_seen) : NONE);
-    return card("clients", "Connected clients", html`<table class="about-table about-clients">
+    return card("clients", "Connected clients", html`<table class="about-table about-clients" role="table">
       <caption class="sr-only">The clients connected to the server now, then the other devices that may call it</caption>
-      <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Platform</th><th scope="col">Address</th>
-        <th scope="col">Status</th><th scope="col">Since</th><th scope="col" class="num">Requests</th></tr></thead>
-      <tbody>${[...connected, ...others].map((c) => html`<tr>
-        <td title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}</td>
-        <td class="cut">${program(c)}</td>
-        <td class="cut">${platform(c)}</td>
-        <td class="cut mono">${c.address ?? NONE}</td>
-        <td>${chip(c.connected_since ? ["ok", "Connected"] : ["neutral", "Offline"])}</td>
-        <td class="time">${since(c)}</td>
-        <td class="num">${c.requests.toLocaleString()}</td></tr>`)}</tbody></table>`,
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Device</th><th role="columnheader" scope="col">Program</th><th role="columnheader" scope="col">Platform</th><th role="columnheader" scope="col">Address</th>
+        <th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Since</th><th role="columnheader" scope="col" class="num">Requests</th></tr></thead>
+      <tbody role="rowgroup">${[...connected, ...others].map((c) => html`<tr role="row">
+        <td role="cell" title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}</td>
+        <td role="cell" class="cut">${program(c)}</td>
+        <td role="cell" class="cut">${platform(c)}</td>
+        <td role="cell" class="cut mono">${c.address ?? NONE}</td>
+        <td role="cell">${chip(c.connected_since ? ["ok", "Connected"] : ["neutral", "Offline"])}</td>
+        <td role="cell" class="time">${since(c)}</td>
+        <td role="cell" class="num">${c.requests.toLocaleString()}</td></tr>`)}</tbody></table>`,
     html`<span class="muted">${connected.length} connected</span>`);
   },
 

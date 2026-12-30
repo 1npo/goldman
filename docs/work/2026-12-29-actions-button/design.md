@@ -14,6 +14,16 @@ In 0.39.0, checking a row on Transactions squeezes the search box or adds a line
 pushes the table down, so a second click can select every row. On System, the Device column takes
 all the spare width. This replaces the buttons with one **Actions** menu and spreads the width.
 
+## Outcome
+
+Built as designed on `fix/actions-button`: Transactions has one **Actions** menu
+(`ui/js/views/actions-menu.js`), and Connected clients is a grid whose columns share the spare
+width. The requirements were checked in the UI harness, and `scripts/ci-check.sh` passes.
+
+Departure: `Requests`, being right-aligned, takes no share of the spare width, so the space
+before it matches the others. In the narrow card a very long device name wraps to several lines.
+The ticked box that was not counted did not reproduce.
+
 ## Scope
 
 - The Transactions search row and what can be done with checked rows.
