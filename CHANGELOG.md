@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The System page says "Needs a category" where it said "Uncategorized", and a budget category's menu says "set a budget" where it said "set a cap".
 
+### Fixed
+
+- A database upgrade that fails now leaves the database as it was, so trying again no longer overwrites the copy of the original in `backups/`.
+- Revoking a device's token also ends the log and event streams it already has open.
+
 ## [0.39.1] - 2026-12-30
 
 ### Changed

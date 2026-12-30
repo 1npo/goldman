@@ -389,6 +389,22 @@ pub struct Events {
 }
 
 impl Events {
+    /// Waits for the server to end the stream; panics if another event comes first.
+    pub fn end(&mut self) {
+        loop {
+            let stream = &mut self.stream;
+            let chunk = self
+                .runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), stream.next()).await
+                })
+                .expect("the stream to end within 10 seconds");
+            let Some(chunk) = chunk else { break };
+            self.text.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+        }
+        assert!(!self.text.contains("event:"), "{}", self.text);
+    }
+
     pub fn next(&mut self) -> (String, Value) {
         loop {
             if let Some(end) = self.text.find("\n\n") {

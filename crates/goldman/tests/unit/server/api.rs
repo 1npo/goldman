@@ -9,6 +9,7 @@ use goldman::domain::{
     BalanceSnapshot, Classification, ClassificationSource, Item, ItemStatus, LinkMethod,
     SyncCursor, TransactionLink,
 };
+use goldman::server::Event;
 use goldman::storage::{Database, Tx};
 use serde_json::{Value, json};
 
@@ -1910,6 +1911,42 @@ fn the_log_stream_starts_with_the_newest_entries_and_goes_on_with_new_ones() {
 
     let (status, _) = api.get("/logs/stream?level=loud");
     assert_eq!(status, 400);
+}
+
+#[test]
+fn the_log_stream_of_a_revoked_token_ends_without_the_new_entries() {
+    let api = Api::start();
+    let book = api.server.log.clone().unwrap();
+    let mut log = api.stream("/logs/stream");
+    assert_eq!(log.next().0, "start");
+
+    api.devices.revoke("test").unwrap();
+    book.record(&log_line("2026-12-16T07:00:00Z", "INFO", "private"));
+
+    log.end();
+}
+
+#[test]
+fn the_event_stream_of_a_revoked_token_ends_without_the_next_event() {
+    let api = Api::start();
+    let mut events = api.events();
+    assert_eq!(events.next().0, "hello");
+
+    api.devices.revoke("test").unwrap();
+    api.events.send(Event::RulesChanged);
+
+    events.end();
+}
+
+#[test]
+fn a_quiet_event_stream_of_a_revoked_token_ends() {
+    let api = Api::start();
+    let mut events = api.events();
+    assert_eq!(events.next().0, "hello");
+
+    api.devices.revoke("test").unwrap();
+
+    events.end();
 }
 
 // --- The server and its clients -------------------------------------------------------

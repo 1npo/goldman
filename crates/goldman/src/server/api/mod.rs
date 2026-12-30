@@ -68,9 +68,28 @@ pub struct AppState<D> {
 #[derive(Clone)]
 struct Caller(ClientId);
 
-/// The device token the request came with, for the one call that ends it.
+/// The device token the request came with: for the call that ends it, and for the streams,
+/// which stay open after the request was checked.
 #[derive(Clone)]
-struct Bearer(String);
+struct Access {
+    devices: DeviceStore,
+    token: String,
+}
+
+impl Access {
+    /// Whether the token still works. When that can't be told, it doesn't.
+    async fn holds(&self) -> bool {
+        let access = self.clone();
+        match tokio::task::spawn_blocking(move || access.devices.verify(&access.token)).await {
+            Ok(Ok(device)) => device.is_some(),
+            Ok(Err(e)) => {
+                tracing::error!("Cannot check the device token: {e}");
+                false
+            }
+            Err(_) => false,
+        }
+    }
+}
 
 /// The address a connection comes from; the listener adds it to each request.
 #[derive(Clone, Copy)]
@@ -414,7 +433,10 @@ async fn authenticate<D: Store>(
         .map(str::to_owned)
         .ok_or_else(unauthorized)?;
     let devices = state.devices.clone();
-    let bearer = Bearer(token.clone());
+    let access = Access {
+        devices: devices.clone(),
+        token: token.clone(),
+    };
     let device = tokio::task::spawn_blocking(move || devices.verify(&token))
         .await
         .map_err(|_| internal())?
@@ -435,7 +457,7 @@ async fn authenticate<D: Store>(
         .clients
         .seen(&who, state.clock.now().timestamp());
     request.extensions_mut().insert(Caller(who));
-    request.extensions_mut().insert(bearer);
+    request.extensions_mut().insert(access);
     Ok(next.run(request).await)
 }
 
@@ -465,7 +487,7 @@ async fn about(Extension(Caller(who)): Extension<Caller>) -> Json<serde_json::Va
 async fn revoke_self<D: Store>(
     State(state): State<AppState<D>>,
     Extension(Caller(who)): Extension<Caller>,
-    Extension(Bearer(token)): Extension<Bearer>,
+    Extension(Access { token, .. }): Extension<Access>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let devices = state.devices.clone();
     blocking(move || devices.revoke_token(&token)).await?;

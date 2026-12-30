@@ -428,7 +428,7 @@ goldman server token revoke laptop
 # Revoked 'laptop'
 ```
 
-A revoked token stops working at once; the server needn't restart. A device's next command fails until it gets a new token (`server token add`, then `goldman connect`).
+A revoked token stops working at once; the server needn't restart, and a log or event stream the device already has open ends without receiving anything more. A device's next command fails until it gets a new token (`server token add`, then `goldman connect`).
 
 ### Disconnect a device
 
