@@ -22,7 +22,7 @@ panel has room at 880x560. Verified: `scripts/ci-check.sh`; `scripts/windows-che
 and `test`; the unit test in a checkout with `core.symlinks=false`; the UI harness (panels,
 second press, Esc, version list by mouse and Down, day and night, 880x560). `cargo package`
 builds the packaged crate with both files, then fails its last check because Tauri's build step
-writes `gen/` into the source folder; `main` fails the same way. Not reviewed.
+writes `gen/` into the source folder; `main` fails the same way. Reviewed; see Review.
 
 ## Scope
 
@@ -85,3 +85,24 @@ for a merge to local `main` without a push; no review was run.
 ## Progress
 
 - 2026-12-30: built, documented and committed on the branch. Waiting on the user before the merge: no review was run.
+- 2026-12-30: reviewed (spec, standards, architecture, bugs) and fixed. Waiting on the user's acceptance.
+
+## Review
+
+Fixed: a text-selection drag ending outside the dialog closed it; About could open over another
+dialog; hover replaced the selected release's highlight; the card's bottom margin differed from
+the prototype; the two panel buttons stayed enabled when the texts failed to load; stale docs.
+Added JS tests that read the real `CHANGELOG.md` for forms About cannot show.
+
+Verified after the fixes: `scripts/ci-check.sh`; `scripts/windows-check.sh clippy` and `test`;
+the UI harness (night and day, both panels, second press, Down, Esc, outside click, a drag out
+of the card, 880x560). Screenshots:
+`~/dev/projects/goldman-prototypes/about-dialog/built/`.
+
+Left unfixed:
+- A failure toast is behind the dialog's backdrop, as for the app's other dialog toasts.
+- The license is shown without its title line and with its hard wraps joined, as in the
+  approved prototype (FR-005 says "as written").
+- `.about-*` class names are shared with the System page's older styles; none collides.
+- `cargo publish` verification fails (Tauri writes `gen/` into the source folder), before this
+  branch too. CI skips publishing while `CARGO_REGISTRY_TOKEN` is unset.

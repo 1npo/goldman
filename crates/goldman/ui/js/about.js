@@ -75,12 +75,55 @@ async function ask(command) {
   }
 }
 
+/** One panel at a time, and a second press closes it. */
+function wirePanels(dialog) {
+  const openers = $$(".about-actions > button", dialog);
+  for (const button of openers) {
+    button.addEventListener("click", () => {
+      const opening = button.getAttribute("aria-expanded") !== "true";
+      for (const other of openers) {
+        const open = opening && other === button;
+        other.setAttribute("aria-expanded", String(open));
+        $(`#${other.getAttribute("aria-controls")}`, dialog).hidden = !open;
+      }
+    });
+  }
+}
+
+/** The list of releases: the selected one's notes are shown beside it. */
+function wireReleases(dialog, history) {
+  const tabs = $$('[role="tab"]', dialog);
+  const notes = $("#about-notes", dialog);
+  const select = (index) => {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+    });
+    notes.setAttribute("aria-labelledby", tabs[index].id);
+    render(notes, html`${history[index].sections.map(({ name, items }) => html`
+      ${name ? html`<h3>${name}</h3>` : ""}<ul>${items.map((item) => html`<li>${inlineMarkdown(item)}</li>`)}</ul>`)}`);
+    notes.scrollTop = 0;
+  };
+  tabs.forEach((tab, i) => tab.addEventListener("click", () => select(i)));
+  $(".about-versions", dialog).addEventListener("keydown", (event) => {
+    const at = tabs.indexOf(event.target);
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = Math.min(Math.max(to, 0), tabs.length - 1);
+    select(next);
+    tabs[next].focus();
+  });
+  if (tabs.length) select(0);
+}
+
 /** Opens the dialog; `state` is the bridge's. */
 export async function showAbout(state) {
   const dialog = $("#about");
   if (dialog.open) return;
   const [details, documents] = await Promise.all([ask("details"), ask("documents")]);
-  if (dialog.open) return;
+  // Another dialog may have opened meanwhile, and About doesn't cover it.
+  if ($("dialog[open]")) return;
 
   const { author, repository } = state;
   const license = `${state.license} License`;
@@ -94,7 +137,7 @@ export async function showAbout(state) {
     ["Locale", new Intl.DateTimeFormat().resolvedOptions().locale],
   ];
   const opener = (panel, glyph, name) => html`<button type="button" class="btn" data-variant="outline"
-    aria-expanded="false" aria-controls="${panel}">${raw(icon(glyph))}${name}</button>`;
+    aria-expanded="false" aria-controls="${panel}" ${documents ? "" : raw("disabled")}>${raw(icon(glyph))}${name}</button>`;
 
   render($("#about-body"), html`
     <div class="about-plate">
@@ -134,46 +177,17 @@ export async function showAbout(state) {
     }
   });
 
-  // One panel at a time, and a second press closes it.
-  const openers = $$(".about-actions > button", dialog);
-  for (const button of openers) {
-    button.addEventListener("click", () => {
-      const opening = button.getAttribute("aria-expanded") !== "true";
-      for (const other of openers) {
-        const open = opening && other === button;
-        other.setAttribute("aria-expanded", String(open));
-        $(`#${other.getAttribute("aria-controls")}`, dialog).hidden = !open;
-      }
-    });
-  }
+  wirePanels(dialog);
+  wireReleases(dialog, history);
 
-  const tabs = $$('[role="tab"]', dialog);
-  const notes = $("#about-notes", dialog);
-  const select = (index) => {
-    tabs.forEach((tab, i) => {
-      tab.setAttribute("aria-selected", String(i === index));
-      tab.tabIndex = i === index ? 0 : -1;
-    });
-    notes.setAttribute("aria-labelledby", tabs[index].id);
-    render(notes, html`${history[index].sections.map(({ name, items }) => html`
-      ${name ? html`<h3>${name}</h3>` : ""}<ul>${items.map((item) => html`<li>${inlineMarkdown(item)}</li>`)}</ul>`)}`);
-    notes.scrollTop = 0;
+  // A click on the backdrop closes it. A drag that selects text and ends out there is
+  // not one, though its click lands on the dialog too.
+  let pressed = null;
+  dialog.onpointerdown = (event) => {
+    pressed = event.target;
   };
-  tabs.forEach((tab, i) => tab.addEventListener("click", () => select(i)));
-  $(".about-versions", dialog).addEventListener("keydown", (event) => {
-    const at = tabs.indexOf(event.target);
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
-    if (at < 0 || to === undefined) return;
-    event.preventDefault();
-    const next = Math.min(Math.max(to, 0), tabs.length - 1);
-    select(next);
-    tabs[next].focus();
-  });
-  if (tabs.length) select(0);
-
-  // A click on the backdrop closes it.
   dialog.onclick = (event) => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog && pressed === dialog) dialog.close();
   };
   dialog.showModal();
 }

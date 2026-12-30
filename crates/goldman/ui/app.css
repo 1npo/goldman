@@ -1780,11 +1780,11 @@ p + .facts {
   top: var(--about-top);
   width: min(46rem, calc(100vw - 2rem));
   max-width: none;
-  max-height: calc(100% - 2 * var(--about-top));
+  max-height: calc(100% - var(--about-top) - 2.5rem);
 }
 
 #about > .command:has(.about-panel:not([hidden])) {
-  height: calc(100% - 2 * var(--about-top));
+  height: calc(100% - var(--about-top) - 2.5rem);
 }
 
 .about-body {
@@ -1922,7 +1922,7 @@ p + .facts {
   cursor: pointer;
 }
 
-.about-versions > button:hover {
+.about-versions > button:not([aria-selected="true"]):hover {
   background: var(--muted);
 }
 

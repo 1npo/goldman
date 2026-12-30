@@ -1,5 +1,6 @@
 import "./support.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 import { engineName, inlineMarkdown, releases } from "../../ui/js/about.js";
@@ -53,6 +54,25 @@ describe("releases", () => {
     const found = releases(CHANGELOG.replaceAll("\n", "\r\n"));
 
     assert.deepEqual(found, PARSED);
+  });
+});
+
+describe("the repository's changelog", () => {
+  const changelog = readFileSync(new URL("../../../../CHANGELOG.md", import.meta.url), "utf8");
+
+  test("has every release in the form About reads", () => {
+    const headings = changelog.split(/\r?\n/).filter((line) => line.startsWith("## ") && line !== "## [Unreleased]");
+
+    const found = releases(changelog);
+
+    assert.equal(found.length, headings.length);
+  });
+
+  test("has no block that About cannot show", () => {
+    // Nested lists, numbered lists, quotes, tables, fences, and deeper headings.
+    const blocks = changelog.split(/\r?\n/).filter((line) => /^(\s+[-*] |\s*\d+\. |\s*[>|]|\s*```|####)/.test(line));
+
+    assert.deepEqual(blocks, []);
   });
 });
 

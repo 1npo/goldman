@@ -215,7 +215,7 @@ pub struct Server {
     pub commands: TokenCommands,
 }
 
-/// This app: the program, the machine, and its files, for the System page.
+/// This app: the program, the machine, and its files, for the System page and About.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Details {
     pub hostname: String,

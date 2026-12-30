@@ -976,13 +976,17 @@ mod settings {
 }
 
 /// UI-B008.
-#[test]
-fn about_shows_the_repositorys_license_and_changelog() {
-    let built_in = documents();
+mod documents {
+    use super::*;
 
-    assert_eq!(built_in.license, include_str!("../../../../../LICENSE"));
-    assert_eq!(
-        built_in.changelog,
-        include_str!("../../../../../CHANGELOG.md")
-    );
+    #[test]
+    fn are_the_repositorys_license_and_changelog() {
+        let built_in = documents();
+
+        assert_eq!(built_in.license, include_str!("../../../../../LICENSE"));
+        assert_eq!(
+            built_in.changelog,
+            include_str!("../../../../../CHANGELOG.md")
+        );
+    }
 }

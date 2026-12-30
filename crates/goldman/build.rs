@@ -1,3 +1,5 @@
+//! Records the commit, and copies in the license and the changelog that About shows.
+//!
 //! With the `ui` feature, Tauri's build step: it reads `tauri.conf.json` and
 //! `capabilities/`, and on Windows embeds the icon and the manifest the `WebView2` runtime needs.
 //!
@@ -79,7 +81,8 @@ fn documents() {
         let source = if unmade { root.as_str() } else { name };
         println!("cargo::rerun-if-changed={name}");
         println!("cargo::rerun-if-changed={source}");
-        fs::copy(source, out.join(name)).expect("the crate has LICENSE and CHANGELOG.md");
+        fs::copy(source, out.join(name))
+            .unwrap_or_else(|e| panic!("cannot copy {source}, which About shows: {e}"));
     }
 }
 

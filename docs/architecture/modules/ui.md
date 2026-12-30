@@ -33,14 +33,14 @@ Files: `bridge.rs` (what the webview may ask, testable without a window), `keys.
 
 Defined in: [`ui/app.rs`](../../../crates/goldman/src/ui/app.rs) (the commands) and [`ui/bridge.rs`](../../../crates/goldman/src/ui/bridge.rs) (what they do)
 
-The page calls Tauri commands; each is run on a blocking thread so a slow server doesn't freeze the window.
+The page calls Tauri commands; those that can wait on the server or a program run on a blocking thread, so a slow one doesn't freeze the window.
 
 | Command | Bridge method | Does |
 |---|---|---|
 | `state` | `state` | The saved server, the theme, the versions, and the config file ([below](#state)). |
 | `browse`, `probe`, `connect` | same | [Connect](#connect) to a server and save the connection. |
 | `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here ([below](#disconnect)). |
-| `details` | `details` | System: this app's machine, process, and files. |
+| `details` | `details` | System and About: this app's machine, web engine, process, and files. |
 | `follow_log` | (in `app.rs`) | System's Logs card: streams a log to the page ([below](#follow_log)). |
 | `call` | `call(method, path, body)` | One allowed API call with the pinned client and the token ([below](#call)). |
 | `set_theme` | `set_theme` | `[client] theme`, edited line by line (`config::client::save_theme`). |
@@ -136,7 +136,7 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 
 ### UI-B008: About shows the repository's own license and changelog
 
-`build.rs` builds in the crate's `LICENSE` and `CHANGELOG.md`, which are links to the root's, so the published crate has them too. About lists only the dated releases of the changelog, not `[Unreleased]`. Tests: `about_shows_the_repositorys_license_and_changelog` in [`unit/ui/bridge.rs`](../../../crates/goldman/tests/unit/ui/bridge.rs), and `releases` in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs).
+`build.rs` builds in the crate's `LICENSE` and `CHANGELOG.md`, which are links to the root's, so the published crate has them too. About lists only the dated releases of the changelog, not `[Unreleased]`. Tests: `documents::are_the_repositorys_license_and_changelog` in [`unit/ui/bridge.rs`](../../../crates/goldman/tests/unit/ui/bridge.rs), and `releases` and the repository's changelog in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs).
 
 ## How it works
 
@@ -371,4 +371,4 @@ The device token never reaches the page. A refused load and JavaScript errors go
 | `tests/unit/ui/`, `keys` | Writing keys, the defaults, the file, conflicts, keys shared between views |
 | `tests/unit/cli/ui.rs` | `goldman ui` and bare `goldman` |
 
-The window itself (Tauri, the JavaScript) has no automated tests in CI. Check it by hand on Linux and Windows.
+`tests/js/` covers the page's parsing and wording logic. The window itself has no automated tests in CI. Check it by hand on Linux and Windows.
