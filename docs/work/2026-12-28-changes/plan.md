@@ -1733,7 +1733,7 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 4. System and Disconnect | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 5. Budgets and text pages | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 8. Re-categorize | In progress, `feat/recategorize` |
+| 8. Re-categorize | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 6. Re-linking | In progress, `fix/relink-accounts` |
 
 ## Deviations
@@ -1745,6 +1745,12 @@ Built beyond what design.md names, not yet approved by the user; show these at R
 - Session 4: a new file, `client-about.json`, holds the device name and server version, tied to
   the token by its SHA-256.
 - Session 4: a call refused with 401 is retried once if the saved token has changed.
+- Session 8: `Operations::reclassify_progress` returns a new `RedoState {progress, last}`.
+- Session 8: `form.js` gains `keepOpen(value)` and a third `init` argument, `setReady`; the UI
+  harness gains `HARNESS_MODEL_PROXY`.
+- Session 8: the server's decision model error reads "Request to decision model failed: …" and
+  "HTTP 500: …", in the app, the CLI and the logs.
+- Session 5: the Budgets table leaves out the usage bar at 880 px, to fit the Transactions column.
 
 ## Next phase
 
