@@ -1801,6 +1801,70 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 
 ### Results
 
+Built 2026-12-29: all six steps, slice 15. Nothing moved here from sessions 1–8.
+
+**The combined app, first.** Driven in the harness with the sample data: New rule with Test here,
+added and applied; Edit rule; Set category for checked rows; Re-categorize for checked rows and
+from the toolbar, through the finished dialog and the moved list; the Columns and Sort by cards;
+a budget added, with its save error; the category dialogs; an institution's Remove; Disconnect
+(reachable, unreachable and Disconnect anyway) and reconnect; the Change servers warning.
+
+Fixed (no behavior the design describes changed):
+
+- System's Client card stayed **Live** under the disconnected banner. It redraws on a connection
+  change now.
+- Connect's **On this network** was blank when opened while connected. It searches when the page
+  opens, and a typed address survives the redraw.
+- The Categories table's **…** column was off the right edge at 936 and 880 px.
+
+**Screenshots and docs (FR-028 to FR-031).**
+
+- `scripts/screenshots.sh` writes 13 images at 936×961 in `docs/images/`, in an empty network
+  namespace (Connect can't reach the LAN) and `en_US.UTF-8`.
+- Run from a clean tree at `5df15ef`: exit 0, and only `system.png` differed (the throwaway
+  server's certificate and the response time).
+- Each image was looked at: sample data, `127.0.0.1:24443`, paths under `/tmp/goldman-demo`.
+  `system.png` shows the building machine's WebKitGTK version. They show goldman 0.38.0 until
+  the version is bumped.
+- README: the three Budgets images side by side, seen on a local rendering (not on GitHub); the
+  "Experimental" line is gone; the gallery is `docs/user-guide/screenshots.md`.
+- `check_links.py` on the README, the guides, `docs/README.md`, `docs/user-guide` and
+  `docs/architecture`: 736 local links, 0 problems. No removed wording found in them.
+
+**Checks.** `scripts/capped.sh scripts/ci-check.sh` on `5df15ef`: exit 0, all checks passed
+(Rust 1955 passed, 0 failed, 4 sandbox tests ignored; relay 71 passed; release scripts 26).
+Later commits change only this file. `windows-check.sh` was not run: no path, file, process or
+platform code changed.
+
+**Replicas (FR-027).** `~/goldman-screens/index.html`: 148 states, each saying when it appears,
+with a day, dusk and night switch, opening in night. Inventory by search of the UI's toasts,
+dialogs, picker cards and empty states. Every page was rendered and looked at; a search of them
+for the home folder, this machine's host names and the harness's addresses and paths found
+nothing. The About replica names the author and repository, as the app does.
+
+Left over, not in the replicas:
+
+- Plaid's own screens in the Link window, and native tooltips.
+- "Incomplete date" is produced by telling the field its input is partial, so the date shown in
+  it is the engine's placeholder.
+- Charts are pictures, one per theme.
+
+**Text (NFR-003).** Read on every replica. No clear break found in the screens 0.39.0 changed.
+Toasts that explain in a sentence are under "To approve"; the inventory named none of them.
+
+**To approve.** Every session's list, with screenshots, is in
+`~/goldman-ui-examples/0.39.0/index.html`. From this session:
+
+- At 880 px the checked-row buttons wrap over the Transactions column headings (the design's
+  trade-off: no row moves).
+- At 936 px the Balances accounts table scrolls sideways (about 190 px over).
+- At 936 px the Analytics budgets table cuts off **Pace** (Analytics awaits your review).
+- At 936 px a long institution name is cut ("First Platyp…").
+- On Settings, the shortcut capture box widens its column, cuts its own text and pushes
+  **Actions** off (older than 0.39.0).
+- Sentences in toasts: rule disabled, link, refund link, unlink, nothing to apply, archived,
+  categories changed.
+
 ## Progress
 
 | Session | State |
