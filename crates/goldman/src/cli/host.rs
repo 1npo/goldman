@@ -52,7 +52,7 @@ impl Host for OsHost {
     }
 
     fn hostname(&self) -> String {
-        crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned())
+        crate::system::hostname().unwrap_or_else(|| "this-machine".to_owned())
     }
 
     fn session_key(&self) -> String {

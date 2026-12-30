@@ -536,6 +536,7 @@ backend_cases! {
 
     // --- Links -------------------------------------------------------------------
 
+    /// DOMAIN-B003.
     fn a_linked_charge_alerts_once_not_also_for_its_detail(db) {
         world(&db);
         spend(&db, "charge", "300", None);
@@ -770,6 +771,7 @@ backend_cases! {
         assert!(notifier.sent().is_empty());
     }
 
+    /// DOMAIN-B006.
     fn a_failure_stops_the_run_and_counts_the_rest(db) {
         world(&db);
         spend(&db, "t1", "300", None);
@@ -779,5 +781,22 @@ backend_cases! {
         assert!(run.sent.is_empty());
         assert_eq!(run.error.map(|e| e.0), Some("bridge down".to_owned()));
         assert_eq!(run.not_sent, 2);
+    }
+
+    /// DOMAIN-B006.
+    fn what_a_mail_failure_left_is_sent_by_a_later_check(db) {
+        world(&db);
+        spend(&db, "t1", "300", None);
+        spend(&db, "t2", "400", None);
+        let clock = clock();
+        let down = FakeNotifier::failing("bridge down");
+        send_alerts(&db, &down, &evaluate(&db), render, &clock).unwrap();
+        // Past the claim that the failed send left.
+        clock.advance(CLAIM_TTL + SignedDuration::from_secs(1));
+
+        let run =
+            send_alerts(&db, &FakeNotifier::default(), &evaluate(&db), render, &clock).unwrap();
+
+        assert_eq!((run.sent.len(), run.not_sent), (2, 0));
     }
 }

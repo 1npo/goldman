@@ -36,7 +36,7 @@ The page calls Tauri commands; each is run on a blocking thread so a slow server
 | Command | Bridge method | Does |
 |---|---|---|
 | `state` | `state` | The saved server (when there is a token too), with its version and the token commands for this device; `saved_url`, the address even without a token; the theme, the versions, the config file. |
-| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). `connect` then deletes the previous token on its server (`cli::retire`) and answers `old_token` when it couldn't. |
+| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). `connect` then deletes the previous token on its server (`client::retire`) and answers `old_token` when it couldn't. |
 | `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here; any failure of the first but a 401 changes nothing. With `local_only` it only deletes it here. The page can't call `DELETE /devices/self` itself. Then the event follower starts again and finds no connection; the log follower is the page's to stop. |
 | `details` | `details` | System: this app's machine, process, and files. |
 | `follow_log` | (in `app.rs`) | System's Logs card: sends the page `source`'s log (`server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`) as `log-lines` events, from a thread that ends when the page follows another log or leaves. `id` numbers the follower, and the page drops events with an older one. `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`. |
@@ -165,9 +165,7 @@ The device token never reaches the page. A refused load and JavaScript errors go
 
 ## Dependencies
 
-- [client](client.md), [config](config.md), [system](system.md), `mdns`, `logging`, `error`
-- [server](server.md): `hostname`, log types, and Link result types
-- [cli](cli.md): `Remote`, `NetworkRemote`, and `retire` (an [improper dependency](../overview.md#improper-dependencies))
+- [client](client.md), [config](config.md), [system](system.md), `mdns`, `logging`, `error`, `protocol` (Link result types)
 - `tauri` (feature `ui`), and the vendored Basecoat, Chart.js, Geist, Lucide, and LDRS files
 
 ## Testing

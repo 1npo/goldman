@@ -38,6 +38,12 @@ Defined in: [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs)
 
 `Client::delete_own_token` sends `DELETE /devices/self`, waiting 30 s; a 401 counts as done. `TokenCommands::for_device` words the `goldman server token` commands for the same job on the server (quoting the name for a shell, and adding `token list` when the name isn't known), `Leftover` is a token left on a server, and `reason` drops the server's address from an error that a message has already named.
 
+### `Remote` and `retire`
+
+Defined in: [`client/remote.rs`](../../../crates/goldman/src/client/remote.rs)
+
+`Remote` is how `goldman connect` and the app's Connect page reach a server they aren't paired with yet: a pinned transport, the certificate's fingerprint, and the servers on the LAN. `NetworkRemote` is the real one. `retire` deletes the token a new connection replaces, on the server that issued it, and returns a `Leftover` when it can't.
+
 ### `PinnedTransport` and `probe`
 
 Defined in: [`client/tls.rs`](../../../crates/goldman/src/client/tls.rs)
@@ -79,14 +85,15 @@ A request's `Debug` output leaves the token out. `probe` reads a fingerprint wit
 ## Dependencies
 
 - `error`, `reqwest`, `rustls`
-- [server](server.md): the header names, the default port, and the `User-Agent` wording (an [improper dependency](../overview.md#improper-dependencies))
+- [config](config.md) (the saved connection), `mdns`
+- `protocol`: the header names, the default port, and the `User-Agent` wording
 
 ## Testing
 
 ### Test seams
 
-`Transport`.
+`Transport` and `Remote`.
 
 ### Required scenarios
 
-`tests/unit/client.rs`; `tests/integration/client.rs` covers the probe, a right and a wrong pin, the event stream, and mDNS (skipped when the machine has no network interface but loopback).
+`tests/unit/client.rs`; `tests/integration/client.rs` covers the probe, a right and a wrong pin, the event stream, and mDNS (ignored unless asked for, as it needs a network interface other than loopback).

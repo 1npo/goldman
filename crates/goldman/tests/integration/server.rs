@@ -140,6 +140,7 @@ fn revoking_an_unknown_device_says_so() {
     assert_eq!(err.to_string(), "No device named 'ghost'");
 }
 
+/// SYSTEM-B002.
 #[cfg(unix)]
 #[test]
 fn the_device_file_is_private() {
@@ -173,6 +174,7 @@ fn a_request_with_a_valid_token_is_answered() {
     assert_eq!(body["device"], "laptop");
 }
 
+/// SERVER-B001.
 #[test]
 fn a_missing_or_wrong_token_is_refused_with_a_json_error() {
     let dir = tempfile::tempdir().unwrap();
@@ -189,6 +191,7 @@ fn a_missing_or_wrong_token_is_refused_with_a_json_error() {
     assert_eq!(error_code(wrong), "unauthorized");
 }
 
+/// SERVER-B001.
 #[test]
 fn a_token_revoked_while_the_server_runs_stops_working() {
     let dir = tempfile::tempdir().unwrap();
@@ -256,6 +259,7 @@ fn a_client_that_does_not_trust_the_certificate_cannot_connect() {
     assert!(result.is_err());
 }
 
+/// SERVER-B003.
 #[test]
 fn the_certificate_is_made_once_and_reused() {
     let dir = tempfile::tempdir().unwrap();
@@ -326,6 +330,7 @@ fn assert_refused(dir: &Path, problem: &str) {
     assert_eq!(entries(dir), before);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_missing_certificate_is_not_replaced() {
     let dir = with_identity();
@@ -335,6 +340,7 @@ fn a_missing_certificate_is_not_replaced() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_missing_key_is_not_replaced() {
     let dir = with_identity();
@@ -344,6 +350,7 @@ fn a_missing_key_is_not_replaced() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_directory_at_the_certificate_path_keeps_the_key() {
     let dir = with_identity();
@@ -354,6 +361,7 @@ fn a_directory_at_the_certificate_path_keeps_the_key() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_directory_at_the_key_path_is_refused() {
     let dir = with_identity();
@@ -364,6 +372,7 @@ fn a_directory_at_the_key_path_is_refused() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_certificate_that_does_not_parse_is_refused() {
     let dir = with_identity();
@@ -373,6 +382,7 @@ fn a_certificate_that_does_not_parse_is_refused() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_certificate_with_a_damaged_body_is_refused() {
     let dir = with_identity();
@@ -382,6 +392,7 @@ fn a_certificate_with_a_damaged_body_is_refused() {
     assert_refused(dir.path(), "do not work together");
 }
 
+/// SERVER-B003.
 #[test]
 fn a_key_that_does_not_parse_is_refused() {
     let dir = with_identity();
@@ -391,6 +402,7 @@ fn a_key_that_does_not_parse_is_refused() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn a_key_of_another_certificate_is_refused() {
     let (dir, other) = (with_identity(), with_identity());
@@ -399,6 +411,7 @@ fn a_key_of_another_certificate_is_refused() {
     assert_refused(dir.path(), "do not work together");
 }
 
+/// SERVER-B003.
 #[cfg(unix)]
 #[test]
 fn a_broken_symlink_counts_as_a_certificate_that_exists() {
@@ -409,6 +422,7 @@ fn a_broken_symlink_counts_as_a_certificate_that_exists() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[cfg(unix)]
 #[test]
 fn broken_symlinks_at_both_paths_are_not_written_through() {
@@ -421,6 +435,7 @@ fn broken_symlinks_at_both_paths_are_not_written_through() {
     assert_refused(dir.path(), &problem);
 }
 
+/// SERVER-B003.
 #[test]
 fn deleting_both_files_makes_a_new_identity() {
     let dir = tempfile::tempdir().unwrap();
@@ -448,6 +463,7 @@ fn the_fingerprint_is_the_sha256_of_the_certificate() {
     );
 }
 
+/// SYSTEM-B002.
 #[cfg(unix)]
 #[test]
 fn the_key_and_certificate_files_are_private() {

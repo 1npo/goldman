@@ -460,7 +460,7 @@ impl fmt::Display for ClassifySummary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Classified {}: {} rule, {} decision model, {} queued for review",
+            "Categorized {}: {} rule, {} decision model, {} need a category",
             self.total(),
             self.rule,
             self.jev,
@@ -833,7 +833,7 @@ fn classify_watched<D: Database>(
 fn describe_outcome(c: &Classification, names: &BTreeMap<i64, &str>) -> String {
     let source = c.source;
     let Some(id) = c.transaction_category_id else {
-        return format!("needs review ({source})");
+        return format!("needs a category ({source})");
     };
     let detail = match c.rule_id {
         Some(rule) => format!("rule {rule}"),

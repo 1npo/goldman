@@ -90,7 +90,7 @@ mod budget_list {
         assert_eq!((run.code, run.stderr.as_str()), (0, ""));
         assert_eq!(
             run.stdout,
-            "CATEGORY       CAP  PERIOD  EFFECTIVE\nGroceries  $600.00  month   2026-11-01\n"
+            "CATEGORY    BUDGET  PERIOD  EFFECTIVE\nGroceries  $600.00  month   2026-11-01\n"
         );
     }
 
@@ -158,7 +158,7 @@ mod budget_history {
 
         assert_eq!(
             run.stdout,
-            "EFFECTIVE       CAP  PERIOD\n\
+            "EFFECTIVE    BUDGET  PERIOD\n\
              2026-09-01  $500.00  month\n\
              2026-10-01  $600.00  month\n\
              2026-12-01    ended  month\n"
@@ -204,7 +204,7 @@ mod budget_status {
         assert_eq!((run.code, run.stderr.as_str()), (0, ""));
         assert_eq!(
             run.stdout,
-            "CATEGORY       CAP   SPENT  REMAINING  USED\n\
+            "CATEGORY    BUDGET   SPENT  REMAINING  USED\n\
              Groceries  $600.00  $45.67    $554.33    8%\n"
         );
     }

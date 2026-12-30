@@ -143,7 +143,7 @@ pub const COMMANDS: &[Command] = &[
     in_view(
         "budgets",
         "budgets.edit-cap",
-        "Budgets: edit the cap",
+        "Budgets: edit the budget",
         &["E"],
     ),
     in_view("budgets", "budgets.add", "Budgets: add a budget", &["A"]),

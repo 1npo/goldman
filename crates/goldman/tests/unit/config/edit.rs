@@ -1,4 +1,6 @@
 //! Editing one key of `config.toml` in place.
+//!
+//! CONFIG-B004.
 
 use goldman::config::edit::set_key;
 

@@ -3,26 +3,25 @@
 // of a sum, and every sum adds up in whole cents.
 
 import { html, raw } from "./dom.js";
-import { amountOf, cents, day, money } from "./format.js";
+import { cents, centsOf, day, money } from "./format.js";
 
 const SOURCES = { paychecks: "Paychecks", other: "Other" };
 
-const inCents = (value) => Math.round(amountOf(value) * 100);
 const usd = (value) => money(cents(value));
 const signed = (value) => `${value > 0 ? "+" : ""}${usd(value)}`;
 const isBad = (state) => state === "over" || state === "short";
 
 /** The numbers of a month's plan (from `GET /budgets/plan`), in cents. */
 export function sums(plan) {
-  const income = { plan: inCents(plan.expected_income), actual: inCents(plan.income) };
+  const income = { plan: centsOf(plan.expected_income), actual: centsOf(plan.income) };
   // Interest is a contribution, not income: it pays for part of the target.
-  const interest = { plan: inCents(plan.interest.expected), actual: inCents(plan.interest.received) };
-  const cap = inCents(plan.spending_cap), spent = inCents(plan.spent);
-  const target = inCents(plan.contribution_target), given = inCents(plan.contributed);
+  const interest = { plan: centsOf(plan.interest.expected), actual: centsOf(plan.interest.received) };
+  const cap = centsOf(plan.spending_cap), spent = centsOf(plan.spent);
+  const target = centsOf(plan.contribution_target), given = centsOf(plan.contributed);
   const over = Math.max(spent - cap, 0);
   // Contributions fill the target, then the surplus (what no budget claims, so it is
   // never planned), and the rest is excess. `room` is how much of it there is to fill.
-  const surplus = Math.max(inCents(plan.unallocated), 0);
+  const surplus = Math.max(centsOf(plan.unallocated), 0);
   const toTarget = Math.min(given, target);
   const toSurplus = Math.min(given - toTarget, surplus);
   const extra = given - toTarget - toSurplus;
@@ -51,7 +50,7 @@ export function sums(plan) {
   return {
     income, interest, groups, spend, over: over > 0,
     sources: plan.sources.map((s) => ({
-      name: SOURCES[s.kind] ?? s.kind, plan: inCents(s.expected), actual: inCents(s.received),
+      name: SOURCES[s.kind] ?? s.kind, plan: centsOf(s.expected), actual: centsOf(s.received),
     })),
     left: {
       plan: income.plan + interest.plan - spend.plan,

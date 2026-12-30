@@ -64,7 +64,7 @@ Test: `a_writer_waits_for_another_writer_instead_of_failing` in [`integration/st
 
 ### STORAGE-B003: A failing migration changes nothing
 
-It rolls back and keeps the version that those before it reached. Test: `a_failing_migration_rolls_back_and_keeps_the_version`.
+The pending migrations apply in one transaction: if one fails, those before it are undone too, and the database keeps the version it had. Test: `a_failing_migration_undoes_those_before_it_too`.
 
 ### STORAGE-B004: A newer database is refused
 

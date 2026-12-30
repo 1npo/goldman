@@ -140,6 +140,7 @@ impl Api {
     }
 }
 
+/// SERVER-B001.
 #[test]
 fn a_request_without_a_valid_token_is_refused() {
     let api = Api::start();

@@ -100,6 +100,7 @@ fn the_pinned_certificate_is_trusted_whatever_its_name() {
     assert_eq!(client.take_notice(), None);
 }
 
+/// CLIENT-B001.
 #[test]
 fn another_certificate_is_refused_before_anything_is_sent() {
     let server = Running::start();
@@ -233,18 +234,10 @@ fn the_server_config_comes_through() {
     assert_eq!(answer["text"], "# served\n");
 }
 
-/// Advertises a server and finds it again. Multicast needs a network interface that
-/// isn't loopback; where there is none (some containers), the test says so and passes.
+/// Advertises a server and finds it again.
 #[test]
+#[ignore = "needs a network interface for multicast; run with -- --ignored"]
 fn a_server_advertised_on_the_lan_is_found() {
-    let has_lan = if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .iter()
-        .any(|i| !i.is_loopback());
-    if !has_lan {
-        eprintln!("skipped: no network interface for multicast");
-        return;
-    }
     let name = format!("goldman-test-{}", std::process::id());
     let _advertised = goldman::mdns::Advertisement::start(&name, 24999).unwrap();
 

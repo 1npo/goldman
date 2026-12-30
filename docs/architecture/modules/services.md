@@ -12,7 +12,7 @@ The outside world, each part behind a trait that tests fake or a server they sta
 
 ### Owns
 
-- Plaid, the `pass` token store, gpg, the Jev classifier, email rendering and sending, reading the Amazon export, and Pub/Sub
+- Plaid, the `pass` token store, the Jev classifier, email rendering and sending, reading the Amazon export, and Pub/Sub
 
 ### Does not own
 
@@ -33,12 +33,6 @@ Amounts come out in goldman's sign (this is the only flip); every failure is a `
 Defined in: [`services/tokens.rs`](../../../crates/goldman/src/services/tokens.rs)
 
 One JSON document in the `pass` entry `goldman/token.json`, changed under a file lock. An entry's `resumes` is absent for a link made before it was recorded, which is not the same as empty ([sync](sync.md#taking-over-accounts)).
-
-### `Gpg` and `SystemGpg`
-
-Defined in: [`services/gpg.rs`](../../../crates/goldman/src/services/gpg.rs)
-
-Runs `gpg` without a shell, with a timeout.
 
 ### `JevClient`
 
@@ -111,7 +105,7 @@ Secrets arrive as `Secret` and are redacted from error text. The Pub/Sub project
 ## Dependencies
 
 - [domain](domain.md), [config](config.md), [system](system.md), `secrets`, `error`
-- `secrets` and `error` depend back on parts of services (see [improper dependencies](../overview.md#improper-dependencies))
+- `error` depends back on services' error types (see [improper dependencies](../overview.md#improper-dependencies))
 
 ## Testing
 

@@ -47,6 +47,7 @@ fn a_sync_with_no_linked_items_is_done() {
     );
 }
 
+/// SERVER-B006.
 #[test]
 fn a_locked_password_store_makes_a_job_retry() {
     let s = setup(false);
@@ -60,6 +61,7 @@ fn a_locked_password_store_makes_a_job_retry() {
     );
 }
 
+/// SERVER-B006.
 #[test]
 fn an_unreadable_token_store_makes_a_job_retry() {
     let s = setup(false);
@@ -68,6 +70,7 @@ fn an_unreadable_token_store_makes_a_job_retry() {
     assert!(matches!(s.services.run_job(Job::Sync), JobResult::Retry(_)));
 }
 
+/// SERVER-B006.
 #[test]
 fn a_transient_plaid_failure_retries_and_a_permanent_one_fails() {
     let s = setup(false);
@@ -244,6 +247,7 @@ fn a_status_webhook_is_emailed_then_stored() {
     assert_eq!(s.rig.sent.sent().len(), 1);
 }
 
+/// SERVER-B007.
 #[test]
 fn a_repeated_status_is_not_emailed_again() {
     let s = setup(false);
@@ -675,7 +679,7 @@ fn reclassifying_with_nothing_to_classify_says_so() {
 
     assert_eq!(
         done.summary,
-        "Classified 0: 0 rule, 0 decision model, 0 queued for review"
+        "Categorized 0: 0 rule, 0 decision model, 0 need a category"
     );
     assert_eq!(done.alerts, Some(AlertReport::default()));
 }
@@ -1391,7 +1395,8 @@ fn the_doctor_reports_a_mail_login_that_fails() {
 
 mod linked_items {
     use super::*;
-    use goldman::server::services::{ItemState, LinkedAccount};
+    use goldman::protocol::LinkedAccount;
+    use goldman::server::services::ItemState;
     use goldman::services::plaid::ItemInfo;
     use goldman::services::tokens::TokenAccount;
 

@@ -69,7 +69,7 @@ goldman was a Python application until 0.20.0. The Rust rewrite kept its command
 
 ## Getting started
 
-Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `make`, `perl` (SQLite and OpenSSL are built from source), and for the desktop app (the default `ui` feature) WebKitGTK and xdo: `sudo apt install libwebkit2gtk-4.1-dev libxdo-dev`. `cargo build --no-default-features` builds the headless binary without them. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it. The first build takes several minutes, mostly OpenSSL. For the relay, [uv](https://docs.astral.sh/uv/).
+Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `make`, `perl` (SQLite and OpenSSL are built from source), and for the desktop app (the default `ui` feature) WebKitGTK and xdo: `sudo apt install libwebkit2gtk-4.1-dev libxdo-dev`. `cargo build --no-default-features` builds the headless binary without them. The toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml); `rustup toolchain install` in the repository root installs it. The first build takes several minutes, mostly OpenSSL. For the relay, [uv](https://docs.astral.sh/uv/). For the app's JavaScript tests, [Node.js](https://nodejs.org) 22.7 or later (20.19 or later on the 20 line).
 
 ```sh
 git clone https://github.com/1npo/goldman.git
@@ -139,12 +139,13 @@ crates/goldman/
   src/domain/            money, records, and the rules that act on them
   src/sync.rs            syncing Plaid into storage
   src/storage/           the database
-  src/services/          Plaid, gpg, the token store, the classifier, email, Amazon, Pub/Sub
-  src/system/            the seams to the operating system
+  src/services/          Plaid, the token store, the classifier, email, Amazon, Pub/Sub
+  src/system/            the seams to the operating system, gpg included
   src/config/            config.toml, the environment, and paths
   src/secrets.rs         secrets and redaction
   src/doctor.rs          the doctor checks
-  src/logging.rs         logging
+  src/logging.rs         logging, with the log book in logging/
+  src/protocol.rs        what the server and its clients both know: headers, port, shared answers
   src/mdns.rs            multicast DNS
   src/error.rs           the error type
   tests/                 the test targets (see Testing)
@@ -203,7 +204,7 @@ The main seams are traits. A new implementation provides the whole trait and pas
 | Seam | Defined in | A new piece must | Why |
 |---|---|---|---|
 | Storage: `Database`, `Tx` | [`storage/tx.rs`](../crates/goldman/src/storage/tx.rs) | meet every method's documented contract | the shared cases run on every backend ([add one](#add-a-storage-backend)) |
-| Decision model: `Classifier` | [`domain/classify.rs`](../crates/goldman/src/domain/classify.rs) | answer with a transaction category, or fail | a failure queues the transaction for review instead of stopping a sync |
+| Decision model: `Classifier` | [`domain/classify.rs`](../crates/goldman/src/domain/classify.rs) | answer with a transaction category, or fail | a failure leaves the transaction needing a category instead of stopping a sync |
 | Mail: `Notifier` | [`domain/notify.rs`](../crates/goldman/src/domain/notify.rs) | deliver one `Notification`, and report failure as `NotifierError` | the send-once protocol retries from that failure |
 | API transport: `Transport` | [`client/mod.rs`](../crates/goldman/src/client/mod.rs) | send one request and return the answer | tests hand requests to the router in-process |
 | Operating system: `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient` | [`system/mod.rs`](../crates/goldman/src/system/mod.rs) | behave as the real one, including its errors | unit tests touch no disk or network |
@@ -216,7 +217,7 @@ The main seams are traits. A new implementation provides the whole trait and pas
 | Workflows | `sync` | steps that need both services and the domain |
 | Domain | `domain` | rules about money and records; no I/O except through `Tx`, `Classifier`, and `Notifier` |
 | Adapters | `storage`, `services`, `client` | the database, external services, the server as seen by a client |
-| Foundation | `system`, `config`, `secrets`, `error`, `logging` | the operating system, settings, shared types |
+| Foundation | `system`, `config`, `secrets`, `error`, `logging`, `protocol` | the operating system, settings, shared types |
 
 Where new code goes:
 
@@ -248,7 +249,7 @@ Where new code goes:
 | Google Cloud Run | hosts the relay | `relay/` | [Cloud Run](https://cloud.google.com/run/docs) |
 | Jev (TypeSafe) | the decision model that classifies | `services::jev` | [TypeSafe](https://docs.typesafe.ai) |
 | SMTP server (Proton Bridge) | reports and alerts | `services::email`, `system::smtp` | [Proton Mail Bridge](https://proton.me/mail/bridge) |
-| `pass` store, through `gpg` | secrets and Plaid access tokens | `secrets`, `services::tokens`, `services::gpg` | [pass](https://www.passwordstore.org) |
+| `pass` store, through `gpg` | secrets and Plaid access tokens | `secrets`, `services::tokens`, `system::gpg` | [pass](https://www.passwordstore.org) |
 | SQLite (bundled) | the database | `storage` | [SQLite](https://sqlite.org/docs.html) |
 | Multicast DNS | finding the server on the LAN | `mdns` | |
 | Amazon order export | importing order lines | `services::amazon` | |
@@ -282,12 +283,12 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 ### Add a secret
 
 1. Add a variant to `SecretName` in [`secrets.rs`](../crates/goldman/src/secrets.rs), to `SecretName::ALL`, and to `as_str` (its `[secrets]` key, such as `smtp-password`) and `env_var` (its environment variable); add it to `is_multiline` if its pass entry is more than one line. `[secrets]` then accepts the key, and `config show` lists the secret.
-2. Resolve it where it is used with `Secrets::resolve` (the environment variable, then the pass entry `[secrets]` names). In the server that is a method of `SystemBackend` in [`server/services.rs`](../crates/goldman/src/server/services.rs), which resolves secrets each time it is asked, so a locked password store fails one request or job instead of the start. Pass the `Secret` along and call `expose()` only at the call that needs the value.
+2. Resolve it where it is used with `Secrets::resolve` (the environment variable, then the pass entry `[secrets]` names). In the server that is a method of `SystemBackend` in [`server/services/system.rs`](../crates/goldman/src/server/services/system.rs), which resolves secrets each time it is asked, so a locked password store fails one request or job instead of the start. Pass the `Secret` along and call `expose()` only at the call that needs the value.
 3. Add the row to the user guide's [Secrets](USER_GUIDE.md#secrets) table.
 
 ### Add a CLI command
 
-1. Add a variant to `Command`, or to a subcommand enum such as `BudgetCommand`, in [`cli/mod.rs`](../crates/goldman/src/cli/mod.rs) with clap's derive attributes, and its arm in `dispatch`. Put the work in the file of its group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`).
+1. Add a variant to `Command`, or to a subcommand enum such as `BudgetCommand`, in [`cli/args.rs`](../crates/goldman/src/cli/args.rs) with clap's derive attributes, and its arm in [`cli/dispatch.rs`](../crates/goldman/src/cli/dispatch.rs). Put the work in the file of its group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`).
 2. Every command but `server` is a client: if it reads or writes the server's data, add an API endpoint (next recipe) and call it with `ctx.call(|c| c.get(...))` (or `post`, `put`, `delete`, `upload`). Print with `ctx.print` and `ctx.eprint`; return an `Error` to print `error: <message>` and exit 1.
 3. Test in [`tests/unit/cli/`](../crates/goldman/tests/unit/cli) with `Machine` (`Machine::connected()`, or `connected_with(ops)` for commands that need Plaid or mail, with `ScriptedOps` from `tests/fakes/ops.rs`). It runs `cli::run_with` over `MemFs`, `FakeHost`, and `RouterRemote`, the real router over `MemoryDb`, so the arguments, output, exit code, and API calls are tested without a socket.
 4. Document it under [Reference](USER_GUIDE.md#reference) in the user guide.
@@ -297,7 +298,7 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 1. Write the handler in the file of its group in [`server/api/`](../crates/goldman/src/server/api) as `async fn name<D: Store>(State(state): State<AppState<D>>, ...) -> Result<Json<Value>, ApiError>`. Take a JSON body with `Body<T>` and query parameters with `Params<T>` (both answer 400 when they don't parse). Do the storage work inside `blocking(...)` with one `Tx` from `state.db.begin()`. An `Error` becomes the status and `code` of the error table in [server](architecture/modules/server.md#errors).
 2. Route it under `/api/v2/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
 3. A write announces itself: `state.events.send(Event::...)`, adding a variant to `Event` in `server/api/events.rs` if none fits.
-4. If it needs a secret or the network, add a method to `Operations` in `server/services.rs`, implement it on `Services` through the `Backend`, call it from the handler with `ops(&state)?` (as in `server/api/operations.rs`; a server without it answers 503), and add it to `ScriptedOps` in `tests/fakes/ops.rs`.
+4. If it needs a secret or the network, add a method to `Operations` in `server/services/operations.rs`, implement it there on `Services` through the `Backend` (a long body goes in its concern's file), call it from the handler with `ops(&state)?` (as in `server/api/operations.rs`; a server without it answers 503), and add it to `ScriptedOps` in `tests/fakes/ops.rs`.
 5. Test it in [`tests/unit/server/api.rs`](../crates/goldman/tests/unit/server/api.rs) (`Api::start()`, or `Api::start_with(ops)`), and what `Services` does in `tests/unit/server/services.rs` with the fake `Backend`.
 6. Add it to the API tables in [server](architecture/modules/server.md#http-api).
 
@@ -327,7 +328,7 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 
 1. Implement `Database` and `Tx` from `storage/tx.rs`, every method to its contract.
 2. Run the shared cases on it: `backend_cases!` in `tests/unit/backends.rs` and `tests/integration/backends.rs` binds `$db` to one backend per target. Give the new backend a binding, in `integration` if it touches the disk or the network (the guard keeps them out of `unit`). It is done when `tests/cases/` passes unchanged.
-3. The server opens `SqliteDb` in `RunningServer::start` (`server/mod.rs`) and for its `Services` in `cli/mod.rs`, and the database file's operations (`db path`, `db migrate`, `db backup`, `db shell` queries, `db backup --download`) go through `Maintenance` (`SqliteMaintenance` in `server/api/admin.rs`). Outside tools read the SQLite views, so a backend that replaces SQLite must provide the same views (names and columns).
+3. The server opens `SqliteDb` in `RunningServer::start` (`server/mod.rs`) and for its `Services` in `cli/serve.rs`, and the database file's operations (`db path`, `db migrate`, `db backup`, `db shell` queries, `db backup --download`) go through `Maintenance` (`SqliteMaintenance` in `server/api/admin.rs`). Outside tools read the SQLite views, so a backend that replaces SQLite must provide the same views (names and columns).
 
 ### Add a report section
 
@@ -345,7 +346,7 @@ Add a struct with a `key` (and `covers`, if it stands for other keys), a variant
 2. In [`ui/js/main.js`](../crates/goldman/ui/js/main.js): import it, add it to `VIEWS` and to a group in `NAV`, add `"view.<name>"` to `COMMANDS`, and to `NEEDS_SERVER` if it needs the server. Its icon comes from `ui/js/icons.js` (only if it is a new one).
 3. In [`ui/keys.rs`](../crates/goldman/src/ui/keys.rs), add a `global("view.<name>", ...)` entry to `COMMANDS`, and an `in_view("<name>", ...)` entry for each command of the view.
 4. For each API call the page makes that isn't allowed yet, add it to `ALLOWED` in [`ui/bridge.rs`](../crates/goldman/src/ui/bridge.rs). Without it the call fails as `refused`.
-5. Test the keys in `tests/unit/ui/keys.rs` and the allowed calls in `tests/unit/ui/bridge.rs`. The JavaScript has no tests: build, then look at the view in the [harness](#run-the-desktop-app-in-a-headless-harness). Run `scripts/capped.sh scripts/ci-check.sh`.
+5. Test the keys in `tests/unit/ui/keys.rs` and the allowed calls in `tests/unit/ui/bridge.rs`. Put the view's sums and formatting in functions that `tests/js/` can test ([Testing](#testing)); for the view itself, build, then look at it in the [harness](#run-the-desktop-app-in-a-headless-harness). Run `scripts/capped.sh scripts/ci-check.sh`.
 6. Describe the view in the [user guide](USER_GUIDE.md).
 
 Forgetting step 3 breaks silently: the view shows in the sidebar, but no key or palette entry opens it.
@@ -387,9 +388,11 @@ Tests are in five targets under `crates/goldman/tests/` (each is one binary; a d
 |---|---|---|
 | `unit/` | `cargo test --locked --test unit` | Unit tests. They read and write no disk and no network (loopback and subprocesses included) and fake every system boundary. A few seconds. |
 | `guard.rs` | `cargo test --locked --test guard` | Fails the build when a file in `unit/`, `fakes/`, or `cases/` mentions `std::fs`, `tokio::fs`, `std::net`, `tokio::net`, `std::process`, `tokio::process`, `tempfile`, `reqwest`, `rusqlite`, `SqliteDb`, `TcpListener`, `TcpStream`, or `Command::new` (comment lines are skipped). |
-| `integration/` | `cargo test --locked --test integration` | Real SQLite files, TLS and SSE, loopback HTTP and SMTP, file locks, gpg, the `goldman` binary, and the server over a socket. Never counted as unit tests. |
+| `integration/` | `cargo test --locked --test integration` | Real SQLite files, TLS and SSE, loopback HTTP and SMTP, file locks, gpg, the `goldman` binary, and the server over a socket. Never counted as unit tests. The tests that need gpg or a network interface for multicast are ignored; run them with `-- --ignored`, as CI does on Linux. |
 | `golden/` | `cargo test --locked --test golden` | Golden tests: goldman's results on fixtures must equal the Python build's, recorded before the cutover (see below). |
 | `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |
+
+The app's JavaScript has its own tests in `crates/goldman/tests/js/`, run by Node's test runner with no packages to install: `node --test crates/goldman/tests/js/*.test.mjs`. They cover its pure functions (money, dates, escaping, sums). They live outside `ui/`, which is embedded in the app, and each test file imports `support.mjs` first to pin the locale and time zone.
 
 ### Seams
 
@@ -455,7 +458,7 @@ uv run --directory relay pytest -q
 
 ### What is tested by hand
 
-The window itself (Tauri and the JavaScript) has no automated tests; check it on Linux and Windows. No coverage gate is set. Per-module test files are listed in each [module doc](architecture/overview.md#module-map).
+The window itself (Tauri, and the JavaScript that draws it and handles input) has no automated tests; check it on Linux and Windows. No coverage gate is set. Per-module test files are listed in each [module doc](architecture/overview.md#module-map).
 
 ### Speed checks
 
@@ -517,7 +520,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 | Pipeline | Trigger | What it does |
 |---|---|---|
 | [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` | Reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If not: runs `integration.yaml`, builds and packages for Linux and Windows, writes the notes ([`release-notes.sh`](../scripts/release-notes.sh)), tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh)), then runs `cargo publish`. If it is, it stops there. |
-| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](#release-script-tests) too. `relay` job: ruff and pytest. |
+| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](#release-script-tests), the JavaScript tests, and the ignored integration tests too. `relay` job: ruff and pytest. |
 
 - So CI runs only for an unreleased version, normally a version bump. Other pushes, documentation included, run nothing but the version check.
 - [`ci-check.sh`](../scripts/ci-check.sh) runs the Linux steps of `integration.yaml` locally. Keep the two in step.

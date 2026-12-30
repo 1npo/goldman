@@ -246,7 +246,7 @@ backend_cases! {
         archive_category(&mut tx, "old", t0(), today(), false, MONDAY).unwrap();
         assert_eq!(budget_err(set(&mut tx, "Nope", monthly("1"))), "No category named \"Nope\"");
         assert_eq!(budget_err(set(&mut tx, "old", monthly("1"))), "Category \"old\" is archived");
-        assert_eq!(budget_err(set(&mut tx, "groceries", monthly("0"))), "A budget cap must be positive");
+        assert_eq!(budget_err(set(&mut tx, "groceries", monthly("0"))), "A budget must be positive");
         assert_eq!(
             budget_err(Effective::from_flags(Some(today()), true)),
             "Give either an effective date or --now, not both"

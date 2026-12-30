@@ -8,10 +8,10 @@ use std::sync::Mutex;
 
 use goldman::config::{Env, PlaidEnvironment};
 use goldman::secrets::Secret;
-use goldman::services::gpg::{Gpg, GpgFailure};
 use goldman::services::tokens::{
     ENTRY, PassBackend, TokenAccount, TokenBackend, TokenEntry, TokenStore,
 };
+use goldman::system::gpg::{Gpg, GpgFailure};
 use goldman::{Error, Result};
 use jiff::Timestamp;
 use tempfile::TempDir;
@@ -109,6 +109,7 @@ impl Fixture {
 mod locking {
     use super::*;
 
+    /// SYSTEM-B002.
     #[cfg(unix)]
     #[test]
     fn the_lock_file_and_its_directory_are_private() {
@@ -295,6 +296,7 @@ mod pass_backend {
         );
     }
 
+    /// SYSTEM-B002.
     #[cfg(unix)]
     #[test]
     fn the_written_entry_is_private() {
@@ -459,13 +461,9 @@ mod pass_backend {
 mod real_gpg {
     use std::process::Command;
 
-    use goldman::services::gpg::SystemGpg;
+    use goldman::system::gpg::SystemGpg;
 
     use super::*;
-
-    fn gpg_installed() -> bool {
-        Command::new("gpg").arg("--version").output().is_ok()
-    }
 
     struct Keyring {
         dir: TempDir,
@@ -508,11 +506,8 @@ mod real_gpg {
     }
 
     #[test]
+    #[ignore = "needs gpg; run with -- --ignored"]
     fn an_entry_round_trips_through_a_real_store() {
-        if !gpg_installed() {
-            eprintln!("skipped: gpg is not installed");
-            return;
-        }
         // gpg inherits the process environment, so point it at the keyring with
         // --homedir rather than GNUPGHOME.
         let keyring = Keyring::new();

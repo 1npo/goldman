@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::bridge::{Bridge, UiError, UiResult};
 use crate::client::Client;
-use crate::server::services::{LinkResult, LinkedView};
+use crate::protocol::{LinkResult, LinkedView};
 
 /// The Link session, if one is open.
 #[derive(Default)]

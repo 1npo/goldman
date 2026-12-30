@@ -3,10 +3,9 @@
 //!
 //! Migrations are the numbered SQL files in `migrations/`, embedded in the binary. The
 //! database's `PRAGMA user_version` is the number of the last one applied. The pending
-//! ones run under one `BEGIN IMMEDIATE` lock, after re-reading the version, so several
-//! processes can migrate at once; one that fails is undone and those before it stay. A
-//! database newer than the newest migration is refused. [`open`] copies an existing
-//! database aside first.
+//! ones run in one `BEGIN IMMEDIATE` transaction, after re-reading the version, so several
+//! processes can migrate at once; if one fails, all of them are undone. A database newer
+//! than the newest migration is refused. [`open`] copies an existing database aside first.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -266,7 +265,7 @@ pub fn connect(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Applies every migration newer than the database. Returns
+/// Applies every migration newer than the database, or none of them. Returns
 /// `(version_before, version_after)`.
 pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(u32, u32)> {
     migrate_after(conn, migrations, |_| Ok(()))
@@ -291,9 +290,9 @@ fn migrate_after(
     };
     let before = check(schema_version(conn)?)?;
     let lock_failed = |e: rusqlite::Error| Error::Storage(message(&e));
-    // One lock for all of it: between two migrations, another process opening the database
-    // would find it half upgraded and replace the copy `prepare` made with that.
-    let mut tx = conn
+    // One transaction for all of it: a database left half upgraded would be copied over the
+    // only copy of the original by the next `prepare`.
+    let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(lock_failed)?;
     // Another process may have upgraded it while this one waited.
@@ -302,27 +301,17 @@ fn migrate_after(
     if locked > 0 && !pending.is_empty() {
         prepare(latest)?;
     }
-    let mut failed = None;
     for m in pending {
-        if let Err(e) = apply(&mut tx, m) {
-            failed = Some(Error::Storage(format!("{}: {}", m.name, message(&e))));
-            break;
-        }
+        // Returning drops the transaction, which rolls back every migration in it.
+        apply(&tx, m).map_err(|e| Error::Storage(format!("{}: {}", m.name, message(&e))))?;
     }
-    let kept = tx.commit().map_err(lock_failed);
-    if let Some(error) = failed {
-        return Err(error);
-    }
-    kept?;
+    tx.commit().map_err(lock_failed)?;
     Ok((before, schema_version(conn)?))
 }
 
-/// Applies one migration, or none of it.
-fn apply(tx: &mut rusqlite::Transaction<'_>, m: &Migration) -> rusqlite::Result<()> {
-    let step = tx.savepoint()?;
-    step.execute_batch(m.sql)?;
-    step.pragma_update(None, "user_version", m.version)?;
-    step.commit()
+fn apply(tx: &rusqlite::Transaction<'_>, m: &Migration) -> rusqlite::Result<()> {
+    tx.execute_batch(m.sql)?;
+    tx.pragma_update(None, "user_version", m.version)
 }
 
 fn schema_version(conn: &Connection) -> Result<u32> {

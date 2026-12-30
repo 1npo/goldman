@@ -5,11 +5,11 @@ use std::sync::Mutex;
 
 use goldman::doctor::Check;
 use goldman::domain::classify::{Method, Redo, RedoPreview};
+use goldman::protocol::{LinkResult, LinkedView};
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
-    AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
-    Reclassified, RecurringReport, RedoSource, RedoState, ReportOutcome, ReportSent, SyncReport,
-    WebhookOutcome,
+    AlertReport, ItemState, LinkImport, LinkedItems, Operations, Reclassified, RecurringReport,
+    RedoSource, RedoState, ReportOutcome, ReportSent, SyncReport, WebhookOutcome,
 };
 use jiff::civil::Date;
 use serde_json::Value;
@@ -59,7 +59,7 @@ impl Default for ScriptedOps {
                 ..RedoPreview::default()
             }),
             reclassified: Mutex::new(Reclassified {
-                summary: "Classified 0: 0 rule, 0 decision model, 0 queued for review".to_owned(),
+                summary: "Categorized 0: 0 rule, 0 decision model, 0 need a category".to_owned(),
                 alerts: Some(AlertReport::default()),
                 examined: 0,
                 changed: 0,

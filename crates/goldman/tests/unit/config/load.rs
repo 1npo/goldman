@@ -318,6 +318,7 @@ fn an_unused_redirect_uri_is_accepted_with_a_warning() {
     assert!(config.warnings[0].contains("plaid.redirect_uri is no longer used"));
 }
 
+/// CONFIG-B001.
 #[test]
 fn environment_overrides_beat_the_file() {
     let mut h = Home::new();
@@ -578,6 +579,7 @@ fn invalid_values_are_refused_naming_the_key_and_file() {
     }
 }
 
+/// CONFIG-B002.
 #[test]
 fn every_error_is_reported_at_once() {
     let h = Home::new();
@@ -627,6 +629,7 @@ fn production_refuses_a_localhost_redirect() {
     );
 }
 
+/// CONFIG-B003.
 #[test]
 fn secret_values_in_the_file_are_refused_without_echoing_them() {
     let cases = [

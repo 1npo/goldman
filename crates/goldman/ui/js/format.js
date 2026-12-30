@@ -191,6 +191,22 @@ export function amountOf(value) {
   return value ? Number(value.amount) : NaN;
 }
 
+/** A server's amount in whole cents, for sums and differences. */
+export function centsOf(value) {
+  return Math.round(amountOf(value) * 100);
+}
+
+/**
+ * A typed amount in whole cents, read as the server reads it (`Money::parse`): an optional
+ * sign and `$`, comma thousands, at most two decimals. Null when it isn't one.
+ */
+export function typedCents(text) {
+  const found = text.trim().match(/^([+-])?\$?(-)?((?:\d{1,3}(?:,\d{3})+|\d*)(?:\.\d{1,2})?)$/);
+  if (!found || !found[3] || (found[1] && found[2])) return null;
+  const n = centsOf({ amount: found[3].replaceAll(",", "") });
+  return found[1] === "-" || found[2] ? -n : n;
+}
+
 /** A fraction as a whole percent: "53%". */
 export function percent(fraction) {
   const n = Math.round(fraction * 100);

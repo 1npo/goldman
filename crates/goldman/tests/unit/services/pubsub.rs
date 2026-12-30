@@ -101,6 +101,7 @@ fn pulls_messages_with_a_token_signed_by_the_key() {
     );
 }
 
+/// SERVICES-B004.
 #[test]
 fn an_empty_or_timed_out_pull_is_no_messages() {
     let server = FakeHttp::start();

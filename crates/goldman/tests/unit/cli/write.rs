@@ -856,7 +856,7 @@ mod reclassify {
 
         assert_eq!(
             ok(&run),
-            "Classified 0: 0 rule, 0 decision model, 0 queued for review\n"
+            "Categorized 0: 0 rule, 0 decision model, 0 need a category\n"
         );
         assert_eq!(
             ops.calls(),
@@ -972,13 +972,13 @@ mod sync {
         let run = synced(&machine, &ops, |r| {
             r.items = vec!["First Platypus Bank: +3 ~1 -0".to_owned()];
             r.classified =
-                Some("Classified 3: 3 rule, 0 decision model, 0 queued for review".to_owned());
+                Some("Categorized 3: 3 rule, 0 decision model, 0 need a category".to_owned());
             r.alerts = Some(AlertReport::default());
         });
 
         assert_eq!(
             ok(&run),
-            "First Platypus Bank: +3 ~1 -0\nClassified 3: 3 rule, 0 decision model, 0 queued for review\n"
+            "First Platypus Bank: +3 ~1 -0\nCategorized 3: 3 rule, 0 decision model, 0 need a category\n"
         );
         assert_eq!(ops.calls(), ["sync None false"]);
     }

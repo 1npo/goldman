@@ -14,7 +14,7 @@ The command line: every `goldman` command, and the entry point for the server an
 
 - Commands, arguments, output, and exit codes
 - The Link page server (`cli/link.rs`)
-- Building the server's parts for `goldman server`
+- Building the server's parts for `goldman server` (`cli/serve.rs`)
 
 ### Does not own
 
@@ -24,19 +24,19 @@ The command line: every `goldman` command, and the entry point for the server an
 
 ### Commands
 
-The commands are defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs), one file per group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`, `server_info.rs`), with tables in `output.rs` and the real machine's `Host` in `host.rs`. The user guide documents each command; see the [user guide](../../USER_GUIDE.md). A failure prints `error: <message>` to stderr and exits 1; a usage error exits 2.
+The commands and their options are defined in [`cli/args.rs`](../../../crates/goldman/src/cli/args.rs), and [`cli/dispatch.rs`](../../../crates/goldman/src/cli/dispatch.rs) sends each to the code for its group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`, `server_info.rs`, and `serve.rs` for `goldman server`), with tables in `output.rs` and the real machine's `Host` in `host.rs`. The user guide documents each command; see the [user guide](../../USER_GUIDE.md). A failure prints `error: <message>` to stderr and exits 1; a usage error exits 2.
 
 ### `run_with`
 
 Defined in: [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs)
 
-`cli::run_with` takes a `System` (the `Fs`, a `Remote`, a `Host`, the fallback time zone) and a `Console` (stdin, stdout, stderr).
+`cli::run_with` takes a `System` (the `Fs`, a `Remote`, a `Host`, the fallback time zone) and a `Console` (stdin, stdout, stderr), both defined in [`cli/context.rs`](../../../crates/goldman/src/cli/context.rs).
 
 ### Connecting
 
 Every command but `server` is a client of the API, even on the server's own machine. The CLI reads `[client] url` and `fingerprint` from `config.toml` and the device token from `client-token` beside it (mode 0600); `goldman connect` writes all three. Without them a command fails with "This machine is not connected to a goldman server. Run goldman connect." The one exception is `config show`, which prints the local file as the Python build did until `[client] url` is set, and then the server's configuration (`GET /config`) followed by the client's.
 
-- `connect [URL]` takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443). Without a URL it browses mDNS for 3 seconds and offers what it finds, by address. It shows the fingerprint, asks for confirmation and a token (on a terminal through `Host::read_secret`, which `OsHost` implements with crossterm raw mode: `*` per character, Tab to show or hide; from a pipe as a line), checks the token with `GET /about`, then saves. `[client]` is edited line by line (`config::client::set_server`), so comments and other tables stay; a `[client]` written with dotted keys or as an inline table is left for the user to change. After saving, `cli::retire` (which the desktop app uses too) deletes the token this machine had before on the server that issued it, unless it is the same one; a failure is printed to stderr with the command that revokes it, and the command still succeeds.
+- `connect [URL]` takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443). Without a URL it browses mDNS for 3 seconds and offers what it finds, by address. It shows the fingerprint, asks for confirmation and a token (on a terminal through `Host::read_secret`, which `OsHost` implements with crossterm raw mode: `*` per character, Tab to show or hide; from a pipe as a line), checks the token with `GET /about`, then saves. `[client]` is edited line by line (`config::client::set_server`), so comments and other tables stay; a `[client]` written with dotted keys or as an inline table is left for the user to change. After saving, `client::retire` (which the desktop app uses too) deletes the token this machine had before on the server that issued it, unless it is the same one; a failure is printed to stderr with the command that revokes it, and the command still succeeds.
 
 ### Commands with behavior of their own
 
@@ -50,7 +50,7 @@ Every command but `server` is a client of the API, even on the server's own mach
 
 ### CLI-B001: A command without a connection says how to connect
 
-It exits 1 with `This machine is not connected to a goldman server. Run goldman connect.` Defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs).
+It exits 1 with `This machine is not connected to a goldman server. Run goldman connect.` Defined in [`cli/context.rs`](../../../crates/goldman/src/cli/context.rs).
 
 ### CLI-B002: Connecting elsewhere leaves no token behind unsaid
 
@@ -69,7 +69,7 @@ The device token is read without echo on a terminal. The Link page answers only 
 - [client](client.md), [config](config.md), [domain](domain.md), [system](system.md), `doctor`, `mdns`, `logging`, `error`
 - [server](server.md), to run it and manage device tokens; also for response types and constants
 - [storage](storage.md) and [services](services.md) (`tokens`), to run the server, open `db shell`, and read a token file for `link import`
-- [ui](ui.md), to open the app (which depends back on cli: an [improper dependency](../overview.md#improper-dependencies))
+- [ui](ui.md), to open the app
 
 ## Testing
 

@@ -529,6 +529,7 @@ backend_cases! {
         assert_eq!(tx.link_rejections().unwrap(), [pair("d1", "s"), pair("d2", "s2")]);
     }
 
+    /// DOMAIN-B004.
     fn a_manual_link_of_the_pair_clears_the_rejection_and_an_auto_one_does_not(db) {
         let mut tx = db.begin().unwrap();
         seed_linkable(&mut tx);
@@ -739,7 +740,7 @@ backend_cases! {
         for cents in [0, -100] {
             let err = tx.insert_budget(&budget(c.id, Some(cents), day(2026, 11, 1))).unwrap_err();
             assert!(matches!(&err, Error::Invalid(m)
-                if m == "A budget cap must be positive (use None to end it)"));
+                if m == "A budget must be positive (use None to end it)"));
         }
         let err = tx
             .insert_budget(&Budget {
@@ -1152,6 +1153,7 @@ backend_cases! {
         assert!(db.begin().unwrap().item("item-1").unwrap().is_some());
     }
 
+    /// STORAGE-B001.
     fn dropping_without_commit_rolls_back(db) {
         {
             let mut tx = db.begin().unwrap();

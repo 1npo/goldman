@@ -164,6 +164,7 @@ fn opening_again_is_a_no_op() {
     assert_eq!(versions, (LATEST, LATEST));
 }
 
+/// STORAGE-B005.
 #[test]
 fn every_python_version_migrates_to_what_python_migrates_it_to() {
     let dir = tempfile::tempdir().unwrap();
@@ -193,6 +194,7 @@ fn every_python_version_migrates_to_what_python_migrates_it_to() {
     }
 }
 
+/// STORAGE-B005.
 #[test]
 fn a_python_database_gains_contributions_and_refund_links_and_keeps_its_spending() {
     let dir = tempfile::tempdir().unwrap();
@@ -245,6 +247,7 @@ fn a_python_database_gains_contributions_and_refund_links_and_keeps_its_spending
         .unwrap();
 }
 
+/// STORAGE-B004.
 #[test]
 fn a_database_newer_than_the_code_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -289,8 +292,9 @@ fn only_newer_migrations_are_applied() {
     assert_eq!(user_version(&conn), 2);
 }
 
+/// STORAGE-B003.
 #[test]
-fn a_failing_migration_rolls_back_and_keeps_the_version() {
+fn a_failing_migration_undoes_those_before_it_too() {
     let mut conn = Connection::open_in_memory().unwrap();
     let migrations = [
         Migration {
@@ -308,15 +312,15 @@ fn a_failing_migration_rolls_back_and_keeps_the_version() {
     let err = storage::migrate(&mut conn, &migrations).unwrap_err();
 
     assert!(err.to_string().contains("002_b.sql"), "{err}");
-    assert_eq!(user_version(&conn), 1);
-    let b_exists: bool = conn
+    assert_eq!(user_version(&conn), 0);
+    let tables: u32 = conn
         .query_row(
-            "SELECT count(*) FROM sqlite_schema WHERE name = 'b'",
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'table'",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert!(!b_exists);
+    assert_eq!(tables, 0);
 }
 
 #[test]
@@ -338,6 +342,7 @@ fn connections_use_wal_and_the_python_pragmas() {
     assert_eq!(pragma("synchronous"), 1);
 }
 
+/// STORAGE-B002.
 #[test]
 fn a_writer_waits_for_another_writer_instead_of_failing() {
     let dir = tempfile::tempdir().unwrap();
@@ -375,6 +380,8 @@ fn an_unopenable_path_is_refused_naming_it() {
 
 /// Every kind of row the Python build wrote reads back through the storage
 /// interface, and what Rust writes is stored in the same text formats.
+///
+/// STORAGE-B005.
 #[test]
 fn rows_written_by_python_read_back_and_rust_writes_the_same_formats() {
     use goldman::domain::{Money, PeriodKind, SentStatus};

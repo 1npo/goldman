@@ -10,7 +10,8 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::http::{Request, header};
 use goldman::domain::FixedClock;
-use goldman::server::runtime::{LogBook, LogStore, Runtime as ServerRuntime, ScheduleControl};
+use goldman::logging::{LogBook, LogStore};
+use goldman::server::runtime::{Runtime as ServerRuntime, ScheduleControl};
 use goldman::server::services::Operations;
 use goldman::server::{AppState, BackedUp, Bus, DeviceStore, Maintenance, Migrated, router};
 use goldman::storage::{MemoryDb, QueryRows};
@@ -389,6 +390,23 @@ pub struct Events {
 }
 
 impl Events {
+    /// Waits for the server to end the stream; panics if another event comes first.
+    pub fn end(&mut self) {
+        loop {
+            let stream = &mut self.stream;
+            let chunk = self
+                .runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), stream.next()).await
+                })
+                .expect("the stream to end within 10 seconds");
+            let Some(chunk) = chunk else { break };
+            self.text
+                .push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+        }
+        assert!(!self.text.contains("event:"), "{}", self.text);
+    }
+
     pub fn next(&mut self) -> (String, Value) {
         loop {
             if let Some(end) = self.text.find("\n\n") {

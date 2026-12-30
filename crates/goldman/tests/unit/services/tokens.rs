@@ -519,6 +519,7 @@ mod writing {
         assert_eq!(store.load().unwrap(), [entry("item-1", 1)]);
     }
 
+    /// SERVICES-B002.
     #[test]
     fn a_failed_read_stops_the_write() {
         let fx = Fixture::new();

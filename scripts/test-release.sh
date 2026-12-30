@@ -431,6 +431,17 @@ test_notes_start_from_the_highest_release_below_the_version() {
     check "since 1.9.0" says "### Commits since v1.9.0"
 }
 
+test_notes_name_code_that_every_part_shares() {
+    setup
+    mkdir -p crates/goldman/src/config
+    echo >crates/goldman/src/config/mod.rs
+    echo >crates/goldman/src/error.rs
+    git add -A && git commit -qm "Shared change"
+
+    check "succeeds" eval 'scripts/release-notes.sh 1.1.0 >"$FAKE/log" 2>&1'
+    check "names it" says "**Components changed**: Shared"
+}
+
 test_notes_fail_without_an_answer() {
     setup
     touch "$FAKE/down"

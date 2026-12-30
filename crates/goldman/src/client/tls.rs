@@ -132,7 +132,7 @@ impl PinnedTransport {
     pub fn for_program(url: &str, pin: &str, program: &str) -> Result<Self> {
         let base = base_url(url)?;
         let http = reqwest::blocking::Client::builder()
-            .user_agent(crate::server::clients::agent(program))
+            .user_agent(crate::protocol::agent(program))
             .tls_backend_preconfigured(client_config(Some(pin.to_owned()))?)
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(None)

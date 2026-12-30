@@ -9,6 +9,7 @@ use goldman::domain::{
     BalanceSnapshot, Classification, ClassificationSource, Item, ItemStatus, LinkMethod,
     SyncCursor, TransactionLink,
 };
+use goldman::server::Event;
 use goldman::storage::{Database, Tx};
 use serde_json::{Value, json};
 
@@ -1840,8 +1841,8 @@ fn jobs_lists_the_newest_runs_first_up_to_the_limit() {
 
 // --- Logs ----------------------------------------------------------------------------
 
-fn log_line(time: &str, level: &str, message: &str) -> goldman::server::runtime::LogEntry {
-    goldman::server::runtime::LogEntry {
+fn log_line(time: &str, level: &str, message: &str) -> goldman::logging::LogEntry {
+    goldman::logging::LogEntry {
         time: time.parse().unwrap(),
         level: level.to_owned(),
         message: message.to_owned(),
@@ -1910,6 +1911,42 @@ fn the_log_stream_starts_with_the_newest_entries_and_goes_on_with_new_ones() {
 
     let (status, _) = api.get("/logs/stream?level=loud");
     assert_eq!(status, 400);
+}
+
+#[test]
+fn the_log_stream_of_a_revoked_token_ends_without_the_new_entries() {
+    let api = Api::start();
+    let book = api.server.log.clone().unwrap();
+    let mut log = api.stream("/logs/stream");
+    assert_eq!(log.next().0, "start");
+
+    api.devices.revoke("test").unwrap();
+    book.record(&log_line("2026-12-16T07:00:00Z", "INFO", "private"));
+
+    log.end();
+}
+
+#[test]
+fn the_event_stream_of_a_revoked_token_ends_without_the_next_event() {
+    let api = Api::start();
+    let mut events = api.events();
+    assert_eq!(events.next().0, "hello");
+
+    api.devices.revoke("test").unwrap();
+    api.events.send(Event::RulesChanged);
+
+    events.end();
+}
+
+#[test]
+fn a_quiet_event_stream_of_a_revoked_token_ends() {
+    let api = Api::start();
+    let mut events = api.events();
+    assert_eq!(events.next().0, "hello");
+
+    api.devices.revoke("test").unwrap();
+
+    events.end();
 }
 
 // --- The server and its clients -------------------------------------------------------
@@ -2066,7 +2103,7 @@ fn every_answer_carries_a_warning_while_the_webhook_loop_is_failing() {
         let (_, headers, _) = api.send("GET", "/categories", &api.token, None);
         headers
             .into_iter()
-            .find(|(n, _)| n == goldman::server::WARNING_HEADER)
+            .find(|(n, _)| n == goldman::protocol::WARNING_HEADER)
             .map(|(_, v)| v)
     };
 
@@ -2288,7 +2325,7 @@ impl goldman::server::services::Operations for FakeOps {
             named(&which)
         ))?;
         Ok(goldman::server::services::Reclassified {
-            summary: "Classified 0".to_owned(),
+            summary: "Categorized 0".to_owned(),
             alerts: None,
             examined: 0,
             changed: 0,
@@ -2331,9 +2368,9 @@ impl goldman::server::services::Operations for FakeOps {
         public_token: &str,
         metadata: &Value,
         replaces: &[String],
-    ) -> goldman::Result<goldman::server::services::LinkResult> {
+    ) -> goldman::Result<goldman::protocol::LinkResult> {
         self.note(format!("exchange {public_token} {metadata} {replaces:?}"))?;
-        Ok(goldman::server::services::LinkResult {
+        Ok(goldman::protocol::LinkResult {
             item_id: "item-9".to_owned(),
             institution_name: Some("Bank".to_owned()),
             accounts: vec!["Checking".to_owned()],
@@ -2388,7 +2425,7 @@ impl goldman::server::services::Operations for FakeOps {
     fn link_duplicates(
         &self,
         metadata: &Value,
-    ) -> goldman::Result<Vec<goldman::server::services::LinkedView>> {
+    ) -> goldman::Result<Vec<goldman::protocol::LinkedView>> {
         self.note(format!("duplicates {metadata}"))?;
         Ok(Vec::new())
     }
@@ -2442,7 +2479,7 @@ fn classify_passes_the_date_and_source_on() {
         &json!({"since": "2026-11-01", "source": "jev"}),
     );
 
-    assert_eq!((status, &body["summary"]), (200, &json!("Classified 0")));
+    assert_eq!((status, &body["summary"]), (200, &json!("Categorized 0")));
     assert_eq!(
         ops.calls.lock().unwrap()[0],
         "reclassify Some(2026-11-01)..None Some(Jev) Both"

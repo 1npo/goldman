@@ -167,7 +167,7 @@ pub fn fingerprint_of_pem(pem: &str) -> Result<String> {
 /// What the certificate names: this machine, `localhost`, and every address it has.
 fn names() -> Vec<SanType> {
     let mut names = vec!["localhost".to_owned()];
-    if let Some(host) = hostname().filter(|h| !names.contains(h)) {
+    if let Some(host) = crate::system::hostname().filter(|h| !names.contains(h)) {
         names.push(host);
     }
     let mut sans: Vec<SanType> = names
@@ -186,15 +186,4 @@ fn names() -> Vec<SanType> {
     }
     sans.extend(addresses.into_iter().map(SanType::IpAddress));
     sans
-}
-
-pub(crate) fn hostname() -> Option<String> {
-    let from_env = ["HOSTNAME", "COMPUTERNAME"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok());
-    from_env
-        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .map(|h| h.trim().to_owned())
-        .filter(|h| !h.is_empty())
 }

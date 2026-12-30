@@ -8,10 +8,12 @@ use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::args::ScheduleCommand;
 use super::read::query;
-use super::{Ctx, ScheduleCommand, output};
+use super::{Ctx, output};
 use crate::error::Result;
-use crate::server::runtime::{LogEntry, ScheduleEntry};
+use crate::logging::LogEntry;
+use crate::server::runtime::ScheduleEntry;
 use crate::server::schedule::JobRun;
 
 #[derive(Deserialize)]

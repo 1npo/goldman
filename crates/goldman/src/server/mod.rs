@@ -26,23 +26,19 @@ use tokio::sync::oneshot;
 use tokio_rustls::TlsAcceptor;
 
 pub use api::{
-    API_VERSION_HEADER, AppState, BackedUp, Bus, Event, Maintenance, Migrated, SqliteMaintenance,
-    Store, VERSION_HEADER, WARNING_HEADER, router,
+    AppState, BackedUp, Bus, Event, Maintenance, Migrated, SqliteMaintenance, Store, router,
 };
 
 pub use devices::{Device, DeviceStore};
-pub(crate) use tls::hostname;
 pub use tls::{Identity, fingerprint_line, fingerprint_of_pem};
 
 use crate::domain::Clock;
 use crate::error::{Error, Result};
+use crate::logging::{FileLog, LogBook};
 use crate::services::pubsub::MessageSource;
 use crate::storage::SqliteDb;
 use crate::system::{create_private_dir, write_private};
 
-/// The port `[server] port` defaults to: not a well-known one, and below the range
-/// the operating system hands out to outgoing connections.
-pub const DEFAULT_PORT: u16 = 24443;
 /// The address `[server] bind` defaults to.
 pub const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
 /// How long a stopping server lets in-flight requests finish.
@@ -122,14 +118,14 @@ fn runtime_for(options: &ServerOptions, addr: SocketAddr) -> runtime::Runtime {
             options.schedule_file.clone(),
         ),
         log: options.keep.as_ref().map(|_| {
-            Arc::new(runtime::LogBook::new(Box::new(runtime::FileLog::new(
+            Arc::new(LogBook::new(Box::new(FileLog::new(
                 options.data_dir.join("logs"),
-                runtime::FileLog::DEFAULT_MAX_BYTES,
+                FileLog::DEFAULT_MAX_BYTES,
             ))))
         }),
         clients: clients::Clients::default(),
         facts: Arc::new(runtime::ServerFacts {
-            hostname: tls::hostname(),
+            hostname: crate::system::hostname(),
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),
             pid: std::process::id(),
@@ -343,7 +339,7 @@ pub fn run(options: &ServerOptions) -> Result<()> {
     // Clients on the LAN find the server by this; without it they type the URL.
     let _advertisement = (!options.bind.is_loopback())
         .then(|| {
-            let name = tls::hostname().unwrap_or_else(|| "goldman".to_owned());
+            let name = crate::system::hostname().unwrap_or_else(|| "goldman".to_owned());
             crate::mdns::Advertisement::start(&name, server.addr().port())
         })
         .transpose()

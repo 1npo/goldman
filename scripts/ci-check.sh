@@ -20,6 +20,9 @@ uv run --locked --directory relay pytest
 echo "== ci-check: release scripts"
 scripts/test-release.sh
 
+echo "== ci-check: the app's JavaScript, node $(node --version)"
+node --test crates/goldman/tests/js/*.test.mjs
+
 echo "== ci-check: Rust $(rustc --version)"
 cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
@@ -27,5 +30,7 @@ cargo clippy -p goldman --all-targets --no-default-features --locked -- -D warni
 # Unit tests first (no disk, no network), then integration, then the rest.
 cargo test --locked --test guard --test unit
 cargo test --locked --test integration
+# The tests that need gpg and a network interface.
+cargo test --locked --test integration -- --ignored
 cargo test --locked --test golden --test sandbox --lib --bins
 echo "== ci-check: all checks passed"

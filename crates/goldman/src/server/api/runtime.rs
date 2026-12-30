@@ -4,18 +4,18 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::sse::{self, Sse};
+use axum::{Extension, Json};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
-use crate::server::runtime::NewEntries;
+use super::{Access, ApiError, AppState, Body, Event, Params, Store, blocking};
+use crate::logging::NewEntries;
 
 /// The newest runs of scheduled jobs, newest first: `{"runs": [JobRun]}`.
 #[derive(Deserialize)]
@@ -82,9 +82,11 @@ const LOOK: Duration = Duration::from_millis(100);
 const SILENCE: Duration = Duration::from_secs(5);
 
 /// The server's log as it is written, as Server-Sent Events: `start` with the newest
-/// entries kept, then `lines` with new ones, each `{"entries": [...], "missed": 0}`.
+/// entries kept, then `lines` with new ones, each `{"entries": [...], "missed": 0}`. The
+/// token is checked before each event, so a revoked one gets nothing more.
 pub(super) async fn follow_logs<D: Store>(
     State(state): State<AppState<D>>,
+    Extension(access): Extension<Access>,
     Params(query): Params<FollowQuery>,
 ) -> Result<Sse<impl tokio_stream::Stream<Item = Result<sse::Event, Infallible>>>, ApiError> {
     let level = level(query.level)?;
@@ -105,14 +107,14 @@ pub(super) async fn follow_logs<D: Store>(
         let start = NewEntries { entries, missed: 0 };
         let mut open = send.send(frame("start", &start)).await.is_ok();
         let mut quiet = Duration::ZERO;
-        // Ends when the client is gone, which sending finds out.
+        // Ends when the client is gone, which sending finds out, or its token is.
         while open {
             tokio::time::sleep(LOOK).await;
             quiet += LOOK;
             let new = tail.take();
             if !new.is_empty() || quiet >= SILENCE {
                 quiet = Duration::ZERO;
-                open = send.send(frame("lines", &new)).await.is_ok();
+                open = access.holds().await && send.send(frame("lines", &new)).await.is_ok();
             }
         }
     });

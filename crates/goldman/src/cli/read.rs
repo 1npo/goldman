@@ -9,13 +9,15 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::Ctx;
+use super::args::BudgetPeriod;
 use super::conditions::describe;
-use super::output::table;
-use super::{BudgetPeriod, Ctx};
+use super::output::{or_dash, table};
 use crate::client::Client;
+use crate::config;
 use crate::domain::{
-    Account, Budget, BudgetStatus, Category, Money, Rule, SentLogKey, SentStatus, Transaction,
-    TransactionCategory, python_json_indented,
+    Account, Budget, BudgetStatus, Category, Item, Money, Rule, SentLogKey, SentStatus,
+    Transaction, TransactionCategory, python_json_indented,
 };
 use crate::error::{Error, Result, quote};
 
@@ -127,7 +129,7 @@ pub(super) fn budget_list(ctx: &mut Ctx<'_, '_>, as_json: bool) -> Result<()> {
             })
             .collect();
         ctx.print(&table(
-            &["CATEGORY", "CAP", "PERIOD", "EFFECTIVE"],
+            &["CATEGORY", "BUDGET", "PERIOD", "EFFECTIVE"],
             &rows,
             &[1],
         ));
@@ -160,7 +162,7 @@ pub(super) fn budget_history(ctx: &mut Ctx<'_, '_>, category: &str, as_json: boo
                 ]
             })
             .collect();
-        ctx.print(&table(&["EFFECTIVE", "CAP", "PERIOD"], &rows, &[1]));
+        ctx.print(&table(&["EFFECTIVE", "BUDGET", "PERIOD"], &rows, &[1]));
     }
     Ok(())
 }
@@ -212,7 +214,7 @@ pub(super) fn budget_status(
             })
             .collect();
         ctx.print(&table(
-            &["CATEGORY", "CAP", "SPENT", "REMAINING", "USED"],
+            &["CATEGORY", "BUDGET", "SPENT", "REMAINING", "USED"],
             &rows,
             &[1, 2, 3, 4],
         ));
@@ -710,5 +712,75 @@ pub(super) fn recurring(
     }
     // Every Item that failed was reported above; the exit status says so.
     ctx.failed = !found.errors.is_empty();
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct ConfigAnswer {
+    text: String,
+}
+
+/// `config show`: the local file as the Python build printed it, or, once connected,
+/// the server's configuration and then this client's.
+pub(super) fn config_show(ctx: &mut Ctx<'_, '_>) -> Result<()> {
+    let config = ctx.config()?;
+    let Some(url) = config.client.url.clone() else {
+        let text = config.render(ctx.env);
+        ctx.print(&text);
+        return Ok(());
+    };
+    let server: ConfigAnswer = ctx.with_client(&config, |_, client| client.get("/config"))?;
+    let token_found = ctx.token(&config)?.is_some();
+    let text = format!(
+        "# Server: {url}\n{}{}",
+        server.text,
+        config::client::render(&config, token_found)
+    );
+    ctx.print(&text);
+    Ok(())
+}
+
+/// `accounts`: every stored account, with its Item's institution.
+pub(super) fn accounts(ctx: &mut Ctx<'_, '_>) -> Result<()> {
+    let config = ctx.config()?;
+    let (items, found) = ctx.with_client(&config, |_, client| {
+        let items: Vec<Item> = client.get("/items")?;
+        let accounts: Vec<Account> = client.get("/accounts")?;
+        Ok((items, accounts))
+    })?;
+    if found.is_empty() {
+        ctx.print("No accounts. Run goldman sync.\n");
+        return Ok(());
+    }
+    let institution = |item_id: &str| {
+        or_dash(
+            items
+                .iter()
+                .find(|i| i.item_id == item_id)
+                .and_then(|i| i.institution_name.as_deref()),
+        )
+    };
+    let rows: Vec<Vec<String>> = found
+        .iter()
+        .map(|a| {
+            vec![
+                a.account_id.clone(),
+                institution(&a.item_id),
+                a.name.clone(),
+                or_dash(a.mask.as_deref()),
+                a.subtype
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| a.kind.clone()),
+                a.item_id.clone(),
+            ]
+        })
+        .collect();
+    let text = table(
+        &["ACCOUNT ID", "INSTITUTION", "NAME", "MASK", "TYPE", "ITEM"],
+        &rows,
+        &[],
+    );
+    ctx.print(&text);
     Ok(())
 }

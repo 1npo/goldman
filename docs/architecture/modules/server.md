@@ -27,7 +27,7 @@ Status: Implemented
 
 ## Interface
 
-`goldman server` (hidden alias `listen`) serves HTTPS on `[server] bind` and `port`, by default `0.0.0.0:24443`. Files are in [`src/server/`](../../../crates/goldman/src/server/mod.rs): `mod.rs` (`RunningServer`, `run`), `api/` (the router, one file per group of endpoints), `devices.rs`, `tls.rs`, `schedule.rs`, `listener.rs`, `services.rs` (the jobs, and `Backend`), `runtime.rs` (job history, log book, schedule control, webhook health), `clients.rs`, `link.rs`; and [`doctor.rs`](../../../crates/goldman/src/doctor.rs).
+`goldman server` (hidden alias `listen`) serves HTTPS on `[server] bind` and `port`, by default `0.0.0.0:24443`. Files are in [`src/server/`](../../../crates/goldman/src/server/mod.rs): `mod.rs` (`RunningServer`, `run`), `api/` (the router, one file per group of endpoints), `devices.rs`, `tls.rs`, `schedule.rs`, `listener.rs`, `services/` (the jobs, `Operations`, and `Backend`), `runtime.rs` (job history, log book, schedule control, webhook health), `clients.rs`, `link.rs`; and [`doctor.rs`](../../../crates/goldman/src/doctor.rs).
 
 ### Files and identity
 
@@ -43,6 +43,12 @@ The files are in the data directory (`~/.local/share/goldman`).
 Unless it is bound to a loopback address, the server advertises itself with multicast DNS as `_goldman._tcp.local.` (instance name: the hostname; TXT `version`), so `goldman connect` can find it. A failure to advertise is a warning; clients can still be given the URL.
 
 TLS is 1.3 only, with no client certificates. `goldman server token add NAME` prints a token (64 hex digits, 256 random bits) once; clients send it as `Authorization: Bearer <token>`. `token list` and `token revoke NAME` manage them. `SIGTERM` or Ctrl-C stops the server after in-flight requests finish (10 s at most).
+
+### What clients share with the server
+
+Defined in: [`protocol.rs`](../../../crates/goldman/src/protocol.rs)
+
+What both sides of the HTTP API have to know, outside the server so that clients don't import it: the header names, the default port, the `User-Agent` wording, and the Link answers the desktop app reads by type (`LinkedView`, `LinkResult`).
 
 ### HTTP API
 
@@ -156,7 +162,7 @@ Linked Items come from the token store; no answer holds an access token. `GET /l
 
 Defined in: [`server/api/events.rs`](../../../crates/goldman/src/server/api/events.rs)
 
-`GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`, `job_finished`, `schedule_changed`, `clients_changed` (another client opened or closed its event stream, or a device disconnected). A client counts as connected while its stream is open (`Clients` in `server/clients.rs`, in memory, at most 100); its program, version, and platform come from its `User-Agent`, `goldman/VERSION (app; linux x86_64)` (clients from before 0.36 send only the version, and are the app if they ever opened a stream). `?connected_for=SECONDS` says how long the client has been connected over earlier streams, so that `connected_since` survives a restart of the server; `ui::session::Session` keeps it, through breaks of up to 5 minutes. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. `job_finished` is sent when a scheduled job, a requested sync, or a webhook-driven sync finishes.
+`GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`, `job_finished`, `schedule_changed`, `clients_changed` (another client opened or closed its event stream, or a device disconnected). A client counts as connected while its stream is open (`Clients` in `server/clients.rs`, in memory, at most 100); its program, version, and platform come from its `User-Agent`, `goldman/VERSION (app; linux x86_64)` (clients from before 0.36 send only the version, and are the app if they ever opened a stream). `?connected_for=SECONDS` says how long the client has been connected over earlier streams, so that `connected_since` survives a restart of the server; `ui::session::Session` keeps it, through breaks of up to 5 minutes. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. `job_finished` is sent when a scheduled job, a requested sync, or a webhook-driven sync finishes. The token is checked again before each event and every second without one; a stream whose token no longer works ends.
 
 ### Scheduler
 
@@ -166,13 +172,13 @@ Defined in: [`server/schedule.rs`](../../../crates/goldman/src/server/schedule.r
 
 ### Server log
 
-Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`server/runtime.rs`](../../../crates/goldman/src/server/runtime.rs)
+Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`logging/book.rs`](../../../crates/goldman/src/logging/book.rs) (the log book)
 
-`logging::Capture` copies every event the stderr subscriber lets through (`--log-level`; `INFO` by default for `goldman server`), redacted, into the `LogBook` that `logging::keep_in` installs. `goldman server` keeps it in `logs/server.jsonl` in the data directory (`FileLog`: one JSON object per line, mode 0600, rotated to `server.1.jsonl` at 4 MiB). `GET /logs` reads it. `GET /logs/stream` follows it: a `start` event with the newest `limit` entries, then `lines` events with new ones, each `{"entries": [...], "missed": 0}`. `LogBook::follow` starts a follower between two entries, so none is lost or repeated. New entries are collected every 100 ms and sent as one event, so a busy log costs ten events a second at most; a follower more than 2048 entries behind skips some, and `missed` counts them. After 5 s without entries an empty `lines` goes out, which is how a client that left is noticed. What a client asks for must be in the log too, or following it shows nothing: `sync_now` logs its start, each Item, and its end, as a scheduled sync does. Sending must not write log lines, or a followed log would feed itself. This stream doesn't count its client as connected.
+`logging::Capture` copies every event the stderr subscriber lets through (`--log-level`; `INFO` by default for `goldman server`), redacted, into the `LogBook` that `logging::keep_in` installs. `goldman server` keeps it in `logs/server.jsonl` in the data directory (`FileLog`: one JSON object per line, mode 0600, rotated to `server.1.jsonl` at 4 MiB). `GET /logs` reads it. `GET /logs/stream` follows it: a `start` event with the newest `limit` entries, then `lines` events with new ones, each `{"entries": [...], "missed": 0}`. `LogBook::follow` starts a follower between two entries, so none is lost or repeated. New entries are collected every 100 ms and sent as one event, so a busy log costs ten events a second at most; a follower more than 2048 entries behind skips some, and `missed` counts them. After 5 s without entries an empty `lines` goes out, which is how a client that left is noticed. The token is checked before each `lines`; a stream whose token no longer works ends instead of sending it. What a client asks for must be in the log too, or following it shows nothing: `sync_now` logs its start, each Item, and its end, as a scheduled sync does. Sending must not write log lines, or a followed log would feed itself. This stream doesn't count its client as connected.
 
 ### Secrets at job time
 
-Defined in: [`server/services.rs`](../../../crates/goldman/src/server/services.rs)
+Defined in: [`server/services/`](../../../crates/goldman/src/server/services/mod.rs): `mod.rs` (`Services`, `Backend`, `Settings`), `operations.rs` (the `Operations` trait and its implementation), `types.rs` (what it answers with), `jobs.rs` (running a job, reports, backup), `syncing.rs` (sync, Item status, webhooks), `linking.rs`, `mail.rs` (alerts and email), `reclassify.rs`, and `system.rs` (`SystemBackend`, `LazyPubSub`).
 
 `server::services` holds the work behind the jobs and the API (`Services`), and `Backend` is everything that needs a secret or the network: the Plaid client, the token store, the classifier, the mailer. `SystemBackend` resolves secrets each time it is asked, so the server starts with the password store locked and the jobs retry until it opens. Tests use a fake `Backend` (`tests/unit/server/services.rs`). The jobs are `sync` (sync, classify, check alerts), `refresh` (ask Plaid, wait 2 minutes, sync), the five reports (sent once per period), and `backup` (into `backups/` beside the database, keeping 14).
 
@@ -180,7 +186,7 @@ Defined in: [`server/services.rs`](../../../crates/goldman/src/server/services.r
 
 Defined in: [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs)
 
-`goldman server` runs the webhook loop on a thread of its own (`goldman-webhooks`): `Listener::run` in [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs) calls `step()` until its `StopFlag` is set. Messages come from a `MessageSource`; the server's is `LazyPubSub` ([`server/services.rs`](../../../crates/goldman/src/server/services.rs)) over `services::pubsub::PubSubClient`, which connects on first use, so a locked password store is a transient error the loop retries instead of a server that won't start. Each step:
+`goldman server` runs the webhook loop on a thread of its own (`goldman-webhooks`): `Listener::run` in [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs) calls `step()` until its `StopFlag` is set. Messages come from a `MessageSource`; the server's is `LazyPubSub` ([`server/services/system.rs`](../../../crates/goldman/src/server/services/system.rs)) over `services::pubsub::PubSubClient`, which connects on first use, so a locked password store is a transient error the loop retries instead of a server that won't start. Each step:
 
 1. **Pull** up to `PULL_MAX_MESSAGES` (50), waiting at most `PULL_TIMEOUT` (10 s), less when an Item is due or a deadline needs extending sooner (never under 0.5 s). A transient `SourceError` backs off (5 s, doubling to 60 s); a permanent one ends the loop with an error in the log, while the API and the scheduled jobs go on. Every pull's outcome goes to `runtime::Health` (`pulled`, `pull_failed`), and the loop's end to `Health::set`; clients see it through `X-Goldman-Warning`, `GET /status`, and the doctor's `webhook loop` check.
 2. **Receive** each message: `domain::webhooks::parse_webhook` (the attributes first, the JSON body as a fallback), drop other environments (a message that names none is used), then `action_for`. `Action::SyncItem` (every `TRANSACTIONS` webhook) adds the ack id to the Item's held group (`first_seen`, `last_seen`, `deadline`). `Action::SetItemStatus` (the `ITEM` codes `ERROR` with `ITEM_LOGIN_REQUIRED`, `PENDING_DISCONNECT`, `PENDING_EXPIRATION`, and `LOGIN_REPAIRED`) calls `ListenHandler::set_item_status` at once and acks if it returns true. Everything else (`Action::Ignore`, a message that isn't a Plaid webhook, one that names no Item) is logged and acked at once.
@@ -244,8 +250,7 @@ TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warni
 ## Dependencies
 
 - [domain](domain.md), [storage](storage.md), [services](services.md), [sync](sync.md), [config](config.md), [system](system.md)
-- `mdns`, `logging`, `secrets`, `error`
-- `doctor.rs` reads `server::runtime`, so the two depend on each other
+- `mdns`, `logging`, `secrets`, `error`, `protocol`, `doctor.rs`
 - `axum`, `tokio`, `tokio-rustls`, `rcgen`
 
 ## Testing
@@ -256,4 +261,4 @@ TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warni
 
 ### Required scenarios
 
-The behaviors above. `tests/unit/server/api.rs` calls each endpoint in-process; `tests/integration/api.rs` and `server.rs` cover TLS, tokens, and the event stream. `Services` is generic over the database, and every outside effect (token store, secrets, mail, Pub/Sub, Plaid, the database backup, sleeping) is a `Backend` method, so `tests/unit/server/services.rs` runs on `MemoryDb` and a fake backend with no disk or network. The loop is tested in `tests/unit/server/listener.rs` with a fake source and handler (bursts, debounce, max wait, backoff, extensions, leases, failures, status webhooks, idle sync, stopping), parsing and actions in `tests/unit/domain/webhooks.rs`, the handler in `tests/unit/server/services.rs`, the Pub/Sub client in `tests/unit/services/pubsub.rs`, a webhook at a running server through to the `job_finished` event in `tests/integration/webhook.rs`, and one opt-in pull from the real subscription in `tests/sandbox.rs` (`pubsub_reaches_the_subscription`; needs `GCP_HOME_KEY`, acks nothing).
+The behaviors above. `tests/unit/server/api.rs` calls each endpoint in-process; `tests/integration/listener.rs` covers the webhook loop's real sleep; `tests/integration/api.rs` and `server.rs` cover TLS, tokens, and the event stream. `Services` is generic over the database, and every outside effect (token store, secrets, mail, Pub/Sub, Plaid, the database backup, sleeping) is a `Backend` method, so `tests/unit/server/services.rs` runs on `MemoryDb` and a fake backend with no disk or network. The loop is tested in `tests/unit/server/listener.rs` with a fake source and handler (bursts, debounce, max wait, backoff, extensions, leases, failures, status webhooks, idle sync, stopping), parsing and actions in `tests/unit/domain/webhooks.rs`, the handler in `tests/unit/server/services.rs`, the Pub/Sub client in `tests/unit/services/pubsub.rs`, a webhook at a running server through to the `job_finished` event in `tests/integration/webhook.rs`, and one opt-in pull from the real subscription in `tests/sandbox.rs` (`pubsub_reaches_the_subscription`; needs `GCP_HOME_KEY`, acks nothing).
