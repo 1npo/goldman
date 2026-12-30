@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- About shows the API version, web engine, platform, and locale beside the version and build, and you can read the changelog, release by release, and the license in it.
+
 ### Changed
 
 - The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`, and dense text across the docs is broken into lists and tables.

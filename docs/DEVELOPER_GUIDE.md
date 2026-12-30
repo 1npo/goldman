@@ -436,6 +436,7 @@ For development:
   1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until an unreleased version is pushed, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
 - Each change adds its line under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md). On the release branch, move those lines into a section for the new version and update the links, in the bump commit.
+- The app's About dialog shows `CHANGELOG.md` and `LICENSE`, built in from `crates/goldman/`, where both are symbolic links to the root files: edit the root ones. Keep the changelog to `## [x.y.z] - date` and `###` headings and `-` bullets, with no nested lists or other blocks.
 - After bumping, [retake the screenshots](#retake-the-screenshots): they show the version.
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v2)`).

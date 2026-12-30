@@ -254,6 +254,22 @@ pub struct Answer {
     pub notice: Option<String>,
 }
 
+/// The license and the changelog that About shows: the repository's own files, built in by
+/// `build.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Documents {
+    pub license: &'static str,
+    pub changelog: &'static str,
+}
+
+#[must_use]
+pub fn documents() -> Documents {
+    Documents {
+        license: include_str!(concat!(env!("OUT_DIR"), "/LICENSE")),
+        changelog: include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.md")),
+    }
+}
+
 /// `GET /about` as `connect` reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct About {

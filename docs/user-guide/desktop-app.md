@@ -534,7 +534,16 @@ The card lists the clients connected now, this device first (**You**). After the
 
 ## About
 
-**About** at the bottom of the sidebar (or G then A, or the command palette) shows the version, the commit the app was built from (`unknown` for a build from a source archive), the author, the license, and a link to the project's page, which opens in your browser. **ESC** or a click outside closes it.
+**About** at the bottom of the sidebar (or G then A, or the command palette) shows:
+
+- the author, and a link to the project's page, which opens in your browser;
+- the app's version and its API version;
+- the commit the app was built from (`unknown` for a build from a source archive);
+- the web engine, the platform, and the locale.
+
+**Changelog** and **MIT License** open the text below, and close it on a second press. The changelog lists the releases up to the one you are running on the left, and shows the notes of the selected one; Up, Down, Home, and End move through the list.
+
+**ESC** or a click outside closes the dialog.
 
 ## Keyboard shortcuts
 
