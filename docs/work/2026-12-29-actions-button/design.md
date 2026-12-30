@@ -1,0 +1,84 @@
+---
+Status: Approved
+Level: Light
+Date: 2026-12-29
+Plan: Not needed, one session
+Request: "Fix the checked-row buttons on Transactions and the gap in the Connected clients table"
+---
+
+# Actions button and client table spacing
+
+## Summary
+
+In 0.39.0, checking a row on Transactions squeezes the search box or adds a line of buttons that
+pushes the table down, so a second click can select every row. On System, the Device column takes
+all the spare width. This replaces the buttons with one **Actions** menu and spreads the width.
+
+## Scope
+
+- The Transactions search row and what can be done with checked rows.
+- Column widths in System's Connected clients table.
+
+## Out of scope
+
+- The duplicate device entry in Connected clients after an upgrade.
+- Releasing the fix.
+
+## Requirements
+
+Replaces FR-008 and FR-043 of [the 0.39.0 design](../2026-12-28-changes/design.md).
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| FR-001 | The search row is Search, Filter, Columns and **Actions**, on one line. **Actions** replaces **Re-categorize…** and the checked-row buttons | Seen at 880, 936 and 1400 px |
+| FR-002 | Checking or unchecking rows moves and resizes nothing. The number checked shows on **Actions**, in space kept for it | Screenshots with none, one and all checked, compared |
+| FR-003 | **Actions** opens a menu under the button. With nothing checked it holds **Re-categorize…** (by date). With rows checked it holds the actions that apply to them, as today, then **Re-categorize…** (those rows) and **Clear selection**, each with its shortcut | Each kind of row tried |
+| FR-004 | The menu works by mouse and keyboard: Enter or Space opens it, ↑ and ↓ move, Enter runs, Esc or a click outside closes it and keeps the selection. Existing shortcuts are unchanged | Each way tried |
+| FR-005 | In Connected clients, the space between neighbouring columns is equal, and no column takes all the spare width | Screenshots at both card widths, with short and long device names |
+
+## Quality attribute priorities
+
+1. Nothing moves under the pointer.
+2. Every action stays reachable.
+3. The least new code.
+
+## Design
+
+### Modules and interfaces
+
+All in `ui`. No module, dependency, data, HTTP API, CLI or config changes, and no new or renamed
+command, so saved keyboard shortcuts keep working.
+
+- The menu is new, small and used only by this page.
+- The table still reports checked rows to the page through `check(rows)`.
+
+### Failures and trust
+
+Nothing new: the menu runs the same commands the buttons ran.
+
+### Testing
+
+The app's JavaScript has no automated tests. Each requirement is checked in `scripts/ui-harness.sh`
+with sample data. The user guide's Transactions section and the screenshots are updated.
+
+## Alternatives considered
+
+- **Buttons replacing the search row**, and **a floating bar**: you rejected both.
+
+## Decisions
+
+- **One menu button:** nothing has to move, at the cost of a second click.
+- **"all N loaded"** after the count is dropped; the count alone shows on the button.
+
+## Approvals
+
+| What | Approved on |
+|---|---|
+| Scope and requirements | 2026-12-29 |
+| Module responsibilities and seams, interfaces, dependencies and data ownership | 2026-12-29 |
+| Understanding check waived | 2026-12-29 |
+
+## Open questions
+
+None block the handoff. One of your screenshots shows a ticked box that the page did not count as
+selected. It has not been reproduced; Build tries again and reports the result.
