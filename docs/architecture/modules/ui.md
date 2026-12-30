@@ -29,6 +29,8 @@ Files: `bridge.rs` (what the webview may ask, testable without a window), `keys.
 
 ### Commands
 
+Defined in: [`ui/app.rs`](../../../crates/goldman/src/ui/app.rs) (the commands) and [`ui/bridge.rs`](../../../crates/goldman/src/ui/bridge.rs) (what they do)
+
 The page calls Tauri commands; each is run on a blocking thread so a slow server doesn't freeze the window.
 
 | Command | Bridge method | Does |
@@ -52,7 +54,9 @@ Errors reach the page as `UiError {kind, message, status, code}`: `not_connected
 
 ### Keybindings
 
-Defined in `ui::keys`. `COMMANDS` lists every command the UI offers (id, title, scope, default keys); the palette and the settings screen list them in that order. `ui/js/main.js` maps the global ids to what they do; a view's commands are in the view's `commands`, and its `can(id)` says whether one applies now (to the selected row, say). A command whose scope is a view only works there, and only commands whose scopes overlap can conflict: the same keys, or one the first stroke of the other's chord. `parse_keys` writes keys one way (modifiers `Ctrl+Alt+Shift+Meta` in that order, letters in capitals, Shift implied by other characters, named keys such as `ArrowUp`), and `ui/js/keys.js` (`strokeOf`) writes key presses the same way, so the two compare as text. `Keymap::parse` reads `keybindings.toml` (quoted dotted names or tables), keeps what it can use, and reports the rest as warnings.
+Defined in: [`ui/keys.rs`](../../../crates/goldman/src/ui/keys.rs)
+
+`COMMANDS` lists every command the UI offers (id, title, scope, default keys); the palette and the settings screen list them in that order. `ui/js/main.js` maps the global ids to what they do; a view's commands are in the view's `commands`, and its `can(id)` says whether one applies now (to the selected row, say). A command whose scope is a view only works there, and only commands whose scopes overlap can conflict: the same keys, or one the first stroke of the other's chord. `parse_keys` writes keys one way (modifiers `Ctrl+Alt+Shift+Meta` in that order, letters in capitals, Shift implied by other characters, named keys such as `ArrowUp`), and `ui/js/keys.js` (`strokeOf`) writes key presses the same way, so the two compare as text. `Keymap::parse` reads `keybindings.toml` (quoted dotted names or tables), keeps what it can use, and reports the rest as warnings.
 
 ## Behavior and guarantees
 
@@ -116,7 +120,7 @@ The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is 
 - `js/table.js` (`Table`: sorting by column (a heading click cycles; from the keyboard Tab reaches one heading, Left and Right move along them, and Enter sorts; `drawn` is called after each draw), one selected row moved by the arrow keys, Enter for the row's main action; with `reorderable` and a `storageKey` its columns can be moved and hidden (a column marked `hiddenByDefault` starts hidden), saved through `js/prefs.js`, and with `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls; with `multiSelect` a checkbox leads each row and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected` (Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape; `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change and a live region says "N selected"); Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`)
 - `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
-- `js/transition.js` (`crossfade`: the 120 ms fade between pages, a view transition in which only `#main` takes part; `app.go` holds it until the page is mounted or 120 ms have passed, then fades to the page or the loader)
+- `js/transition.js` (`fadeOut` and `fadeIn`: the fade between pages, see [Assets and transitions](#assets-and-transitions))
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
 - `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows: only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it; so look rows up in `table.order`, never in the DOM, and expect a row's element to come and go; rows with the longest texts stay in the table without height so that the columns keep their widths)
@@ -145,7 +149,7 @@ The three themes are classes on `<html>`, exactly one of `day`, `dusk`, `night` 
 
 Vendored files are pinned with their hashes in `ui/vendor/README.md`. The icon is `icons/icon.svg` (a bank in a ring, on a white disc for dark panels), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design). `ui/icon.svg` is the same without the disc; the app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
 
-`app.go` fades the old page out before the new one is mounted and faded in (`js/transition.js`): the two are never on screen together. Don't use the View Transitions API for it: it fades two pictures over each other, and WebKitGTK flashes when it swaps them. A new scrolling element goes in the scrollbar rule near the top of `app.css` (a rule for every element would slow the sidebar's slide).
+`app.go` fades the old page out (40 ms), mounts the new one, and fades it in (80 ms) with `js/transition.js`: the two are never on screen together. Only the opacity of `#view` is animated. A page that takes more than 200 ms (`LOADER_AFTER`) shows the loader first and fades in once mounted. With reduced motion, or a window that isn't visible, nothing fades. Don't use the View Transitions API for it: it fades two pictures over each other, and WebKitGTK flashes when it swaps them. A new scrolling element goes in the scrollbar rule near the top of `app.css` (a rule for every element would slow the sidebar's slide).
 
 ### Data and pages
 

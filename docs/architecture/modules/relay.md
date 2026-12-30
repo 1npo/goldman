@@ -21,7 +21,11 @@ A Cloud Run function that receives Plaid's webhooks and publishes each verified 
 
 ## Interface
 
-Defined in [`relay/main.py`](../../../relay/main.py): the HTTP function `handle_webhook`. It is a separate uv project with no goldman code, so its image stays small. It reads `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PUBSUB_TOPIC` from the environment; one deployment serves one Plaid environment, because the verification keys come from that environment.
+### `handle_webhook`
+
+Defined in: [`relay/main.py`](../../../relay/main.py)
+
+The HTTP function. The relay is a separate uv project with no goldman code, so its image stays small. It reads `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PUBSUB_TOPIC` from the environment; one deployment serves one Plaid environment, because the verification keys come from that environment.
 
 ## Behavior and guarantees
 

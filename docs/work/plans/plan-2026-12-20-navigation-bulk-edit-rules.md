@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-12-20
+Request: "Page navigation keys, sidebar hints, bulk edit, rules and re-categorizing in the client, About page"
+---
+
 # 006: Page navigation keys, sidebar hints, bulk edit, rules and re-categorizing in the client, About page
 
 Requested 2026-12-20. Eight items; the eighth (themes) already has its own plan, `005`. Seven

@@ -15,6 +15,7 @@ This guide covers installing, setting up, and using goldman. To change goldman i
   - [Set up the server](#set-up-the-server)
   - [Give each device a token](#give-each-device-a-token)
   - [Connect a client](#connect-a-client)
+  - [Switch servers or replace the token](#switch-servers-or-replace-the-token)
   - [Check the connection](#check-the-connection)
   - [Manage device tokens](#manage-device-tokens)
   - [Disconnect a device](#disconnect-a-device)
@@ -627,7 +628,7 @@ These options show what would happen and change nothing:
 
 `goldman rules test TEXT` and `goldman review --list` only read. `goldman link import` and `goldman link remove` ask to confirm first; answer `n` to change nothing.
 
-**Other commands act at once.** In particular, `sync`, `categorize`, `review`, and `reclassify` can send alert emails, `report` (without `--dry-run`), `alerts check` (without `--dry-run`), `email test`, and `alerts test` send email, `items set-webhook` and `link remove` change things at Plaid, and `db backup` deletes copies beyond `--keep`.
+**Other commands act at once.** In particular, `sync`, `categorize`, `review`, `reclassify`, `rules apply`, and `txn-category assign` can send alert emails, `report` (without `--dry-run`), `alerts check` (without `--dry-run`), `email test`, and `alerts test` send email, `items set-webhook` and `link remove` change things at Plaid, and `db backup` deletes copies beyond `--keep`.
 
 ## The desktop app
 
@@ -1475,7 +1476,7 @@ goldman rules add name "CREDIT CRD" credit-card-payments --kind contains --and "
 - `goldman rules disable ID` stops using a rule, and `goldman rules delete ID` removes it; classifications it already made stay either way.
 - `goldman rules edit ID` changes only what you give it. `--when`, with any `--and` and `--or` after it, replaces all the conditions. `--field`, `--pattern`, `--kind`, `--min` and `--max` change part of a rule that has one text condition, with or without an amount range; goldman refuses them on any other rule.
 - `goldman rules test TEXT` shows which rule would decide a transaction with that merchant and description. When that depends on something else, it says which options to add and lists what could happen (see [`goldman rules`](#goldman-rules)).
-- `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and the decision model again instead.
+- `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and the decision model again instead. When `apply` changes a category, the server sends any alert that became due.
 
 `rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names of the categories it skipped. A Plaid category rule that you gave other conditions (an amount range aside) no longer counts as existing, so `rules init` makes the plain one again. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
 
@@ -1676,7 +1677,7 @@ Charges with no category yet, and categories not listed, use `single_charge_over
 
 ### When alerts are checked
 
-The server checks alerts after every sync (scheduled, webhook-driven, or `goldman sync`), after every change of category (`goldman categorize`, `goldman review`, `goldman reclassify`, `goldman txn-category assign`; a new category can push a budget over), and whenever you run `goldman alerts check`.
+The server checks alerts after every sync (scheduled, webhook-driven, or `goldman sync`), after every change of category (`goldman categorize`, `goldman review`, `goldman reclassify`, `goldman rules apply`, `goldman txn-category assign`; a new category can push a budget over), and whenever you run `goldman alerts check`.
 
 - **Recent data only.** A charge alerts only if it is dated within the last 7 days, and a budget only for periods that overlap the last 7 days: the current month, and also last month during the first week of a month. Linking a new account, which downloads up to two years of history, therefore doesn't flood your inbox.
 - **Latency.** An alert can only go out after Plaid has seen the transaction and goldman has synced it. With only the scheduled sync every four hours, that can be hours after Plaid saw it; with [real-time updates](#real-time-updates) it is under a minute (see [Latency](#latency)). Plaid itself polls most banks a few times a day, so even immediate syncing doesn't make alerts instant.
@@ -2116,7 +2117,7 @@ sqlite3 -readonly ~/.local/share/goldman/goldman.db ".backup /path/to/goldman-ba
 
 ### Views
 
-The database views you can query. For how to open the database, see [Querying your data](#querying-your-data).
+The database views you can query.
 
 Query the views, not the tables. Their names and columns stay stable across upgrades; the tables may change.
 
@@ -2284,9 +2285,9 @@ plaid-client-id = "pass:plaid/client_id"
 
 On a connected machine, it prints `# Server: <url>`, the server's configuration as the server read it when it started (secrets shown only as `***`, a pass entry, or `unset`), then the client's `[client]` table and whether `client-token` exists. `[server]` and `[schedule]` are not shown.
 
-Every key in `config.toml`, by table. For where the file lives and an example, see [Configuration](#configuration).
-
 ### Config keys
+
+Every key in `config.toml`, by table. For where the file lives and an example, see [Configuration](#configuration).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -2384,8 +2385,6 @@ goldman never prints or logs a secret's value. Any secret goldman has loaded is 
 Plaid access tokens are not configured here. The server writes them to its `pass` entry when you link an account (see [Where tokens are stored](#where-tokens-are-stored)). The device token is in `client-token` (see [Files](#files)).
 
 ## Reference
-
-
 
 ### `goldman`
 
@@ -2537,7 +2536,7 @@ Sandbox only: makes a sandbox Item need a new login, so you can try **Fix login*
 
 ### `goldman accounts`
 
-Lists every account goldman has stored for the server's Plaid environment, one per line, with the id that `--account` accepts. Accounts appear after the first sync; accounts retired by a replaced Item are left out.
+Lists every account goldman has stored for the server's Plaid environment, one per line, with the id that `--account` accepts. Accounts appear after the first sync; accounts retired when a bank is [linked again](#linking-a-bank-again) or by a replaced Item are left out.
 
 ```text
 ACCOUNT ID  INSTITUTION          NAME           MASK  TYPE      ITEM
@@ -2649,7 +2648,8 @@ goldman categorize xfer-1 xfer-2 xfer-3 contribution-savings
 # 2 transactions -> contribution-savings
 # Already contribution-savings: xfer-3
 ```
- The server then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a transaction category that is unknown or archived.
+
+The server then sends any alert the new category made due (`categorize`, `review`, and `reclassify` all do; a failure to send is printed but doesn't fail the command). Exits 1 for an unknown transaction, or a transaction category that is unknown or archived.
 
 ### `goldman txn-category`
 
@@ -2931,7 +2931,7 @@ Empty environment variables are ignored.
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
 | `Unable to delete the token on the goldman vX.Y.Z server at ...`, on connecting elsewhere or disconnecting (without the version when this device never reached that server) | The server that issued the old token couldn't be reached or failed. Run the shown `goldman server token revoke` command on that server. See [Disconnect a device](#disconnect-a-device). |
-| A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
+| A command says `Cannot reach the server at ...`, or `... presented a certificate that does not match the one this machine trusts` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
 | `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |
 | `note: the server runs goldman X.Y.Z and this client X.Y.Z` | Not an error: the command still ran. Upgrade the older one when convenient. |

@@ -31,6 +31,8 @@ Status: Implemented
 
 ### Files and identity
 
+Defined in: [`server/tls.rs`](../../../crates/goldman/src/server/tls.rs) and [`server/devices.rs`](../../../crates/goldman/src/server/devices.rs)
+
 The files are in the data directory (`~/.local/share/goldman`).
 
 | File | What |
@@ -43,6 +45,8 @@ Unless it is bound to a loopback address, the server advertises itself with mult
 TLS is 1.3 only, with no client certificates. `goldman server token add NAME` prints a token (64 hex digits, 256 random bits) once; clients send it as `Authorization: Bearer <token>`. `token list` and `token revoke NAME` manage them. `SIGTERM` or Ctrl-C stops the server after in-flight requests finish (10 s at most).
 
 ### HTTP API
+
+Defined in: [`server/api/`](../../../crates/goldman/src/server/api/mod.rs)
 
 JSON under `/api/v2`. Every response, errors included, carries `X-Goldman-Version` (the app version) and `X-Goldman-Api-Version`, and, while the webhook loop is failing (3 or more failed pulls in a row, or stopped), `X-Goldman-Warning` with the reason (`Health::warning` in `server/runtime.rs`); the client prints it after each command. Every path needs a token, so an unknown path without one is a 401. The code is in `crates/goldman/src/server/api/`, one file per group of endpoints; `tests/unit/server/api.rs` calls each in-process and `tests/integration/api.rs` covers TLS, tokens, and the event stream.
 
@@ -150,21 +154,31 @@ Linked Items come from the token store; no answer holds an access token. `GET /l
 
 ### Events
 
+Defined in: [`server/api/events.rs`](../../../crates/goldman/src/server/api/events.rs)
+
 `GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`, `job_finished`, `schedule_changed`, `clients_changed` (another client opened or closed its event stream, or a device disconnected). A client counts as connected while its stream is open (`Clients` in `server/clients.rs`, in memory, at most 100); its program, version, and platform come from its `User-Agent`, `goldman/VERSION (app; linux x86_64)` (clients from before 0.36 send only the version, and are the app if they ever opened a stream). `?connected_for=SECONDS` says how long the client has been connected over earlier streams, so that `connected_since` survives a restart of the server; `ui::session::Session` keeps it, through breaks of up to 5 minutes. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. `job_finished` is sent when a scheduled job, a requested sync, or a webhook-driven sync finishes.
 
 ### Scheduler
+
+Defined in: [`server/schedule.rs`](../../../crates/goldman/src/server/schedule.rs)
 
 `server::schedule` replaces the systemd timers. `[schedule]` in `config.toml` takes `sync-every-hours` (default 4, at hours 0, N, 2N, ...), `sync-minute` (15), and local times `"HH:MM"` or `"off"` for `refresh` (06:45), `report-daily` (07:00), `report-weekly` (`"DAY HH:MM"`, default `"mon 07:05"`; a bare `"HH:MM"` means Monday), `report-monthly` (the 1st, 07:10), `report-quarterly` (1 Jan/Apr/Jul/Oct, 07:15), `report-annual` (1 Jan, 07:20), and `backup` (03:30). Unknown keys and bad values are errors, all reported together. The server looks at the clock every 5 seconds and runs what is due, one job at a time, on a blocking thread. A run missed while the server was down is not made up. A job that fails in a way that may pass (a locked password store, an unreadable token store, a transient Plaid error) is retried after 1 minute, doubling to 30 minutes, until its next regular time replaces it. Each run is logged when it starts and ends, and recorded in `History`, which keeps the newest 500 and, in `goldman server`, saves them to `jobs.json` in the data directory after each run. `PUT /schedule` changes the schedule while the server runs: `ScheduleControl` holds the pending `Schedule`, and the scheduler thread takes it at its next tick (`Scheduler::replace` keeps the state of jobs whose times didn't change). Each tick also calls `JobRunner::poll`, which `Services` uses to send status emails again (see [Webhook loop](#webhook-loop)).
 
 ### Server log
 
+Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`server/runtime.rs`](../../../crates/goldman/src/server/runtime.rs)
+
 `logging::Capture` copies every event the stderr subscriber lets through (`--log-level`; `INFO` by default for `goldman server`), redacted, into the `LogBook` that `logging::keep_in` installs. `goldman server` keeps it in `logs/server.jsonl` in the data directory (`FileLog`: one JSON object per line, mode 0600, rotated to `server.1.jsonl` at 4 MiB). `GET /logs` reads it. `GET /logs/stream` follows it: a `start` event with the newest `limit` entries, then `lines` events with new ones, each `{"entries": [...], "missed": 0}`. `LogBook::follow` starts a follower between two entries, so none is lost or repeated. New entries are collected every 100 ms and sent as one event, so a busy log costs ten events a second at most; a follower more than 2048 entries behind skips some, and `missed` counts them. After 5 s without entries an empty `lines` goes out, which is how a client that left is noticed. What a client asks for must be in the log too, or following it shows nothing: `sync_now` logs its start, each Item, and its end, as a scheduled sync does. Sending must not write log lines, or a followed log would feed itself. This stream doesn't count its client as connected.
 
 ### Secrets at job time
 
+Defined in: [`server/services.rs`](../../../crates/goldman/src/server/services.rs)
+
 `server::services` holds the work behind the jobs and the API (`Services`), and `Backend` is everything that needs a secret or the network: the Plaid client, the token store, the classifier, the mailer. `SystemBackend` resolves secrets each time it is asked, so the server starts with the password store locked and the jobs retry until it opens. Tests use a fake `Backend` (`tests/unit/server/services.rs`). The jobs are `sync` (sync, classify, check alerts), `refresh` (ask Plaid, wait 2 minutes, sync), the five reports (sent once per period), and `backup` (into `backups/` beside the database, keeping 14).
 
 ### Webhook loop
+
+Defined in: [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs)
 
 `goldman server` runs the webhook loop on a thread of its own (`goldman-webhooks`): `Listener::run` in [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs) calls `step()` until its `StopFlag` is set. Messages come from a `MessageSource`; the server's is `LazyPubSub` ([`server/services.rs`](../../../crates/goldman/src/server/services.rs)) over `services::pubsub::PubSubClient`, which connects on first use, so a locked password store is a transient error the loop retries instead of a server that won't start. Each step:
 

@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-12-26
+Request: "../../requests/2026-12-26-changes.md"
+---
+
 # 007: Plan for the 2026-12-26 changes
 
 The request is [007-changes-2026-12-26.md](../../requests/2026-12-26-changes.md). This plan was checked

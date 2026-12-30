@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-12-20
+Request: "Day, dusk and night themes with a sidebar picker"
+---
+
 # 005: Day, dusk, and night themes (like OpenBridge), with a sidebar picker
 
 Today the app has `system | light | dark`. This plan replaces them with the themes **day**,

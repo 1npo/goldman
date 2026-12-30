@@ -23,6 +23,17 @@ flowchart TD
     sync --> services
     domain <--> storage
     services --> domain
+    server --> storage
+    sync --> storage
+    ui --> server
+    cli --> domain
+    cli --> storage
+    cli --> services
+    cli --> mdns
+    ui --> mdns
+    server --> mdns
+    cli --> doctor
+    server <--> doctor
     relay -. Pub/Sub .-> server
 ```
 
@@ -40,7 +51,7 @@ flowchart TD
 | system | Operating system seams and logging | Implemented | [system](modules/system.md) |
 | relay | Webhook relay (Python) | Implemented | [relay](modules/relay.md) |
 
-The diagram leaves out `config`, `system`, `secrets`, `error`, and `logging`, which most modules use. Smaller files are covered by a module doc: `secrets.rs` in config, `logging.rs` in system, `mdns.rs` in client, `doctor.rs` in server. `error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc; the tests don't name them yet.
+The diagram leaves out `config`, `system`, `secrets`, `error`, and `logging`, which most modules use. Smaller files are covered by a module doc: `secrets.rs` in config, `logging.rs` in system, `mdns.rs` in client, `doctor.rs` in server. `error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc; only a few tests name theirs yet.
 
 ## Dependencies
 
@@ -52,6 +63,7 @@ What each module imports from the others, apart from `error`, which most of them
 | ui | client, config, system, server, cli, logging, mdns |
 | server | domain, storage, services, sync, config, system, secrets, doctor, logging, mdns |
 | client | server |
+| mdns | none |
 | sync | domain, storage, services, secrets |
 | domain | storage |
 | storage | domain |
@@ -89,6 +101,8 @@ These point against the [layers](../DEVELOPER_GUIDE.md#layers). They are recorde
 | `client-about.json` | config |
 | `keybindings.toml` | ui |
 | Server certificate and key, `devices.json`, `jobs.json`, `logs/server.jsonl` | server |
+| The database copies in `backups/` | storage writes them; the server's jobs and `db backup` decide when |
+| The app's layout choices (the webview's `localStorage`) | ui |
 | Plaid's webhook verification keys (cache) | relay |
 
 ## Key flows

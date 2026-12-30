@@ -9,7 +9,7 @@ First health check: every check ran.
 ## Findings
 
 Decided 2026-12-28: every finding still open takes its suggested fix without further review.
-H-01 to H-06 and H-34 are defined in [the work folder](../work/2026-12-28-health-check-fixes/design.md)
+H-01 to H-06 and H-34 are defined in [the plan file](../plans/plan-2026-12-28-health-check-fixes.md)
 (H-06 by removing the hook). Where a suggestion left a choice: H-09 mark the tests ignored with a
 reason and move the sleep tests; H-25 mark phase 9 dropped and give the relay redeploy steps; H-32
 set the identity per commit and rewrite no history; H-33 delete the merged branches with

@@ -23,7 +23,13 @@ Keeps goldman's records in SQLite, behind a transaction interface that an in-mem
 
 ## Interface
 
-Defined in [`storage/tx.rs`](../../../crates/goldman/src/storage/tx.rs); each `Tx` method's doc comment is its contract. Domain code reaches storage only through `storage::Database` and `storage::Tx` (see [Backends](#backends)).
+Domain code reaches storage only through `storage::Database` and `storage::Tx` (see [Backends](#backends)).
+
+### `Database` and `Tx`
+
+Defined in: [`storage/tx.rs`](../../../crates/goldman/src/storage/tx.rs)
+
+Each method's doc comment says what a caller can rely on. In use:
 
 ```rust
 let db = SqliteDb::open(&path)?; // creates and migrates the file; tests use MemoryDb::new()
@@ -33,6 +39,18 @@ tx.set_sync_cursor(&cursor)?;
 tx.commit()?;                    // dropping `tx` instead rolls back
 let rows = db.begin()?.budget_status(&period)?; // reads are Tx methods too
 ```
+
+### `open`, `migrate`, and backups
+
+Defined in: [`storage/mod.rs`](../../../crates/goldman/src/storage/mod.rs)
+
+`open` creates and migrates a database, copying an existing one first ([STORAGE-B007](#storage-b007-an-existing-database-is-copied-before-it-is-upgraded)). `backup_into` writes a dated copy into a folder and deletes all but the newest.
+
+### Read-only queries and snapshots
+
+Defined in: [`storage/query.rs`](../../../crates/goldman/src/storage/query.rs)
+
+For outside callers: one statement that changes nothing, or a consistent copy of the file.
 
 ## Behavior and guarantees
 
@@ -112,11 +130,11 @@ SQLite text formats match the Python build's: timestamps are UTC with microsecon
 
 A budget version applies to a whole period when its `effective_from <= period.start`; the latest such version (higher `budget_id` breaks ties) is in effect, whatever its `period_kind`. `Tx::budget_in_effect` returns it, and callers decide what a version of another kind means; `Tx::budget_status` shows only versions whose kind matches the period, for unarchived categories.
 
-Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](../../USER_GUIDE.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). Migration 006 redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column, and adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column. SQLite views can't take parameters, so `SqliteTx`'s analytics methods (`spend_by_category`, `budget_status`, `monthly_trend`) run parameterized queries over `v_transactions` for arbitrary periods.
+Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](../../USER_GUIDE.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). Migration 006 redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column, and adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column. SQLite views can't take parameters, so `SqliteTx`'s analytics methods (`spend_by_category`, `budget_status`, `monthly_trend`) run parameterized queries over `v_spend` (migration 011) for arbitrary periods. `v_spend` is `v_transactions` as spending counts it: a linked refund has its purchase's day and categories, and in a contribution category interest and dividends count as contributed.
 
 Two levels of category: classifications and rules point at `transaction_categories`; budgets, alerts, reports, and the analytics group by the budget category a transaction category belongs to. The views do the join (`v_transactions.category_id` is the budget category, `transaction_category_id` the finer one), and Rust code uses `domain::categories::budget_categories_by_transaction_category`. Migration 008 rebuilt `classifications` and `rules` (renaming `category_id` to `transaction_category_id`, and `suggested_category_id` to `suggested_transaction_category_id`), gave every existing category a transaction category with the same id, name, and description that belongs to itself, and redefined the views, renaming `v_review_queue`'s suggestion columns and adding `v_spend_by_transaction_category_month`. Migration 009 rebuilt `classifications` again without the suggestion, and `v_review_queue` without its suggestion columns.
 
-Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend): removed and superseded transactions are left out, a transaction's category is the budget category of its current classification's transaction category, spend is `-amount_cents` (refunds reduce it), categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`). Aggregates assume one currency (USD).
+Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend): removed and superseded transactions are left out, a transaction's category is the budget category of its current classification's transaction category, spend is `-amount_cents` (refunds reduce it), except that money in the Plaid primary category `INCOME` adds to a contribution category instead of reducing it, a linked refund counts under its purchase's day and category, categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`). Aggregates assume one currency (USD).
 
 Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies the newer ones in order inside one `BEGIN IMMEDIATE` transaction, a savepoint each, after re-reading the version under the lock, so concurrent processes can't apply one twice or see a database between two of them. A database newer than the code is `Error::Storage` ("... Upgrade goldman."). `storage::open`, and so `SqliteDb::open`, migrates on every open; `POST /db/migrate` migrates both environments' databases.
 

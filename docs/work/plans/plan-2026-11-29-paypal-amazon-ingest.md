@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-11-29
+Request: "Add Amazon order history and reconcile Amazon and PayPal with the bank transactions"
+---
+
 # goldman: Amazon ingest and PayPal/Amazon reconciliation
 
 goldman gets one new data source, Amazon (a monthly order-history export), and learns to reconcile both Amazon and PayPal with the bank and card transactions Plaid already provides, so one purchase is counted once in budgets, reports, and alerts.

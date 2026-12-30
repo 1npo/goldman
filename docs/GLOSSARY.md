@@ -9,7 +9,7 @@ A bank, card issuer, or other company that holds accounts.
 _Avoid_: bank (as the general word), provider
 
 **Item**:
-One login at one institution, covering one or more accounts. An institution can have more than one Item.
+One login at one institution, covering one or more accounts, or the imported Amazon orders, which have no login. An institution can have more than one Item.
 _Avoid_: institution (for the login), bank connection, link
 
 **Account**:

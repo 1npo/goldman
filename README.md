@@ -110,6 +110,8 @@ For contributors, in the [developer guide](docs/DEVELOPER_GUIDE.md):
 - [Testing](docs/DEVELOPER_GUIDE.md#testing)
 - [Build, release and deploy](docs/DEVELOPER_GUIDE.md#build-release-and-deploy)
 
+What changed in each version is in the [changelog](CHANGELOG.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
