@@ -13,6 +13,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 
 use super::matching::{Matcher, place};
 pub use super::matching::{
@@ -479,16 +480,23 @@ fn describe_txn(txn: &Transaction) -> String {
     )
 }
 
-/// The transactions of `ids` that classifying would decide, with their accounts: still
-/// current, and either unclassified or classified by a source in `redo` (never manual).
-fn eligible(
-    tx: &impl Tx,
-    ids: &[&str],
-    redo: &[ClassificationSource],
-) -> Result<Vec<(Transaction, Account)>> {
+/// What classifying makes of the transactions it was given.
+#[derive(Default)]
+struct Eligible {
+    /// Those it decides, with their accounts.
+    todo: Vec<(Transaction, Account)>,
+    /// Current ones it leaves because their category was chosen by hand.
+    by_hand: usize,
+    /// Current ones it leaves because their category was inherited.
+    inherited: usize,
+}
+
+/// Which of `ids` classifying would decide: those still current, and either unclassified
+/// or classified by a source in `redo` (never manual).
+fn eligible(tx: &impl Tx, ids: &[&str], redo: &[ClassificationSource]) -> Result<Eligible> {
     let mut accounts: BTreeMap<String, Option<Account>> = BTreeMap::new();
     let mut seen = HashSet::new();
-    let mut todo = Vec::new();
+    let mut out = Eligible::default();
     for &id in ids {
         if !seen.insert(id) {
             continue;
@@ -500,21 +508,24 @@ fn eligible(
         if tx.is_superseded(id)? {
             continue;
         }
-        let may = match tx.current_classification(id)? {
-            None => true,
-            Some(c) => c.source != ClassificationSource::Manual && redo.contains(&c.source),
-        };
-        if !may {
+        if let Some(c) = tx.current_classification(id)?
+            && (c.source == ClassificationSource::Manual || !redo.contains(&c.source))
+        {
+            match c.source {
+                ClassificationSource::Manual => out.by_hand += 1,
+                ClassificationSource::Inherited => out.inherited += 1,
+                _ => {}
+            }
             continue;
         }
         if !accounts.contains_key(&txn.account_id) {
             accounts.insert(txn.account_id.clone(), tx.account(&txn.account_id)?);
         }
         if let Some(account) = accounts[&txn.account_id].clone() {
-            todo.push((txn, account));
+            out.todo.push((txn, account));
         }
     }
-    Ok(todo)
+    Ok(out)
 }
 
 /// Where a run is.
@@ -716,7 +727,15 @@ pub fn classify_transactions<D: Database>(
     clock: &dyn Clock,
     redo: &[ClassificationSource],
 ) -> Result<ClassifySummary> {
-    classify_watched(db, transaction_ids, classifier, clock, redo, &|_| {})
+    classify_watched(
+        db,
+        transaction_ids,
+        classifier,
+        clock,
+        redo,
+        Method::Both,
+        &|_| {},
+    )
 }
 
 /// [`classify_transactions`], telling `watch` how far it has got: before and after
@@ -727,13 +746,15 @@ fn classify_watched<D: Database>(
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+    method: Method,
     watch: &dyn Fn(&RedoProgress),
 ) -> Result<ClassifySummary> {
+    let classifier = classifier.filter(|_| method.asks_the_classifier());
     let (rules, categories, todo) = {
         let tx = db.begin()?;
-        let rules = tx.rules(false)?;
+        let rules = method.rules(&tx)?;
         let categories = tx.transaction_categories(false)?;
-        let todo = eligible(&tx, transaction_ids, redo)?;
+        let todo = eligible(&tx, transaction_ids, redo)?.todo;
         (rules, categories, todo)
     };
     tracing::debug!(
@@ -821,6 +842,74 @@ fn describe_outcome(c: &Classification, names: &BTreeMap<i64, &str>) -> String {
 /// The most changes a re-categorize lists.
 pub const MOVES_LISTED: usize = 20;
 
+/// Which transactions a re-categorize looks at.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Redo {
+    /// Those whose day (authorized, else posted) is in the range, both ends included; a
+    /// missing end leaves that side open.
+    Between {
+        since: Option<Date>,
+        until: Option<Date>,
+    },
+    /// These ones.
+    Ids(Vec<String>),
+}
+
+impl Redo {
+    /// The ids of the transactions it means. A range takes current, unsuperseded ones,
+    /// and is refused when it ends before it starts.
+    pub fn ids(&self, tx: &impl Tx) -> Result<Vec<String>> {
+        let (since, until) = match *self {
+            Self::Ids(ref ids) => return Ok(ids.clone()),
+            Self::Between { since, until } => (since, until),
+        };
+        if let (Some(since), Some(until)) = (since, until)
+            && until < since
+        {
+            return Err(Error::Invalid(format!(
+                "The end date {until} is before the start date {since}"
+            )));
+        }
+        Ok(tx
+            .transactions(&TransactionFilter {
+                since,
+                // The filter stops before its day, so the day after the last one.
+                until: until.and_then(|day| day.tomorrow().ok()),
+                ..TransactionFilter::default()
+            })?
+            .into_iter()
+            .map(|t| t.transaction_id)
+            .collect())
+    }
+}
+
+/// What a re-categorize decides by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    /// Rules first, then the classifier for what they leave.
+    #[default]
+    Both,
+    /// The classifier about every one; no rule is tried.
+    Model,
+    /// Rules only: what none matches is left alone.
+    Rules,
+}
+
+impl Method {
+    /// The enabled rules it tries.
+    fn rules(self, tx: &impl Tx) -> Result<Vec<Rule>> {
+        match self {
+            Self::Model => Ok(Vec::new()),
+            Self::Both | Self::Rules => tx.rules(false),
+        }
+    }
+
+    fn asks_the_classifier(self) -> bool {
+        self != Self::Rules
+    }
+}
+
 /// What running the pipeline again would do, without asking the classifier.
 #[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RedoPreview {
@@ -832,8 +921,12 @@ pub struct RedoPreview {
     pub rule_same: usize,
     /// No rule matches: the classifier would be asked.
     pub classifier: usize,
-    /// No rule matches and there is no classifier: left alone.
+    /// No rule matches and no classifier is asked: left alone.
     pub left: usize,
+    /// Not looked at: a category chosen by hand.
+    pub by_hand: usize,
+    /// Not looked at: a category inherited, from a pending transaction or a purchase.
+    pub inherited: usize,
 }
 
 /// A transaction whose category a re-categorize changed, by category name.
@@ -858,20 +951,29 @@ pub struct Redone {
     pub moves: Vec<Moved>,
 }
 
-/// What [`redo_transactions`] would do with these.
+/// What [`redo_transactions`] would do with the same `which`, `redo` and `method`.
 pub fn preview_redo(
     tx: &impl Tx,
-    ids: &[&str],
+    which: &Redo,
     redo: &[ClassificationSource],
+    method: Method,
     has_classifier: bool,
     now: Timestamp,
 ) -> Result<RedoPreview> {
-    let rules = tx.rules(false)?;
+    let ids = which.ids(tx)?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let rules = method.rules(tx)?;
     let matchers: Vec<_> = rules.iter().filter_map(|r| Matcher::new(r).ok()).collect();
     let categories = tx.transaction_categories(false)?;
-    let todo = eligible(tx, ids, redo)?;
+    let Eligible {
+        todo,
+        by_hand,
+        inherited,
+    } = eligible(tx, &ids, redo)?;
     let mut out = RedoPreview {
         examined: todo.len(),
+        by_hand,
+        inherited,
         ..RedoPreview::default()
     };
     for (txn, account) in &todo {
@@ -881,22 +983,26 @@ pub fn preview_redo(
         match decide(txn, account, &matchers, None, &categories, now).0 {
             Some(c) if c.transaction_category_id == current => out.rule_same += 1,
             Some(_) => out.rule_changes += 1,
-            None if has_classifier => out.classifier += 1,
+            None if has_classifier && method.asks_the_classifier() => out.classifier += 1,
             None => out.left += 1,
         }
     }
     Ok(out)
 }
 
-/// [`classify_transactions`] with `redo`, reporting what moved.
+/// [`classify_transactions`] with `redo`, over the transactions `which` means, deciding
+/// by `method`, and reporting what moved.
 pub fn redo_transactions<D: Database>(
     db: &D,
-    ids: &[&str],
+    which: &Redo,
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+    method: Method,
     watch: &dyn Fn(&RedoProgress),
 ) -> Result<Redone> {
+    let ids = which.ids(&db.begin()?)?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     let category_of = |tx: &D::Tx<'_>, id: &str| -> Result<Option<i64>> {
         Ok(tx
             .current_classification(id)?
@@ -905,13 +1011,13 @@ pub fn redo_transactions<D: Database>(
     let before = {
         let tx = db.begin()?;
         let mut before = Vec::new();
-        for (txn, _) in eligible(&tx, ids, redo)? {
+        for (txn, _) in eligible(&tx, &ids, redo)?.todo {
             let category = category_of(&tx, &txn.transaction_id)?;
             before.push((txn, category));
         }
         before
     };
-    let summary = classify_watched(db, ids, classifier, clock, redo, watch)?;
+    let summary = classify_watched(db, &ids, classifier, clock, redo, method, watch)?;
     let tx = db.begin()?;
     // Archived ones too: a transaction may be leaving one.
     let names: BTreeMap<_, _> = tx

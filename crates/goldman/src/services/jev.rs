@@ -258,7 +258,7 @@ impl JevClient {
             };
             Failure {
                 error: transient(format!(
-                    "Decision model request failed: network error ({kind})"
+                    "Request to decision model failed: network error ({kind})"
                 )),
                 retry: true,
                 retry_after: None,
@@ -280,7 +280,7 @@ impl JevClient {
         } else {
             ClassifierError {
                 message: redact(&format!(
-                    "Decision model request failed (HTTP {status}): {}",
+                    "Request to decision model failed: HTTP {status}: {}",
                     detail(&text)
                 )),
                 transient: retry,

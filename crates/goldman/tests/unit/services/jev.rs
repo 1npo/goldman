@@ -226,7 +226,7 @@ fn a_bad_request_is_permanent_and_says_why() {
 
     assert_eq!(
         error.message,
-        "Decision model request failed (HTTP 400): no such model"
+        "Request to decision model failed: HTTP 400: no such model"
     );
     assert!(!error.transient);
     assert_eq!(server.received().len(), 1);
@@ -392,7 +392,7 @@ fn no_connection_is_transient_and_retried() {
     assert!(error.transient, "{error}");
     assert_eq!(
         error.message,
-        "Decision model request failed: network error (could not connect)"
+        "Request to decision model failed: network error (could not connect)"
     );
     assert_eq!(rig.server.received().len(), 3);
 }
@@ -409,6 +409,6 @@ fn a_timeout_is_named() {
 
     assert_eq!(
         error.message,
-        "Decision model request failed: network error (timed out)"
+        "Request to decision model failed: network error (timed out)"
     );
 }

@@ -2642,8 +2642,61 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 /* The re-categorize dialog. */
-.redo-preview {
+.redo-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.redo-changes p {
   margin: 0;
+}
+
+/* The counts of the values before, while the current ones are counted. */
+.redo-changes[aria-busy] {
+  opacity: 0.5;
+}
+
+.redo-changes .alert-box > div {
+  flex: 1;
+}
+
+.redo-fields .field-row > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A date left empty: WebKitGTK draws today's in it, so "Any" goes over that until the
+   field is being edited, and the drawn date is dimmed while it is. */
+.redo-date {
+  position: relative;
+}
+
+.redo-date > input {
+  width: 100%;
+}
+
+.redo-date > span {
+  display: none;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0.75rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+.redo-date[data-empty] > input::-webkit-datetime-edit {
+  opacity: 0.45;
+}
+
+.redo-date[data-empty] > input:not(:focus)::-webkit-datetime-edit {
+  opacity: 0;
+}
+
+.redo-date[data-empty] > input:not(:focus) + span {
+  display: flex;
 }
 
 .redo-fields,
@@ -2653,8 +2706,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   gap: 0.75rem;
 }
 
-/* Room for the error line from the start, so the dialog doesn't grow under the pointer. */
-.redo-progress:has(progress) {
+/* Room for the table from the start, so the dialog doesn't grow under the pointer. */
+.redo-progress[data-running] {
   min-height: 17rem;
 }
 
@@ -2667,13 +2720,6 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .redo-progress p {
   margin: 0;
-}
-
-.redo-stage {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 500;
 }
 
 .redo-progress progress {
@@ -2714,16 +2760,13 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-variant-numeric: tabular-nums;
 }
 
-.redo-current {
+.redo-asking td {
+  vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .redo-notice {
   color: var(--gold);
-}
-
-.redo-error {
-  color: var(--bad);
 }
 
 .redo-moves {
