@@ -178,6 +178,7 @@ export default {
     this.entries = null;
     this.behind = 0;
     this.drawn = false;
+    this.details = null;
     if (!app.state.server) this.log.source = "client";
     render(root, html`<div class="page about-page">
       <div class="system-slot" data-slot="error"></div>
@@ -252,6 +253,8 @@ export default {
       }
     }
     if (visit !== this.visit || app.view !== this) return; // left, or opened again, meanwhile
+    this.details = details;
+    this.latency = latency;
     this.slot("error", error ? html`<div class="alert" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${error}</section></div>` : html``);
     this.slot("client", this.client(details, latency));
     // The server went away: what it said last stays, and so does the place on the page.
@@ -266,6 +269,13 @@ export default {
     this.runs = jobs?.runs ?? [];
     if (jobs) this.drawJobs();
     else this.slot("jobs", html``);
+  },
+
+  /** The connection dropped or came back: the Client card says which. */
+  connectionChanged() {
+    if (!this.details) return; // its first answers are on the way, and draw it
+    // A response time measured before the connection dropped says nothing now.
+    this.slot("client", this.client(this.details, this.app.connection === "live" ? this.latency : null));
   },
 
   identity(about) {

@@ -4307,9 +4307,25 @@ dl.split-list dd {
 
 .data-table td.category-name {
   width: 100%;
-  min-width: 14rem;
+  min-width: 11rem;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The narrowest window closes the categories table up, so its row menu stays on screen. */
+#category-table {
+  container-type: inline-size;
+}
+
+@container (max-width: 38rem) {
+  /* Not the first column: its indent sets members apart. */
+  #category-table .data-table :is(th, td):not(:first-child) {
+    padding-inline: 0.375rem;
+  }
+
+  #category-table .data-table td.category-name {
+    min-width: 9rem;
+  }
 }
 
 /* As text in the row: no height or padding of its own. */

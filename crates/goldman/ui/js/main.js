@@ -573,6 +573,7 @@ async function start() {
     app.connection = state;
     app.connectionMessage = message ?? null;
     drawChrome();
+    app.view?.connectionChanged?.();
   };
   await listen("connection", connection);
   await listen("link-finished", linkFinished);

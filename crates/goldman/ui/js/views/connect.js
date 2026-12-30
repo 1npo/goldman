@@ -20,7 +20,7 @@ export default {
     this.app = app;
     this.step = { name: "find", found: null, searching: false, error: null };
     this.draw();
-    if (!app.state.server) this.search();
+    this.search();
   },
 
   draw() {
@@ -35,6 +35,8 @@ export default {
     if (s.name === "find") body = this.findStep();
     else if (s.name === "check") body = this.checkStep();
     else body = this.tokenStep();
+    // The search redraws the page when it ends: an address typed meanwhile stays.
+    const typed = $("#url", this.root)?.value;
     render(this.root, html`<div class="connect">
       <section class="card connect-card">
         <header>
@@ -47,6 +49,7 @@ export default {
         </section>
       </section>
     </div>`);
+    if (typed !== undefined && $("#url", this.root)) $("#url", this.root).value = typed;
     this.wire();
   },
 
