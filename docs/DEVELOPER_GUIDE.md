@@ -134,6 +134,7 @@ Cargo.lock               locked dependencies (cargo writes it; don't edit)
 AGENTS.md                rules for agents: pushing, CI checks, build limits (CLAUDE.md imports it)
 rust-toolchain.toml      the pinned stable toolchain
 clippy.toml              words clippy accepts in docs (SQLite, PayPal)
+.cargo/config.toml       builds SQLite without its memory statistics
 crates/goldman/
   Cargo.toml             the published crate, its `ui` feature, and the .deb metadata
   build.rs               records the commit; with `ui`, Tauri's build step
@@ -449,8 +450,8 @@ For development:
 **Release** reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If it is, it stops there. If not, it:
 
 1. runs `integration.yaml`;
-2. builds and packages for Linux and Windows;
-3. writes the notes ([`release-notes.sh`](../scripts/release-notes.sh));
+2. at the same time, builds and packages for Linux and Windows, the headless and the desktop variant each in its own job;
+3. if the tests and every build passed, writes the notes ([`release-notes.sh`](../scripts/release-notes.sh));
 4. tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh));
 5. runs `cargo publish`.
 
@@ -489,7 +490,7 @@ Until the GitHub Release is published, a failed release needs no second bump: re
 
 ### Artifacts and deployment
 
-Each OS builds headless (`--no-default-features`) and packages it, then builds with the app and packages that, since both builds write `target/release/goldman`.
+Each OS builds headless (`--no-default-features`) and with the app, in separate jobs that run side by side, and packages each.
 
 | Artifact | Holds |
 |---|---|

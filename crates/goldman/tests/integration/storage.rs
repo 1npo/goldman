@@ -443,3 +443,18 @@ fn rows_written_by_python_read_back_and_rust_writes_the_same_formats() {
         ("[0.8, 1.0]", "USD")
     );
 }
+
+/// SQLite's memory statistics take one process-wide lock on every allocation and free,
+/// so connections used side by side queue on it. `.cargo/config.toml` builds it without.
+#[test]
+fn sqlite_is_built_without_memory_statistics() {
+    let conn = Connection::open_in_memory().unwrap();
+    let off: bool = conn
+        .query_row(
+            "SELECT sqlite_compileoption_used('DEFAULT_MEMSTATUS=0')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(off, "LIBSQLITE3_FLAGS in .cargo/config.toml didn't apply");
+}
