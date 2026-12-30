@@ -1,5 +1,5 @@
 ---
-Status: Approved
+Status: Done
 Level: Light
 Date: 2026-12-29
 Plan: Needed
@@ -15,17 +15,166 @@ The rest of the 2026-12-28 request: Transactions, Budgets, System, multi-conditi
 ## Outcome
 
 Built 2026-12-29 in nine sessions on `feat/0.39.0`: slices 1 to 15 of the [plan](plan.md), nothing
-cut. Not yet reviewed, released, pushed or merged into `main`.
+cut. Reviewed the same day for spec, standards, architecture and bugs, and fixed as you approved.
+Not released, pushed or merged into `main`.
 
-Verified on the final code: `ci-check.sh` passed (1955 Rust tests, 4 sandbox tests ignored; 71 relay
-tests). `windows-check.sh clippy` and `test` passed after the last session that changed platform
-code. The main flows were driven in the UI harness with sample data.
+Verified on the final code: `ci-check.sh` passed (1958 Rust tests, 4 sandbox tests ignored; 71 relay
+tests). `windows-check.sh clippy` and `test` passed after the last build session that changed
+platform code; the review changed none. The changed screens were seen in the UI harness with sample
+data, and the images in `docs/images/` retaken.
 
-Not verified: the app on Windows, linking a bank again against Plaid, and a successful answer from a
-real decision model.
+Not verified: the app on Windows, linking a bank again against Plaid, connecting to a server that
+moved between two real machines, and a successful answer from a real decision model.
 
-Departures from the design are listed under the plan's [Deviations](plan.md#deviations), for you to
-approve at Review, with the screens and wording in `~/goldman-ui-examples/0.39.0/index.html`.
+Fixed at Review:
+
+- A server that moved to a new address no longer tells you to revoke the new token.
+- `rules add` takes amounts below zero; `reclassify --method rules` no longer blames a missing
+  classifier; the harness keeps your database and token settings from its throwaway server.
+- Re-categorize counts what stays under **What will not change**; **Added by** says **Plaid
+  categories** only for the rules `rules init` makes; category columns have one line per covered
+  purchase.
+- The disconnected banner no longer repeats "Cannot reach the server at".
+- Your screen changes: the Transactions rows (FR-008, FR-043), headings instead of **Sort by**
+  (FR-035), the arrow on a cut institution name (FR-044), **Link an account** on an empty Balances
+  page (FR-045), **PgUp** and **PgDn**, the disconnect dialogs, "starter set", bold names, notices
+  under their fields, banners as wide as the cards, the stuck card title's border, and horizontal
+  scrollbars that stay after a sort.
+- Docs: one "Server and clients" glossary section, with **Paired** and **Disconnect**, and no
+  claims about servers older than 0.37.
+
+Accepted as they are:
+
+- The plan's [Deviations](plan.md#deviations).
+- A category carried to a re-linked copy from an inherited one becomes **By hand**.
+- Two new link warnings: "Not matched to a removed account, so nothing was hidden: …" and "Could
+  not save which accounts this link carries on: …".
+- The app gives up on the server check and the token deletion after 30 seconds.
+- `rules test` skips a rule with a bad regex, and migrations run under one lock.
+- `client` also deletes the device's token and words the commands for it, and can end an event
+  stream (`only_while`).
+- Some new tests stand outside test groups.
+- A category name that wraps can still push the lines of the category columns apart.
+
+## High-impact changes
+
+Please read these before releasing. A mistake in one of them loses rules, access or history.
+
+### Your rules are rewritten when the upgraded server first starts
+
+A rule used to be one field, one pattern and an optional spend range, in columns of the `rules` table. Migration 012 moves them into a new `rule_conditions` table and drops those columns. If the copy is wrong, rules match other transactions, or none, from then on.
+
+Each rule keeps its id. Its text condition is copied first, then its spend range as a second condition:
+
+```sql
+INSERT INTO rule_conditions (rule_id, group_no, position, field, op, value)
+SELECT rule_id, 0, 0, field, match_kind, pattern FROM rules;
+```
+
+```sql
+INSERT INTO rule_conditions
+    (rule_id, group_no, position, field, op, min_cents, max_cents, currency)
+SELECT rule_id, 0, 1, 'amount', 'between', min_cents, max_cents, currency
+FROM rules
+WHERE min_cents IS NOT NULL OR max_cents IS NOT NULL;
+```
+
+Both go in group `0`, and conditions in one group are joined by "and", which is what a rule with a spend range already meant.
+
+Before any pending migration, the server copies the database:
+
+```rust
+    let versions = migrate_after(&mut conn, MIGRATIONS, |latest| {
+        copy_before_upgrade(path, latest)
+    })
+```
+
+The copy is `backups/pre-v12-<database file name>` beside the database, a name the nightly pruning never deletes. If it can't be written, nothing is migrated. 0.38.0 refuses an upgraded database, so going back means stopping the server and putting that copy back, which loses what happened since.
+
+Tested on a filled version 11 database (`every_rule_matches_the_same_transactions_after_the_upgrade`, `nothing_is_migrated_when_the_copy_cannot_be_made`). Not tried on your database.
+
+Source: [012_rule_conditions.sql](../../../crates/goldman/migrations/012_rule_conditions.sql), [storage/mod.rs](../../../crates/goldman/src/storage/mod.rs), [upgrade.rs](../../../crates/goldman/tests/integration/upgrade.rs)
+
+### A device can now delete its own token
+
+Before, only `goldman server token revoke` on the server ended a token. Now **Disconnect** does, and so does connecting elsewhere. If this is wrong, another device loses access, or a token stays good while you think it is gone.
+
+The server deletes the token the request was made with, matched by its hash, so no other token is touched, not even a newer one of the same name:
+
+```rust
+        let gone = hash(token);
+        self.change(|devices| {
+            devices.retain(|d| d.hash != gone);
+            Ok(())
+        })
+```
+
+Disconnect deletes on the server first:
+
+```rust
+            Client::new(self.remote.transport(url, pin)?, token).delete_own_token()?;
+        }
+        config::client::remove_token(self.fs.as_ref(), &config)?;
+```
+
+The first `?` stops on any failure, so the copy here is kept. A token the server already refuses counts as deleted. **Disconnect anyway** skips the server call and leaves the token good there.
+
+When you connect elsewhere, the old token is sent to the new address only if the certificate there is the old one:
+
+```rust
+    let at = if previous.fingerprint.eq_ignore_ascii_case(fingerprint) {
+        url.to_owned()
+    } else {
+        previous.url
+    };
+```
+
+Either way the connection is pinned to the old certificate (`previous.fingerprint`), so another server can't receive the old token.
+
+Tested against the server in the CLI and bridge tests (`the_old_token`, `connecting_elsewhere`). Not tried between two real machines.
+
+Source: [devices.rs](../../../crates/goldman/src/server/devices.rs), [bridge.rs](../../../crates/goldman/src/ui/bridge.rs), [connect.rs](../../../crates/goldman/src/cli/connect.rs)
+
+### Linking a bank again hides the history it downloads twice
+
+Before, linking a removed bank again counted its history twice, and **Replace** hid everything on the old link from one date. Now each new account takes over its old one. If the match is wrong, real transactions disappear from your totals.
+
+An old account matches a new one when type, subtype, mask and name are all the same, and nothing else is ambiguous:
+
+```rust
+        let one_account = !matches.is_empty()
+            && matches.iter().all(|old| items.insert(&old.item_id))
+            && matches
+                .iter()
+                .filter(|old| old.retired_at.is_none())
+                .count()
+                <= 1
+            && new.iter().filter(|other| of(other) == wanted).count() == 1;
+```
+
+On each sync, the old account's transactions from the new one's first day on are hidden:
+
+```rust
+            if let Some(cutoff) = cutoff {
+                let old = account_transactions(tx, old_id)?;
+                overlap.extend(old.into_iter().filter(|t| t.date >= cutoff));
+            }
+```
+
+Hidden rows are marked removed, not deleted, but nothing in goldman brings them back. A category you chose by hand moves to the new copy only when exactly one hidden and one new transaction share date, amount and description:
+
+```rust
+    lone(hidden)
+        .into_iter()
+        .filter_map(|(like, old)| Some((old?.to_owned(), new.get(&like).copied()??.to_owned())))
+        .collect()
+```
+
+Otherwise your choice stays on the hidden row and the new one is categorized afresh.
+
+Tested on both storage backends (`taking_over`, `carrying_over`). Never run against real Plaid: if your bank reports the same account with another mask or name, nothing is taken over, its history counts twice, and the link result names the account.
+
+Source: [link.rs](../../../crates/goldman/src/server/link.rs), [sync.rs](../../../crates/goldman/src/sync.rs)
 
 ## Scope
 
@@ -57,7 +206,7 @@ approve at Review, with the screens and wording in `~/goldman-ui-examples/0.39.0
 | FR-005 | Date shows the year with `MMM DD` below. Category cells are centered with no subtext; the source (Rule, Decision model, By hand, Inherited) is in its own column, one line per covered purchase | Seen; API test for covered purchases |
 | FR-006 | Amounts: money out red, money in green, pending grey, zero uncolored, struck-through grey | Seen; contrast checked |
 | FR-007 | Category names show in full; Description shrinks first, keeping its ellipsis, tooltip and expand arrow | Seen at 880, 936 and 1400 px |
-| FR-008 | No per-row "…" button. Checked rows get buttons: Set category…, Re-categorize…, Clear; with one row, Create rule…, Link to charge…, Link to refunded purchase…, Unlink and Show linked where each applies; with several, Create rule… only if they share a merchant or description. Rows don't jump when the first box is checked | Seen for each kind of row |
+| FR-008 | No per-row "…" button. Checked rows get buttons: Set category…, Re-categorize…, Clear; with one row, Create rule…, Link to charge…, Link to refunded purchase…, Unlink and Show linked where each applies; with several, Create rule… only if they share a merchant or description. The buttons take a line of their own under the search row and any filter chips; checking the first box moves the table down by it | Seen for each kind of row |
 | FR-009 | With one row checked, keys act on it. With several, E sets the category of all, and L, Shift+L, U and V only say to check one. With none, they act on the highlighted row. Setting one row's category offers "Also add a rule" | Each case tried |
 
 ### Budgets
@@ -72,10 +221,10 @@ approve at Review, with the screens and wording in `~/goldman-ui-examples/0.39.0
 |---|---|---|
 | FR-011 | Narrower label column on the goldman, Client and Server cards; the "Syncing and jobs" cards share column widths | Seen |
 | FR-012 | Copy buttons for Client, Server, Web engine, Configuration, Shortcuts, Address, Certificate, Data folder, Database and Log, copying the value alone, with a toast on success or failure | Each pasted back |
-| FR-013 | A red **Disconnect** button on the Client card, also a palette command. Two confirmations, the second after typing `disconnect`, with the wording in the [plan](plan.md#disconnect-dialog-text) | Seen |
+| FR-013 | A red **Disconnect** button on the Client card, also a palette command. Two confirmations, the second after typing `disconnect`, with the wording in the [plan](plan.md#disconnect-dialog-text), but the alerts are titled **Warning** and the second dialog **Confirm disconnect**, its confirm field red | Seen |
 | FR-014 | Disconnect revokes only this device's token on the server, then forgets it here and stops the app's live connections | Server and bridge tests |
 | FR-039 | If the token can't be revoked, because the server can't be reached or for any reason but "token not accepted", Disconnect is refused with a dialog that offers **Disconnect anyway**. That dialog also warns what forcing it does; one more confirmation follows, after typing `disconnect`, showing the commands to revoke and reissue the token, each with a copy button. Wording in the [plan](plan.md#disconnect-dialog-text) | Bridge tests; seen |
-| FR-040 | Connecting elsewhere (**Change servers**, `goldman connect`) deletes the old token on the previous server once the new connection works. If it can't, you stay connected to the new server and are told the old token remains, why, and how to revoke it. Entering the same token again keeps it | CLI and bridge tests; seen |
+| FR-040 | Connecting elsewhere (**Change servers**, `goldman connect`) deletes the old token on the previous server once the new connection works, or through the new address when the certificate is the same (the server moved). If it can't, you stay connected to the new server and are told the old token remains, why, and how to revoke it. Entering the same token again keeps it | CLI and bridge tests; seen |
 | FR-015 | When disconnected: the button is a greyed **Disconnected**, the Server card shows a green **Connect to a server** (connected: **Change servers**), and Connect fills in the old address | Seen; bridge tests |
 
 ### Rules
@@ -96,7 +245,7 @@ approve at Review, with the screens and wording in `~/goldman-ui-examples/0.39.0
 |---|---|---|
 | FR-023 | No subtitle. **How to re-categorize**: Decision model and rules (default), Decision model only, Rules only. Rules only leaves unmatched transactions alone; model only asks about every included one. "Which categories to redo" stays | Classification tests; seen |
 | FR-024 | **Transactions to include**: All time, last 30 days, last 90 days, Custom. Custom has inclusive start and end dates, either may be empty (any), end not before start, matched on the authorized date, else posted | Tests; seen |
-| FR-025 | A red or amber **What will change** box with a warning icon lists the counts. An informational **What will not change** box counts hand-chosen and inherited transactions in the range or selection, hidden when both are 0 | API tests; seen |
+| FR-025 | A red or amber **What will change** box with a warning icon lists the transactions included, those a rule would move and those the decision model would be asked about. An informational **What will not change** box counts those a rule leaves as they are, those left alone, and hand-chosen and inherited ones, in the range or selection; hidden when all are 0 | API tests; seen |
 | FR-026 | `reclassify` takes the method and an end date, and its dry run shows what won't change | CLI tests |
 
 ### Existing on-screen text
@@ -112,10 +261,18 @@ Numbers are your subtext inventory's; the [plan](plan.md#existing-on-screen-text
 | FR-032 | Removed: 11, 16, 17, 25, 26, 28, 29, 30, 65, 66, 77. The Add a budget category dialog also loses its **Name** field label | Seen |
 | FR-033 | Kept and reworded as regular text or a styled alert: 02, 06, 07, 24, 31, 58, 59, 63, 67–69, 71, 72, 78, 79, and the error in 23 | Seen; wording read against the plan |
 | FR-034 | Data shown as sentences or sublines becomes fields or columns: 18, the progress line beside 23, 73, 74, 88, 89 | Seen |
-| FR-035 | **Sort by** lists each sortable column twice, ascending and descending, in every table | Seen; each choice tried |
-| FR-036 | The empty Categories page has a button that adds the starting set, above the command | Bridge test; seen |
+| FR-035 | Tables sort by clicking a heading; there is no **Sort by** list. From the keyboard, Tab reaches the headings, ← and → move along them, Enter sorts and Shift+S reverses | Seen; each way tried |
+| FR-036 | The empty Categories page has a button that adds the starter set, above the command | Bridge test; seen |
 | FR-041 | When a re-categorization completes, its progress dialog stays open, showing the final counts, until you close it. In the window that started the run, the list of moved transactions follows | Seen for a started and a reopened dialog |
 | FR-042 | In the dialogs this work changes, a red error is the first element, a form's save error included; a check on one field stays beside its field. Other dialogs are left as they are, and this is not a rule for new ones | Seen |
+
+### Screens, added at Review
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| FR-043 | Transactions keeps Search, Filter, Columns and Re-categorize on one row; the filter chips stay while rows are checked | Seen at 880, 936 and 1700 px |
+| FR-044 | An institution name too long for its column has an arrow that shows it in full | Seen |
+| FR-045 | The empty Balances page has a **Link an account** button | Seen; clicked |
 
 ### Linking a removed bank again
 
@@ -278,6 +435,8 @@ pub enum Method { Both, Model, Rules }                 // passed to redo and its
 | Changing-rows, progress and old-token screens | 2026-12-29 |
 | FR-042 narrowed to this work's dialogs; colors for 59 and 67–69, 72 without a budget, the empty net worth card (at Plan) | 2026-12-29 |
 | Module responsibilities and seams, interfaces, dependencies and data ownership, with the glossary's **Rule** entry | 2026-12-29 |
+| At Review: its fixes, with the changes to FR-025 and FR-040 and the glossary, and the departures under Outcome | 2026-12-29 |
+| At Review: your screen changes, FR-008 with no room kept for the buttons, FR-035 without the **Sort by** list, and FR-043 to FR-045 | 2026-12-29 |
 
 ## Open questions
 
