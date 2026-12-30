@@ -1,0 +1,6 @@
+[env]
+# SQLite keeps memory statistics by default, behind one process-wide lock that every
+# allocation and free takes. goldman never reads them, and connections used side by side
+# (the tests above all) queued on that lock. Applies to every build from this checkout,
+# release builds included; `cargo install` from crates.io doesn't read it.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

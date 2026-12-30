@@ -25,3 +25,8 @@ module_name_repetitions = "allow"
 # most of every test binary and the memory needed to link it. `test` inherits this.
 [profile.dev]
 debug = "line-tables-only"
+
+# SQLite's C code is optimized in dev and test builds too: the tests spend much of
+# their time in it. Dependencies are cached, so it is compiled once.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
