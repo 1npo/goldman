@@ -35,3 +35,8 @@ pub(super) fn table(headers: &[&str], rows: &[Vec<String>], right: &[usize]) -> 
     }
     out
 }
+
+/// `text`, or `-` when it is missing or empty (Python's `x or '-'`).
+pub(super) fn or_dash(text: Option<&str>) -> String {
+    text.filter(|t| !t.is_empty()).unwrap_or("-").to_owned()
+}

@@ -9,9 +9,10 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::Ctx;
+use super::args::{BudgetPeriod, MethodArg, RedoSourceArg};
 use super::conditions::{describe, text_op};
 use super::read::query;
-use super::{Ctx, MethodArg, RedoSourceArg};
 use crate::client::Client;
 use crate::domain::classify::RedoPreview;
 use crate::domain::{
@@ -202,7 +203,7 @@ pub(super) enum Starting {
 pub(super) struct NewBudget<'a> {
     pub category: &'a str,
     pub cap: Money,
-    pub period: super::BudgetPeriod,
+    pub period: BudgetPeriod,
     pub starting: Starting,
     pub thresholds: Option<Vec<f64>>,
 }

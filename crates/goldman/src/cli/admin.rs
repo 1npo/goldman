@@ -2,18 +2,23 @@
 //! sides of the connection, or at the database itself.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::Ctx;
 use super::output::table;
-use super::{Ctx, PathAnswer};
 use crate::client::Client;
 use crate::config::{self, PlaidEnvironment};
 use crate::doctor::{self, Check, Status};
 use crate::error::{Error, Result};
 use crate::storage::QueryRows;
+
+#[derive(serde::Deserialize)]
+pub(super) struct PathAnswer {
+    pub(super) path: PathBuf,
+}
 
 // --- doctor ----------------------------------------------------------------------------------
 

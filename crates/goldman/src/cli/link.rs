@@ -25,7 +25,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use super::Ctx;
-use super::output::table;
+use super::output::{or_dash, table};
 use super::write::segment;
 use crate::client::Client;
 use crate::error::{Error, Result};
@@ -98,7 +98,7 @@ fn linked_cell(item: &LinkedView) -> String {
 }
 
 fn institution_cell(item: &LinkedView) -> String {
-    super::or_dash(item.institution_name.as_deref())
+    or_dash(item.institution_name.as_deref())
 }
 
 /// `link list`: the Items linked in the server's environment (never their tokens).
