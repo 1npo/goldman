@@ -1878,7 +1878,7 @@ Toasts that explain in a sentence are under "To approve"; the inventory named no
 | 5. Budgets and text pages | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 8. Re-categorize | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 6. Re-linking | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
-| 9. Screens and docs | In progress, `feat/0.39.0` |
+| 9. Screens and docs | Done 2026-12-29, on `feat/0.39.0`; `ci-check.sh` passed on the final code |
 
 ## Deviations
 
@@ -1899,23 +1899,31 @@ Built beyond what design.md names, not yet approved by the user; show these at R
   count with the single unretired match, so that linking a bank again twice counts nothing twice.
 - Session 6: `storage::Tx::link_rejections()`, `LinkedItem.resumes` and `server::link::takeovers`
   are new, for plan step 4.
+- Session 9: views have a new optional hook, `connectionChanged()`, so the System page's Client
+  card follows the connection.
+- Session 9: Connect searches the LAN every time the page opens, also while connected (before, only
+  when not connected).
 
 ## Next phase
 
-Read first: design.md; in this file Shared by every session and Sessions.
-Goal: all nine sessions, slices 1 to 15.
-Current state: `feat/0.39.0` holds the work documents over `main` (0.38.0); no code changed for
-0.39.0. Not pushed.
+Read first: design.md; in this file Progress, Deviations and each session's Results.
+Goal: review 0.39.0 (slices 1 to 15) and phase 1 (`cb6d5fd`..`e860b87`, see design.md, Scope).
+Current state: all nine sessions are built and merged on `feat/0.39.0`; the version is still 0.38.0.
+Not pushed. Replicas are in `~/goldman-screens/index.html`; their generator is in
+`~/goldman-screens-generator/` (`start.sh` there still names a temporary folder).
 Verification: `scripts/capped.sh scripts/ci-check.sh`.
-Open issues: none. Review starts by showing the user `~/goldman-ui-examples/0.39.0/`.
+Open issues: the departures above and every "To approve" list await the user. Start Review by showing
+`~/goldman-ui-examples/0.39.0/index.html`. After the version bump, rerun `scripts/screenshots.sh`:
+the images show 0.38.0.
 
 Approved mockups, on portal only: `~/goldman-ui-examples/disconnect-dialogs.png` and
 `approved-other-screens.png`. The text in this file is authoritative.
 
 Priming prompt:
 
-Model: Sonnet 5.6, High (the lead orders nine sessions and merges their branches)
+Model: Sonnet 5.6, High (a review across a database migration, token revocation and account takeover,
+which all depend on one another)
 
 ```text
-/sdlc-build all sessions of docs/work/2026-12-28-changes/plan.md
+/sdlc-review docs/work/2026-12-28-changes
 ```

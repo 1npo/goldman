@@ -12,6 +12,21 @@ Request: "The remaining phases (2–7) of plan.md for the changes in ../../reque
 
 The rest of the 2026-12-28 request: Transactions, Budgets, System, multi-condition rules, the Re-categorize dialog and HTML replicas of rare screens. Added on 2026-12-29: a screenshot gallery, narrow Budgets images in the README, no "Experimental" line, a Plaid Category column, and your decisions on existing on-screen text. Phase 1 (wording, sidebar, About) shipped in 0.38.0 without review.
 
+## Outcome
+
+Built 2026-12-29 in nine sessions on `feat/0.39.0`: slices 1 to 15 of the [plan](plan.md), nothing
+cut. Not yet reviewed, released, pushed or merged into `main`.
+
+Verified on the final code: `ci-check.sh` passed (1955 Rust tests, 4 sandbox tests ignored; 71 relay
+tests). `windows-check.sh clippy` and `test` passed after the last session that changed platform
+code. The main flows were driven in the UI harness with sample data.
+
+Not verified: the app on Windows, linking a bank again against Plaid, and a successful answer from a
+real decision model.
+
+Departures from the design are listed under the plan's [Deviations](plan.md#deviations), for you to
+approve at Review, with the screens and wording in `~/goldman-ui-examples/0.39.0/index.html`.
+
 ## Scope
 
 - Phases 2–7 of the [plan](plan.md), as changed by the decisions below, and the additions.
