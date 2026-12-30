@@ -63,5 +63,6 @@ docs/                                           # Project documentation
         ├── plan-2026-12-27-ui-performance-and-system.md # UI performance, the Dot Spinner, and the System page
         ├── plan-2026-12-28-changes.md          # The 2026-12-28 changes, released as 0.39.0
         ├── plan-2026-12-28-health-check-fixes.md # Fixes for health check findings H-01 to H-06
-        └── plan-2026-12-29-actions-button.md   # Actions button on Transactions and client table spacing
+        ├── plan-2026-12-29-actions-button.md   # Actions button on Transactions and client table spacing
+        └── plan-2026-12-30-about-dialog.md     # The About dialog redesign
 ```
