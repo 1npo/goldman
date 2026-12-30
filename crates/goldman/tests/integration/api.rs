@@ -79,7 +79,7 @@ impl Api {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("https://{}/api/v1{path}", self.server.addr())
+        format!("https://{}/api/v2{path}", self.server.addr())
     }
 
     fn get(&self, path: &str) -> (u16, Value) {

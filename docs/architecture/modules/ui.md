@@ -33,10 +33,11 @@ The page calls Tauri commands; each is run on a blocking thread so a slow server
 
 | Command | Bridge method | Does |
 |---|---|---|
-| `state` | `state` | The saved server (when there is a token too), the theme, the versions, the config file. |
-| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). |
+| `state` | `state` | The saved server (when there is a token too), with its version and the token commands for this device; `saved_url`, the address even without a token; the theme, the versions, the config file. |
+| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). `connect` then deletes the previous token on its server (`cli::retire`) and answers `old_token` when it couldn't. |
+| `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here; any failure of the first but a 401 changes nothing. With `local_only` it only deletes it here. The page can't call `DELETE /devices/self` itself. Then the event follower starts again and finds no connection; the log follower is the page's to stop. |
 | `details` | `details` | System: this app's machine, process, and files. |
-| `follow_log` | (in `app.rs`) | System's Logs card: sends the page `source`'s log (`server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`) as `log-lines` events, from a thread that ends when the page follows another log or leaves. `id` numbers the follower, and the page drops events with an older one. `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`; a 404 is a server from before 0.37, whose log the page then loads with `GET /logs`. |
+| `follow_log` | (in `app.rs`) | System's Logs card: sends the page `source`'s log (`server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`) as `log-lines` events, from a thread that ends when the page follows another log or leaves. `id` numbers the follower, and the page drops events with an older one. `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`. |
 | `call` | `call(method, path, body)` | One API call with the pinned client and the token, if `(method, path)` is in `bridge::ALLOWED` (`{}` matches one id segment; the query is free). Answers `{data, notice}`, `notice` being what `Client::take_notice` says (a version difference, `X-Goldman-Warning`). The token never reaches the page. |
 | `set_theme` | `set_theme` | `[client] theme`, edited line by line (`config::client::save_theme`). |
 | `set_auto_hours` | `set_auto_hours` | The hours at which the `auto` theme changes to day, dusk, and night, saved in the client config. |
@@ -75,6 +76,14 @@ Test: `a_bad_binding_is_refused_and_nothing_is_written`.
 
 Tests: `every_theme_sets_every_token`, `no_rule_outside_the_palettes_names_a_theme` in [`guard.rs`](../../../crates/goldman/tests/guard.rs).
 
+### UI-B006: Disconnect changes nothing unless the server deletes the token or says it doesn't know it
+
+Only `local_only`, which the page offers after a refusal and a typed confirmation, forgets it anyway. Tests: `disconnecting` in [`unit/ui/bridge.rs`](../../../crates/goldman/tests/unit/ui/bridge.rs).
+
+### UI-B007: A token replaced while the app runs is picked up
+
+`goldman connect` deletes the app's token. A call refused with 401 is made once more if the saved token has changed. Tests: `a_token_replaced_from_outside`.
+
 ## How it works
 
 ### Window and security
@@ -95,28 +104,33 @@ Each ends with `link-finished {kind, message, warnings}` to the main window, whi
 
 ### Live updates
 
-`app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection bumps a generation counter, and the old follower stops at its next event. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
+`app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection or a disconnect bumps a generation counter, and the old follower ends its stream at the next line, keep-alives included. `follow` records `connecting` before the new thread starts, and the page reads the state with `connection` rather than assume it, so a stream that is live at once isn't shown as connecting. On each `hello` the bridge asks `GET /about` (`learn`), which records this device's name and the server's version. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
 
 ### Frontend shell
 
-The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app, options)`, and optionally `refresh()` (called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`), `focus()`, `unmount()`, `commands` (id → `(view) => …`), and `can(id)`. Views keep their state between visits (the Transactions filters, the Analytics tab); the period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`); `app.go("transactions", {filters})` opens Transactions with filters.
+The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app, options)`, and optionally `refresh()` (called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`), `focus()`, `unmount()`, `connectionChanged()` (called when the event stream's state changes, after the sidebar and banners are redrawn; System redraws its Client card), `commands` (id → `(view) => …`), and `can(id)`. Views keep their state between visits (the Transactions filters, the Analytics tab); the period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`); `app.go("transactions", {filters})` opens Transactions with filters.
 
 ### Shared frontend pieces
 
 - `js/overview.js` (`overview`: the Budgets view's Overview card; `sums` is its arithmetic, in cents)
-- `js/table.js` (`Table`: sorting by column, one selected row moved by the arrow keys, Enter for the row's main action; with `reorderable` and a `storageKey` its columns can be moved and hidden, saved through `js/prefs.js`, and with `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls; with `multiSelect` a checkbox leads each row and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected` (Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape; `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change and a live region says "N selected"); Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`)
+- `js/table.js` (`Table`: sorting by column (a heading click cycles; from the keyboard Tab reaches one heading, Left and Right move along them, and Enter sorts; `drawn` is called after each draw), one selected row moved by the arrow keys, Enter for the row's main action; with `reorderable` and a `storageKey` its columns can be moved and hidden (a column marked `hiddenByDefault` starts hidden), saved through `js/prefs.js`, and with `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls; with `multiSelect` a checkbox leads each row and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected` (Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape; `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change and a live region says "N selected"); Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`)
 - `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
 - `js/transition.js` (`crossfade`: the 120 ms fade between pages, a view transition in which only `#main` takes part; `app.go` holds it until the page is mounted or 120 ms have passed, then fades to the page or the loader)
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
 - `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows: only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it; so look rows up in `table.order`, never in the DOM, and expect a row's element to come and go; rows with the longest texts stay in the table without height so that the columns keep their widths)
-- `js/results.js` (`resultTable`: compact read-only tables; `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers)
-- `js/picker.js` (`choose`: a filterable list in the `#picker` command dialog, resolving with the value picked or null)
+- `js/results.js` (`resultTable`: compact read-only tables; `compactTable`: the same, only as wide as its content, centered, with tight rows; a table may give a row a class and a tooltip with `row`; `statTiles`: values side by side in tiles, or a `wide` one across them; `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers)
+- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter)
+- `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame; its facts are the bridge state's, the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`; its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`)
-- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it; with no fields it is a confirm, focused on its submit button)
-- `js/rules.js` (`ruleDialog`: the add-or-edit rule dialog, which previews the draft through `POST /rules/preview` as the user types and shows the server's refusal there; `offerApply` and `applyRule` run a saved rule over existing transactions; the Rules view and Transactions' **Make a rule from this** share them; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`)
+- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it: after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for; a dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button; `cancel` takes a label, or `false` for none; `confirmWord` adds an input and keeps submit off until the word is typed; `holdOpen` keeps the dialog open while `save` runs; `check`, run before `save`, keeps the dialog open for a form that says what is wrong beside its fields; a `save` that returns `keepOpen(value)` leaves the dialog open, finished, and closing it resolves with `value`; `init` gets the dialog, `showError` for the failed requests of its own, and `setReady`, which keeps submit off while it is false)
+- `js/disconnect.js` (`disconnect`: checks the server with `GET /about`, then the confirmations, or the refusal and **Disconnect anyway**; `leftoverDialog`: the old token that `connect` couldn't delete)
+- `js/copy.js` (`copyText`, which toasts success or failure; `copyButton`, `commandBlock`, and the `onCopyClick` handler for them)
+- `js/alert.js` (`alertBox`: a red, yellow, or blue box for an error, a warning, or a notice, with an optional short title)
+- `js/rule-dialog.js` (`ruleDialog`: the add-or-edit rule dialog, which builds a rule's `when` as cards of conditions, checks a regex and tests a sample through `POST /rules/test` and previews the draft through `POST /rules/preview` as the user types; what is wrong with a field shows beside it, a failed request as the dialog's error; the Rules view and Transactions' **Create rule…** share it)
+- `js/rules.js` (how a rule reads: `whenText`, `whenList`, `previewText`, `countTiles`, `isPlaidRule`; `offerApply` and `applyRule` run a saved rule over existing transactions; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`; it also holds `POST /categories/init`, for the empty Categories page)
 - `js/chart.js` (`chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change; `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored; `zoom` takes a `ChartZoom` from `js/zoom.js`, which holds the window of days and dollars shown and the wheel, drag, and arrow-key handling, and which Balances keeps between visits; `clearCharts` destroys them, with their tooltips, before a redraw or when the view unmounts; `sparkline`: inline SVG). Analytics has several tables per tab; the one that last had the focus is the one its row commands act on. The server works out every figure the views show (`/analytics` and `/balances` carry the derived ones too), so the JavaScript only adds cents for totals and never rounds money
 
 ### Rendering rules
@@ -135,11 +149,11 @@ Vendored files are pinned with their hashes in `ui/vendor/README.md`. The icon i
 
 ### Data and pages
 
-The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once. On System, what is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence; an error gets a row of its own. Transactions asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`.
+The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once. On System, what is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence; an error gets a row of its own. Transactions asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`. Its arrangement of columns is saved under `table.transactions.v2`: a new default order needs a new name, or saved arrangements keep the old one. Its narrow layouts ask the width of `#view`, not of the results: a size container can't grow with what it holds, and a table wider than the window (hidden columns shown, long names) must widen the page so that `#view` scrolls sideways under the bar.
 
 ## Data and state
 
-The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token` and keys in `keybindings.toml`, both beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`).
+The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token`, what the server said about it in `client-about.json`, and keys in `keybindings.toml`, all beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`).
 
 ## Failure, security, and observability
 
@@ -149,7 +163,7 @@ The device token never reaches the page. A refused load and JavaScript errors go
 
 - [client](client.md), [config](config.md), [system](system.md), `mdns`, `logging`, `error`
 - [server](server.md): `hostname`, log types, and Link result types
-- [cli](cli.md): `Remote` and `NetworkRemote` (an [improper dependency](../overview.md#improper-dependencies))
+- [cli](cli.md): `Remote`, `NetworkRemote`, and `retire` (an [improper dependency](../overview.md#improper-dependencies))
 - `tauri` (feature `ui`), and the vendored Basecoat, Chart.js, Geist, Lucide, and LDRS files
 
 ## Testing

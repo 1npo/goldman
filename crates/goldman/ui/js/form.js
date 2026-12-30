@@ -2,44 +2,98 @@
 // use and removed when it closes. The save runs while the dialog stays open, so a
 // refusal from the server is shown in it and the user can correct what they typed.
 
-import { $, element, html, raw, messageOf } from "./dom.js";
+import { $, element, html, raw, render, messageOf } from "./dom.js";
+import { alertBox } from "./alert.js";
 import { icon } from "./icons.js";
 
 let count = 0;
 
+class Kept {
+  constructor(value) {
+    this.value = value;
+  }
+}
+
+/**
+ * What `save` returns to leave the dialog open on what it now shows, finished: it can't
+ * be submitted again, and closing it resolves with `value`.
+ */
+export const keepOpen = (value) => new Kept(value);
+
 /**
  * Shows a form. `fields` is markup (from html``) of the form's fields; `save(values)`
  * gets the form's values by name and may throw to keep the dialog open with the
- * message. `danger` styles the submit button as destructive. Resolves with what
- * `save` returned, or null when cancelled.
+ * message. `danger` styles the submit button as destructive. With `errorFirst`, that
+ * message is a red "Error" box directly under the title, above the fields and outside
+ * the part that scrolls; without it, it follows the fields. A form with no inputs
+ * (a confirm, or one whose body only shows data) focuses its submit button, so Enter
+ * submits. Resolves with what `save` returned, or null when cancelled.
+ *
+ * `init(dialog, showError, setReady)` wires up the fields: `showError(message)` shows a
+ * failed request of theirs where a failed save shows, `showError(null)` takes it away,
+ * and `setReady(false)` keeps the submit button off until `setReady(true)`.
+ * `check()`, run before `save`, returns false to keep the dialog open without a message,
+ * for a form that says what is wrong beside its fields.
+ *
+ * `cancel` is false for no cancel button, or its label. With `preferCancel` it is the main
+ * choice: last, filled, and focused. With `confirmWord` an input follows the fields and
+ * the submit button is off until that word is typed in it. With `holdOpen` the dialog
+ * can't be closed while `save` runs, for a change that happens whether or not it is seen.
  */
-export function form({ title, description = "", fields, submit = "Save", cancel = true, danger = false, save, init = () => {} }) {
+export function form({ title, description = "", fields, submit = "Save", cancel = true, preferCancel = false, confirmWord = "", holdOpen = false, danger = false, errorFirst = false, save, init = () => {}, check = () => true }) {
   const id = `form-${++count}`;
+  const cancelButton = cancel ? html`<button type="button" class="btn" ${preferCancel ? "" : raw('data-variant="outline"')} data-cancel>${cancel === true ? "Cancel" : cancel}</button>` : "";
+  const submitButton = html`<button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>`;
+  const confirmField = confirmWord ? html`<div role="group" class="field confirm-field">
+    <label for="${id}-confirm"><span>Type <code>${confirmWord}</code> to confirm</span></label>
+    <input class="input mono" id="${id}-confirm" name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>` : "";
   const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
     <div>
       <header>
         <h2 id="${id}-title">${title}</h2>
+        ${errorFirst ? html`<div class="form-alert" hidden></div>` : ""}
         ${description ? html`<p>${description}</p>` : ""}
       </header>
       <form id="${id}" class="form-fields" novalidate>
         ${fields}
-        <div class="form-error" role="alert" hidden></div>
+        ${confirmField}
+        ${errorFirst ? "" : html`<div class="form-error" role="alert" hidden></div>`}
       </form>
       <footer>
-        ${cancel ? html`<button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>` : ""}
-        <button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>
+        ${preferCancel ? [submitButton, cancelButton] : [cancelButton, submitButton]}
       </footer>
       <button type="button" class="btn dialog-close" data-variant="ghost" data-size="icon-sm" data-cancel aria-label="Close">${raw(icon("x"))}</button>
     </div>
   </dialog>`);
   document.body.append(dialog);
   const formElement = $("form", dialog);
-  const error = $(".form-error", dialog);
+  const error = $(errorFirst ? ".form-alert" : ".form-error", dialog);
+  const showError = (message) => {
+    error.hidden = message === null;
+    if (message === null) return;
+    if (errorFirst) render(error, alertBox("error", message, { title: "Error" }));
+    else error.textContent = message;
+  };
   const button = $("button[type=submit]", dialog);
+  const confirmInput = confirmWord ? $(`#${id}-confirm`, dialog) : null;
+  const unconfirmed = () => Boolean(confirmInput) && confirmInput.value.trim() !== confirmWord;
+  let saving = false;
+  let ready = true;
+  let finished = false;
+  const enable = () => {
+    button.disabled = saving || !ready || unconfirmed();
+  };
+  const setReady = (on) => {
+    ready = on;
+    enable();
+  };
+  enable();
+  confirmInput?.addEventListener("input", enable);
   // A confirm with no fields: no empty band, and Enter confirms.
   const empty = !formElement.querySelector(":scope > :not(.form-error)");
   formElement.toggleAttribute("data-empty", empty);
-  init(dialog);
+  init(dialog, showError, setReady);
 
   return new Promise((resolve) => {
     let result = null;
@@ -47,27 +101,44 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       dialog.remove();
       resolve(result);
     });
-    for (const close of dialog.querySelectorAll("[data-cancel]")) {
+    const closers = dialog.querySelectorAll("[data-cancel]");
+    for (const close of closers) {
       close.addEventListener("click", () => dialog.close());
     }
+    dialog.addEventListener("cancel", (e) => {
+      if (holdOpen && saving) e.preventDefault(); // Escape
+    });
+    const busy = (on) => {
+      saving = on;
+      enable();
+      if (holdOpen) for (const close of closers) close.disabled = on;
+    };
     formElement.addEventListener("submit", async (event) => {
       event.preventDefault();
-      button.disabled = true;
+      if (saving || finished || !ready || unconfirmed()) return;
+      busy(true);
       error.hidden = true;
       try {
-        result = await save(Object.fromEntries(new FormData(formElement)));
-        dialog.close();
+        if (!(await check())) return;
+        const value = await save(Object.fromEntries(new FormData(formElement)));
+        finished = value instanceof Kept;
+        result = finished ? value.value : value;
+        if (!finished) dialog.close();
       } catch (e) {
-        error.textContent = messageOf(e);
-        error.hidden = false;
+        showError(messageOf(e));
       } finally {
-        button.disabled = false;
+        busy(false);
       }
     });
     dialog.showModal();
-    const first = dialog.querySelector("input:not([type=hidden]), select");
-    if (empty) button.focus();
-    first?.focus();
-    if (first?.value) first.select?.(); // typing replaces what is there
+    const first = dialog.querySelector("input:not([type=hidden]), select, textarea");
+    if (!first) {
+      (preferCancel ? $("footer [data-cancel]", dialog) : button).focus();
+      return;
+    }
+    first.focus();
+    // In a one-line field, typing replaces what is there; a longer text is not selected,
+    // where one key would wipe it.
+    if (first.value && first.matches("input")) first.select();
   });
 }

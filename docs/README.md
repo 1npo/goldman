@@ -22,13 +22,16 @@ docs/                                           # Project documentation
 │       └── ui.md                               # ui (desktop app)
 ├── health-checks/                              # Health check reports
 │   └── 2026-12-28.md                           # Health check: 2026-12-28
-├── images/                                     # Screenshots
-│   └── budgets.png                             # The Budgets view, for the README
+├── images/                                     # Screenshots, retaken by scripts/screenshots.sh
+│   ├── budgets-day.png, -dusk.png, -night.png  # Budgets in each theme, for the README
+│   └── <page>.png                              # One per page, for the screenshot gallery
 ├── requests/                                   # Written change requests
 │   ├── 2026-11-21-initial-request.md           # goldman: planning prompt
 │   ├── 2026-12-26-changes.md                   # Sidebar
 │   ├── 2026-12-27-animations.md                # Animations
 │   └── 2026-12-28-changes.md                   # Miscellaneous
+├── user-guide/                                 # Pages the user guide links to
+│   └── screenshots.md                          # Screenshot gallery of the desktop app
 └── work/                                       # Plans, one folder per effort
     ├── 2026-11-21-initial-build/               # goldman: implementation plan
     │   └── plan.md                             # Plan and progress
@@ -48,7 +51,8 @@ docs/                                           # Project documentation
     ├── 2026-12-27-ui-performance-and-system/   # 009: UI performance, the Dot Spinner, and the System page
     │   └── plan.md                             # Plan and progress
     ├── 2026-12-28-changes/                     # 010: Plan for the 2026-12-28 changes
-    │   └── plan.md                             # Plan and progress
+    │   ├── design.md                           # What was asked, designed and produced
+    │   └── plan.md                             # Plan, notes and progress
     └── 2026-12-28-health-check-fixes/          # Fixes for health check findings H-01 to H-06
         ├── design.md                           # What was asked, designed and produced
         └── plan.md                             # Plan, notes and progress

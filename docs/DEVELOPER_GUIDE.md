@@ -8,6 +8,7 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
 - [Getting started](#getting-started)
   - [Run it against a test server](#run-it-against-a-test-server)
   - [Run the desktop app in a headless harness](#run-the-desktop-app-in-a-headless-harness)
+  - [Retake the screenshots](#retake-the-screenshots)
 - [Repository layout](#repository-layout)
 - [Architecture](#architecture)
   - [How it runs](#how-it-runs)
@@ -73,7 +74,7 @@ Prerequisites: [rustup](https://rustup.rs/), git, and on Linux a C compiler, `ma
 git clone https://github.com/1npo/goldman.git
 cd goldman
 scripts/capped.sh cargo build       # target/debug/goldman
-target/debug/goldman --version      # goldman X.Y.Z (api v1)
+target/debug/goldman --version      # goldman X.Y.Z (api v2)
 scripts/capped.sh scripts/ci-check.sh   # everything CI runs on Linux, under the build cap
 ```
 
@@ -103,9 +104,13 @@ python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(open
 
 ### Run the desktop app in a headless harness
 
-To look at the app (and to check a UI change by eye) without touching the desktop session, use `scripts/ui-harness.sh`. `start [sandbox|production]` starts a headless sway of its own, a throwaway `goldman server` over a copy of the fixture database (its own XDG directories, port 18765), a client profile pinned to it, and the debug build of the app (`cargo build` first; `GOLDMAN_BIN` names another binary); `HARNESS_FRESH=1` leaves out the saved connection so the Connect card shows, `HARNESS_SQL=FILE` runs an SQL file over the fixture (more rows, long names), and `HARNESS_JOBS=FILE` gives the server a job history (a `jobs.json`, the list of runs `GET /jobs` returns; without it the history starts empty), and `HARNESS_WIDTH`, `HARNESS_HEIGHT`, and `HARNESS_RENDERER` (`gles2` for the GPU; `pixman` by default) set the window. Then `shot NAME` (a PNG in the state directory, `$GOLDMAN_HARNESS_DIR`, default `/tmp/goldman-harness-$UID`), `keys` (wtype arguments), `move X Y`, `click`, `drag X1 Y1 X2 Y2`, `scroll N`, `resize W H`, `theme day|dusk|night|auto|system` (`light` and `dark` mean day and night), `cli` and `server-cli` (the CLI as the client or the server), and `stop`. Everything it starts is stopped by PID. Every call targets the headless compositor's Wayland display and IPC socket, never the caller's. The UI is embedded at build time, so rebuild and `stop`/`start` after a frontend change. Pointer input comes from `scripts/vptr.c`, a client of `zwlr_virtual_pointer_v1` (built on first use with `wayland-scanner` and `gcc`; the two interfaces it needs are in `scripts/wlr-virtual-pointer-unstable-v1.xml`). It keeps one virtual pointer for the compositor's lifetime and takes its commands from a FIFO. Keys sent with `wtype` reach the app only once it has seen the virtual keyboard, so the harness pauses before them. The harness's mDNS browse also finds real servers on the LAN: never connect it to one.
+To look at the app (and to check a UI change by eye) without touching the desktop session, use `scripts/ui-harness.sh`. `start [sandbox|production]` starts a headless sway of its own, a throwaway `goldman server` over a copy of the fixture database (its own XDG directories, on `HARNESS_PORT`, else the first free port from 18765), a client profile pinned to it, and the debug build of the app (`cargo build` first; `GOLDMAN_BIN` names another binary); `HARNESS_FRESH=1` leaves out the saved connection so the Connect card shows, `HARNESS_SQL=FILE` runs an SQL file over the fixture (more rows, long names; [`scripts/sample-data.sql`](../scripts/sample-data.sql) is a made-up current month with Plaid categories, every way a category is chosen, a PayPal purchase and its card charge, a charge for three Amazon items, a refund, pending and struck-through rows, long category names, and 45 days of balances), `HARNESS_JOBS=FILE` gives the server a job history (a `jobs.json`, the list of runs `GET /jobs` returns; without it the history starts empty), and `HARNESS_WIDTH`, `HARNESS_HEIGHT`, and `HARNESS_RENDERER` (`gles2` for the GPU; `pixman` by default) set the window. Then `shot NAME` (a PNG in the state directory, `$GOLDMAN_HARNESS_DIR`, default `/tmp/goldman-harness-$UID-NAME`, `NAME` being the checkout's directory), `keys` (wtype arguments), `move X Y`, `click`, `drag X1 Y1 X2 Y2`, `scroll N`, `resize W H`, `theme day|dusk|night|auto|system` (`light` and `dark` mean day and night), `cli` and `server-cli` (the CLI as the client or the server), and `stop`. Two worktrees can each run one at the same time: each has its own state directory and Wayland display, and takes a free port. The server's token store is a throwaway GPG key and `pass` store in the state directory, with a made-up token for each linked institution of the database, so Institutions lists them; the server gets none of your Plaid, decision model, SMTP, or Google Cloud secrets, so each one's status reads **Unknown**. To see the app when the decision model fails or is slow, set `HARNESS_MODEL_PROXY=http://127.0.0.1:PORT` to a proxy of your own that answers each request with an error, after any delay you like: the server then gets a made-up model key and sends its requests to that proxy, which must be on this machine. Everything it starts is stopped by PID. Every call targets the headless compositor's Wayland display and IPC socket, never the caller's. The UI is embedded at build time, so rebuild and `stop`/`start` after a frontend change. Pointer input comes from `scripts/vptr.c`, a client of `zwlr_virtual_pointer_v1` (built on first use with `wayland-scanner` and `gcc`; the two interfaces it needs are in `scripts/wlr-virtual-pointer-unstable-v1.xml`). It keeps one virtual pointer for the compositor's lifetime and takes its commands from a FIFO. Keys sent with `wtype` reach the app only once it has seen the virtual keyboard, so the harness pauses before them. The harness's mDNS browse also finds real servers on the LAN: never connect it to one. To keep it off your network, run it in a network namespace of its own, as `scripts/screenshots.sh` does (`unshare --map-current-user --keep-caps --net`, then `ip link set lo up`).
 
 To check the Transactions page's speed there, see [Speed checks](#speed-checks).
+
+### Retake the screenshots
+
+`scripts/screenshots.sh` rewrites the images in `docs/images/`: Budgets in day, dusk and night for the README, and the other pages and Connect in night for the [screenshot gallery](user-guide/screenshots.md), all 936×961. It builds the debug app and drives it in the harness over `scripts/sample-data.sql`, in network and host-name namespaces of its own, so it needs what the harness needs and unprivileged user namespaces (`unshare`). The images carry the built version and dates relative to today, so retake them after a version bump, and look at each one before committing it: none may show real data.
 
 ## Repository layout
 
@@ -156,6 +161,8 @@ scripts/publish-release.sh tags and creates the GitHub Release (run by CI only)
 scripts/github-releases.sh asks GitHub which releases are published (sourced by those three)
 scripts/test-release.sh  tests the release scripts with stand-ins for GitHub
 scripts/ui-harness.sh    drives the desktop app in a headless sway
+scripts/sample-data.sql  made-up data for that harness (HARNESS_SQL)
+scripts/screenshots.sh   retakes the images in docs/images/
 scripts/ui-speed.sh      times the Transactions page in that harness
 scripts/vptr.c           the harness's virtual pointer (with wlr-virtual-pointer-unstable-v1.xml)
 docs/                    user guide, developer guide, architecture, and records
@@ -227,7 +234,7 @@ Where new code goes:
 | Settings | `GOLDMAN_DATABASE`, `GOLDMAN_TOKEN_ENTRY`, and `PLAID_ENV`; then `config.toml`; then built-in defaults | `Config`, then `server::services::Settings` for the jobs |
 | Secrets | the secret's environment variable; then the `pass` entry `[secrets]` names | `Secrets::resolve`, returning a `Secret` |
 | Log level | `--log-level`, `GOLDMAN_LOG_LEVEL`; else `INFO` for `goldman server`, `WARNING` otherwise | `logging::init` |
-| Client connection | `[client] url` and `fingerprint` in `config.toml`, and `client-token` beside it (written by `goldman connect`) | `client::Client` |
+| Client connection | `[client] url` and `fingerprint` in `config.toml`, `client-token` beside it, and `client-about.json` (the device's name and the server's version for that token), written by `goldman connect` and the app | `client::Client`, `config::client` |
 
 `main.rs` reads the process environment once, into an `Env`, and passes it down. The user guide lists every [key and variable](USER_GUIDE.md#secrets).
 
@@ -288,7 +295,7 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 ### Add an API endpoint
 
 1. Write the handler in the file of its group in [`server/api/`](../crates/goldman/src/server/api) as `async fn name<D: Store>(State(state): State<AppState<D>>, ...) -> Result<Json<Value>, ApiError>`. Take a JSON body with `Body<T>` and query parameters with `Params<T>` (both answer 400 when they don't parse). Do the storage work inside `blocking(...)` with one `Tx` from `state.db.begin()`. An `Error` becomes the status and `code` of the error table in [server](architecture/modules/server.md#errors).
-2. Route it under `/api/v1/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
+2. Route it under `/api/v2/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
 3. A write announces itself: `state.events.send(Event::...)`, adding a variant to `Event` in `server/api/events.rs` if none fits.
 4. If it needs a secret or the network, add a method to `Operations` in `server/services.rs`, implement it on `Services` through the `Backend`, call it from the handler with `ops(&state)?` (as in `server/api/operations.rs`; a server without it answers 503), and add it to `ScriptedOps` in `tests/fakes/ops.rs`.
 5. Test it in [`tests/unit/server/api.rs`](../crates/goldman/tests/unit/server/api.rs) (`Api::start()`, or `Api::start_with(ops)`), and what `Services` does in `tests/unit/server/services.rs` with the fake `Backend`.
@@ -301,14 +308,15 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 3. Update the record in `domain/model.rs`, the contracts of the affected `Tx` methods in `storage/tx.rs`, and both backends: the SQL and the row readers (`to_*`) in `storage/sqlite.rs`, and `storage/memory.rs`.
 4. Add or change cases in `tests/cases/conformance.rs`; they run on both backends.
 5. Update the schema table in [storage](architecture/modules/storage.md#schema).
-6. Make the fixtures follow: raise `LATEST` in `tests/integration/storage.rs`. Don't add a dump to `tests/fixtures/python-db/`; the Python dumps stop at v09. For the golden fixtures, see the note in [Testing](#testing).
+6. Make the fixtures follow: raise `LATEST` in `tests/integration/storage.rs`, and the version in the name of the pre-upgrade copy in `tests/integration/upgrade.rs`. If the migration moves data the Python build wrote, put it back in `dump_as_python` (`tests/support/dump.rs`) rather than editing a golden `expected.json`. Don't add a dump to `tests/fixtures/python-db/`; the Python dumps stop at v09. For the golden fixtures, see the note in [Testing](#testing).
 
 ### Add a rule field
 
-1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rules.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did).
-2. Return the text to match from `Matcher::matches` in `domain/classify.rs`; pass anything it needs through `rule_matches` (as `account_name` is).
-3. Add the choice to `FieldChoice` in `cli/mod.rs`, with its arm where the choice becomes the field's text, and the field to the user guide's [Rules](USER_GUIDE.md#rules).
-4. Add cases to `tests/cases/classify.rs`.
+1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rule_conditions.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did for `rules`).
+2. In `domain/matching.rs`, give `Subject` the text to match, from a transaction and from a `Sample` (`None` when the sample lacks it), and read it in `Check::holds`. Pass anything a transaction doesn't hold through `rule_matches` (as `account_name` is).
+3. If a sample can carry it, add it to `Sample`, to `TestBody` in `server/api/manage.rs`, and to `goldman rules test`.
+4. Add it to `FIELDS` and `TEXT_FIELDS` in `cli/conditions.rs`, to `FIELDS` in `ui/js/rules.js` (and, if a sample can carry it, to the sample inputs in `ui/js/rule-dialog.js`), and to the user guide's [Rules](USER_GUIDE.md#rules).
+5. Add cases to `tests/cases/classify.rs`.
 
 ### Add a `Tx` method
 
@@ -500,7 +508,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
   1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until an unreleased version is pushed, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
-- The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v1)`).
+- The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v2)`).
 
 ### CI/CD pipelines
 
@@ -700,7 +708,7 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 |---|---|---|
 | `goldman doctor` | checks config, secrets, the token store, the database, Items, SMTP, Pub/Sub, and the client's connection | a connection, for the server's checks |
 | `goldman db shell` | SQL over the database (read-only from another machine) | `sqlite3`, on the server's machine |
-| `scripts/ui-harness.sh` | drives the app headless, with screenshots | a Linux debug build, sway, wtype, grim, `gcc`, `wayland-scanner`, `python3` |
+| `scripts/ui-harness.sh` | drives the app headless, with screenshots | a Linux debug build, sway, wtype, grim, `gcc`, `wayland-scanner`, `python3`, and `gpg` (without it, Institutions is empty) |
 | `scripts/ui-speed.sh` | times the Transactions page | the harness's needs, and a GPU unless `HARNESS_RENDERER=pixman` |
 | `scripts/windows-check.sh` | lints and tests the Windows build | `scripts/windows-check.sh setup` (sudo) |
 | `scripts/ci-watch.sh` | follows the CI run of a commit | `curl`, `python3` |

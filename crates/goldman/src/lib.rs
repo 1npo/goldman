@@ -22,4 +22,4 @@ pub mod ui;
 pub use error::{Error, Result};
 
 /// The version of the HTTP API. A client refuses a server whose major version differs.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;

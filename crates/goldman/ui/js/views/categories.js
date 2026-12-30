@@ -6,6 +6,7 @@ import { api } from "../tauri.js";
 import { $, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
+import { alertBox } from "../alert.js";
 import { choose } from "../picker.js";
 import { showPeriod, shownMonth } from "../period.js";
 import { suggestRecategorize } from "../recategorize.js";
@@ -24,21 +25,49 @@ const total = (members) => (members.some((m) => m.transactions === undefined) ? 
 /** Where a row's kind of category is in the API. */
 const pathOf = (row) => (row.isGroup ? "/categories" : "/transaction-categories");
 
-const nameField = (value = "") => html`<div class="field">
-    <label for="name">Name</label>
-    <input class="input" id="name" name="name" autocomplete="off" spellcheck="false" required value="${value}">
+/** The name input, with what is wrong with it beside it. `label` shows its "Name" label. */
+const nameField = (value = "", { label = true } = {}) => html`<div class="field">
+    ${label ? html`<label for="name">Name</label>` : ""}
+    <input class="input" id="name" name="name" autocomplete="off" spellcheck="false" required value="${value}"
+      ${label ? "" : raw('aria-label="Name"')} aria-describedby="name-error">
+    <p class="field-error" id="name-error" role="alert" hidden></p>
   </div>`;
 
 const hintField = (value = "") => html`<div class="field">
     <label for="hint">Description</label>
     <input class="input" id="hint" name="hint" autocomplete="off" value="${value}">
-    <p class="hint">What belongs here. The decision model reads it when it chooses a category.</p>
-  </div>`;
+  </div>
+  ${alertBox("notice", "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions.")}`;
 
-function nameOf(values) {
-  const name = values.name.trim();
-  if (!name) throw new Error("Give it a name.");
-  return name;
+/** A form's `check` for its name: says beside the field that it is missing. */
+function checkName(dialog) {
+  const input = $("#name", dialog);
+  const error = $("#name-error", dialog);
+  const say = () => {
+    const missing = !input.value.trim();
+    error.textContent = missing ? "Give it a name." : "";
+    error.hidden = !missing;
+    input.setAttribute("aria-invalid", String(missing));
+    return !missing;
+  };
+  input.addEventListener("input", () => { if (!error.hidden) say(); });
+  return say;
+}
+
+/** `form()` for a dialog with a `nameField`. */
+function nameForm({ fields, ...options }) {
+  let check;
+  return form({
+    ...options,
+    fields,
+    errorFirst: true,
+    init: (dialog) => { check = checkName(dialog); },
+    check: () => {
+      if (check()) return true;
+      $("#name").focus();
+      return false;
+    },
+  });
 }
 
 export default {
@@ -208,7 +237,9 @@ export default {
           ${raw(icon("tags"))}
           <h2>${archived ? "Every category is archived" : "No categories yet"}</h2>
           ${archived ? html`<p>Show the archived ones to restore them, or add another.</p>`
-            : html`<p>Add one here, or make a starting set with</p><code>goldman budget init --with-txn-categories</code>`}
+            : html`<p>Add one here, or create a starter set with the button or command below.</p>
+              <button type="button" class="btn" id="starter-set">${raw(icon("plus"))} Add the starter set</button>
+              <code>goldman budget init --with-txn-categories</code>`}
         </div>`}
     </div>`);
     if (rows.length) this.table.draw($("#category-table", this.root));
@@ -217,6 +248,22 @@ export default {
     $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
     $("#add", this.root).addEventListener("click", () => this.app.run("categories.add"));
     $("#show-archived", this.root).addEventListener("change", () => this.toggleArchived());
+    $("#starter-set", this.root)?.addEventListener("click", (e) => this.addStarterSet(e.currentTarget));
+  },
+
+  /** The default categories, as `goldman budget init --with-txn-categories` makes them. */
+  async addStarterSet(button) {
+    button.disabled = true;
+    try {
+      await api("POST", "/categories/init", { with_transaction_categories: true });
+      toast("success", "Added the starter set");
+      suggestRecategorize();
+      await this.refresh();
+      this.table.focus();
+    } catch (e) {
+      toast("error", "The starter set was not added", messageOf(e));
+      button.disabled = false;
+    }
   },
 
   /** The headings stick beneath the bar, whose height is that of its row. */
@@ -310,8 +357,8 @@ export default {
     const kind = await choose({
       title: "Add a category",
       items: [
-        { value: "member", label: "Transaction category", detail: "what a transaction is" },
-        { value: "group", label: "Budget category", detail: "what budgets and reports add up" },
+        { value: "member", label: "Transaction category" },
+        { value: "group", label: "Budget category" },
       ],
     });
     if (kind === "member") await this.addMember();
@@ -322,7 +369,7 @@ export default {
   async addMember() {
     const row = this.table.selected();
     const under = row?.isGroup ? row.category.id : row?.parent.id;
-    const added = await form({
+    const added = await nameForm({
       title: "Add a transaction category",
       fields: html`${nameField()}
         <div class="field">
@@ -335,7 +382,7 @@ export default {
         ${hintField()}`,
       submit: "Add",
       save: (values) => api("POST", "/transaction-categories", {
-        name: nameOf(values), budget_category: values.budget_category, hint: values.hint,
+        name: values.name.trim(), budget_category: values.budget_category, hint: values.hint,
       }),
     });
     if (added) await this.changed(`t${added.id}`, `Added ${added.name}`);
@@ -343,18 +390,18 @@ export default {
 
   async addGroup() {
     let member = false;
-    const added = await form({
+    const added = await nameForm({
       title: "Add a budget category",
-      fields: html`${nameField()}
+      fields: html`${nameField("", { label: false })}
         <fieldset class="field choice">
-          <label><input class="input" type="checkbox" name="counts" checked> Counts as spending (not for income or transfers)</label>
+          <label><input class="input" type="checkbox" name="counts" checked> Counts as spending</label>
           <label><input class="input" type="checkbox" name="member" checked> Also add a transaction category of this name</label>
         </fieldset>`,
       submit: "Add",
       save: (values) => {
         member = "member" in values;
         return api("POST", "/categories", {
-          name: nameOf(values), counts_toward_spend: "counts" in values, with_transaction_category: member,
+          name: values.name.trim(), counts_toward_spend: "counts" in values, with_transaction_category: member,
         });
       },
     });
@@ -365,12 +412,11 @@ export default {
   async rename() {
     const row = this.table.selected();
     const old = row.category.name;
-    const renamed = await form({
+    const renamed = await nameForm({
       title: `Rename ${old}`,
-      description: "Its past transactions show the new name too.",
-      fields: nameField(old),
+      fields: html`${nameField(old)}${alertBox("notice", "Applies to all transactions using this category")}`,
       submit: "Rename",
-      save: (values) => api("POST", `${pathOf(row)}/rename`, { old, new: nameOf(values) }),
+      save: (values) => api("POST", `${pathOf(row)}/rename`, { old, new: values.name.trim() }),
     });
     if (renamed) await this.changed(row.key, `${old} is now ${renamed.name}`, "", { affects: !row.isGroup });
   },
@@ -380,6 +426,7 @@ export default {
     const { name, description } = row.category;
     const saved = await form({
       title: `Describe ${name}`,
+      errorFirst: true,
       fields: hintField(description ?? ""),
       save: (values) => api("POST", "/transaction-categories/describe", { name, hint: values.hint }),
     });
@@ -413,11 +460,7 @@ export default {
   async archive() {
     const row = this.table.selected();
     const { name } = row.category;
-    let description = "No new transaction goes to it. The ones it has keep it, and their spending still counts. "
-      + "Nothing is deleted: you can restore it.";
-    if (!row.isGroup && row.transactions) {
-      description = `${row.transactions === 1 ? "1 transaction is" : `${row.transactions.toLocaleString()} transactions are`} in it. ${description}`;
-    }
+    let description = html`The <strong>${name}</strong> category will remain on existing transactions, but it won't be available to new transactions. You can restore it at any time.`;
     let budget = null;
     if (row.isGroup) {
       const members = this.groups.find((g) => g.category.id === row.category.id).members.filter((m) => !m.archived_at);
@@ -429,15 +472,16 @@ export default {
       // The newest version, which may start later than today.
       budget = (await api("GET", `/budgets/history?category=${encodeURIComponent(name)}`)).at(-1);
       if (!budget?.cap) budget = null;
-      description = `It leaves the lists and Budgets.${
-        budget ? ` Its budget of ${capText(budget)} ends now, this ${budget.period_kind} included, and restoring the category doesn't bring it back.` : ""
-      } Past spending stays in reports. Nothing is deleted: you can restore it.`;
+      description = budget
+        ? html`The <strong>${name}</strong> category will be removed from Budgets, and its budget of ${capText(budget)} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports.`
+        : html`The <strong>${name}</strong> category will be removed from Budgets. You can restore it at any time. Past spending will remain in reports.`;
     }
     const archived = await form({
       title: `Archive ${name}?`,
       description,
       fields: "",
       submit: budget ? "End the budget and archive" : "Archive",
+      errorFirst: true,
       danger: true,
       save: () => api("POST", `${pathOf(row)}/archive`, row.isGroup ? { name, force: Boolean(budget) } : { name }),
     });

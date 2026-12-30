@@ -11,9 +11,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, AppState, Body, Params, Store, blocking};
-use crate::domain::classify::BULK_LIMIT;
+use crate::domain::classify::{BULK_LIMIT, Method, Redo};
 use crate::server::schedule::ReportKind;
-use crate::server::services::{Operations, Redo, RedoSource};
+use crate::server::services::{Operations, RedoSource};
 
 fn ops<D: Store>(state: &AppState<D>) -> Result<Arc<dyn Operations>, ApiError> {
     state.ops.clone().ok_or_else(|| {
@@ -98,16 +98,30 @@ pub(super) async fn alerts_test<D: Store>(
 #[derive(Deserialize, Default)]
 pub(super) struct ClassifyBody {
     since: Option<Date>,
+    until: Option<Date>,
     source: Option<RedoSource>,
+    method: Option<Method>,
 }
 
-/// Runs the rules and the classifier again over automatic classifications.
+impl ClassifyBody {
+    fn which(self) -> (Redo, Option<RedoSource>, Method) {
+        let range = Redo::Between {
+            since: self.since,
+            until: self.until,
+        };
+        (range, self.source, self.method.unwrap_or_default())
+    }
+}
+
+/// Runs the rules and the classifier again over automatic classifications, those of a
+/// range of days.
 pub(super) async fn classify<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<ClassifyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let done = blocking(move || ops.reclassify(Redo::Since(b.since), b.source)).await?;
+    let (which, source, method) = b.which();
+    let done = blocking(move || ops.reclassify(which, source, method)).await?;
     Ok(Json(json!(done)))
 }
 
@@ -115,29 +129,31 @@ pub(super) async fn classify<D: Store>(
 pub(super) struct SelectedBody {
     ids: Vec<String>,
     source: Option<RedoSource>,
+    method: Option<Method>,
 }
 
 impl SelectedBody {
-    fn which(self) -> Result<(Redo, Option<RedoSource>), ApiError> {
+    fn which(self) -> Result<(Redo, Option<RedoSource>, Method), ApiError> {
         if self.ids.is_empty() || self.ids.len() > BULK_LIMIT {
             return Err(crate::Error::Invalid(format!(
                 "Give between 1 and {BULK_LIMIT} transactions"
             ))
             .into());
         }
-        Ok((Redo::Ids(self.ids), self.source))
+        let method = self.method.unwrap_or_default();
+        Ok((Redo::Ids(self.ids), self.source, method))
     }
 }
 
-/// `classify` over chosen transactions. A route of its own, so that a server without
-/// it answers 404 instead of redoing everything.
+/// `classify` over chosen transactions, a route of its own: a body without `ids` can't
+/// redo everything.
 pub(super) async fn classify_selected<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<SelectedBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let (which, source) = b.which()?;
-    let done = blocking(move || ops.reclassify(which, source)).await?;
+    let (which, source, method) = b.which()?;
+    let done = blocking(move || ops.reclassify(which, source, method)).await?;
     Ok(Json(json!(done)))
 }
 
@@ -147,27 +163,28 @@ pub(super) async fn preview_selected<D: Store>(
     Body(b): Body<SelectedBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let (which, source) = b.which()?;
-    let preview = blocking(move || ops.preview_reclassify(which, source)).await?;
+    let (which, source, method) = b.which()?;
+    let preview = blocking(move || ops.preview_reclassify(which, source, method)).await?;
     Ok(Json(json!(preview)))
 }
 
-/// How far the running `classify` has got: `{"progress": null}` when none runs.
+/// How far the running `classify` has got, and what the last finished one counted:
+/// `{"progress": null, "last": null}` when none has run.
 pub(super) async fn classify_progress<D: Store>(
     State(state): State<AppState<D>>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    Ok(Json(json!({"progress": ops.reclassify_progress()})))
+    Ok(Json(json!(ops.reclassify_progress())))
 }
 
-/// What `classify` would do with the same body. A route of its own, so that a server
-/// without it answers 404 instead of running.
+/// What `classify` would do with the same body, without running it.
 pub(super) async fn preview_classify<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<ClassifyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let ops = ops(&state)?;
-    let preview = blocking(move || ops.preview_reclassify(Redo::Since(b.since), b.source)).await?;
+    let (which, source, method) = b.which();
+    let preview = blocking(move || ops.preview_reclassify(which, source, method)).await?;
     Ok(Json(json!(preview)))
 }
 

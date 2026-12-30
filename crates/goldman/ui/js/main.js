@@ -3,6 +3,7 @@
 // from the Rust side (tauri.js); see src/ui/bridge.rs and src/ui/app.rs.
 
 import { showAbout } from "./about.js";
+import { disconnect } from "./disconnect.js";
 import { api, invoke, listen, onNotice } from "./tauri.js";
 import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts, escape as escapeHtml } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
@@ -149,9 +150,23 @@ const app = {
   /** After Connect saved a server: reload the state and show the budgets. */
   async connected() {
     this.state = await invoke("state");
-    this.connection = "connecting";
+    const { state, message } = await invoke("connection");
+    this.connection = state;
+    this.connectionMessage = message ?? null;
+    this.status = null; // another server's, perhaps
     await this.go("budgets");
     loadStatus();
+  },
+
+  /** After Disconnect: nothing of the server stays, as if never connected. System shows it. */
+  async disconnected() {
+    this.state = await invoke("state");
+    this.status = null;
+    this.connection = "none";
+    this.connectionMessage = null;
+    this.notices.clear();
+    dismissed.clear();
+    await this.go("system");
   },
 
   /** Runs a command by id, if it can run now: the app's own, or the view's. */
@@ -183,6 +198,7 @@ const COMMANDS = {
   "view.keybindings": () => app.go("settings", { section: "keyboard" }),
   "view.system": () => app.go("system"),
   "view.connect": () => app.go("connect"),
+  "server.disconnect": () => disconnect(app),
   "view.about": () => showAbout(app.state),
   "view.next": () => stepPage(1),
   "view.previous": () => stepPage(-1),
@@ -215,7 +231,7 @@ function stepPage(by) {
 /** Commands that need a server can't run without one. */
 const NEEDS_SERVER = new Set([
   "view.budgets", "view.categories", "view.rules", "view.transactions", "view.balances", "view.analytics", "view.alerts", "view.institutions", "app.refresh", "server.sync",
-  "classify.reclassify",
+  "classify.reclassify", "server.disconnect",
 ]);
 
 /** Whether command `id` can run now; a view's commands run only in that view. */
@@ -239,7 +255,7 @@ async function sync() {
     if (result.classified) notes.push(result.classified);
     if (!result.ok && result.error) notes.push(result.error);
     const results = result.item_results ?? [];
-    // The table when the server sends numbers (older servers send only lines of text).
+    // The table when there are numbers, else the lines of text.
     const body = results.length
       ? html`${syncResultTable(results)}${notes.length ? html`<p class="toast-notes">${notes.join("\n")}</p>` : ""}`
       : [...result.items, ...notes].join("\n") || "Nothing is linked yet.";
@@ -255,15 +271,19 @@ async function sync() {
 
 /** The status the sidebar shows (the review queue's size, Items that need a login). */
 async function loadStatus() {
-  if (!app.state.server) {
+  const { server } = app.state;
+  if (!server) {
     app.status = null;
     return;
   }
+  let status = null;
   try {
-    app.status = await api("GET", "/status");
+    status = await api("GET", "/status");
   } catch {
-    app.status = null;
+    // The banner says the server is gone.
   }
+  if (app.state.server !== server) return; // disconnected, or connected again, meanwhile
+  app.status = status;
   drawChrome();
 }
 
@@ -427,8 +447,9 @@ function drawChrome() {
   const banners = [];
   if (server && app.connection === "lost") {
     banners.push(html`<div class="alert banner" data-variant="destructive" role="alert">
-      ${raw(icon("wifi-off"))}<h3>The connection to the server dropped</h3>
-      <section>Retrying. What you see may be out of date.${app.connectionMessage ? html` <span class="muted">(${app.connectionMessage})</span>` : ""}</section></div>`);
+      ${raw(icon("wifi-off"))}<h3>Disconnected from the server</h3>
+      <section>${app.connectionMessage ? html`<p>${app.connectionMessage}</p>` : ""}
+        <p class="retrying">${spinner()} Retrying</p></section></div>`);
   }
   if (attention) {
     banners.push(html`<div class="alert banner" role="status">${raw(icon("triangle-alert"))}
@@ -459,6 +480,7 @@ function drawChrome() {
 const dismissed = new Set();
 
 onNotice((notice) => {
+  if (!app.state?.server) return; // an answer that arrived after Disconnect
   const now = new Map();
   for (const line of notice?.split("\n") ?? []) {
     // The client writes "warning: …" (from the server) and "note: …" (versions).
@@ -550,6 +572,7 @@ async function start() {
     app.connection = state;
     app.connectionMessage = message ?? null;
     drawChrome();
+    app.view?.connectionChanged?.();
   };
   await listen("connection", connection);
   await listen("link-finished", linkFinished);

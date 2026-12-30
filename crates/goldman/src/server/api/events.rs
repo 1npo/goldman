@@ -1,4 +1,4 @@
-//! `GET /api/v1/events`: a Server-Sent Events stream of small typed events. A client
+//! `GET /api/v2/events`: a Server-Sent Events stream of small typed events. A client
 //! that sees one refetches what it shows; the events carry no data.
 
 use std::convert::Infallible;

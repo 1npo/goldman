@@ -19,6 +19,10 @@ One bank, card, loan, or investment account, or the account that holds imported 
 Giving goldman access to a login through Plaid, which creates an Item.
 _Avoid_: connecting (that is a client reaching the server)
 
+**Takeover**:
+A newly linked account carrying on from the same account of a removed or replaced Item, so that the history both downloaded counts once.
+_Avoid_: merge, migration
+
 **Transaction**:
 One movement of money into or out of an account, or one imported Amazon order line or refund.
 
@@ -54,6 +58,10 @@ _Avoid_: detail, order (for one line)
 A card or bank transaction that takes money from an account, including one that paid for purchases recorded elsewhere.
 _Avoid_: settlement, funding charge, outflow
 
+**Payment**:
+Money paid out once, however many transactions record it. A charge and the purchases it paid for are one payment.
+_Avoid_: purchase (which is one thing bought)
+
 **Charge link**:
 The pairing of a purchase with the charge that paid for it, so that the money counts once. One charge can cover several purchases.
 _Avoid_: transaction link, link (on its own), match
@@ -85,7 +93,7 @@ Plaid's own description of a transaction, which a rule can match on. It is neith
 _Avoid_: PFC, personal finance category
 
 **Rule**:
-A condition on a transaction and the transaction category that matching transactions get.
+One or more conditions on a transaction and the transaction category that matching transactions get.
 
 **Decision model**:
 The outside model that picks a transaction category when no rule matches.
@@ -96,7 +104,7 @@ To give a transaction its transaction category, by hand, by rule, or by the deci
 _Avoid_: classify, sort, tag
 
 **Re-categorize**:
-To run the rules and the decision model again over transactions, leaving choices made by hand alone.
+To run the rules, the decision model, or both again over transactions, leaving choices made by hand alone.
 _Avoid_: reclassify (except as the command `goldman reclassify`), run the pipeline again
 
 **Needs a category**:
@@ -115,7 +123,11 @@ _Avoid_: delete, remove, retire
 
 **Budget**:
 The amount planned for a budget category over a week, month, quarter, or year. It is a limit, except for a contribution category, where it is a target.
-_Avoid_: cap, allocation, limit
+_Avoid_: cap, limit
+
+**Allocation**:
+The amount a budget sets for its budget category in one budget period.
+_Avoid_: cap, limit
 
 **Budget period**:
 The week, month, quarter, or year that a budget covers.
@@ -199,11 +211,20 @@ _Avoid_: UI, GUI, desktop client
 The server's certificate and key, made once, which clients recognize by the certificate's fingerprint.
 
 **Device**:
-A named machine allowed to use the server.
+One machine, or one use of a machine, that the server has issued a token to, under a name such as `laptop`.
+_Avoid_: user, account
 
 **Device token**:
-The secret a device shows the server to prove it may use it.
-_Avoid_: API key, token (on its own)
+The secret a client sends with each request. The server keeps only a hash of it, and revoking it ends the client's access.
+_Avoid_: password, API key, session, token (on its own)
+
+**Paired**:
+A device is paired with a server while the server holds its token.
+_Avoid_: registered, linked (that is Account linking and Charge link)
+
+**Disconnect**:
+Ending a client's pairing: its token is deleted on the server, then on the device. **Disconnect anyway** deletes it on the device only, so the device stays paired.
+_Avoid_: log out, sign out
 
 **Access token**:
 The secret Plaid gives for reading one Item. Only the server holds it.

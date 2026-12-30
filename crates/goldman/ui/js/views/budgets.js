@@ -62,7 +62,6 @@ export default {
     "budgets.edit-cap": (v) => v.editCap(v.table.selected()),
     "budgets.add": (v) => v.add(),
     "budgets.show-transactions": (v) => v.showTransactions(v.table.selected()),
-    "budgets.sort": (v) => v.table.pickSort(),
     "budgets.sort.reverse": (v) => v.table.reverse(),
   },
 
@@ -70,7 +69,7 @@ export default {
   can(id) {
     if (!this.period) return false;
     if (id === "budgets.edit-cap" && this.table?.selected()?.category.id === null) return false;
-    if (["budgets.edit-cap", "budgets.show-transactions", "budgets.sort", "budgets.sort.reverse"].includes(id)) {
+    if (["budgets.edit-cap", "budgets.show-transactions", "budgets.sort.reverse"].includes(id)) {
       return Boolean(this.table?.selected());
     }
     return true;
@@ -94,6 +93,10 @@ export default {
         {
           key: "category", label: "Category", sort: (s) => s.category.name,
           cell: (s) => html`<span class="${s.budget ? "strong" : "muted"}">${s.category.name}</span>`,
+        },
+        {
+          key: "payments", label: "Transactions", align: "end", sort: (s) => s.payments,
+          cell: (s) => (s.payments ? s.payments.toLocaleString() : html`<span class="muted">0</span>`),
         },
         { key: "spent", label: "Spent", align: "end", sort: (s) => amountOf(s.spent), cell: (s) => money(s.spent) },
         {
@@ -135,7 +138,9 @@ export default {
     this.marker = elapsed(plan.period);
     this.table.setRows([
       ...plan.budgets,
-      ...plan.unbudgeted.map((c) => ({ category: { id: c.category_id, name: c.name }, spent: c.spend })),
+      ...plan.unbudgeted.map((c) => ({
+        category: { id: c.category_id, name: c.name }, spent: c.spend, payments: c.payments,
+      })),
     ]);
     this.draw();
   },
@@ -169,7 +174,6 @@ export default {
         <div class="empty-state">
           ${raw(icon("wallet"))}
           <h2>No budgets in this month</h2>
-          <p>Add one to see what is spent against it.</p>
           <button type="button" class="btn" id="add">${raw(icon("plus"))} Add a budget</button>
         </div>`}
     </div>`);
@@ -213,6 +217,7 @@ export default {
     }
     await form({
       title: `Edit the ${s.category.name} budget`,
+      errorFirst: true,
       description: `Now ${money(s.budget.cap)} a month, since ${fullDate(s.budget.effective_from)}.`,
       fields: html`<div class="field">
           <label for="cap">Allocation</label>
@@ -237,6 +242,7 @@ export default {
     }
     await form({
       title: "Add a budget",
+      errorFirst: true,
       fields: html`<div class="field">
           <label for="category">Category</label>
           <select class="select" id="category" name="category">

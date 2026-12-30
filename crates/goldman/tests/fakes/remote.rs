@@ -32,7 +32,12 @@ pub struct Answer {
 impl Answer {
     /// A JSON answer with this build's version headers.
     pub fn json(status: u16, body: &str) -> Self {
-        Self::versions(status, body, env!("CARGO_PKG_VERSION"), "1")
+        Self::versions(
+            status,
+            body,
+            env!("CARGO_PKG_VERSION"),
+            &goldman::API_VERSION.to_string(),
+        )
     }
 
     /// An answer from a server of another app or API version.
@@ -149,10 +154,28 @@ impl Transport for RouterTransport {
 pub const URL: &str = "https://server.test:24443";
 pub const FINGERPRINT: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12";
 
+/// The URL of a second server, for a machine that moves between two.
+pub const OTHER_URL: &str = "https://other.test:24443";
+
+/// The fingerprint of the certificate of the server at [`OTHER_URL`].
+pub const OTHER_FINGERPRINT: &str =
+    "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34";
+
+/// The fingerprint of the server at `url`.
+fn fingerprint_of(url: &str) -> &'static str {
+    if url == OTHER_URL {
+        OTHER_FINGERPRINT
+    } else {
+        FINGERPRINT
+    }
+}
+
 /// One server, at [`URL`] with a certificate whose fingerprint is [`FINGERPRINT`], and
-/// whatever `found` lists on the LAN.
+/// whatever `found` lists on the LAN. [`RouterRemote::add_other`] puts a second one, with
+/// [`OTHER_FINGERPRINT`], at [`OTHER_URL`].
 pub struct RouterRemote {
     pub api: Arc<Api>,
+    other: Mutex<Option<Arc<Api>>>,
     pub found: Mutex<Vec<Found>>,
     /// The URLs `probe` was asked about.
     pub probed: Mutex<Vec<String>>,
@@ -163,6 +186,7 @@ impl RouterRemote {
     pub fn new(api: Api) -> Self {
         Self {
             api: Arc::new(api),
+            other: Mutex::default(),
             found: Mutex::default(),
             probed: Mutex::default(),
             sent: Arc::default(),
@@ -172,6 +196,21 @@ impl RouterRemote {
     pub fn sent(&self) -> Vec<Sent> {
         self.sent.lock().unwrap().clone()
     }
+
+    /// Puts `api` at [`OTHER_URL`], and answers it.
+    pub fn add_other(&self, api: Api) -> Arc<Api> {
+        let api = Arc::new(api);
+        *self.other.lock().unwrap() = Some(api.clone());
+        api
+    }
+
+    fn at(&self, url: &str) -> Option<Arc<Api>> {
+        match url {
+            URL => Some(self.api.clone()),
+            OTHER_URL => self.other.lock().unwrap().clone(),
+            _ => None,
+        }
+    }
 }
 
 fn unreachable(url: &str) -> Error {
@@ -180,20 +219,20 @@ fn unreachable(url: &str) -> Error {
 
 impl Remote for RouterRemote {
     fn transport(&self, url: &str, pin: &str) -> goldman::Result<Box<dyn Transport>> {
-        if url != URL {
+        let Some(api) = self.at(url) else {
             return Err(unreachable(url));
-        }
+        };
         Ok(Box::new(RouterTransport {
-            api: self.api.clone(),
-            pinned: pin == FINGERPRINT,
+            api,
+            pinned: pin == fingerprint_of(url),
             sent: self.sent.clone(),
         }))
     }
 
     fn probe(&self, url: &str) -> goldman::Result<String> {
         self.probed.lock().unwrap().push(url.to_owned());
-        if url == URL {
-            Ok(FINGERPRINT.to_owned())
+        if self.at(url).is_some() {
+            Ok(fingerprint_of(url).to_owned())
         } else {
             Err(unreachable(url))
         }
@@ -201,5 +240,24 @@ impl Remote for RouterRemote {
 
     fn browse(&self) -> goldman::Result<Vec<Found>> {
         Ok(self.found.lock().unwrap().clone())
+    }
+}
+
+/// A server that answers each request with the next of a [`ScriptedTransport`]'s answers,
+/// whatever the address: for failures a real router doesn't produce on demand.
+#[derive(Default)]
+pub struct ScriptedRemote(pub ScriptedTransport);
+
+impl Remote for ScriptedRemote {
+    fn transport(&self, _url: &str, _pin: &str) -> goldman::Result<Box<dyn Transport>> {
+        Ok(Box::new(self.0.clone()))
+    }
+
+    fn probe(&self, _url: &str) -> goldman::Result<String> {
+        Ok(FINGERPRINT.to_owned())
+    }
+
+    fn browse(&self) -> goldman::Result<Vec<Found>> {
+        Ok(Vec::new())
     }
 }

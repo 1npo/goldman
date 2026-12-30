@@ -147,7 +147,7 @@ impl PinnedTransport {
 
 impl Transport for PinnedTransport {
     fn send(&self, request: Request) -> Result<Response> {
-        let url = format!("{}/api/v1{}", self.base, request.path);
+        let url = format!("{}/api/v2{}", self.base, request.path);
         let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
             .expect("the API's methods are valid");
         let mut sending = self.http.request(method, &url).bearer_auth(&request.token);

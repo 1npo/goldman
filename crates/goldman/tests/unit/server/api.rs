@@ -118,6 +118,70 @@ fn a_bad_budget_is_refused_with_a_json_error() {
     );
 }
 
+// --- Versions ------------------------------------------------------------------------
+
+#[test]
+fn a_write_from_a_client_of_api_1_is_not_found_and_changes_nothing() {
+    let api = Api::start();
+
+    let (status, headers, _) = api.send_to(
+        "POST",
+        "/api/v1/categories",
+        &api.token,
+        Some(("application/json", br#"{"name": "pets"}"#.to_vec())),
+    );
+
+    assert_eq!(status, 404);
+    assert!(
+        headers.contains(&("x-goldman-api-version".to_owned(), "2".to_owned())),
+        "{headers:?}"
+    );
+    assert_eq!(names(&api.get("/categories").1), Vec::<&str>::new());
+}
+
+// --- Devices -------------------------------------------------------------------------
+
+#[test]
+fn deleting_devices_self_revokes_the_token_that_asked_and_no_other() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+
+    let (status, _, body) = api.send("DELETE", "/devices/self", &api.token, None);
+
+    assert_eq!(
+        (status, serde_json::from_slice::<Value>(&body).unwrap()),
+        (200, json!({"device": "test"}))
+    );
+    assert_eq!(api.get_with_token("/about", &api.token).status, 401);
+    assert_eq!(api.get_with_token("/about", &phone).status, 200);
+    assert_eq!(api.devices.list().unwrap().len(), 1);
+}
+
+#[test]
+fn a_revoked_token_cannot_delete_anything() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+    api.send("DELETE", "/devices/self", &phone, None);
+    let again = api.devices.add("phone").unwrap();
+
+    let (status, _, _) = api.send("DELETE", "/devices/self", &phone, None);
+
+    assert_eq!(status, 401);
+    assert_eq!(api.get_with_token("/about", &again).status, 200);
+}
+
+#[test]
+fn other_clients_hear_that_a_device_lost_its_token() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+    let mut events = api.events();
+    events.next();
+
+    api.send("DELETE", "/devices/self", &phone, None);
+
+    assert_eq!(events.next().0, "clients_changed");
+}
+
 // --- Events --------------------------------------------------------------------------
 
 #[test]
@@ -517,6 +581,33 @@ fn a_charge_lists_its_live_purchases_with_their_categories() {
 }
 
 #[test]
+fn a_covered_purchase_says_how_its_category_was_chosen() {
+    let api = Api::start();
+    seed_transactions(&api);
+    cover_t3(
+        &api,
+        &[("d1", Some("Groceries")), ("d2", None), ("d3", None)],
+    );
+    let mut tx = api.db.begin().unwrap();
+    let dining = tx.transaction_category_by_name("Dining").unwrap().unwrap();
+    tx.insert_classification(&Classification::new(
+        "d2",
+        Some(dining.id),
+        ClassificationSource::Inherited,
+        t0(),
+    ))
+    .unwrap();
+    tx.commit().unwrap();
+
+    let row = only(&api, "t3");
+
+    let covered = row["covered"].as_array().unwrap();
+    assert_eq!(covered[0]["source"], "manual");
+    assert_eq!(covered[1]["source"], "inherited");
+    assert_eq!(covered[2]["source"], Value::Null);
+}
+
+#[test]
 fn a_charge_with_many_purchases_lists_twenty_and_counts_the_rest() {
     let api = Api::start();
     seed_transactions(&api);
@@ -719,6 +810,10 @@ fn a_rule_chosen_with_the_correction_also_sorts_the_review_queue() {
     assert_eq!(options[1]["label"], "Exact merchant 'Mystery'");
     assert_eq!(options[2]["label"], "Merchant contains 'Mystery'");
     assert_eq!(options[3]["label"], "Exact name 'MYSTERY'");
+    assert_eq!(
+        options[3]["rule"],
+        json!({"field": "name", "op": "exact", "value": "MYSTERY"})
+    );
 
     let (status, body) = api.put(
         "/transactions/t3/category",
@@ -726,11 +821,16 @@ fn a_rule_chosen_with_the_correction_also_sorts_the_review_queue() {
     );
 
     assert_eq!(status, 200);
-    assert_eq!(body["rule"]["pattern"], "Mystery");
+    assert_eq!(body["rule"]["when"], one("merchant", "contains", "Mystery"));
     assert_eq!(body["also_classified"], 1);
     let (_, rows) = api.get("/transactions?only_ids=t5");
     assert_eq!(rows[0]["category"]["name"], "Dining");
     assert_eq!(rows[0]["source"], "rule");
+}
+
+/// A rule's `when` of one text condition.
+fn one(field: &str, op: &str, value: &str) -> Value {
+    json!({"any": [{"all": [{"field": field, "op": op, "value": value}]}]})
 }
 
 /// The id of the transaction category named.
@@ -951,6 +1051,17 @@ fn analytics_gives_spend_by_category_the_trend_and_the_insights_for_a_period() {
     assert_eq!(trend[11]["spend"]["amount"], "100.00");
     assert_eq!(body["insights"]["spent"], money("100.00"));
     assert_eq!(body["merchants"].as_array().unwrap().len(), 4);
+    assert!(body["by_category"][0].get("payments").is_none());
+
+    let (_, plan) = api.get("/budgets/plan?date=2026-11-15");
+    let payments: Vec<_> = plan["unbudgeted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].as_str().unwrap(), c["payments"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(payments, [("unclassified", 2), ("Dining", 1)]);
+    assert_eq!(plan["budgets"][0]["payments"], 1);
 }
 
 #[test]
@@ -1204,18 +1315,18 @@ fn rules_are_added_listed_in_order_and_switched_off() {
 
     let (status, rule) = api.post(
         "/rules",
-        &json!({"field": "merchant", "match_kind": "contains", "pattern": "cafe", "category": "Dining", "priority": 5}),
+        &json!({"when": one("merchant", "contains", "cafe"), "category": "Dining", "priority": 5}),
     );
     assert_eq!(status, 200, "{rule}");
     assert_eq!(rule["transaction_category_id"], dining);
     assert_eq!(rule["created_from"], "user");
     api.post(
         "/rules",
-        &json!({"field": "name", "match_kind": "exact", "pattern": "X", "category": "Dining", "priority": 1}),
+        &json!({"when": one("name", "exact", "X"), "category": "Dining", "priority": 1}),
     );
     let bad = api.post(
         "/rules",
-        &json!({"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"}),
+        &json!({"when": one("name", "regex", "("), "category": "Dining"}),
     );
     assert_eq!(
         (bad.0, bad.1["error"]["code"].as_str()),
@@ -1226,7 +1337,12 @@ fn rules_are_added_listed_in_order_and_switched_off() {
         v.as_array()
             .unwrap()
             .iter()
-            .map(|r| r["pattern"].as_str().unwrap().to_owned())
+            .map(|r| {
+                r["when"]["any"][0]["all"][0]["value"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
             .collect()
     };
     assert_eq!(patterns(&api.get("/rules").1), ["X", "cafe"]);
@@ -1245,7 +1361,7 @@ fn rules_are_added_listed_in_order_and_switched_off() {
 fn transfer_rule(api: &Api) -> i64 {
     let (status, rule) = api.post(
         "/rules",
-        &json!({"field": "name", "match_kind": "contains", "pattern": "TRANSFER", "category": "Dining"}),
+        &json!({"when": one("name", "contains", "TRANSFER"), "category": "Dining"}),
     );
     assert_eq!(status, 200, "{rule}");
     rule["id"].as_i64().unwrap()
@@ -1259,44 +1375,62 @@ fn a_rule_is_edited_in_full_and_checked_like_a_new_one() {
     let mut events = api.events();
     events.next();
 
+    let when = json!({"any": [
+        {"all": [
+            {"field": "merchant", "op": "not_exact", "value": "Cafe"},
+            {"field": "amount", "op": "between", "min": "1.00", "max": "50.00"},
+        ]},
+        {"all": [{"field": "amount", "op": "between", "min": "900.00"}]},
+    ]});
     let (status, rule) = api.put(
         &format!("/rules/{id}"),
-        &json!({"field": "merchant", "match_kind": "exact", "pattern": "Cafe", "category_id": groceries_tc,
-                "priority": 7, "min_spend": "1", "max_spend": "50", "enabled": false}),
+        &json!({"when": when, "category_id": groceries_tc, "priority": 7, "enabled": false}),
     );
 
     assert_eq!(status, 200, "{rule}");
     assert_eq!(
         (
             &rule["id"],
-            &rule["field"],
-            &rule["pattern"],
+            &rule["when"],
             &rule["transaction_category_id"],
             &rule["priority"],
             &rule["enabled"]
         ),
         (
             &json!(id),
-            &json!("merchant"),
-            &json!("Cafe"),
+            &when,
             &json!(groceries_tc),
             &json!(7),
             &json!(false)
         )
     );
-    assert_eq!(rule["max_spend"], money("50.00"));
     assert_eq!(events.next().0, "rules_changed");
     let edit = |body: Value| api.put(&format!("/rules/{id}"), &body);
-    let base =
-        json!({"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"});
+    let base = json!({"when": one("name", "regex", "("), "category": "Dining"});
     assert_eq!(edit(base).0, 422);
-    let low_high = json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Dining", "min_spend": "9", "max_spend": "1"});
-    assert_eq!(edit(low_high).0, 422);
-    let nowhere =
-        json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Nope"});
-    assert_eq!(edit(nowhere).0, 404);
-    let missing =
+    for bad in [
+        json!({"any": []}),
+        json!({"any": [{"all": []}]}),
+        json!({"any": [{"all": [{"field": "name", "op": "exact", "value": " "}]}]}),
+        json!({"any": [{"all": [{"field": "amount", "op": "between"}]}]}),
+        json!({"any": [{"all": [{"field": "amount", "op": "between", "min": "9", "max": "1"}]}]}),
+        json!({"any": [{"all": [{"field": "amount", "op": "between", "min": "lots"}]}]}),
+        json!({"any": [{"all": [{"field": "nope", "op": "exact", "value": "x"}]}]}),
+    ] {
+        let (status, body) = edit(json!({"when": bad, "category": "Dining"}));
+        assert_eq!(
+            (status, &body["error"]["code"]),
+            (422, &json!("invalid")),
+            "{bad}: {body}"
+        );
+    }
+    // The shape of a rule before it had conditions.
+    let flat =
         json!({"field": "name", "match_kind": "exact", "pattern": "x", "category": "Dining"});
+    assert_eq!(edit(flat).0, 400);
+    let nowhere = json!({"when": one("name", "exact", "x"), "category": "Nope"});
+    assert_eq!(edit(nowhere).0, 404);
+    let missing = json!({"when": one("name", "exact", "x"), "category": "Dining"});
     assert_eq!(api.put("/rules/999", &missing).0, 404);
     // Leaving out `enabled` keeps it as it was.
     let (_, kept) = edit(missing);
@@ -1332,7 +1466,8 @@ fn a_preview_shows_what_a_draft_or_a_stored_rule_would_change() {
     seed_transactions(&api);
 
     // t2 (CAFE) is Dining by hand; t3 (MYSTERY) has no category.
-    let draft = json!({"rule": {"field": "name", "match_kind": "regex", "pattern": "^(CAFE|MYSTERY)$", "category": "Dining"}});
+    let draft =
+        json!({"rule": {"when": one("name", "regex", "^(CAFE|MYSTERY)$"), "category": "Dining"}});
     let (status, preview) = api.post("/rules/preview", &draft);
 
     assert_eq!(status, 200, "{preview}");
@@ -1365,10 +1500,87 @@ fn a_preview_shows_what_a_draft_or_a_stored_rule_would_change() {
         (&stored["matches"], &stored["change"]),
         (&json!(1), &json!(1))
     );
-    let bad = json!({"rule": {"field": "name", "match_kind": "regex", "pattern": "(", "category": "Dining"}});
+    let bad = json!({"rule": {"when": one("name", "regex", "("), "category": "Dining"}});
     assert_eq!(api.post("/rules/preview", &bad).0, 422);
     assert_eq!(api.post("/rules/preview", &json!({})).0, 422);
     assert_eq!(api.post("/rules/preview", &json!({"id": 999})).0, 404);
+}
+
+#[test]
+fn a_sample_is_tested_against_the_rules_and_a_draft() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let stored = transfer_rule(&api);
+    let test = |body: Value| api.post("/rules/test", &body);
+
+    let (status, none) = test(json!({"text": "Coffee"}));
+    assert_eq!(status, 200, "{none}");
+    assert_eq!(
+        none,
+        json!({"depends_on": [], "outcomes": [{"category": null, "rule": null, "draft": false}],
+               "draft_matches": null})
+    );
+
+    let by_amount = json!({"any": [{"all": [
+        {"field": "name", "op": "contains", "value": "transfer"},
+        {"field": "amount", "op": "between", "min": "50"},
+    ]}]});
+    let draft = json!({"when": by_amount, "category": "Groceries", "priority": 1});
+    let (_, open) = test(json!({"text": "a TRANSFER", "draft": draft}));
+    assert_eq!(open["depends_on"], json!(["amount"]));
+    assert_eq!(open["draft_matches"], Value::Null);
+    let outcomes: Vec<_> = open["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| (&o["category"]["name"], &o["rule"]["id"], &o["draft"]))
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            (&json!("Groceries"), &json!(0), &json!(true)),
+            (&json!("Dining"), &json!(stored), &json!(false)),
+        ]
+    );
+
+    for (amount, category, matches) in [("75.00", "Groceries", true), ("$49.99", "Dining", false)] {
+        let (_, told) = test(json!({"text": "a TRANSFER", "amount": amount, "draft": draft}));
+        assert_eq!(told["depends_on"], json!([]));
+        assert_eq!(told["outcomes"][0]["category"]["name"], category);
+        assert_eq!(told["draft_matches"], json!(matches));
+    }
+}
+
+#[test]
+fn a_tested_edit_replaces_its_stored_rule_and_blank_fields_are_unknown() {
+    let api = Api::start();
+    seed_transactions(&api);
+    let id = transfer_rule(&api);
+    let test = |body: Value| api.post("/rules/test", &body);
+
+    let edit = json!({"when": one("account", "contains", "check"), "category": "Dining"});
+    let (_, open) = test(
+        json!({"text": "TRANSFER", "account": " ", "plaid_category": "",
+                                "amount": "", "draft": edit, "id": id}),
+    );
+    assert_eq!(open["depends_on"], json!(["account"]));
+    assert_eq!(open["outcomes"].as_array().unwrap().len(), 2, "{open}");
+    let (_, told) = test(json!({"text": "x", "account": "My Checking", "draft": edit, "id": id}));
+    assert_eq!(told["outcomes"][0]["draft"], true);
+
+    // Without a draft, the stored rule is the one asked about, on or off.
+    api.post(&format!("/rules/{id}/disable"), &json!({}));
+    let (_, own) = test(json!({"text": "TRANSFER", "id": id}));
+    assert_eq!(
+        (&own["draft_matches"], &own["outcomes"][0]["draft"]),
+        (&json!(true), &json!(true))
+    );
+
+    let broken = json!({"when": one("name", "regex", "("), "category": "Dining"});
+    assert_eq!(test(json!({"text": "x", "draft": broken})).0, 422);
+    assert_eq!(test(json!({"text": "x", "amount": "lots"})).0, 422);
+    assert_eq!(test(json!({"text": "x", "id": 999})).0, 404);
+    assert_eq!(test(json!({})).0, 400);
 }
 
 #[test]
@@ -2067,10 +2279,14 @@ impl goldman::server::services::Operations for FakeOps {
     }
     fn reclassify(
         &self,
-        which: goldman::server::services::Redo,
+        which: goldman::domain::classify::Redo,
         source: Option<goldman::server::services::RedoSource>,
+        method: goldman::domain::classify::Method,
     ) -> goldman::Result<goldman::server::services::Reclassified> {
-        self.note(format!("reclassify {} {source:?}", named(&which)))?;
+        self.note(format!(
+            "reclassify {} {source:?} {method:?}",
+            named(&which)
+        ))?;
         Ok(goldman::server::services::Reclassified {
             summary: "Classified 0".to_owned(),
             alerts: None,
@@ -2081,21 +2297,28 @@ impl goldman::server::services::Operations for FakeOps {
             moves: Vec::new(),
         })
     }
-    fn reclassify_progress(&self) -> Option<goldman::domain::classify::RedoProgress> {
-        Some(goldman::domain::classify::RedoProgress {
+    fn reclassify_progress(&self) -> goldman::server::services::RedoState {
+        let counts = |done| goldman::domain::classify::RedoProgress {
             total: 9,
-            done: 4,
+            done,
             ..Default::default()
-        })
+        };
+        goldman::server::services::RedoState {
+            progress: Some(counts(4)),
+            last: Some(counts(9)),
+        }
     }
     fn preview_reclassify(
         &self,
-        which: goldman::server::services::Redo,
+        which: goldman::domain::classify::Redo,
         source: Option<goldman::server::services::RedoSource>,
+        method: goldman::domain::classify::Method,
     ) -> goldman::Result<goldman::domain::classify::RedoPreview> {
-        self.note(format!("preview {} {source:?}", named(&which)))?;
+        self.note(format!("preview {} {source:?} {method:?}", named(&which)))?;
         Ok(goldman::domain::classify::RedoPreview {
             examined: 3,
+            by_hand: 2,
+            inherited: 1,
             ..Default::default()
         })
     }
@@ -2196,10 +2419,12 @@ impl goldman::server::services::Operations for FakeOps {
     }
 }
 
-fn named(which: &goldman::server::services::Redo) -> String {
+fn named(which: &goldman::domain::classify::Redo) -> String {
     match which {
-        goldman::server::services::Redo::Since(since) => format!("{since:?}"),
-        goldman::server::services::Redo::Ids(ids) => ids.join(","),
+        goldman::domain::classify::Redo::Between { since, until } => {
+            format!("{since:?}..{until:?}")
+        }
+        goldman::domain::classify::Redo::Ids(ids) => ids.join(","),
     }
 }
 
@@ -2220,8 +2445,34 @@ fn classify_passes_the_date_and_source_on() {
     assert_eq!((status, &body["summary"]), (200, &json!("Classified 0")));
     assert_eq!(
         ops.calls.lock().unwrap()[0],
-        "reclassify Some(2026-11-01) Some(Jev)"
+        "reclassify Some(2026-11-01)..None Some(Jev) Both"
     );
+}
+
+#[test]
+fn classify_and_its_preview_take_an_end_date_and_a_method() {
+    let (api, ops) = with_ops();
+    let body = json!({"since": "2026-11-01", "until": "2026-11-30", "method": "rules"});
+
+    assert_eq!(api.post("/classify", &body).0, 200);
+    assert_eq!(api.post("/classify/preview", &body).0, 200);
+
+    let asked = "Some(2026-11-01)..Some(2026-11-30) None Rules";
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        [format!("reclassify {asked}"), format!("preview {asked}")]
+    );
+}
+
+#[test]
+fn classify_refuses_an_unknown_method() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/classify", &json!({"method": "neither"}));
+
+    assert_eq!(status, 400);
+    assert_eq!(body["error"]["code"], "bad_request");
+    assert!(ops.calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -2230,7 +2481,10 @@ fn classify_without_a_body_redoes_everything() {
 
     assert_eq!(api.post("/classify", &json!({})).0, 200);
 
-    assert_eq!(ops.calls.lock().unwrap()[0], "reclassify None None");
+    assert_eq!(
+        ops.calls.lock().unwrap()[0],
+        "reclassify None..None None Both"
+    );
 }
 
 #[test]
@@ -2245,6 +2499,7 @@ fn classify_progress_says_how_far_the_run_has_got() {
         (&body["progress"]["done"], &body["progress"]["total"]),
         (&json!(4), &json!(9))
     );
+    assert_eq!(body["last"]["done"], 9);
 }
 
 #[test]
@@ -2257,15 +2512,18 @@ fn classify_selected_redoes_only_the_chosen_ones() {
         200
     );
     assert_eq!(
-        api.post("/classify/selected/preview", &json!({"ids": ["a"]}))
-            .0,
+        api.post(
+            "/classify/selected/preview",
+            &json!({"ids": ["a"], "method": "model"})
+        )
+        .0,
         200
     );
     assert_eq!(api.post("/classify/selected", &json!({"ids": []})).0, 422);
 
     assert_eq!(
         *ops.calls.lock().unwrap(),
-        ["reclassify a,b None", "preview a None"]
+        ["reclassify a,b None Both", "preview a None Model"]
     );
 }
 
@@ -2276,7 +2534,14 @@ fn previewing_classify_runs_nothing() {
     let (status, body) = api.post("/classify/preview", &json!({"source": "rule"}));
 
     assert_eq!((status, &body["examined"]), (200, &json!(3)));
-    assert_eq!(*ops.calls.lock().unwrap(), ["preview None Some(Rule)"]);
+    assert_eq!(
+        (&body["by_hand"], &body["inherited"]),
+        (&json!(2), &json!(1))
+    );
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        ["preview None..None Some(Rule) Both"]
+    );
 }
 
 #[test]
@@ -2446,6 +2711,7 @@ fn the_plan_judges_each_budget_and_a_category_can_become_a_contribution() {
     let (status, body) = api.get("/budgets/plan");
     assert_eq!(status, 200);
     assert_eq!(body["budgets"][0]["standing"], "ok");
+    assert_eq!(body["budgets"][0]["payments"], 0);
     assert_eq!(body["period"]["start"], "2026-11-01");
 
     let (status, body) = api.post(

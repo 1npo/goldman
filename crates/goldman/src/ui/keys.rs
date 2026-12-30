@@ -101,6 +101,7 @@ pub const COMMANDS: &[Command] = &[
     global("view.keybindings", "Show keyboard shortcuts", &["?"]),
     global("view.system", "Go to System", &["G S"]),
     global("view.connect", "Connect to a server", &["G C"]),
+    global("server.disconnect", "Disconnect from the server…", &[]),
     global("view.about", "About goldman", &["G A"]),
     global("view.next", "Go to the next page", &["Ctrl+PageDown"]),
     global("view.previous", "Go to the previous page", &["Ctrl+PageUp"]),
@@ -152,7 +153,6 @@ pub const COMMANDS: &[Command] = &[
         "Budgets: show the category's transactions",
         &["T"],
     ),
-    in_view("budgets", "budgets.sort", "Budgets: sort by…", &["S"]),
     in_view(
         "budgets",
         "budgets.sort.reverse",
@@ -322,12 +322,6 @@ pub const COMMANDS: &[Command] = &[
     ),
     in_view(
         "transactions",
-        "transactions.sort",
-        "Transactions: sort by…",
-        &["S"],
-    ),
-    in_view(
-        "transactions",
         "transactions.sort.reverse",
         "Transactions: reverse the sort",
         &["Shift+S"],
@@ -380,7 +374,6 @@ pub const COMMANDS: &[Command] = &[
         "Analytics: show the selected row's transactions",
         &["T"],
     ),
-    in_view("analytics", "analytics.sort", "Analytics: sort by…", &["S"]),
     in_view(
         "analytics",
         "analytics.sort.reverse",
@@ -393,7 +386,6 @@ pub const COMMANDS: &[Command] = &[
         "Balances: show the account's transactions",
         &["T"],
     ),
-    in_view("balances", "balances.sort", "Balances: sort by…", &["S"]),
     in_view(
         "balances",
         "balances.sort.reverse",
@@ -424,7 +416,6 @@ pub const COMMANDS: &[Command] = &[
         "Balances: show the whole chart",
         &["0"],
     ),
-    in_view("alerts", "alerts.sort", "Alerts: sort by…", &["S"]),
     in_view(
         "alerts",
         "alerts.sort.reverse",
@@ -448,12 +439,6 @@ pub const COMMANDS: &[Command] = &[
         "institutions.remove",
         "Institutions: remove",
         &["Delete"],
-    ),
-    in_view(
-        "institutions",
-        "institutions.sort",
-        "Institutions: sort by…",
-        &["S"],
     ),
     in_view(
         "institutions",

@@ -1,7 +1,7 @@
 // A table of rows to sort and walk through: a header click sorts on a column, again
-// to flip it, and a third time to go back to the default order (the server's); the
-// view's sort commands do the same, and "Default order" in the sort list does it at
-// once. Empty values sort last either way.
+// to flip it, and a third time to go back to the default order (the server's). One
+// heading is a Tab stop, Left and Right walk the others, and Enter clicks, so the
+// keyboard sorts the same way. Empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
 //
@@ -17,13 +17,14 @@
 // checks, a range, the moving keys) works on `order`, not on the rows in the page.
 //
 // A `reorderable` table also lets the user arrange its columns: drag a heading, press
-// Alt+Left or Alt+Right on one, or use pickColumns(). The arrangement is saved under
+// Alt+Left or Alt+Right on one, or use pickColumns(), which also shows and hides them. A
+// column marked `hiddenByDefault` is hidden until shown. The arrangement is saved under
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
 // Tauri's own file-drop handler swallows on Windows.
 
 import { $, $$, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
-import { choose } from "./picker.js";
+import { checklist } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
 import { RowWindow } from "./row-window.js";
 
@@ -46,18 +47,20 @@ function announce(text) {
 export class Table {
   /**
    * columns: [{key, label, cell(row) → markup, sort?(row) → number|string|null,
-   * align?: "end", className?, fixed?: true}]; key(row) names a row; activate(row) is
-   * the main action; controls marked data-row-stop in a cell are tab stops while their
+   * align?: "end", className?, hiddenByDefault?: true, fixed?: true}]; key(row) names a row; activate(row) is
+   * the main action (with `{pointed: true}` when a double click named the row); controls marked data-row-stop in a cell are tab stops while their
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
    * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
    * page scrolls, beneath `--table-top`. `multiSelect` adds the checks; check(rows) hears
-   * them change, and rowLabel(row) names a row for its checkbox.
+   * them change, and rowLabel(row) names a row for its checkbox. drawn() runs after each
+   * draw of the table.
    */
   constructor({
     label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "",
     reorderable = false, storageKey = null, stickyHeader = false, className = "",
-    multiSelect = false, check = () => {}, rowLabel = key,
+    multiSelect = false, check = () => {}, rowLabel = key, drawn = () => {},
   }) {
+    this.drawn = drawn;
     this.multiSelect = multiSelect;
     this.onCheck = check;
     this.rowLabel = rowLabel;
@@ -87,14 +90,16 @@ export class Table {
 
   /**
    * Arranges the columns: `order` and `hidden` are keys. Keys that no longer exist are
-   * dropped, and columns `order` doesn't name follow the ones it does.
+   * dropped, and columns `order` doesn't name follow the ones it does, those
+   * `hiddenByDefault` among them hidden.
    */
   layOut(order, hidden) {
     const movable = this.allColumns.filter((c) => !c.fixed);
     const known = (keys) => (Array.isArray(keys) ? keys : []).filter((k) => movable.some((c) => c.key === k));
     const named = [...new Set(known(order))];
-    this.columnOrder = [...named, ...movable.map((c) => c.key).filter((k) => !named.includes(k))];
-    this.hidden = new Set(known(hidden));
+    const unnamed = movable.filter((c) => !named.includes(c.key));
+    this.columnOrder = [...named, ...unnamed.map((c) => c.key)];
+    this.hidden = new Set([...known(hidden), ...unnamed.filter((c) => c.hiddenByDefault).map((c) => c.key)]);
     if (this.hidden.size >= movable.length) this.hidden.clear();
     this.columns = [
       ...this.columnOrder.filter((k) => !this.hidden.has(k)).map((k) => movable.find((c) => c.key === k)),
@@ -121,7 +126,7 @@ export class Table {
     order.splice(before === null ? order.length : order.indexOf(before), 0, key);
     this.rearrange(order, [...this.hidden]);
     const shown = this.movable();
-    announce(`${this.labelOf(key)} is now column ${shown.indexOf(key) + 1} of ${shown.length}`);
+    if (shown.includes(key)) announce(`${this.labelOf(key)} is now column ${shown.indexOf(key) + 1} of ${shown.length}`);
   }
 
   /** Moves column `key` one place left (-1) or right (1) among those on screen. */
@@ -136,54 +141,33 @@ export class Table {
     return this.allColumns.find((c) => c.key === key).label;
   }
 
-  /** Asks for a column, then what to do with it, until closed. */
+  /**
+   * The list of every column, checked while shown: picking one shows or hides it, Shift
+   * with an arrow moves it, and the last one shown stays. It stays open until closed.
+   */
   async pickColumns() {
-    let key = null;
-    for (;;) {
-      const shown = this.movable();
-      key = await choose({
-        title: "Columns",
-        placeholder: "Type a column…",
-        items: [
-          ...this.columnOrder.map((k) => ({
-            value: k, label: this.labelOf(k),
-            detail: this.hidden.has(k) ? "hidden" : `column ${shown.indexOf(k) + 1}`,
-          })),
-          { value: "", label: "Reset to the default columns" },
-        ],
-        current: key ?? undefined,
-      });
-      if (key === null) break;
-      if (key === "") {
-        this.rearrange([], []);
-        continue;
-      }
-      await this.pickColumnAction(key);
-    }
+    const RESET = "";
+    await checklist({
+      title: "Columns",
+      placeholder: "Type a column…",
+      items: () => [
+        ...this.columnOrder.map((k) => ({
+          value: k, label: this.labelOf(k), checked: !this.hidden.has(k),
+          locked: !this.hidden.has(k) && this.movable().length === 1,
+        })),
+        { value: RESET, label: "Reset to the default columns", separate: true },
+      ],
+      toggle: (key) => {
+        if (key === RESET) this.rearrange([], []);
+        else if (this.hidden.has(key)) this.rearrange(this.columnOrder, [...this.hidden].filter((k) => k !== key));
+        else if (this.movable().length > 1) this.rearrange(this.columnOrder, [...this.hidden, key]);
+      },
+      move: (key, past, by) => {
+        if (key === RESET || past === RESET) return;
+        this.moveColumn(key, by < 0 ? past : this.columnOrder[this.columnOrder.indexOf(past) + 1] ?? null);
+      },
+    });
     this.focus();
-  }
-
-  async pickColumnAction(key) {
-    let action;
-    do {
-      const shown = this.movable();
-      const at = shown.indexOf(key);
-      const items = at < 0
-        ? [{ value: "show", label: "Show" }]
-        : [
-          at > 0 && { value: "left", label: "Move left" },
-          at < shown.length - 1 && { value: "right", label: "Move right" },
-          shown.length > 1 && { value: "hide", label: "Hide" },
-        ].filter(Boolean);
-      action = await choose({
-        title: at < 0 ? `${this.labelOf(key)} (hidden)` : `${this.labelOf(key)} (column ${at + 1} of ${shown.length})`,
-        items, current: action,
-      });
-      if (action === "left") this.shiftColumn(key, -1);
-      if (action === "right") this.shiftColumn(key, 1);
-      if (action === "hide") this.rearrange(this.columnOrder, [...this.hidden, key]);
-      if (action === "show") this.rearrange(this.columnOrder, [...this.hidden].filter((k) => k !== key));
-    } while (action === "left" || action === "right");
   }
 
   /** New rows; the sort and the selected row stay when it is still there. */
@@ -282,23 +266,22 @@ export class Table {
   }
 
   /**
-   * Sorts on column `key`: ascending, then descending, then back to the default order.
-   * Null goes to the default order at once.
+   * A click on column `key`'s heading: ascending, then descending, then back to the
+   * default order.
    */
   sortBy(key) {
-    if (key === null) {
-      this.sort = null;
-    } else if (this.sort?.key !== key) {
-      this.sort = { key, descending: false };
-    } else if (!this.sort.descending) {
-      this.sort = { key, descending: true };
-    } else {
-      this.sort = null;
-    }
+    if (this.sort?.key !== key) this.sortTo(key);
+    else if (!this.sort.descending) this.sortTo(key, true);
+    else this.sortTo(null);
+  }
+
+  /** Sorts on column `key` one way, or goes to the default order with null. */
+  sortTo(key, descending = false) {
+    this.sort = key === null ? null : { key, descending };
     this.reversed = false;
     this.arrange();
     this.draw();
-    const label = this.sort ? `${this.labelOf(this.sort.key)}, ${this.sort.descending ? "descending" : "ascending"}` : "the default order";
+    const label = this.sort ? `${this.labelOf(key)}, ${descending ? "descending" : "ascending"}` : "the default order";
     announce(`Sorted by ${label}`);
   }
 
@@ -307,20 +290,6 @@ export class Table {
     else this.reversed = !this.reversed;
     this.arrange();
     this.draw();
-  }
-
-  /** Asks which column to sort on. */
-  async pickSort() {
-    const next = (c) => {
-      if (this.sort?.key !== c.key) return "";
-      return this.sort.descending ? "descending; again for the default order" : "ascending; again for descending";
-    };
-    const items = [
-      { value: "", label: "Default order", detail: !this.sort ? (this.reversed ? "reversed" : "now") : "" },
-      ...this.allColumns.filter((c) => c.sort).map((c) => ({ value: c.key, label: c.label, detail: next(c) })),
-    ];
-    const key = await choose({ title: "Sort by", items, current: this.sort?.key ?? "" });
-    if (key !== null) this.sortBy(key || null);
   }
 
   selected() {
@@ -368,8 +337,10 @@ export class Table {
     };
     const ariaSort = (c) => (this.sort?.key === c.key ? (this.sort.descending ? "descending" : "ascending") : "none");
     const movable = (c) => this.reorderable && !c.fixed;
-    const shown = this.movable();
-    if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
+    const sortable = this.sortable();
+    if (!sortable.includes(this.headingKey)) this.headingKey = sortable[0];
+    // A heading that has the focus keeps it: Enter on it redraws the table.
+    const focused = root.contains(document.activeElement) && document.activeElement.closest("thead [data-sort]")?.dataset.sort;
     const multi = this.multiSelect;
     const n = this.checked.size;
     render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}" aria-rowcount="${this.order.length + 1}">
@@ -377,11 +348,19 @@ export class Table {
           aria-label="Select all ${this.order.length} loaded rows" ${n && n === this.order.length ? "checked" : ""}></th>` : ""}${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
         ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
-          tabindex="${movable(c) && c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
+          tabindex="${c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
       </th>`)}</tr></thead>
       <tbody data-rows></tbody>
     </table></div>`);
-    this.window.start($(".table-container", root), $("tbody", root));
+    // Named before the window starts: a windowed table has other bodies around this one.
+    const body = $("tbody", root);
+    const scroller = $(".table-container", root);
+    this.window.start(scroller, body);
+    // WebKit can leave a redrawn table without its scrollbar though it overflows: asking for
+    // one once makes it look again.
+    scroller.style.overflowX = "scroll";
+    void scroller.offsetWidth;
+    scroller.style.overflowX = "";
     // Without its rows the page was short for a moment, and may have scrolled up for it.
     if (view && view.scrollTop !== at) view.scrollTop = at;
     // The row at the top stays where it was, if it is still about there: the room above it
@@ -390,13 +369,15 @@ export class Table {
     const by = moved ? topOf(moved) - readAt : 0;
     if (by && Math.abs(by) < view.clientHeight) view.scrollTop += by;
     for (const button of $$("[data-sort]", root)) {
-      button.addEventListener("click", () => this.sortBy(button.dataset.sort));
+      // A click with the mouse leaves the keys with the rows. From the keyboard (no click
+      // count) the heading keeps them.
+      button.addEventListener("click", (e) => {
+        if (e.detail) button.blur();
+        this.sortBy(button.dataset.sort);
+      });
     }
-    if (this.reorderable) {
-      $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
-      $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
-    }
-    const body = $("tbody", root);
+    $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
+    if (this.reorderable) $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
     body.addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-key]");
       if (!tr || e.target.closest("button, a, input:not([data-check])")) return;
@@ -425,15 +406,19 @@ export class Table {
     }
     body.addEventListener("dblclick", (e) => {
       const tr = e.target.closest("tr[data-key]");
-      if (tr && !e.target.closest("button, a, input")) this.activate(this.selected());
+      if (tr && !e.target.closest("button, a, input")) this.activate(this.selected(), { pointed: true });
     });
     // On the container, which has the focus while the selected row is not in the page.
     $(".table-container", root).addEventListener("keydown", (e) => {
       if (!e.target.closest("thead")) this.keydown(e);
     });
-    // A redraw drops the focus (the old rows are gone): give it back to the table.
+    // A redraw drops the focus (the old rows are gone): give it back to where it was.
     const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) this.focus();
+    if (!active || active === document.body || !active.isConnected) {
+      if (focused) this.focusHeading(focused);
+      else this.focus();
+    }
+    this.drawn();
   }
 
   keydown(event) {
@@ -485,25 +470,31 @@ export class Table {
     return false;
   }
 
-  /** Left and Right walk the headings; with Alt they move the column. */
+  /** The keys of the columns on screen that sort, in order. */
+  sortable() {
+    return this.columns.filter((c) => c.sort).map((c) => c.key);
+  }
+
+  /** Left and Right walk the headings; with Alt they move the column, in a table that lets them. */
   headingKeydown(event) {
-    const key = event.target.closest("[data-column]")?.dataset.column;
+    const key = event.target.closest("[data-sort]")?.dataset.sort;
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!key || !by || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     if (event.altKey) {
+      if (!this.reorderable) return;
       this.shiftColumn(key, by);
       this.focusHeading(key);
     } else {
-      const shown = this.movable();
-      const next = shown[shown.indexOf(key) + by];
+      const sortable = this.sortable();
+      const next = sortable[sortable.indexOf(key) + by];
       if (next) this.focusHeading(next);
     }
   }
 
   focusHeading(key) {
     this.headingKey = key;
-    for (const b of $$("[data-column] .th-sort", this.root)) {
+    for (const b of $$("thead .th-sort", this.root)) {
       const on = b.dataset.sort === key;
       b.tabIndex = on ? 0 : -1;
       if (on) b.focus({ preventScroll: true });

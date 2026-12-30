@@ -6,6 +6,7 @@
 //! run it in-process against the real router with nothing on disk.
 
 mod admin;
+mod conditions;
 mod connect;
 mod host;
 mod link;
@@ -15,6 +16,8 @@ mod review;
 mod server_info;
 mod write;
 
+#[cfg(feature = "ui")]
+pub(crate) use connect::retire;
 pub use link::page_router;
 
 use std::io::{BufRead, Write};
@@ -28,14 +31,14 @@ use crate::client::{Client, PinnedTransport, Transport};
 use crate::config::{self, Config, Env, Paths, PlaidEnvironment};
 use jiff::civil::Date;
 
-use crate::domain::{Account, Item, Money, PeriodKind};
+use crate::domain::{AMOUNT_FIELD, AMOUNT_OP, Account, Condition, Item, Money, PeriodKind};
 use crate::error::{Error, Result};
 use crate::mdns::Found;
 use crate::server::{self, DeviceStore, ServerOptions};
 use crate::system::{Fs, OsFs};
 
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (api v", "1", ")");
-const _: () = assert!(crate::API_VERSION == 1, "update VERSION's api number");
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (api v", "2", ")");
+const _: () = assert!(crate::API_VERSION == 2, "update VERSION's api number");
 
 #[derive(Parser)]
 #[command(
@@ -121,7 +124,7 @@ enum Command {
         command: Option<ScheduleCommand>,
     },
     /// Connect this machine to a goldman server: confirm its certificate and give
-    /// it a device token.
+    /// it a device token. The token it had before is deleted on its server.
     Connect {
         /// The server, as https://HOST:PORT (the port defaults to 24443). Without
         /// it, look for servers on the LAN.
@@ -184,6 +187,12 @@ enum Command {
         /// From this day on.
         #[arg(long, value_name = "YYYY-MM-DD")]
         since: Option<Date>,
+        /// Up to and including this day.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        until: Option<Date>,
+        /// What to decide by.
+        #[arg(long, value_enum, default_value = "both")]
+        method: MethodArg,
         /// Only redo classifications from this source.
         #[arg(long, value_enum)]
         source: Option<RedoSourceArg>,
@@ -422,27 +431,21 @@ fn parse_thresholds(text: &str) -> std::result::Result<Thresholds, String> {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum MethodArg {
+    /// Rules first, then the decision model for what they leave.
+    Both,
+    /// The decision model about every one; no rule is tried.
+    Model,
+    /// Rules only; what none matches is left alone.
+    Rules,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum RedoSourceArg {
     Rule,
     /// The decision model (`jev` is the old name).
     #[value(name = "model", alias = "jev")]
     Jev,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum FieldChoice {
-    Merchant,
-    Name,
-    #[value(name = "plaid_pfc")]
-    PlaidPfc,
-    Account,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum KindChoice {
-    Exact,
-    Contains,
-    Regex,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -467,35 +470,52 @@ impl BudgetPeriod {
 #[derive(Subcommand)]
 enum RulesCommand {
     /// Add a rule: transactions whose FIELD matches PATTERN go to the transaction
-    /// category CATEGORY.
+    /// category CATEGORY. Give it more conditions with --and and --or.
     Add {
         /// What the pattern is matched against.
-        #[arg(value_enum)]
-        field: FieldChoice,
-        /// Text to match, ignoring case.
+        #[arg(value_parser = conditions::FIELDS)]
+        field: String,
+        /// Text to match, ignoring case; for amount, a range MIN..MAX (either may be left
+        /// out).
+        #[arg(allow_hyphen_values = true)]
         pattern: String,
         /// Transaction category name.
         category: String,
-        /// How to match.
-        #[arg(long, value_enum, default_value = "exact")]
-        kind: KindChoice,
+        /// How to match [default: exact; amount is always between]
+        #[arg(long, value_parser = conditions::KINDS)]
+        kind: Option<String>,
         /// Lower is tried first.
         #[arg(long, default_value_t = crate::domain::classify::DEFAULT_RULE_PRIORITY)]
         priority: i64,
-        /// Only spend of at least this.
-        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount)]
+        /// Only spend of at least this (joined to the first condition).
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, allow_hyphen_values = true)]
         min: Option<Money>,
-        /// Only spend of at most this.
-        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount)]
+        /// Only spend of at most this (joined to the first condition).
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, allow_hyphen_values = true)]
         max: Option<Money>,
+        #[command(flatten)]
+        more: conditions::More,
     },
-    /// Change a rule: only what is given changes.
+    /// Change a rule: only what is given changes. --field, --pattern, --kind, --min and
+    /// --max work on a rule with one text condition; --when replaces any rule's
+    /// conditions.
     #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
     Edit {
         rule_id: i64,
+        /// Replace all the conditions with this one, and the --and and --or that follow.
+        #[arg(
+            long,
+            value_name = "FIELD KIND VALUE",
+            value_parser = conditions::parse,
+            group = "change",
+            conflicts_with_all = ["field", "pattern", "kind", "min", "no_min", "max", "no_max"],
+        )]
+        when: Option<Condition>,
+        #[command(flatten)]
+        more: conditions::More,
         /// What the pattern is matched against.
-        #[arg(long, value_enum, group = "change")]
-        field: Option<FieldChoice>,
+        #[arg(long, value_parser = conditions::TEXT_FIELDS, group = "change")]
+        field: Option<String>,
         /// Text to match, ignoring case.
         #[arg(long, group = "change")]
         pattern: Option<String>,
@@ -503,19 +523,19 @@ enum RulesCommand {
         #[arg(long, group = "change")]
         category: Option<String>,
         /// How to match.
-        #[arg(long, value_enum, group = "change")]
-        kind: Option<KindChoice>,
+        #[arg(long, value_parser = conditions::TEXT_KINDS, group = "change")]
+        kind: Option<String>,
         /// Lower is tried first.
         #[arg(long, group = "change")]
         priority: Option<i64>,
         /// Only spend of at least this.
-        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_min")]
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_min", allow_hyphen_values = true)]
         min: Option<Money>,
         /// Drop the minimum.
         #[arg(long, group = "change")]
         no_min: bool,
         /// Only spend of at most this.
-        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_max")]
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_max", allow_hyphen_values = true)]
         max: Option<Money>,
         /// Drop the maximum.
         #[arg(long, group = "change")]
@@ -539,11 +559,19 @@ enum RulesCommand {
         #[arg(long = "all")]
         all: bool,
     },
-    /// Show which rule would match TEXT, tried as merchant, name, Plaid category, and
-    /// account. Spend limits are ignored.
+    /// Show which rule would decide a transaction, or what that depends on.
     Test {
-        /// A merchant name to try.
+        /// Its merchant and description.
         text: String,
+        /// What it spends (negative for money in).
+        #[arg(long, value_name = "AMOUNT", value_parser = parse_amount, allow_hyphen_values = true)]
+        amount: Option<Money>,
+        /// Its account's name.
+        #[arg(long, value_name = "NAME")]
+        account: Option<String>,
+        /// Its Plaid category, primary or detailed.
+        #[arg(long, value_name = "CATEGORY")]
+        pfc: Option<String>,
     },
 }
 
@@ -993,15 +1021,7 @@ impl Ctx<'_, '_> {
 
     /// The device token in `client-token`, if there is one.
     fn token(&self, config: &Config) -> Result<Option<String>> {
-        let path = config::client::token_path(config);
-        match self.system.fs.read_to_string(&path) {
-            Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(Error::Client(format!(
-                "Cannot read the device token {}: {e}",
-                path.display()
-            ))),
-        }
+        config::client::read_token(self.system.fs, config)
     }
 
     /// A client for the server this machine is connected to.
@@ -1112,9 +1132,14 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         },
         Command::Reclassify {
             since,
+            until,
+            method,
             source,
             dry_run,
-        } => write::reclassify(ctx, *since, *source, *dry_run),
+        } => {
+            let range = (*since, *until);
+            write::reclassify(ctx, range, *method, *source, *dry_run)
+        }
         Command::Reconcile(args) => match &args.command {
             None => write::reconcile(ctx, args.dry_run, args.since, args.verbose),
             Some(ReconcileCommand::Link {
@@ -1250,23 +1275,6 @@ const fn bound_edit(given: Option<Money>, clear: bool) -> write::BoundEdit {
     }
 }
 
-const fn field_name(field: FieldChoice) -> &'static str {
-    match field {
-        FieldChoice::Merchant => "merchant",
-        FieldChoice::Name => "name",
-        FieldChoice::PlaidPfc => "plaid_pfc",
-        FieldChoice::Account => "account",
-    }
-}
-
-const fn kind_name(kind: KindChoice) -> &'static str {
-    match kind {
-        KindChoice::Exact => "exact",
-        KindChoice::Contains => "contains",
-        KindChoice::Regex => "regex",
-    }
-}
-
 fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
     match command {
         RulesCommand::Add {
@@ -1277,20 +1285,27 @@ fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
             priority,
             min,
             max,
-        } => write::rules_add(
-            ctx,
-            &write::NewRule {
-                field: field_name(*field),
-                kind: kind_name(*kind),
-                pattern,
-                category,
-                priority: *priority,
-                min: *min,
-                max: *max,
-            },
-        ),
+            more,
+        } => {
+            let usual = if field == AMOUNT_FIELD {
+                AMOUNT_OP
+            } else {
+                "exact"
+            };
+            let kind = kind.as_deref().unwrap_or(usual);
+            let mut first = vec![conditions::build(field, kind, pattern).map_err(Error::Invalid)?];
+            if min.is_some() || max.is_some() {
+                first.push(Condition::Amount {
+                    min: *min,
+                    max: *max,
+                });
+            }
+            write::rules_add(ctx, &more.after(first), category, *priority)
+        }
         RulesCommand::Edit {
             rule_id,
+            when,
+            more,
             field,
             pattern,
             category,
@@ -1300,26 +1315,39 @@ fn rules_command(ctx: &mut Ctx<'_, '_>, command: &RulesCommand) -> Result<()> {
             no_min,
             max,
             no_max,
-        } => write::rules_edit(
-            ctx,
-            *rule_id,
-            &write::RuleEdit {
-                field: field.map(field_name),
-                kind: kind.map(kind_name),
-                pattern: pattern.as_deref(),
-                category: category.as_deref(),
-                priority: *priority,
-                min: bound_edit(*min, *no_min),
-                max: bound_edit(*max, *no_max),
-            },
-        ),
+        } => {
+            if when.is_none() && !more.is_empty() {
+                return Err(Error::Invalid(
+                    "--and and --or follow --when, which replaces the rule's conditions".to_owned(),
+                ));
+            }
+            write::rules_edit(
+                ctx,
+                *rule_id,
+                &write::RuleEdit {
+                    when: when.as_ref().map(|first| more.after(vec![first.clone()])),
+                    field: field.as_deref(),
+                    kind: kind.as_deref(),
+                    pattern: pattern.as_deref(),
+                    category: category.as_deref(),
+                    priority: *priority,
+                    min: bound_edit(*min, *no_min),
+                    max: bound_edit(*max, *no_max),
+                },
+            )
+        }
         RulesCommand::Delete { rule_id } => write::rules_delete(ctx, *rule_id),
         RulesCommand::Apply { rule_id } => write::rules_apply(ctx, *rule_id),
         RulesCommand::Disable { rule_id } => write::rules_enable(ctx, *rule_id, false),
         RulesCommand::Enable { rule_id } => write::rules_enable(ctx, *rule_id, true),
         RulesCommand::Init => write::rules_init(ctx),
         RulesCommand::List { all } => read::rules_list(ctx, *all),
-        RulesCommand::Test { text } => read::rules_test(ctx, text),
+        RulesCommand::Test {
+            text,
+            amount,
+            account,
+            pfc,
+        } => read::rules_test(ctx, text, *amount, account.as_deref(), pfc.as_deref()),
     }
 }
 

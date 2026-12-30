@@ -7,14 +7,15 @@ use crate::fakes::plaid::*;
 use crate::fakes::services::*;
 use crate::support::*;
 use goldman::config::PlaidEnvironment;
+use goldman::domain::classify::{Method, Redo};
 use goldman::domain::{FixedClock, ItemStatus, Money};
 use goldman::error::{Error, Result};
 use goldman::secrets::SecretName;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, JobRunner, ReportKind};
-use goldman::server::services::{AlertReport, Operations, Redo, ReportOutcome, Services, Settings};
+use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services, Settings};
 use goldman::services::plaid::PlaidError;
-use goldman::services::tokens::TokenEntry;
+use goldman::services::tokens::{Resume, TokenEntry};
 use goldman::storage::{Database, Tx};
 use goldman::sync::ItemResultKind;
 use jiff::tz::TimeZone;
@@ -670,13 +671,50 @@ fn a_sample_alert_without_email_set_up_is_a_config_error() {
 fn reclassifying_with_nothing_to_classify_says_so() {
     let s = setup(false);
 
-    let done = s.services.reclassify(Redo::Since(None), None).unwrap();
+    let done = s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
 
     assert_eq!(
         done.summary,
         "Classified 0: 0 rule, 0 decision model, 0 queued for review"
     );
     assert_eq!(done.alerts, Some(AlertReport::default()));
+}
+
+const ALL_TIME: Redo = Redo::Between {
+    since: None,
+    until: None,
+};
+
+#[test]
+fn a_finished_reclassify_leaves_its_final_counts() {
+    let s = setup(false);
+    one_page(&s);
+    s.services.run_job(Job::Sync);
+    let before = s.services.reclassify_progress();
+
+    s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
+
+    let after = s.services.reclassify_progress();
+    assert_eq!((before.progress, before.last), (None, None));
+    assert_eq!(after.progress, None);
+    let last = after.last.unwrap();
+    assert_eq!((last.total, last.done), (1, 1));
+}
+
+#[test]
+fn a_refused_reclassify_leaves_no_counts_behind() {
+    let s = setup(false);
+    s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
+    let backwards = Redo::Between {
+        since: Some("2026-11-02".parse().unwrap()),
+        until: Some("2026-11-01".parse().unwrap()),
+    };
+
+    let refused = s.services.reclassify(backwards, None, Method::Both);
+
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    let after = s.services.reclassify_progress();
+    assert_eq!((after.progress, after.last), (None, None));
 }
 
 #[test]
@@ -889,6 +927,171 @@ fn a_link_the_store_cannot_save_names_the_item_and_never_the_token() {
     };
     assert!(message.contains("item-2"), "{message}");
     assert!(!message.contains("access-sandbox-new"), "{message}");
+}
+
+// --- Linking a removed bank again ------------------------------------------------
+
+/// What a sync stored for `item_id` at Second Bank: one account with a $12 purchase on
+/// each of `days`.
+fn had_account(s: &Setup, item_id: &str, name: &str, mask: &str, days: &[(i16, i8, i8)]) {
+    let account_id = format!("{item_id}-acct");
+    let mut tx = s.db.begin().unwrap();
+    tx.upsert_item(&goldman::domain::Item {
+        institution_id: Some("ins_2".to_owned()),
+        ..item(item_id)
+    })
+    .unwrap();
+    tx.upsert_account(&goldman::domain::Account {
+        name: name.to_owned(),
+        mask: Some(mask.to_owned()),
+        ..account(&account_id, item_id)
+    })
+    .unwrap();
+    for (y, m, d) in days {
+        tx.upsert_transaction(&goldman::domain::Transaction {
+            account_id: account_id.clone(),
+            ..txn(&format!("{item_id}-{m}-{d}"), "12.00", day(*y, *m, *d))
+        })
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+fn taken(pairs: &[(&str, &str)]) -> Vec<Resume> {
+    pairs
+        .iter()
+        .map(|(new, old)| Resume {
+            account_id: (*new).to_owned(),
+            takes_over: (*old).to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn linking_a_removed_bank_again_records_what_it_takes_over() {
+    let s = setup(false);
+    script_new_item(&s);
+    had_account(&s, "gone", "Plaid Checking", "0000", &[]);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    let entry = stored(&s, "item-2").unwrap();
+    assert_eq!(entry.resumes, Some(taken(&[("a-1", "gone-acct")])));
+}
+
+#[test]
+fn the_next_sync_after_linking_again_hides_what_is_downloaded_twice() {
+    let s = setup(false);
+    one_page(&s);
+    script_new_item(&s);
+    had_account(
+        &s,
+        "gone",
+        "Plaid Checking",
+        "0000",
+        &[(2026, 10, 1), (2026, 11, 20)],
+    );
+    let mut again = page();
+    again.accounts = vec![account_info("a-1")];
+    again.added = vec![goldman::services::plaid::PlaidTransaction {
+        account_id: "a-1".to_owned(),
+        ..plaid_txn("again", "12.00")
+    }];
+    s.rig
+        .plaid
+        .script_pages("access-sandbox-new", [again], None);
+    s.services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    s.services.run_job(Job::Sync);
+
+    let tx = s.db.begin().unwrap();
+    let removed = |id: &str| tx.transaction(id).unwrap().unwrap().removed_at.is_some();
+    assert!(!removed("gone-10-1"));
+    assert!(removed("gone-11-20"));
+    assert!(!removed("again"));
+}
+
+#[test]
+fn a_new_account_no_removed_one_matches_is_named_in_the_result() {
+    let s = setup(false);
+    script_new_item(&s);
+    had_account(&s, "gone", "Plaid Saving", "1111", &[]);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert_eq!(
+        result.warnings,
+        ["Not matched to a removed account, so nothing was hidden: Plaid Checking ··0000"]
+    );
+    assert_eq!(stored(&s, "item-2").unwrap().resumes, Some(taken(&[])));
+}
+
+#[test]
+fn a_first_link_at_an_institution_takes_nothing_over() {
+    let s = setup(false);
+    script_new_item(&s);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(stored(&s, "item-2").unwrap().resumes, Some(taken(&[])));
+}
+
+#[test]
+fn accounts_of_a_bank_that_is_still_linked_are_not_taken_over() {
+    let s = setup(false);
+    script_new_item(&s);
+    had_account(&s, "item-1", "Plaid Checking", "0000", &[]);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(stored(&s, "item-2").unwrap().resumes, Some(taken(&[])));
+}
+
+#[test]
+fn a_replaced_link_hands_its_accounts_over() {
+    let s = setup(false);
+    script_new_item(&s);
+    had_account(&s, "item-1", "Plaid Checking", "0000", &[]);
+
+    s.services
+        .link_exchange("public-1", &link_metadata(), &["item-1".to_owned()])
+        .unwrap();
+
+    let entry = stored(&s, "item-2").unwrap();
+    assert_eq!(entry.resumes, Some(taken(&[("a-1", "item-1-acct")])));
+}
+
+#[test]
+fn what_a_link_takes_over_is_recorded_from_links_report_when_plaid_cannot_be_asked() {
+    let s = setup(false);
+    s.rig.plaid.script_exchange("item-2", "access-sandbox-new");
+    had_account(&s, "gone", "Checking", "1111", &[]);
+
+    let result = s
+        .services
+        .link_exchange("public-1", &link_metadata(), &[])
+        .unwrap();
+
+    assert_eq!(result.warnings.len(), 1, "{:?}", result.warnings);
+    let entry = stored(&s, "item-2").unwrap();
+    assert_eq!(entry.resumes, Some(taken(&[("a-1", "gone-acct")])));
 }
 
 fn two_items(s: &Setup) {

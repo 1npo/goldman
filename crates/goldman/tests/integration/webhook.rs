@@ -62,7 +62,7 @@ fn a_fake_webhook_produces_a_sync_and_an_event() {
         .build()
         .unwrap();
     let response = client
-        .get(format!("https://{}/api/v1/events", server.addr()))
+        .get(format!("https://{}/api/v2/events", server.addr()))
         .bearer_auth(&token)
         .timeout(Duration::from_secs(20))
         .send()

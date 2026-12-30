@@ -11,14 +11,17 @@ import { form } from "../form.js";
 import { choose } from "../picker.js";
 import { setTip } from "../tooltip.js";
 import { Table } from "../table.js";
-import { applyRule, offerApply, previewText, ruleDialog, spendText, whenText } from "../rules.js";
+import { applyRule, isPlaidRule, offerApply, previewText, whenList, whenText } from "../rules.js";
+import { ruleDialog } from "../rule-dialog.js";
 
-const ORIGINS = { user: "Added by you", manual_correction: "From a correction" };
+const ORIGINS = { user: "You", manual_correction: "Correction" };
 
-/** A rule made from one of Plaid's categories (`goldman rules init`, or by hand). */
-const isSeed = (rule) => rule.field === "plaid_pfc";
+/** The priorities `goldman rules init` gives the rules it makes on Plaid's categories. */
+const SEEDED = [900, 1000];
 
-const originOf = (rule) => (isSeed(rule) ? "Plaid category" : ORIGINS[rule.created_from] ?? rule.created_from);
+/** Who added the rule. The starting ones are stored like yours: known by shape and priority. */
+const originOf = (rule) => (isPlaidRule(rule) && SEEDED.includes(rule.priority)
+  ? "Plaid categories" : ORIGINS[rule.created_from] ?? rule.created_from);
 
 /** How many previews run at once while the counts load. */
 const AT_ONCE = 4;
@@ -88,24 +91,21 @@ export default {
           cell: (r) => html`<span class="tabular">${r.priority}</span>`,
         },
         {
-          key: "when", label: "When", className: "rule-when-cell", sort: (r) => r.pattern.toLowerCase(),
-          cell: (r) => html`<span class="rule-sentence">${whenText(r)}</span><div class="muted small rule-origin-line">${originOf(r)}${spendText(r) ? ` · ${spendText(r)}` : ""}</div>`,
+          key: "when", label: "When", className: "rule-when-cell", sort: (r) => whenText(r).toLowerCase(),
+          cell: (r) => whenList(r),
         },
         {
           key: "category", label: "Category", className: "rule-category-cell", sort: (r) => this.categoryName(r.transaction_category_id),
-          cell: (r) => {
-            const name = this.categoryName(r.transaction_category_id);
-            const parent = this.parentName(r.transaction_category_id);
-            return html`<div>${name}</div>${parent && parent !== name ? html`<div class="muted small">in ${parent}</div>` : ""}`;
-          },
+          cell: (r) => this.categoryName(r.transaction_category_id),
         },
         {
-          key: "scope", label: "Amount", className: "rule-origin-cell",
-          cell: (r) => (spendText(r) ? html`<span class="nowrap">${spendText(r)}</span>` : html`<span class="muted">any</span>`),
+          key: "budget_category", label: "Budget Category", className: "rule-category-cell",
+          sort: (r) => this.parentName(r.transaction_category_id) || null,
+          cell: (r) => this.parentName(r.transaction_category_id) || "—",
         },
         {
-          key: "origin", label: "Origin", className: "rule-origin-cell", sort: (r) => originOf(r),
-          cell: (r) => html`<span class="muted nowrap">${originOf(r)}</span>`,
+          key: "origin", label: "Added by", className: "rule-origin-cell", sort: (r) => originOf(r),
+          cell: (r) => html`<span class="muted">${originOf(r)}</span>`,
         },
         {
           key: "matches", label: "Matches", align: "end", sort: (r) => this.counts.get(r.id)?.matches ?? null,
@@ -194,7 +194,7 @@ export default {
     const words = this.text.toLowerCase().split(/\s+/).filter(Boolean);
     return this.rules.filter((r) => {
       if (this.hideDisabled && !r.enabled) return false;
-      if (this.hideSeeds && isSeed(r)) return false;
+      if (this.hideSeeds && isPlaidRule(r)) return false;
       const text = `${whenText(r)} ${this.categoryName(r.transaction_category_id)} ${this.parentName(r.transaction_category_id)} ${originOf(r)}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
@@ -263,9 +263,7 @@ export default {
     render(results, html`<div class="empty-state">
       ${raw(icon("list-checks"))}
       <h2>${none ? "No rules yet" : "No rule matches"}</h2>
-      ${none ? html`<p>Add one for transactions a category's description can't sort, such as transfers to a savings account.
-          Or make one from a transaction: its <b>…</b> menu has <b>Make a rule from this…</b></p>
-          <button type="button" class="btn" id="add-empty">${raw(icon("plus"))} New rule</button>`
+      ${none ? html`<button type="button" class="btn" id="add-empty">${raw(icon("plus"))} New rule</button>`
         : html`<p>${hidden.toLocaleString()} ${hidden === 1 ? "rule is" : "rules are"} hidden by the search or the filters.</p>`}
     </div>`);
     $("#add-empty", results)?.addEventListener("click", () => this.app.run("rules.add"));
@@ -320,7 +318,7 @@ export default {
   },
 
   async openDialog(rule) {
-    const done = await ruleDialog({ rule, categories: this.categories, txnCategories: this.txnCategories.filter((c) => !c.archived_at) });
+    const done = await ruleDialog({ rule, categories: this.categories, txnCategories: this.txnCategories });
     if (!done) {
       this.table.focus();
       return;
@@ -328,7 +326,7 @@ export default {
     toast("success", rule ? `Rule ${done.rule.id} saved` : `Rule ${done.rule.id} added`, previewText(done.preview ?? { matches: 0 }));
     // Show it, even where a filter would hide it.
     if (!done.rule.enabled) this.hideDisabled = false;
-    if (isSeed(done.rule)) this.hideSeeds = false;
+    if (isPlaidRule(done.rule)) this.hideSeeds = false;
     await this.changed(done.rule.id);
     await offerApply(done.rule, done.preview, this.txnCategories);
     this.table.focus();
@@ -367,10 +365,13 @@ export default {
     if (!rule) return;
     const deleted = await form({
       title: `Delete rule ${rule.id}?`,
-      description: `${whenText(rule)} → ${this.categoryName(rule.transaction_category_id)}. Transactions it sorted keep their category. `
-        + "To stop it for now and keep it, disable it instead.",
-      fields: "",
+      fields: html`<dl class="labeled-rows">
+          <dt>When</dt><dd>${whenList(rule)}</dd>
+          <dt>Category</dt><dd>${this.categoryName(rule.transaction_category_id)}</dd>
+        </dl>
+        <p>The rule will be deleted and won't sort new transactions. Transactions it sorted will keep their category. To keep the rule, disable it instead.</p>`,
       submit: "Delete",
+      errorFirst: true,
       danger: true,
       save: () => api("DELETE", `/rules/${rule.id}`),
     });

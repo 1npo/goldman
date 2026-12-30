@@ -125,6 +125,13 @@ export function day(text) {
   return text.slice(0, 4) === today().slice(0, 4) ? shortDay.format(date) : fullDay.format(date);
 }
 
+const monthDay = civil({ month: "short", day: "2-digit" });
+
+/** A day as its year and its month and day, for a narrow column: ["2026", "Nov 05"]. */
+export function yearAndDay(text) {
+  return [text.slice(0, 4), monthDay.format(dayOf(text))];
+}
+
 /** A day with its year: "Nov 21, 2026". */
 export function fullDate(text) {
   return text ? fullDay.format(dayOf(text)) : "—";
@@ -230,4 +237,14 @@ export function monthShort(start) {
   const date = dayOf(start);
   const name = civil({ month: "short" }).format(date);
   return start.slice(0, 4) === today().slice(0, 4) ? name : `${name} ’${start.slice(2, 4)}`;
+}
+
+/**
+ * Why a call to the server at `url` failed, for a message that has already named the
+ * server: the bridge's message without its own opening.
+ */
+export function reasonOf(error, url) {
+  const prefix = `Cannot reach the server at ${url}: `;
+  const why = error?.message ?? String(error);
+  return why.startsWith(prefix) ? why.slice(prefix.length) : why;
 }

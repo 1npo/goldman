@@ -13,20 +13,25 @@ use crate::fakes::plaid::*;
 use crate::support::*;
 use goldman::Error;
 use goldman::domain::alerts::{Alert, AlertSettings};
-use goldman::domain::classify::{Classifier, ClassifierAnswer, ClassifierError, ClassifySummary};
+use goldman::domain::classify::{
+    Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, correct,
+};
 use goldman::domain::notify::Notification;
+use goldman::domain::refunds::link_refund;
 use goldman::domain::{
-    Classification, ClassificationSource, Currency, FixedClock, ItemStatus, Money, SyncCursor,
+    Classification, ClassificationSource, Currency, FixedClock, ItemStatus, LinkMethod, Money,
+    SyncCursor, TransactionLink,
 };
 use goldman::secrets::Secret;
 use goldman::services::plaid::{
-    MUTATION_DURING_PAGINATION, Plaid, PlaidError, PlaidResult, SyncPage,
+    MUTATION_DURING_PAGINATION, Plaid, PlaidError, PlaidResult, PlaidTransaction, SyncPage,
 };
+use goldman::services::tokens::Resume;
 use goldman::storage::{Database, Tx};
 use goldman::sync::{
     AlertCheck, LinkedItem, SyncResult, check_alerts, classify_synced, sync_item, sync_items,
 };
-use jiff::civil::date;
+use jiff::civil::{Date, date};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
@@ -49,6 +54,7 @@ fn linked() -> LinkedItem {
         institution_id: Some("ins_109508".to_owned()),
         institution_name: Some("First Platypus Bank".to_owned()),
         replaces: Vec::new(),
+        resumes: None,
     }
 }
 
@@ -59,6 +65,7 @@ fn second() -> LinkedItem {
         institution_id: None,
         institution_name: Some("Ally".to_owned()),
         replaces: Vec::new(),
+        resumes: None,
     }
 }
 
@@ -744,6 +751,7 @@ fn old_item() -> LinkedItem {
         institution_id: None,
         institution_name: None,
         replaces: Vec::new(),
+        resumes: None,
     }
 }
 
@@ -834,6 +842,615 @@ mod replacement {
             let result = run_with(&db, &plaid, &item, &clock).unwrap();
 
             assert_eq!(result.added, 1);
+        }
+    }
+}
+
+// --- Linking a removed bank again, and Replace ------------------------------------
+
+/// `linked()`, taking over each `old` account with the `new` one.
+fn resuming(pairs: &[(&str, &str)]) -> LinkedItem {
+    LinkedItem {
+        resumes: Some(
+            pairs
+                .iter()
+                .map(|(new, old)| Resume {
+                    account_id: (*new).to_owned(),
+                    takes_over: (*old).to_owned(),
+                })
+                .collect(),
+        ),
+        ..linked()
+    }
+}
+
+/// A $10 purchase at Trader Joe's on `account_id`.
+fn on(account_id: &str, id: &str, day: Date) -> PlaidTransaction {
+    PlaidTransaction {
+        account_id: account_id.to_owned(),
+        ..plaid_txn_on(id, day)
+    }
+}
+
+/// One sync of `item` from where it stopped, its page holding `accounts` and `txns`.
+fn sync_page(
+    db: &impl Database,
+    item: &LinkedItem,
+    accounts: &[&str],
+    txns: Vec<PlaidTransaction>,
+    clock: &FixedClock,
+) {
+    let after = db
+        .begin()
+        .unwrap()
+        .sync_cursor(&item.item_id)
+        .unwrap()
+        .map(|c| c.cursor);
+    let next = format!("{}+", after.as_deref().unwrap_or("first"));
+    let plaid = FakePlaid::default();
+    let sent = with(page(), |p| {
+        p.accounts = accounts.iter().map(|a| account_info(a)).collect();
+        p.added = txns;
+        p.next_cursor = next;
+    });
+    plaid.script_pages(item.access_token.expose(), [sent], after.as_deref());
+    run_with(db, &plaid, item, clock).unwrap();
+}
+
+/// The removed Item: `txns` on the accounts they name.
+fn had(db: &impl Database, txns: Vec<PlaidTransaction>) {
+    let accounts: std::collections::BTreeSet<String> =
+        txns.iter().map(|t| t.account_id.clone()).collect();
+    let accounts: Vec<&str> = accounts.iter().map(String::as_str).collect();
+    sync_page(db, &old_item(), &accounts, txns, &clock());
+}
+
+/// The new Item's sync: `txns` on `acct-1`, which takes over `acct-old`.
+fn takes_over(db: &impl Database, txns: Vec<PlaidTransaction>) {
+    let item = resuming(&[("acct-1", "acct-old")]);
+    sync_page(db, &item, &["acct-1"], txns, &clock());
+}
+
+fn hidden(db: &impl Database, id: &str) -> bool {
+    stored(db, id).unwrap().removed_at.is_some()
+}
+
+fn retired(db: &impl Database, account_id: &str) -> bool {
+    db.begin()
+        .unwrap()
+        .account(account_id)
+        .unwrap()
+        .unwrap()
+        .retired_at
+        .is_some()
+}
+
+mod taking_over {
+    use super::*;
+
+    backend_cases! {
+        fn the_old_account_is_retired_and_hidden_from_the_new_ones_first_day(db) {
+            had(&db, vec![
+                on("acct-old", "old-1", date(2026, 9, 30)),
+                on("acct-old", "old-2", date(2026, 10, 1)),
+                on("acct-old", "old-3", date(2026, 11, 5)),
+            ]);
+
+            takes_over(&db, vec![
+                on("acct-1", "new-2", date(2026, 10, 1)),
+                on("acct-1", "new-3", date(2026, 11, 5)),
+            ]);
+
+            assert!(retired(&db, "acct-old"));
+            assert!(!retired(&db, "acct-1"));
+            assert!(!hidden(&db, "old-1"));
+            assert!(hidden(&db, "old-2"));
+            assert!(hidden(&db, "old-3"));
+            let status = db.begin().unwrap().item("item-old").unwrap().unwrap().status;
+            assert_eq!(status, ItemStatus::Ok);
+        }
+
+        fn an_account_nothing_takes_over_is_left_alone(db) {
+            had(&db, vec![
+                on("acct-old", "old-1", date(2026, 10, 1)),
+                on("acct-other", "other-1", date(2026, 10, 1)),
+            ]);
+
+            takes_over(&db, vec![on("acct-1", "new-1", date(2026, 10, 1))]);
+
+            assert!(!retired(&db, "acct-other"));
+            assert!(!hidden(&db, "other-1"));
+        }
+
+        fn each_account_is_hidden_from_its_own_new_accounts_first_day(db) {
+            had(&db, vec![
+                on("acct-old", "a-oct", date(2026, 10, 1)),
+                on("acct-old", "a-nov", date(2026, 11, 1)),
+                on("acct-old-2", "b-oct", date(2026, 10, 1)),
+                on("acct-old-2", "b-nov", date(2026, 11, 1)),
+            ]);
+            let item = resuming(&[("acct-1", "acct-old"), ("acct-2", "acct-old-2")]);
+
+            sync_page(&db, &item, &["acct-1", "acct-2"], vec![
+                on("acct-1", "new-a", date(2026, 11, 1)),
+                on("acct-2", "new-b", date(2026, 10, 1)),
+            ], &clock());
+
+            assert!(!hidden(&db, "a-oct"));
+            assert!(hidden(&db, "a-nov"));
+            assert!(hidden(&db, "b-oct"));
+            assert!(hidden(&db, "b-nov"));
+        }
+
+        fn two_accounts_one_new_one_takes_over_are_both_hidden(db) {
+            had(&db, vec![
+                on("acct-old", "first", date(2026, 10, 1)),
+                on("acct-old-2", "second", date(2026, 11, 1)),
+            ]);
+            let item = resuming(&[("acct-1", "acct-old"), ("acct-1", "acct-old-2")]);
+
+            sync_page(&db, &item, &["acct-1"], vec![on("acct-1", "new", date(2026, 10, 1))], &clock());
+
+            assert!(hidden(&db, "first"));
+            assert!(hidden(&db, "second"));
+            assert!(retired(&db, "acct-old-2"));
+        }
+
+        fn earlier_history_on_a_later_sync_hides_more(db) {
+            had(&db, vec![on("acct-old", "old-oct", date(2026, 10, 1))]);
+            takes_over(&db, vec![on("acct-1", "new-nov", date(2026, 11, 5))]);
+            assert!(!hidden(&db, "old-oct"));
+
+            takes_over(&db, vec![on("acct-1", "new-sep", date(2026, 9, 1))]);
+
+            assert!(hidden(&db, "old-oct"));
+        }
+
+        fn a_new_account_without_transactions_yet_hides_nothing(db) {
+            had(&db, vec![on("acct-old", "old-1", date(2026, 10, 1))]);
+
+            takes_over(&db, vec![]);
+
+            assert!(retired(&db, "acct-old"));
+            assert!(!hidden(&db, "old-1"));
+        }
+
+        fn a_replaced_item_is_retired_whole_and_only_what_is_taken_over_is_hidden(db) {
+            had(&db, vec![
+                on("acct-old", "old-1", date(2026, 10, 1)),
+                on("acct-other", "other-1", date(2026, 10, 1)),
+            ]);
+            let item = LinkedItem {
+                replaces: vec!["item-old".to_owned()],
+                ..resuming(&[("acct-1", "acct-old")])
+            };
+
+            sync_page(&db, &item, &["acct-1"], vec![on("acct-1", "new-1", date(2026, 10, 1))], &clock());
+
+            let status = db.begin().unwrap().item("item-old").unwrap().unwrap().status;
+            assert_eq!(status, ItemStatus::Removed);
+            assert!(retired(&db, "acct-old"));
+            assert!(retired(&db, "acct-other"));
+            assert!(hidden(&db, "old-1"));
+            assert!(!hidden(&db, "other-1"));
+        }
+
+        fn an_account_never_takes_over_itself(db) {
+            takes_over(&db, vec![on("acct-1", "new-1", date(2026, 10, 1))]);
+            let item = resuming(&[("acct-1", "acct-1")]);
+
+            sync_page(&db, &item, &["acct-1"], vec![], &clock());
+
+            assert!(!retired(&db, "acct-1"));
+            assert!(!hidden(&db, "new-1"));
+        }
+
+        fn a_replace_that_takes_no_account_over_hides_nothing(db) {
+            had(&db, vec![on("acct-old", "old-1", date(2026, 10, 1))]);
+            let item = LinkedItem {
+                replaces: vec!["item-old".to_owned()],
+                ..resuming(&[])
+            };
+
+            sync_page(&db, &item, &["acct-1"], vec![on("acct-1", "new-1", date(2026, 10, 1))], &clock());
+
+            assert!(retired(&db, "acct-old"));
+            assert!(!hidden(&db, "old-1"));
+        }
+    }
+}
+
+// --- What the user set on a hidden transaction -------------------------------------
+
+/// A transaction category to choose by hand.
+fn category(db: &impl Database, name: &str) -> goldman::domain::TransactionCategory {
+    let mut tx = db.begin().unwrap();
+    let (_, category) = seed_category(&mut tx, name);
+    tx.commit().unwrap();
+    category
+}
+
+fn choose(db: &impl Database, id: &str, category: &goldman::domain::TransactionCategory) {
+    let mut tx = db.begin().unwrap();
+    correct(&mut tx, id, category, now()).unwrap();
+    tx.commit().unwrap();
+}
+
+/// A classification the pipeline made.
+fn ruled(db: &impl Database, id: &str, category: &goldman::domain::TransactionCategory) {
+    let mut tx = db.begin().unwrap();
+    let source = ClassificationSource::Rule;
+    tx.insert_classification(&Classification::new(id, Some(category.id), source, now()))
+        .unwrap();
+    tx.commit().unwrap();
+}
+
+/// The transaction's category and where it came from.
+fn chosen(db: &impl Database, id: &str) -> Option<(i64, ClassificationSource)> {
+    let current = db.begin().unwrap().current_classification(id).unwrap()?;
+    Some((current.transaction_category_id?, current.source))
+}
+
+/// A $10 transaction stored directly on its own account: `paypal` accounts hold the
+/// purchases that charge links start from.
+fn elsewhere(db: &impl Database, id: &str, account_id: &str, subtype: &str, day: Date) {
+    let mut tx = db.begin().unwrap();
+    let item_id = format!("item-{account_id}");
+    tx.upsert_item(&item(&item_id)).unwrap();
+    tx.upsert_account(&goldman::domain::Account {
+        subtype: Some(subtype.to_owned()),
+        ..account(account_id, &item_id)
+    })
+    .unwrap();
+    tx.upsert_transaction(&goldman::domain::Transaction {
+        account_id: account_id.to_owned(),
+        ..txn(id, "10.00", day)
+    })
+    .unwrap();
+    tx.commit().unwrap();
+}
+
+fn add_link(db: &impl Database, detail: &str, settlement: &str, method: LinkMethod) {
+    let mut tx = db.begin().unwrap();
+    tx.add_link(&TransactionLink {
+        detail_id: detail.to_owned(),
+        settlement_id: settlement.to_owned(),
+        method,
+        created_at: now(),
+        confidence: None,
+    })
+    .unwrap();
+    tx.commit().unwrap();
+}
+
+/// The charge a purchase is linked to, and how.
+fn charge_of(db: &impl Database, detail: &str) -> Option<(String, LinkMethod)> {
+    let link = db.begin().unwrap().link_for_detail(detail).unwrap()?;
+    Some((link.settlement_id, link.method))
+}
+
+fn link(settlement: &str, method: LinkMethod) -> (String, LinkMethod) {
+    (settlement.to_owned(), method)
+}
+
+/// Refund links as `(refund, purchase)`.
+fn refunds(db: &impl Database) -> Vec<(String, String)> {
+    let links = db.begin().unwrap().refund_links().unwrap();
+    links
+        .into_iter()
+        .map(|l| (l.refund_id, l.purchase_id))
+        .collect()
+}
+
+/// $10 back from Trader Joe's.
+fn back(account_id: &str, id: &str, day: Date) -> PlaidTransaction {
+    PlaidTransaction {
+        amount: usd(1000),
+        ..on(account_id, id, day)
+    }
+}
+
+const OCT: Date = date(2026, 10, 1);
+const NOV: Date = date(2026, 11, 5);
+
+/// The old account's one purchase, and its copy on the new account once it is taken
+/// over.
+fn one_copy(db: &impl Database, set: impl FnOnce()) {
+    had(db, vec![on("acct-old", "old", OCT)]);
+    set();
+    takes_over(db, vec![on("acct-1", "new", OCT)]);
+}
+
+mod carrying_over {
+    use super::*;
+
+    backend_cases! {
+        fn a_category_chosen_by_hand_moves_to_the_copy(db) {
+            let dining = category(&db, "dining");
+
+            one_copy(&db, || choose(&db, "old", &dining));
+
+            assert_eq!(chosen(&db, "new"), Some((dining.id, ClassificationSource::Manual)));
+        }
+
+        fn it_replaces_what_a_rule_gave_the_copy(db) {
+            let (dining, fun) = (category(&db, "dining"), category(&db, "fun"));
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            choose(&db, "old", &dining);
+            sync_page(&db, &linked(), &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+            ruled(&db, "new", &fun);
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(chosen(&db, "new"), Some((dining.id, ClassificationSource::Manual)));
+        }
+
+        fn a_category_chosen_by_hand_on_the_copy_wins(db) {
+            let (dining, fun) = (category(&db, "dining"), category(&db, "fun"));
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            choose(&db, "old", &dining);
+            sync_page(&db, &linked(), &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+            choose(&db, "new", &fun);
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(chosen(&db, "new"), Some((fun.id, ClassificationSource::Manual)));
+        }
+
+        fn what_the_posted_one_inherited_from_a_hand_choice_moves(db) {
+            let dining = category(&db, "dining");
+            had(&db, vec![PlaidTransaction { pending: true, ..on("acct-old", "pend", OCT) }]);
+            choose(&db, "pend", &dining);
+            had(&db, vec![PlaidTransaction {
+                pending_transaction_id: Some("pend".to_owned()),
+                ..on("acct-old", "old", OCT)
+            }]);
+            assert_eq!(chosen(&db, "old"), Some((dining.id, ClassificationSource::Inherited)));
+
+            takes_over(&db, vec![on("acct-1", "new", OCT)]);
+
+            assert_eq!(chosen(&db, "new"), Some((dining.id, ClassificationSource::Manual)));
+        }
+
+        fn what_rules_chose_does_not_move_even_when_inherited(db) {
+            let dining = category(&db, "dining");
+            had(&db, vec![PlaidTransaction { pending: true, ..on("acct-old", "pend", OCT) }]);
+            ruled(&db, "pend", &dining);
+            had(&db, vec![
+                PlaidTransaction {
+                    pending_transaction_id: Some("pend".to_owned()),
+                    ..on("acct-old", "old", OCT)
+                },
+                on("acct-old", "ruled", NOV),
+            ]);
+            ruled(&db, "ruled", &dining);
+
+            takes_over(&db, vec![on("acct-1", "new", OCT), on("acct-1", "new-2", NOV)]);
+
+            assert_eq!(chosen(&db, "new"), None);
+            assert_eq!(chosen(&db, "new-2"), None);
+        }
+
+        fn alike_transactions_get_nothing(db) {
+            let dining = category(&db, "dining");
+            had(&db, vec![
+                on("acct-old", "two-old-a", OCT),
+                on("acct-old", "two-old-b", OCT),
+                on("acct-old", "one-old", NOV),
+            ]);
+            for id in ["two-old-a", "one-old"] {
+                choose(&db, id, &dining);
+            }
+
+            takes_over(&db, vec![
+                on("acct-1", "one-new", OCT),
+                on("acct-1", "two-new-a", NOV),
+                on("acct-1", "two-new-b", NOV),
+            ]);
+
+            for id in ["one-new", "two-new-a", "two-new-b"] {
+                assert_eq!(chosen(&db, id), None, "{id}");
+            }
+        }
+
+        fn a_copy_shares_date_amount_and_description(db) {
+            let dining = category(&db, "dining");
+            had(&db, vec![
+                on("acct-old", "by-date", OCT),
+                PlaidTransaction { amount: usd(-2000), ..on("acct-old", "by-amount", OCT) },
+                PlaidTransaction { name: "OTHER".to_owned(), ..on("acct-old", "by-name", OCT) },
+            ]);
+            for id in ["by-date", "by-amount", "by-name"] {
+                choose(&db, id, &dining);
+            }
+
+            takes_over(&db, vec![
+                on("acct-1", "later", date(2026, 10, 2)),
+                PlaidTransaction { amount: usd(-2001), ..on("acct-1", "dearer", OCT) },
+                PlaidTransaction { name: "ELSE".to_owned(), ..on("acct-1", "named", OCT) },
+            ]);
+            for id in ["later", "dearer", "named"] {
+                assert_eq!(chosen(&db, id), None, "{id}");
+            }
+        }
+
+        fn a_charge_linked_by_hand_moves(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+
+            one_copy(&db, || add_link(&db, "bought", "old", LinkMethod::Manual));
+
+            assert_eq!(charge_of(&db, "bought"), Some(link("new", LinkMethod::Manual)));
+            let tx = db.begin().unwrap();
+            assert!(tx.links_for_settlement("old").unwrap().is_empty());
+            assert!(tx.is_superseded("new").unwrap());
+        }
+
+        fn a_hidden_purchases_link_by_hand_moves(db) {
+            elsewhere(&db, "charge", "acct-card", "credit card", OCT);
+
+            one_copy(&db, || add_link(&db, "old", "charge", LinkMethod::Manual));
+
+            assert_eq!(charge_of(&db, "new"), Some(link("charge", LinkMethod::Manual)));
+            assert_eq!(charge_of(&db, "old"), None);
+        }
+
+        fn an_automatic_link_is_deleted_and_found_again(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+
+            one_copy(&db, || add_link(&db, "bought", "old", LinkMethod::Auto));
+
+            assert_eq!(charge_of(&db, "bought"), None);
+            classify_synced(&db, [], None, &clock()).unwrap();
+            assert_eq!(charge_of(&db, "bought"), Some(link("new", LinkMethod::Auto)));
+        }
+
+        fn a_charge_is_freed_when_its_hidden_purchase_has_no_copy(db) {
+            // Otherwise the charge stays taken and both it and the new copy count.
+            elsewhere(&db, "charge", "acct-card", "credit card", OCT);
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            add_link(&db, "old", "charge", LinkMethod::Auto);
+
+            takes_over(&db, vec![PlaidTransaction {
+                name: "NAMED ANEW".to_owned(),
+                ..on("acct-1", "new", OCT)
+            }]);
+
+            let tx = db.begin().unwrap();
+            assert!(tx.links_for_settlement("charge").unwrap().is_empty());
+        }
+
+        fn a_link_by_hand_with_no_copy_is_deleted(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            add_link(&db, "bought", "old", LinkMethod::Manual);
+
+            takes_over(&db, vec![
+                on("acct-1", "new", NOV),
+                on("acct-1", "earlier", date(2026, 9, 30)),
+            ]);
+
+            assert_eq!(charge_of(&db, "bought"), None);
+        }
+
+        fn a_charge_linked_by_hand_on_the_copy_wins(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+            elsewhere(&db, "other", "acct-pp2", "paypal", OCT);
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            add_link(&db, "bought", "old", LinkMethod::Manual);
+            sync_page(&db, &linked(), &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+            add_link(&db, "other", "new", LinkMethod::Manual);
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(charge_of(&db, "bought"), None);
+            assert_eq!(charge_of(&db, "other"), Some(link("new", LinkMethod::Manual)));
+        }
+
+        fn two_purchases_of_one_charge_move_together(db) {
+            elsewhere(&db, "first", "acct-pp", "paypal", OCT);
+            elsewhere(&db, "second", "acct-pp2", "paypal", OCT);
+
+            one_copy(&db, || {
+                add_link(&db, "first", "old", LinkMethod::Manual);
+                add_link(&db, "second", "old", LinkMethod::Manual);
+            });
+
+            assert_eq!(charge_of(&db, "first"), Some(link("new", LinkMethod::Manual)));
+            assert_eq!(charge_of(&db, "second"), Some(link("new", LinkMethod::Manual)));
+        }
+
+        fn a_refund_linked_by_hand_moves_with_both_its_transactions(db) {
+            had(&db, vec![on("acct-old", "buy", OCT), back("acct-old", "ret", NOV)]);
+            let mut tx = db.begin().unwrap();
+            link_refund(&mut tx, "ret", "buy", now()).unwrap();
+            tx.commit().unwrap();
+
+            takes_over(&db, vec![on("acct-1", "new-buy", OCT), back("acct-1", "new-ret", NOV)]);
+
+            assert_eq!(refunds(&db), [("new-ret".to_owned(), "new-buy".to_owned())]);
+        }
+
+        fn a_refund_of_an_older_purchase_moves_to_the_copy_of_the_refund(db) {
+            had(&db, vec![on("acct-old", "buy", OCT), back("acct-old", "ret", NOV)]);
+            let mut tx = db.begin().unwrap();
+            link_refund(&mut tx, "ret", "buy", now()).unwrap();
+            tx.commit().unwrap();
+
+            takes_over(&db, vec![back("acct-1", "new-ret", NOV)]);
+
+            assert_eq!(refunds(&db), [("new-ret".to_owned(), "buy".to_owned())]);
+        }
+
+        fn a_refund_link_with_no_copy_is_deleted(db) {
+            had(&db, vec![on("acct-old", "buy", OCT), back("acct-old", "ret", NOV)]);
+            let mut tx = db.begin().unwrap();
+            link_refund(&mut tx, "ret", "buy", now()).unwrap();
+            tx.commit().unwrap();
+
+            takes_over(&db, vec![on("acct-1", "new-buy", OCT)]);
+
+            assert!(refunds(&db).is_empty());
+        }
+
+        fn a_pair_unlinked_by_hand_stays_unlinked(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+
+            one_copy(&db, || {
+                let mut tx = db.begin().unwrap();
+                tx.reject_link("bought", "old", now()).unwrap();
+                tx.commit().unwrap();
+            });
+            classify_synced(&db, [], None, &clock()).unwrap();
+
+            assert_eq!(charge_of(&db, "bought"), None);
+            let rejected = db.begin().unwrap().rejected_for(&["bought"]).unwrap();
+            assert!(rejected.contains("new"), "{rejected:?}");
+        }
+
+        fn an_unlinked_pair_undoes_an_automatic_link_of_the_copies(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            let mut tx = db.begin().unwrap();
+            tx.reject_link("bought", "old", now()).unwrap();
+            tx.commit().unwrap();
+            sync_page(&db, &linked(), &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+            add_link(&db, "bought", "new", LinkMethod::Auto);
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(charge_of(&db, "bought"), None);
+        }
+
+        fn a_link_by_hand_clears_nothing_the_user_unlinked_on_the_copy(db) {
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            add_link(&db, "bought", "old", LinkMethod::Manual);
+            sync_page(&db, &linked(), &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+            let mut tx = db.begin().unwrap();
+            tx.reject_link("bought", "new", now()).unwrap();
+            tx.commit().unwrap();
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(charge_of(&db, "bought"), None);
+        }
+
+        fn a_later_sync_leaves_what_the_user_has_since_changed(db) {
+            let (dining, fun) = (category(&db, "dining"), category(&db, "fun"));
+            elsewhere(&db, "bought", "acct-pp", "paypal", OCT);
+            one_copy(&db, || {
+                choose(&db, "old", &dining);
+                add_link(&db, "bought", "old", LinkMethod::Manual);
+            });
+            choose(&db, "new", &fun);
+            let mut tx = db.begin().unwrap();
+            tx.remove_link("bought").unwrap();
+            tx.commit().unwrap();
+
+            takes_over(&db, vec![]);
+
+            assert_eq!(chosen(&db, "new"), Some((fun.id, ClassificationSource::Manual)));
+            assert_eq!(charge_of(&db, "bought"), None);
         }
     }
 }

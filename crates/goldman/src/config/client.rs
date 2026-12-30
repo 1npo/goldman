@@ -1,8 +1,12 @@
-//! The client's side of the configuration: `[client]` in `config.toml` and the device
-//! token in `client-token` beside it.
+//! The client's side of the configuration: `[client]` in `config.toml`, the device
+//! token in `client-token` beside it, and in `client-about.json` what the server last said
+//! about that token.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// Writing to a `String` cannot fail.
 macro_rules! put {
@@ -21,6 +25,12 @@ use crate::system::Fs;
 #[must_use]
 pub fn token_path(config: &Config) -> PathBuf {
     config.file.with_file_name("client-token")
+}
+
+/// The file that holds [`Identity`], beside `config.toml`.
+#[must_use]
+pub fn identity_path(config: &Config) -> PathBuf {
+    config.file.with_file_name("client-about.json")
 }
 
 /// The UI's keybinding overrides, beside `config.toml`.
@@ -112,6 +122,126 @@ pub fn save_connection(
         .map_err(|e| cannot_write(&token_path, &e))?;
     fs.write_private(&config.file, updated.as_bytes())
         .map_err(|e| cannot_write(&config.file, &e))
+}
+
+/// What the server last said about the saved token (`GET /about`): the device name it
+/// knows the token by, and its own version. For what is told about the token when the
+/// server can't be asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub device: String,
+    pub version: String,
+}
+
+/// [`Identity`] as `client-about.json` holds it.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+struct StoredIdentity {
+    /// The SHA-256 of the token this is about, so it is never taken for another's.
+    token_sha256: String,
+    device: String,
+    app_version: String,
+}
+
+fn digest(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
+/// Records what the server said about `token`. The file is written only when that changed.
+pub fn save_identity(fs: &dyn Fs, config: &Config, token: &str, identity: &Identity) -> Result<()> {
+    if load_identity(fs, config, token).as_ref() == Some(identity) {
+        return Ok(());
+    }
+    let path = identity_path(config);
+    let text = serde_json::to_string_pretty(&StoredIdentity {
+        token_sha256: digest(token),
+        device: identity.device.clone(),
+        app_version: identity.version.clone(),
+    })
+    .expect("an identity serializes");
+    if let Some(dir) = path.parent() {
+        fs.create_private_dir(dir)
+            .map_err(|e| cannot_write(dir, &e))?;
+    }
+    fs.write_private(&path, text.as_bytes())
+        .map_err(|e| cannot_write(&path, &e))
+}
+
+/// What was recorded about `token`; `None` if nothing was, or only about another token.
+#[must_use]
+pub fn load_identity(fs: &dyn Fs, config: &Config, token: &str) -> Option<Identity> {
+    let text = fs.read_to_string(&identity_path(config)).ok()?;
+    let stored: StoredIdentity = serde_json::from_str(&text).ok()?;
+    (stored.token_sha256 == digest(token)).then_some(Identity {
+        device: stored.device,
+        version: stored.app_version,
+    })
+}
+
+/// The device token in `client-token`; `None` when there is none.
+pub fn read_token(fs: &dyn Fs, config: &Config) -> Result<Option<String>> {
+    let path = token_path(config);
+    match fs.read_to_string(&path) {
+        Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::Client(format!(
+            "Cannot read the device token {}: {e}",
+            path.display()
+        ))),
+    }
+}
+
+/// Forgets the device token, and what was recorded about it. The server's URL and
+/// fingerprint stay. Fails only when the token is still there.
+pub fn remove_token(fs: &dyn Fs, config: &Config) -> Result<()> {
+    let path = token_path(config);
+    match fs.remove(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(Error::Config(format!(
+                "Cannot delete {}: {e}",
+                path.display()
+            )));
+        }
+    }
+    // It names the token it is about, so one left behind is ignored.
+    let _ = fs.remove(&identity_path(config));
+    Ok(())
+}
+
+/// The connection saved now, as it is read before another replaces it.
+#[derive(Debug)]
+pub struct Saved {
+    pub url: String,
+    pub fingerprint: String,
+    /// An error when `client-token` is there but can't be read.
+    pub token: Result<String>,
+    pub identity: Option<Identity>,
+}
+
+/// The saved connection; `None` when this machine isn't connected (no server, or no token).
+#[must_use]
+pub fn saved(fs: &dyn Fs, config: &Config) -> Option<Saved> {
+    let (url, fingerprint) = (
+        config.client.url.clone()?,
+        config.client.fingerprint.clone()?,
+    );
+    let token = read_token(fs, config).transpose()?;
+    let identity = token
+        .as_ref()
+        .ok()
+        .and_then(|t| load_identity(fs, config, t));
+    Some(Saved {
+        url,
+        fingerprint,
+        token,
+        identity,
+    })
 }
 
 /// Saves `[client] theme` in the config file.

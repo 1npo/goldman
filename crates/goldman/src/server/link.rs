@@ -1,10 +1,13 @@
 //! Reading what Plaid Link reports when a user finishes linking: the institution and
-//! the accounts they chose. Pure functions over the JSON the browser sends.
+//! the accounts they chose, and which earlier accounts those carry on. Pure functions.
+
+use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::domain::Account;
 use crate::services::plaid::AccountInfo;
-use crate::services::tokens::{TokenAccount, TokenEntry};
+use crate::services::tokens::{Resume, TokenAccount, TokenEntry};
 
 /// The `user_id` goldman gives Plaid for its one user.
 pub const USER_ID: &str = "goldman-local";
@@ -89,4 +92,76 @@ pub fn duplicates<'a>(entries: &'a [TokenEntry], metadata: &Value) -> Vec<&'a To
             known.is_empty() || masks.is_empty() || known.iter().any(|m| masks.contains(m))
         })
         .collect()
+}
+
+/// What makes a newly linked account the same as one linked before.
+fn likeness<'a>(
+    kind: Option<&'a str>,
+    subtype: Option<&'a str>,
+    mask: Option<&'a str>,
+    name: Option<&'a str>,
+) -> [Option<&'a str>; 4] {
+    [kind, subtype, mask, name].map(|part| part.filter(|p| !p.is_empty()))
+}
+
+/// Which accounts of removed or replaced Items (`gone`, all at the new link's
+/// institution) each of the `new` accounts takes over, and the new ones no single
+/// account matches. With nothing in `gone`, none is named.
+///
+/// A match has the same type, subtype, mask, and name. Retired matches, which an
+/// earlier link already took over, come along with the one that isn't retired, so the
+/// history they still hold isn't counted twice. A new account is left alone when two
+/// unretired accounts match it, when two matches are on one Item (so they are two
+/// accounts, not one linked twice), or when another new account looks the same.
+#[must_use]
+pub fn takeovers<'a>(
+    new: &'a [TokenAccount],
+    gone: &[Account],
+) -> (Vec<Resume>, Vec<&'a TokenAccount>) {
+    let mut resumes = Vec::new();
+    let mut unmatched = Vec::new();
+    if gone.is_empty() {
+        return (resumes, unmatched);
+    }
+    let of = |a: &'a TokenAccount| {
+        likeness(
+            a.kind.as_deref(),
+            a.subtype.as_deref(),
+            a.mask.as_deref(),
+            a.name.as_deref(),
+        )
+    };
+    for account in new {
+        let wanted = of(account);
+        let matches: Vec<&Account> = gone
+            .iter()
+            .filter(|old| {
+                wanted
+                    == likeness(
+                        Some(&old.kind),
+                        old.subtype.as_deref(),
+                        old.mask.as_deref(),
+                        Some(&old.name),
+                    )
+            })
+            .collect();
+        let mut items = HashSet::new();
+        let one_account = !matches.is_empty()
+            && matches.iter().all(|old| items.insert(&old.item_id))
+            && matches
+                .iter()
+                .filter(|old| old.retired_at.is_none())
+                .count()
+                <= 1
+            && new.iter().filter(|other| of(other) == wanted).count() == 1;
+        if one_account {
+            resumes.extend(matches.iter().map(|old| Resume {
+                account_id: account.account_id.clone(),
+                takes_over: old.account_id.clone(),
+            }));
+        } else {
+            unmatched.push(account);
+        }
+    }
+    (resumes, unmatched)
 }

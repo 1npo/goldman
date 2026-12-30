@@ -6,6 +6,7 @@
 //! from starting. Everything outside the database comes through a [`Backend`], so
 //! tests supply fakes.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::api::{Bus, Event};
-use super::link::{USER_ID, metadata_accounts, metadata_institution, token_accounts};
+use super::link::{USER_ID, metadata_accounts, metadata_institution, takeovers, token_accounts};
 use super::listener::{ListenHandler, SyncAttempt};
 use super::schedule::{Job, JobResult, JobRunner, ReportKind};
 use crate::config::{Config, Env, Paths, PlaidEnvironment};
@@ -23,15 +24,15 @@ use crate::doctor::{self, Check};
 use crate::domain::alerts::{Alert, ThresholdAlert};
 use crate::domain::alerts::{AlertSettings, evaluate_alerts, unsent};
 use crate::domain::classify::Classifier;
-use crate::domain::classify::{Moved, RedoPreview, RedoProgress, RedoStage};
+use crate::domain::classify::{Method, Moved, Redo, RedoPreview, RedoProgress, RedoStage};
 use crate::domain::notify::{Notification, force_send};
 use crate::domain::notify::{Notifier, SendOutcome, send_once};
 use crate::domain::recurring::{RecurringStream, monthly_amount, monthly_total, select};
 use crate::domain::reports::{build_report, due_report};
 use crate::domain::webhooks::{Action, Webhook};
 use crate::domain::{
-    Budget, Category, ClassificationSource, Clock, Currency, Item, ItemSource, ItemStatus, Money,
-    Period, PeriodKind,
+    Account, Budget, Category, ClassificationSource, Clock, Currency, Item, ItemSource, ItemStatus,
+    Money, Period, PeriodKind,
 };
 use crate::error::{Error, Result};
 use crate::secrets::{GpgPass, SecretName, Secrets};
@@ -40,7 +41,7 @@ use crate::services::jev::JevClient;
 use crate::services::plaid::{Plaid, PlaidClient, PlaidError, PlaidSettings};
 use crate::services::pubsub::{InboundMessage, MessageSource, PubSubClient, SourceError};
 use crate::services::tokens::{TokenAccount, TokenEntry, TokenStore};
-use crate::storage::{Database, TransactionFilter, Tx as _};
+use crate::storage::{Database, Tx as _};
 use crate::sync::{AlertCheck, LinkedItem, SyncResult, check_alerts, classify_synced, sync_item};
 
 /// How long a refresh job waits for Plaid before it syncs.
@@ -146,13 +147,23 @@ pub trait Operations: Send + Sync {
     /// Sends a sample budget alert, to see how alerts look. Not logged. Answers who
     /// it went to.
     fn alerts_test(&self) -> Result<Vec<String>>;
-    /// Runs the rules and the classifier again over automatic classifications, then
-    /// sends the alerts that came due.
-    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<Reclassified>;
-    /// How far the `reclassify` running now has got; `None` when none is.
-    fn reclassify_progress(&self) -> Option<RedoProgress>;
+    /// Runs the rules, the classifier, or both again (`method`) over automatic
+    /// classifications, then sends the alerts that came due.
+    fn reclassify(
+        &self,
+        which: Redo,
+        source: Option<RedoSource>,
+        method: Method,
+    ) -> Result<Reclassified>;
+    /// The `reclassify` running now, and the last one that finished.
+    fn reclassify_progress(&self) -> RedoState;
     /// What `reclassify` would do, without asking the classifier or changing anything.
-    fn preview_reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<RedoPreview>;
+    fn preview_reclassify(
+        &self,
+        which: Redo,
+        source: Option<RedoSource>,
+        method: Method,
+    ) -> Result<RedoPreview>;
     /// The classifier, or `None` to classify by rules only.
     fn classifier(&self) -> Option<Box<dyn Classifier>> {
         None
@@ -252,13 +263,13 @@ pub struct LinkImport {
     pub warnings: Vec<String>,
 }
 
-/// Which transactions `reclassify` looks at.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Redo {
-    /// All of them, or those from this day on.
-    Since(Option<Date>),
-    /// These ones.
-    Ids(Vec<String>),
+/// How the runs of `reclassify` stand.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct RedoState {
+    /// The one running now.
+    pub progress: Option<RedoProgress>,
+    /// The final counts of the last one that finished; `None` since another started.
+    pub last: Option<RedoProgress>,
 }
 
 /// Which automatic classifications `reclassify` may replace.
@@ -431,19 +442,26 @@ pub struct Services<B, D> {
     mail_retries: std::sync::Mutex<Vec<MailRetry>>,
     /// What the sync job did, per Item, until the scheduler takes it for the run history.
     last_sync_detail: std::sync::Mutex<Option<Vec<crate::sync::ItemResult>>>,
-    /// The re-categorize running now, and when it started.
-    redo: std::sync::Mutex<Option<(Timestamp, RedoProgress)>>,
+    redo: std::sync::Mutex<RedoRuns>,
+}
+
+/// The re-categorize running now, and what the last one ended with.
+#[derive(Default)]
+struct RedoRuns {
+    /// With when it started.
+    running: Option<(Timestamp, RedoProgress)>,
+    last: Option<RedoProgress>,
 }
 
 /// Clears the running re-categorize however it ends.
-struct RedoRunning<'a>(&'a std::sync::Mutex<Option<(Timestamp, RedoProgress)>>);
+struct RedoRunning<'a>(&'a std::sync::Mutex<RedoRuns>);
 
 impl Drop for RedoRunning<'_> {
     fn drop(&mut self) {
-        *self
-            .0
+        self.0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .running = None;
     }
 }
 
@@ -472,7 +490,7 @@ impl<B: Backend, D: Database> Services<B, D> {
             events,
             mail_retries: std::sync::Mutex::new(Vec::new()),
             last_sync_detail: std::sync::Mutex::new(None),
-            redo: std::sync::Mutex::new(None),
+            redo: std::sync::Mutex::default(),
         }
     }
 
@@ -541,7 +559,7 @@ impl<B: Backend, D: Database> Services<B, D> {
         self.clock.now().timestamp()
     }
 
-    fn redo_state(&self) -> std::sync::MutexGuard<'_, Option<(Timestamp, RedoProgress)>> {
+    fn redo_state(&self) -> std::sync::MutexGuard<'_, RedoRuns> {
         self.redo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -550,31 +568,24 @@ impl<B: Backend, D: Database> Services<B, D> {
     /// Records that a re-categorize started; refused while another runs.
     fn start_redo(&self) -> Result<RedoRunning<'_>> {
         let mut state = self.redo_state();
-        if state.is_some() {
+        if state.running.is_some() {
             return Err(Error::Invalid(
                 "A re-categorize is already running".to_owned(),
             ));
         }
-        *state = Some((self.now(), RedoProgress::default()));
+        *state = RedoRuns {
+            running: Some((self.now(), RedoProgress::default())),
+            last: None,
+        };
         Ok(RedoRunning(&self.redo))
     }
 
-    /// The ids of the transactions `which` means.
-    fn ids_of(&self, which: Redo) -> Result<Vec<String>> {
-        let since = match which {
-            Redo::Ids(ids) => return Ok(ids),
-            Redo::Since(since) => since,
-        };
-        Ok(self
-            .db
-            .begin()?
-            .transactions(&TransactionFilter {
-                since,
-                ..TransactionFilter::default()
-            })?
-            .into_iter()
-            .map(|t| t.transaction_id)
-            .collect())
+    /// The running re-categorize as of now.
+    fn running_redo(&self, (started, progress): &(Timestamp, RedoProgress)) -> RedoProgress {
+        RedoProgress {
+            elapsed: self.now().duration_since(*started).unsigned_abs().as_secs(),
+            ..progress.clone()
+        }
     }
 
     // --- Sync ---------------------------------------------------------------------
@@ -772,7 +783,29 @@ impl<B: Backend, D: Database> Services<B, D> {
         }
     }
 
-    /// Removes an Item a new link replaced, at Plaid and from the token store.
+    /// The accounts a link being made may carry on from, each with its institution's
+    /// id: those of the Items it replaces and of Items no longer in the token store.
+    fn gone_accounts(&self, replaces: &[String]) -> Result<Vec<(Option<String>, Account)>> {
+        let held: HashSet<String> = self
+            .backend
+            .all_entries()?
+            .into_iter()
+            .map(|e| e.item_id)
+            .filter(|id| !replaces.contains(id))
+            .collect();
+        let tx = self.db.begin()?;
+        let mut gone = Vec::new();
+        for item in tx.items()? {
+            if item.source != ItemSource::Plaid || held.contains(&item.item_id) {
+                continue;
+            }
+            for account in tx.accounts(Some(&item.item_id), true)? {
+                gone.push((item.institution_id.clone(), account));
+            }
+        }
+        Ok(gone)
+    }
+
     /// Removes an Item at Plaid (one Plaid no longer knows is fine), then from the
     /// token store.
     fn remove_linked(&self, plaid: &B::Plaid, entry: &TokenEntry) -> Result<()> {
@@ -1156,32 +1189,41 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         Ok(self.settings.email_to.clone())
     }
 
-    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<Reclassified> {
+    fn reclassify(
+        &self,
+        which: Redo,
+        source: Option<RedoSource>,
+        method: Method,
+    ) -> Result<Reclassified> {
         let _running = self.start_redo()?;
         let watch = |progress: &RedoProgress| {
-            if let Some((_, now)) = self.redo_state().as_mut() {
+            if let Some((_, now)) = self.redo_state().running.as_mut() {
                 now.clone_from(progress);
             }
         };
-        let ids = self.ids_of(which)?;
-        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let classifier = self.backend.classifier();
         let done = crate::domain::classify::redo_transactions(
             &self.db,
-            &id_refs,
+            &which,
             classifier.as_deref(),
             &*self.clock,
             redo_sources(source),
+            method,
             &watch,
         )?;
         self.events.send(Event::Categorized);
-        let failed = self.redo_state().as_mut().map_or(0, |(_, now)| {
+        let failed = self.redo_state().running.as_mut().map_or(0, |(_, now)| {
             now.stage = RedoStage::Alerts;
             now.failed
         });
+        let alerts = self.alerts_after_change();
+        // Kept before the run stops showing, so that whoever sees it gone finds this.
+        let mut state = self.redo_state();
+        state.last = state.running.as_ref().map(|run| self.running_redo(run));
+        drop(state);
         Ok(Reclassified {
             summary: done.summary.to_string(),
-            alerts: self.alerts_after_change(),
+            alerts,
             examined: done.examined,
             changed: done.changed,
             waiting: done.waiting,
@@ -1190,20 +1232,26 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         })
     }
 
-    fn reclassify_progress(&self) -> Option<RedoProgress> {
-        let (started, mut progress) = self.redo_state().clone()?;
-        progress.elapsed = self.now().duration_since(started).unsigned_abs().as_secs();
-        Some(progress)
+    fn reclassify_progress(&self) -> RedoState {
+        let state = self.redo_state();
+        RedoState {
+            progress: state.running.as_ref().map(|run| self.running_redo(run)),
+            last: state.last.clone(),
+        }
     }
 
-    fn preview_reclassify(&self, which: Redo, source: Option<RedoSource>) -> Result<RedoPreview> {
-        let ids = self.ids_of(which)?;
-        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    fn preview_reclassify(
+        &self,
+        which: Redo,
+        source: Option<RedoSource>,
+        method: Method,
+    ) -> Result<RedoPreview> {
         let has_classifier = self.backend.classifier().is_some();
         crate::domain::classify::preview_redo(
             &self.db.begin()?,
-            &id_refs,
+            &which,
             redo_sources(source),
+            method,
             has_classifier,
             self.now(),
         )
@@ -1233,10 +1281,12 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             .iter()
             .map(|id| self.entry_for(id))
             .collect::<Result<Vec<_>>>()?;
+        // Read before Plaid is asked, so that a failure here leaves nothing half done.
+        let gone = self.gone_accounts(replaces)?;
         let (item_id, access_token) = plaid.exchange_public_token(public_token)?;
         let (institution_id, institution_name) = metadata_institution(metadata);
         let now = self.now();
-        let entry = TokenEntry {
+        let mut entry = TokenEntry {
             institution_id,
             institution_name,
             accounts: metadata_accounts(metadata),
@@ -1245,6 +1295,8 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             replaces: old.iter().map(|e| e.item_id.clone()).collect(),
             ..TokenEntry::new(&item_id, access_token, self.settings.environment)
         };
+        // From what Link reported, so that the first save already says what to hide.
+        take_over(&mut entry, &gone);
         if let Err(e) = self.backend.save_entry(entry.clone()) {
             tracing::error!("Item {item_id} was linked but could not be saved: {e}");
             return Err(Error::TokenStore(format!(
@@ -1254,7 +1306,24 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         }
         tracing::info!("Linked Item {item_id}");
         let mut warnings = Vec::new();
-        let entry = self.enrich(&plaid, entry, &mut warnings);
+        let mut entry = self.enrich(&plaid, entry, &mut warnings);
+        // Again from Plaid's own account list, which is what a sync stores.
+        let recorded = entry.resumes.clone();
+        let unmatched = take_over(&mut entry, &gone);
+        if entry.resumes != recorded
+            && let Err(e) = self.backend.save_entry(entry.clone())
+        {
+            tracing::warn!("Could not save what Item {item_id} takes over: {e}");
+            warnings.push(format!(
+                "Could not save which accounts this link carries on: {e}"
+            ));
+        }
+        if !unmatched.is_empty() {
+            warnings.push(format!(
+                "Not matched to a removed account, so nothing was hidden: {}",
+                unmatched.join(", ")
+            ));
+        }
         for o in &old {
             self.remove_replaced(&plaid, o, &mut warnings);
         }
@@ -1580,6 +1649,29 @@ impl LinkedView {
                 .map(|at| at.to_zoned_datetime(zone.clone()).date()),
         }
     }
+}
+
+/// Records on `entry` the accounts it takes over of `gone` (see [`takeovers`]), and
+/// returns what to call those of its accounts that no single one matches.
+fn take_over(entry: &mut TokenEntry, gone: &[(Option<String>, Account)]) -> Vec<String> {
+    let here: Vec<Account> = gone
+        .iter()
+        .filter(|(institution, _)| institution.is_some() && *institution == entry.institution_id)
+        .map(|(_, account)| account.clone())
+        .collect();
+    let (resumes, unmatched) = takeovers(&entry.accounts, &here);
+    let unmatched = unmatched
+        .into_iter()
+        .map(|a| {
+            let name = a.name.as_deref().unwrap_or(&a.account_id);
+            match &a.mask {
+                Some(mask) => format!("{name} ··{mask}"),
+                None => name.to_owned(),
+            }
+        })
+        .collect();
+    entry.resumes = Some(resumes);
+    unmatched
 }
 
 /// How messages name an Item: the institution, else the id.

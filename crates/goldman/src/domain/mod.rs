@@ -8,6 +8,7 @@ pub mod categories;
 pub mod classify;
 mod clock;
 pub mod insights;
+mod matching;
 mod model;
 mod money;
 pub mod notify;

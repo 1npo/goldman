@@ -100,11 +100,16 @@ text_enum!(RuleField {
     Account = "account",
 });
 
-text_enum!(MatchKind {
-    Exact = "exact",
-    Contains = "contains",
-    Regex = "regex",
-});
+text_enum!(
+    /// How a text condition compares. Each `Not…` is exactly the opposite of its pair.
+    TextOp {
+        Contains = "contains",
+        NotContains = "not_contains",
+        Exact = "exact",
+        NotExact = "not_exact",
+        Regex = "regex",
+    }
+);
 
 text_enum!(RuleOrigin {
     ManualCorrection = "manual_correction",
@@ -308,8 +313,7 @@ pub struct Category {
     pub id: i64,
     pub name: String,
     pub counts_toward_spend: bool,
-    /// Its budget is a target to reach, not a limit: going past it is good. False from
-    /// a server that doesn't say.
+    /// Its budget is a target to reach, not a limit: going past it is good.
     #[serde(default)]
     pub is_contribution: bool,
     pub archived_at: Option<Timestamp>,
@@ -445,21 +449,198 @@ impl Classification {
     }
 }
 
-/// Maps matching transactions to a transaction category. Lower `priority` is tried
-/// first. `min_spend` / `max_spend` bound the transaction's spend (inclusive) when
-/// set.
+/// Maps the transactions its conditions match to a transaction category. Lower
+/// `priority` is tried first.
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rule {
     pub id: i64,
     pub priority: i64,
-    pub field: RuleField,
-    pub pattern: String,
-    pub match_kind: MatchKind,
+    pub when: Conditions,
     pub transaction_category_id: i64,
     pub created_from: RuleOrigin,
-    pub min_spend: Option<Money>,
-    pub max_spend: Option<Money>,
     pub enabled: bool,
+}
+
+/// A rule's conditions: it matches when every condition of any one group holds. With no
+/// group, or an empty one, that is never.
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Conditions {
+    pub any: Vec<AllOf>,
+}
+
+/// Conditions that must all hold.
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllOf {
+    pub all: Vec<Condition>,
+}
+
+/// One condition. As JSON, `{"field": "name", "op": "contains", "value": "CREDIT"}` or
+/// `{"field": "amount", "op": "between", "min": "50.00", "max": "75.00"}`.
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "ConditionJson", into = "ConditionJson")]
+pub enum Condition {
+    Text {
+        field: RuleField,
+        op: TextOp,
+        value: String,
+    },
+    /// Bounds on the spend ([`Transaction::spend`]), inclusive; a missing one is open.
+    Amount {
+        min: Option<Money>,
+        max: Option<Money>,
+    },
+}
+
+/// A rule's conditions when they are one text condition, with or without an amount
+/// range: what a rule was before it could have several.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SimpleConditions<'a> {
+    pub field: RuleField,
+    pub op: TextOp,
+    pub value: &'a str,
+    pub min: Option<Money>,
+    pub max: Option<Money>,
+}
+
+impl Conditions {
+    /// These as one text condition with or without an amount range, if that is all
+    /// they are.
+    #[must_use]
+    pub fn simple(&self) -> Option<SimpleConditions<'_>> {
+        let [AllOf { all }] = self.any.as_slice() else {
+            return None;
+        };
+        let (field, op, value, range) = match all.as_slice() {
+            [Condition::Text { field, op, value }] => (field, op, value, (None, None)),
+            [
+                Condition::Text { field, op, value },
+                Condition::Amount { min, max },
+            ]
+            | [
+                Condition::Amount { min, max },
+                Condition::Text { field, op, value },
+            ] => (field, op, value, (*min, *max)),
+            _ => return None,
+        };
+        Some(SimpleConditions {
+            field: *field,
+            op: *op,
+            value,
+            min: range.0,
+            max: range.1,
+        })
+    }
+}
+
+impl From<SimpleConditions<'_>> for Conditions {
+    fn from(s: SimpleConditions<'_>) -> Self {
+        let mut all = vec![Condition::text(s.field, s.op, s.value)];
+        if s.min.is_some() || s.max.is_some() {
+            all.push(Condition::Amount {
+                min: s.min,
+                max: s.max,
+            });
+        }
+        Self {
+            any: vec![AllOf { all }],
+        }
+    }
+}
+
+impl From<Condition> for Conditions {
+    fn from(condition: Condition) -> Self {
+        Self {
+            any: vec![AllOf {
+                all: vec![condition],
+            }],
+        }
+    }
+}
+
+impl Condition {
+    pub fn text(field: RuleField, op: TextOp, value: impl Into<String>) -> Self {
+        Self::Text {
+            field,
+            op,
+            value: value.into(),
+        }
+    }
+}
+
+/// [`Condition`] as JSON has it. Amounts are US dollars, as everything a user types is.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConditionJson {
+    field: String,
+    op: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<String>,
+}
+
+/// The `field` and `op` of an amount condition.
+pub const AMOUNT_FIELD: &str = "amount";
+pub const AMOUNT_OP: &str = "between";
+
+impl From<Condition> for ConditionJson {
+    fn from(condition: Condition) -> Self {
+        match condition {
+            Condition::Text { field, op, value } => Self {
+                field: field.to_string(),
+                op: op.to_string(),
+                value: Some(value),
+                min: None,
+                max: None,
+            },
+            Condition::Amount { min, max } => Self {
+                field: AMOUNT_FIELD.to_owned(),
+                op: AMOUNT_OP.to_owned(),
+                value: None,
+                min: min.map(|m| m.decimal()),
+                max: max.map(|m| m.decimal()),
+            },
+        }
+    }
+}
+
+impl TryFrom<ConditionJson> for Condition {
+    type Error = Error;
+
+    fn try_from(json: ConditionJson) -> Result<Self> {
+        if json.field == AMOUNT_FIELD {
+            if json.op != AMOUNT_OP || json.value.is_some() {
+                return Err(Error::Rule(
+                    "An amount condition is \"between\", with a min, a max or both".to_owned(),
+                ));
+            }
+            let bound = |text: Option<String>| {
+                text.filter(|t| !t.trim().is_empty())
+                    .map(|t| Money::parse(&t))
+                    .transpose()
+            };
+            return Ok(Self::Amount {
+                min: bound(json.min)?,
+                max: bound(json.max)?,
+            });
+        }
+        let (field, op) = (json.field.parse()?, json.op.parse()?);
+        match json {
+            ConditionJson {
+                value: Some(value),
+                min: None,
+                max: None,
+                ..
+            } => Ok(Self::Text { field, op, value }),
+            _ => Err(Error::Rule(format!(
+                "A condition on {field} has a value, and no min or max"
+            ))),
+        }
+    }
 }
 
 /// What makes a report or alert unique. `None` parts mean "not applicable"; an empty
@@ -572,6 +753,11 @@ pub struct CategorySpend {
     pub name: String,
     pub spend: Money,
     pub count: u64,
+    /// Money paid out, counted once however many transactions record it: a charge and
+    /// the purchases it paid for are one. Money coming in counts none. Only the month's
+    /// plan sends it ([`crate::domain::plan::MonthPlan`]).
+    #[serde(skip_serializing)]
+    pub payments: u64,
 }
 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]

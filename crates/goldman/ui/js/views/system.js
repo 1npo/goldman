@@ -18,6 +18,7 @@ import { duration, size, whenExact, whenShort } from "../format.js";
 import { parseSyncSummary } from "../results.js";
 import { JOBS, describeWhen, editSchedule } from "../schedule.js";
 import { waiting } from "../spinner.js";
+import { copyButton, copyText } from "../copy.js";
 
 const WEBHOOKS = {
   off: ["neutral", "Off"],
@@ -116,9 +117,12 @@ const NONE = html`<span class="muted">—</span>`;
 
 const mono = (text) => (text ? html`<span class="mono">${text}</span>` : NONE);
 
-/** The rows of facts, without those that have nothing to say (null). */
+/**
+ * The rows of facts, without those that have nothing to say (null). A row's third entry,
+ * `[text, what]`, gives it a button that copies `text`, the value alone, when there is one.
+ */
 const facts = (rows) => html`<dl class="about-facts">${rows.filter(([, value]) => value !== null && value !== undefined)
-  .map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`;
+  .map(([label, value, copy]) => html`<div><dt>${label}</dt><dd>${value}</dd>${copy?.[0] ? copyButton(...copy) : ""}</div>`)}</dl>`;
 
 /** Facts under headings: `[heading, rows]` each. */
 const grouped = (groups) => html`${groups.map(([heading, rows]) => html`<h4 class="about-group">${heading}</h4>${facts(rows)}`)}`;
@@ -134,16 +138,6 @@ const SECTIONS = [
 
 const card = (id, title, body, meta = "") => html`<section class="card about-card" aria-labelledby="system-${id}">
   <header><h3 id="system-${id}">${title}</h3>${meta ? html`<div class="card-meta">${meta}</div>` : ""}</header>${body}</section>`;
-
-/** An API answer, or null from a server too old to have the endpoint. */
-async function ifThere(path) {
-  try {
-    return await api("GET", path);
-  } catch (e) {
-    if (e.status === 404) return null;
-    throw e;
-  }
-}
 
 /** Numbers the log followers, on from those of a page loaded before this one. */
 let follower = Date.now();
@@ -174,6 +168,7 @@ export default {
     this.entries = null;
     this.behind = 0;
     this.drawn = false;
+    this.details = null;
     if (!app.state.server) this.log.source = "client";
     render(root, html`<div class="page about-page">
       <div class="system-slot" data-slot="error"></div>
@@ -213,7 +208,9 @@ export default {
   click(e) {
     const button = e.target.closest("button");
     if (!button) return;
-    if (button.dataset.toggle) this.toggle(button.dataset.toggle);
+    if (button.dataset.copy !== undefined) copyText(button.dataset.copy, button.dataset.what);
+    else if ("disconnect" in button.dataset) this.app.run("server.disconnect");
+    else if (button.dataset.toggle) this.toggle(button.dataset.toggle);
     else if ("reconnect" in button.dataset) this.app.go("connect");
     else if ("allRuns" in button.dataset) {
       this.allRuns = !this.allRuns;
@@ -223,7 +220,6 @@ export default {
       this.log.limit = MOST_LINES;
       this.followLog();
     } else if ("copyLog" in button.dataset) this.copyLog();
-    else if ("reloadLog" in button.dataset) this.loadLog();
     else if ("latestLog" in button.dataset) this.setFollowing(true);
     else if ("editSchedule" in button.dataset) this.changeSchedule();
     else if (button.dataset.source) this.pickLog(button.dataset.source);
@@ -239,13 +235,15 @@ export default {
         about = await api("GET", "/about");
         latency = performance.now() - start;
         [status, jobs, schedule, server, clients] = await Promise.all([
-          api("GET", "/status"), api("GET", "/jobs"), api("GET", "/schedule"), ifThere("/server"), ifThere("/clients"),
+          api("GET", "/status"), api("GET", "/jobs"), api("GET", "/schedule"), api("GET", "/server"), api("GET", "/clients"),
         ]);
       } catch (e) {
         error = messageOf(e);
       }
     }
     if (visit !== this.visit || app.view !== this) return; // left, or opened again, meanwhile
+    this.details = details;
+    this.latency = latency;
     this.slot("error", error ? html`<div class="alert" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${error}</section></div>` : html``);
     this.slot("client", this.client(details, latency));
     // The server went away: what it said last stays, and so does the place on the page.
@@ -262,13 +260,22 @@ export default {
     else this.slot("jobs", html``);
   },
 
+  /** The connection dropped or came back: the Client card says which. */
+  connectionChanged() {
+    if (!this.details) return; // its first answers are on the way, and draw it
+    // A response time measured before the connection dropped says nothing now.
+    this.slot("client", this.client(this.details, this.app.connection === "live" ? this.latency : null));
+  },
+
   identity(about) {
     const state = this.app.state;
     return html`<section class="card about-card" aria-labelledby="system-goldman">
       <header class="about-brand"><span class="logo" aria-hidden="true"></span><h3 id="system-goldman">goldman</h3></header>
       ${facts([
-        ["Client", withTags(state.app_version, tag(`API v${state.api_version}`), about && older(state.app_version, about.app_version) && OUTDATED)],
-        ["Server", about ? withTags(about.app_version, tag(`API v${about.api_version}`), older(about.app_version, state.app_version) && OUTDATED) : NONE],
+        ["Client", withTags(state.app_version, tag(`API v${state.api_version}`), about && older(state.app_version, about.app_version) && OUTDATED),
+          [state.app_version, "Client version"]],
+        ["Server", about ? withTags(about.app_version, tag(`API v${about.api_version}`), older(about.app_version, state.app_version) && OUTDATED) : NONE,
+          [about?.app_version, "Server version"]],
       ])}
     </section>`;
   },
@@ -278,20 +285,26 @@ export default {
     const { server } = app.state;
     const [tone, label] = { live: ["ok", "Live"], lost: ["warn", "Reconnecting"], connecting: ["neutral", "Connecting"], none: ["neutral", "Not connected"] }[
       server ? app.connection : "none"];
+    const button = server
+      ? html`<button type="button" class="btn" data-variant="destructive" data-size="sm" data-disconnect>Disconnect</button>`
+      : html`<button type="button" class="btn" data-variant="outline" data-size="sm" disabled>Disconnected</button>`;
     return card("client", "Client", facts([
       ["Status", withTags(chip([tone, label]), latency !== null && tag(`${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms`, "Response time"))],
       ["Error", app.connectionMessage || null],
-      ["Web engine", d.webview],
-      ["Configuration", mono(d.config_file)],
-      ["Shortcuts", mono(d.keybindings_file)],
-    ]));
+      ["Web engine", d.webview, [d.webview, "Web engine version"]],
+      ["Configuration", mono(d.config_file), [d.config_file, "Configuration path"]],
+      ["Shortcuts", mono(d.keybindings_file), [d.keybindings_file, "Shortcuts path"]],
+    ]), button);
   },
 
-  /** `server` is null for a server from before it described itself. */
+  /** `server` is null when the server did not answer. */
   server(status, server) {
     const saved = this.app.state.server;
-    const button = html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect>
-      ${raw(icon("plug-zap"))} ${saved ? "Connect to another server" : "Connect"}</button>`;
+    const button = saved
+      ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect>
+          ${raw(icon("plug-zap"))} Change servers</button>`
+      : html`<button type="button" class="btn connect-go" data-size="sm" data-reconnect>
+          ${raw(icon("plug-zap"))} Connect to a server</button>`;
     if (!saved) {
       return card("server", "Server", html`<p class="about-empty muted">Not connected</p>`, button);
     }
@@ -299,14 +312,15 @@ export default {
     const review = status?.review_count;
     return card("server", "Server", grouped([
       ["Connection", [
-        ["Address", mono(saved.url)],
-        ["Certificate", html`<span class="mono fact-hash">${saved.fingerprint}</span>`],
+        ["Address", mono(saved.url), [saved.url, "Address"]],
+        ["Certificate", html`<span class="mono fact-hash">${saved.fingerprint}</span>`, [saved.fingerprint, "Certificate fingerprint"]],
       ]],
       ...(server ? [
         ["Files", [
-          ["Data folder", mono(server.data_dir)],
-          ["Database", withTags(mono(server.database.path), server.database.bytes !== null && tag(size(server.database.bytes)))],
-          ["Log", server.log_file && mono(server.log_file)],
+          ["Data folder", mono(server.data_dir), [server.data_dir, "Data folder path"]],
+          ["Database", withTags(mono(server.database.path), server.database.bytes !== null && tag(size(server.database.bytes))),
+            [server.database.path, "Database path"]],
+          ["Log", server.log_file && mono(server.log_file), [server.log_file, "Log path"]],
         ]],
       ] : []),
       ...(status ? [["Transactions", [
@@ -337,17 +351,12 @@ export default {
     const platform = (c) => c.platform ?? NONE;
     // Connected since then, or offline since its last call.
     const since = (c) => (c.connected_since ? this.connectedAt(c, server) : c.last_seen ? whenShort(c.last_seen) : NONE);
-    // What a narrow card has no columns for, under the device's name (app.css).
-    const where = (c) => [
-      [c.platform, c.address].filter(Boolean).join(" · "),
-      c.connected_since ? `Connected: ${this.connectedAt(c, server)}` : c.last_seen ? `Last seen ${whenShort(c.last_seen)}` : "",
-    ].filter(Boolean).map((line) => html`<small class="client-where muted">${line}</small>`);
     return card("clients", "Connected clients", html`<table class="about-table about-clients">
       <caption class="sr-only">The clients connected to the server now, then the other devices that may call it</caption>
       <thead><tr><th scope="col">Device</th><th scope="col">Program</th><th scope="col">Platform</th><th scope="col">Address</th>
         <th scope="col">Status</th><th scope="col">Since</th><th scope="col" class="num">Requests</th></tr></thead>
       <tbody>${[...connected, ...others].map((c) => html`<tr>
-        <td title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}${where(c)}</td>
+        <td title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}</td>
         <td class="cut">${program(c)}</td>
         <td class="cut">${platform(c)}</td>
         <td class="cut mono">${c.address ?? NONE}</td>
@@ -477,7 +486,7 @@ export default {
         <td class="toggle-cell"><button type="button" class="btn" data-variant="ghost" data-size="icon-xs"
           data-toggle="${key}" aria-controls="${id}" aria-expanded="${String(open)}"
           aria-label="${open ? "Hide" : "Show"} the details of ${jobName(r.job)}">${raw(icon("chevron-right"))}</button></td>
-        <td title="${r.job}">${jobName(r.job)}<span class="job-when muted">${whenShort(r.started_at)}</span></td>
+        <td title="${r.job}">${jobName(r.job)}</td>
         <td class="time">${whenShort(r.started_at)}</td>
         <td>${chip(RUN[r.status] ?? ["neutral", r.status])}</td>
         <td class="msg-cell">${detail ? syncSummary(detail) : r.message ? html`<span class="${r.status === "ok" ? "muted" : ""}">${r.message}</span>` : ""}</td>
@@ -539,8 +548,7 @@ export default {
       <div class="log-lines log-box scrollbar" id="log-lines" tabindex="0" role="log" aria-live="off" aria-label="Log lines">${waiting("Loading the log…")}</div>
       <p class="log-foot muted" id="log-foot"></p>`,
     html`<label class="log-follow"><input class="input" type="checkbox" role="switch" id="log-follow" checked> Follow</label>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reload-log hidden>${raw(icon("refresh-cw"))} Reload</button>`));
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>`));
     $("#log-follow", this.root).addEventListener("change", (e) => this.setFollowing(e.target.checked));
     const box = $("#log-lines", this.root);
     box.addEventListener("scroll", () => {
@@ -577,20 +585,11 @@ export default {
     const { source, level, limit } = this.log;
     follower++;
     this.lost = null;
-    this.setLive(true);
     this.setFollowing(true);
     invoke("follow_log", { id: follower, source, level, limit }).catch((e) => {
       this.entries = messageOf(e);
       this.drawLines();
     });
-  },
-
-  /** Whether the lines come by themselves: not from a server from before 0.37. */
-  setLive(live) {
-    const toggle = $(".log-follow", this.root), reload = $("[data-reload-log]", this.root);
-    if (toggle) toggle.hidden = !live;
-    if (reload) reload.hidden = live;
-    this.live = live;
   },
 
   /** Whether the newest line stays in sight. Lines come either way. */
@@ -607,12 +606,9 @@ export default {
   },
 
   /** What the app sends of the log (`log-lines`; see app.rs). */
-  hearLog({ id, kind, entries, missed, message, status }) {
+  hearLog({ id, kind, entries, missed, message }) {
     if (id !== follower || this.app.view !== this) return;
-    if (kind === "failed" && status === 404) {
-      this.setLive(false);
-      this.loadLog();
-    } else if (kind === "failed") {
+    if (kind === "failed") {
       this.entries = message;
       this.drawLines();
     } else if (kind === "lost") {
@@ -661,22 +657,6 @@ export default {
     this.drawFoot();
   },
 
-
-  /** The server's log as it is now, from a server that can't send it as it is written. */
-  async loadLog() {
-    const { log, visit } = this;
-    const { source, level, limit } = log;
-    let entries;
-    try {
-      entries = (await api("GET", `/logs?level=${level}&limit=${limit}`)).entries;
-    } catch (e) {
-      entries = messageOf(e);
-    }
-    // Left, or asked for something else, meanwhile.
-    if (visit !== this.visit || this.app.view !== this || source !== log.source || level !== log.level || limit !== log.limit) return;
-    this.entries = entries;
-    this.drawLines();
-  },
 
   /** Whether a line matches the filter. */
   matcher() {
@@ -749,6 +729,5 @@ export default {
   onServerEvent(name) {
     if (!["job_finished", "hello", "clients_changed", "schedule_changed"].includes(name)) return;
     this.refresh().catch(() => {}); // the banner says the server is gone
-    if (!this.live) this.loadLog(); // else its lines come by themselves
   },
 };

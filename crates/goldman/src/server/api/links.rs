@@ -17,7 +17,9 @@ use crate::domain::classify::{
 };
 use crate::domain::reconcile::is_detail_account;
 use crate::domain::refunds;
-use crate::domain::{ClassificationSource, LinkMethod, MatchKind, RuleField, TransactionLink};
+use crate::domain::{
+    ClassificationSource, Condition, LinkMethod, RuleField, TextOp, TransactionLink,
+};
 use crate::error::{Error, Result, quote};
 use crate::storage::{TransactionFilter, Tx};
 
@@ -248,7 +250,7 @@ pub(super) struct CategoryParams {
     category_id: i64,
 }
 
-/// The rules offered after a correction, "No rule" first.
+/// The rules offered after a correction, each as its one condition; "No rule" first.
 pub(super) async fn rule_options<D: Store>(
     State(state): State<AppState<D>>,
     Path(id): Path<String>,
@@ -262,29 +264,29 @@ pub(super) async fn rule_options<D: Store>(
         let category = tx
             .transaction_category(params.category_id)?
             .ok_or_else(|| Error::NotFound(format!("No category {}", params.category_id)))?;
-        let base = rule_for_correction(&txn, category.id);
+        let suggested = rule_for_correction(&txn, category.id);
+        let base = suggested.when.simple().expect("it has one text condition");
         let (label, capital) = if base.field == RuleField::Merchant {
             ("merchant", "Merchant")
         } else {
             ("name", "Name")
         };
-        let pattern = quote(&base.pattern);
+        let value = quote(base.value);
         let mut options = vec![
             json!({"label": "No rule", "rule": null}),
-            json!({"label": format!("Exact {label} {pattern}"), "rule": base}),
             json!({
-                "label": format!("{capital} contains {pattern}"),
-                "rule": crate::domain::Rule { match_kind: MatchKind::Contains, ..base.clone() },
+                "label": format!("Exact {label} {value}"),
+                "rule": Condition::text(base.field, TextOp::Exact, base.value),
+            }),
+            json!({
+                "label": format!("{capital} contains {value}"),
+                "rule": Condition::text(base.field, TextOp::Contains, base.value),
             }),
         ];
         if base.field == RuleField::Merchant {
             options.push(json!({
                 "label": format!("Exact name {}", quote(&txn.name)),
-                "rule": crate::domain::Rule {
-                    field: RuleField::Name,
-                    pattern: txn.name.clone(),
-                    ..base
-                },
+                "rule": Condition::text(RuleField::Name, TextOp::Exact, txn.name.as_str()),
             }));
         }
         Ok(options)
@@ -293,12 +295,12 @@ pub(super) async fn rule_options<D: Store>(
     Ok(Json(Value::Array(options)))
 }
 
-/// The part of a rule the client chooses; the rest comes from the correction.
+/// The condition of a rule the client chooses; the rest comes from the correction.
 #[derive(Deserialize)]
 pub(super) struct RuleChoice {
     field: RuleField,
-    match_kind: MatchKind,
-    pattern: String,
+    op: TextOp,
+    value: String,
 }
 
 #[derive(Deserialize)]
@@ -442,9 +444,7 @@ fn recategorize_now<D: Store>(
                 let suggested = rule_for_correction(&txn, category.id);
                 Some(match choice {
                     Some(c) => crate::domain::Rule {
-                        field: c.field,
-                        match_kind: c.match_kind,
-                        pattern: c.pattern.clone(),
+                        when: Condition::text(c.field, c.op, c.value.as_str()).into(),
                         ..suggested
                     },
                     None => suggested,

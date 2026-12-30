@@ -1,15 +1,20 @@
-// Re-categorizing: the dialog that runs the rules and Jev again over the categories chosen
-// automatically (what `goldman reclassify` does), and the prompt that offers it after the
-// categories change. Every entry point uses this one.
+// Re-categorizing: the dialog that runs the rules, the decision model, or both again over
+// the categories chosen automatically (what `goldman reclassify` does), and the prompt
+// that offers it after the categories change. Every entry point uses this one.
 
 import { api } from "./tauri.js";
-import { $, html, raw, render, messageOf, toast } from "./dom.js";
-import { spinner } from "./spinner.js";
-import { icon } from "./icons.js";
-import { form } from "./form.js";
+import { $, html, render, messageOf, toast } from "./dom.js";
+import { form, keepOpen } from "./form.js";
+import { alertBox } from "./alert.js";
+import { compactTable, resultTable, statTiles } from "./results.js";
 import { fullDate } from "./format.js";
 
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+const TITLES = {
+  running: "Re-categorizing transactions",
+  complete: "Re-categorization complete",
+};
 
 /** The day `days` before today, as the server reads it: local time, `YYYY-MM-DD`. */
 function daysAgo(days) {
@@ -19,40 +24,82 @@ function daysAgo(days) {
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 }
 
-/** The request the dialog's fields describe; throws when the date is missing. */
-function requestOf({ source, since, date }, ids) {
-  if (ids) return { source: source || null, ids };
-  if (since === "date" && !date) throw new Error("Choose a date.");
-  return {
-    source: source || null,
-    since: since === "date" ? date : since ? daysAgo(Number(since)) : null,
-  };
+/** The request the dialog's fields describe. With `ids` there is no date range. */
+function requestOf({ method, source, range, start, end }, ids) {
+  const request = { method, source: source || null };
+  if (ids) return { ...request, ids };
+  if (range === "custom") return { ...request, since: start || null, until: end || null };
+  return { ...request, since: range ? daysAgo(Number(range)) : null, until: null };
 }
 
-/** What a preview says, in a sentence or two; `selected` is how many rows were chosen. */
-function previewText(p, selected) {
-  const kept = selected === undefined ? 0 : selected - p.examined;
-  const stay = kept > 0
-    ? ` ${kept.toLocaleString()} of the selected ${kept === 1 ? "stays" : "stay"} as is: chosen by hand, inherited, not this source, or covered by linked purchases.`
-    : "";
-  if (!p.examined) return `There is nothing to re-categorize here.${stay}`;
-  const parts = [
-    p.rule_changes && `rules would move ${p.rule_changes.toLocaleString()}`,
-    p.rule_same && `${p.rule_same.toLocaleString()} ${p.rule_same === 1 ? "stays" : "stay"} where a rule put ${p.rule_same === 1 ? "it" : "them"}`,
-    p.classifier && `${p.classifier.toLocaleString()} go to the decision model, which decides when you run it`,
-    p.left && `${p.left.toLocaleString()} have no rule and there is no decision model to ask`,
-  ].filter(Boolean);
-  return `Looks at ${plural(p.examined, "transaction")}: ${parts.join("; ")}.${stay}`;
+/**
+ * One of the Custom dates. Left empty it means any day, which it says itself: WebKitGTK
+ * draws today's date in an empty date field.
+ */
+const dateField = (name, label) => html`
+  <div class="field">
+    <label for="redo-${name}">${label}</label>
+    <div class="redo-date" data-empty>
+      <input class="input" type="date" id="redo-${name}" name="${name}" aria-describedby="redo-${name}-error">
+      <span aria-hidden="true">Any</span>
+    </div>
+    <p class="field-error" id="redo-${name}-error" role="alert" hidden></p>
+  </div>`;
+
+/**
+ * Says beside each date what is wrong with it, and answers whether either can't be used.
+ * A date typed in part reads as empty, which would mean "any": it is refused instead.
+ */
+function checkDates(dialog, custom) {
+  const start = $("#redo-start", dialog);
+  const end = $("#redo-end", dialog);
+  const partial = (input) => (input.validity.badInput ? "Incomplete date" : "");
+  const backwards = start.value && end.value && end.value < start.value;
+  const problems = [
+    [start, custom ? partial(start) : ""],
+    [end, custom ? partial(end) || (backwards ? "Before the start date" : "") : ""],
+  ];
+  for (const [input, problem] of problems) {
+    const shown = $(`#${input.id}-error`, dialog);
+    shown.textContent = problem;
+    shown.hidden = !problem;
+    input.toggleAttribute("aria-invalid", Boolean(problem));
+    input.parentElement.toggleAttribute("data-empty", !input.value && !input.validity.badInput);
+  }
+  return problems.some(([, problem]) => problem);
+}
+
+/** A table of `[label, count]` rows. */
+const countTable = (caption, rows) => compactTable({
+  caption,
+  header: false,
+  columns: [
+    { cell: ([label]) => label },
+    { num: true, cell: ([, count]) => count.toLocaleString() },
+  ],
+  rows,
+});
+
+/** What a preview counted, as the box of what will change and the one of what won't. */
+function changesView(p, method) {
+  const will = [
+    ["Moved by a rule", p.rule_changes],
+    ["Asked of the decision model", p.classifier],
+  ].filter(([, count]) => count);
+  const wont = [
+    ["Unchanged by a rule", p.rule_same],
+    [method === "rules" ? "Left alone, no matching rule" : "Left alone, no decision model", p.left],
+    ["Chosen by hand", p.by_hand],
+    ["Inherited", p.inherited],
+  ].filter(([, count]) => count);
+  return html`
+    ${alertBox("warning", countTable("What will change", [["Transactions included", p.examined], ...will]), { title: "What will change" })}
+    ${wont.length ? alertBox("notice", countTable("What will not change", wont), { title: "What will not change" }) : ""}`;
 }
 
 let running = false;
-
-const STAGES = {
-  collecting: "Finding the transactions…",
-  classifying: "Re-categorizing…",
-  saving: "Saving the categories…",
-  alerts: "Checking budget alerts…",
-};
+/** The request of the run this window has going, until it answers. */
+let started = null;
 
 /** 75 → "1 min 15 s". */
 function duration(seconds) {
@@ -60,58 +107,94 @@ function duration(seconds) {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
-/** What the panel shows for the server's progress `p` (null before the first answer). */
-function progressView(p, elapsed, waited, note) {
+/** The bar, the count and the time, and the totals. `p` is null before the first answer. */
+function countsView(p, elapsed, { left = null, complete = false } = {}) {
+  const counting = complete || (p?.stage === "classifying" && p.total > 0);
+  const share = p?.total ? p.done / p.total : 1;
+  const count = p && (complete || p.total) ? `${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor(share * 100)}%)` : "";
+  return html`
+    ${counting ? html`<progress max="${p?.total || 1}" value="${p?.total ? p.done : 1}" aria-label="Transactions done"></progress>`
+      : html`<progress aria-label="Working"></progress>`}
+    <p class="redo-count"><span>${count}</span>
+      <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
+    ${p && (complete || p.total) ? statTiles([
+      { label: "By a rule", value: p.rule },
+      { label: "By decision model", value: p.jev },
+      { label: "Decision model failed", value: p.failed },
+    ]) : ""}`;
+}
+
+/** What the panel shows while the run with the server's progress `p` goes. */
+function runningView(p, elapsed, waited) {
   const counting = p?.stage === "classifying" && p.total > 0;
   const left = counting && p.done > 2 && p.done < p.total ? (elapsed / p.done) * (p.total - p.done) : null;
-  const stat = (label, value) => html`<div><dt>${label}</dt><dd>${value.toLocaleString()}</dd></div>`;
   return html`
-    <p class="redo-stage">${spinner()} ${p ? STAGES[p.stage] ?? p.stage : note}</p>
-    ${counting ? html`<progress max="${p.total}" value="${p.done}" aria-label="Transactions done"></progress>`
-      : html`<progress aria-label="Working"></progress>`}
-    <p class="redo-count">${p?.total ? html`<span>${p.done.toLocaleString()} of ${p.total.toLocaleString()} (${Math.floor((p.done / p.total) * 100)}%)</span>` : html`<span></span>`}
-      <span class="muted">${duration(elapsed)} elapsed${left === null ? "" : `, about ${duration(left)} left`}</span></p>
-    ${p?.total ? html`<dl class="redo-stats">${stat("By a rule", p.rule)}${stat("By decision model", p.jev)}${stat("Decision model failed", p.failed)}</dl>` : ""}
-    ${p?.current ? html`<p class="small muted redo-current">${p.in_flight > 1 ? `Asking the decision model about ${p.in_flight} at once, longest waiting: ` : "Now: "}${p.current}${waited >= 3 ? ` (no answer for ${duration(waited)})` : ""}</p>` : ""}
-    ${p?.notice ? html`<p class="small redo-notice">${p.notice}.</p>` : ""}
-    ${p?.last_error ? html`<p class="small redo-error">${p.last_error}. A transaction the decision model fails on keeps the category it has.</p>` : ""}`;
+    ${alertBox("notice", "Keeps running on the server after closing this dialog")}
+    ${countsView(p, elapsed, { left })}
+    ${p?.current ? resultTable({
+      caption: "What the decision model is being asked",
+      className: "redo-asking",
+      columns: [
+        { label: "Asking", cell: (r) => Math.max(1, r.in_flight).toLocaleString() },
+        { label: "Longest waiting", cell: (r) => r.current },
+        { label: "For", num: true, cell: () => duration(waited) },
+      ],
+      rows: [p],
+    }) : ""}
+    ${p?.notice ? html`<p class="small redo-notice">${p.notice}.</p>` : ""}`;
+}
+
+/** Turns the panel into the finished run's: the full bar and the final counts. */
+function complete(dialog, panel, last, showError) {
+  $("h2", dialog).textContent = TITLES.complete;
+  showError(last?.last_error ?? null);
+  panel.removeAttribute("data-running");
+  render(panel, countsView(last, last?.elapsed ?? 0, { complete: true }));
 }
 
 /**
  * Fills `panel` with the run's progress, asking the server twice a second, until
- * stopped. `gone` hears that the server says no run is left. Answers the stopper.
+ * stopped. Its errors go to `showError`. With `gone`, a server that says no run is left
+ * ends the watch, and `gone` hears the last run's final counts. Answers the stopper.
  */
-function watchProgress(panel, gone = () => {}) {
-  const started = Date.now();
+function watchProgress(panel, showError, gone) {
+  const began = Date.now();
   let p = null;
-  let note = "Asking the server…";
   let offset = 0;
   let movedAt = Date.now();
   let stopped = false;
   let timer = null;
+  let said = null;
+  // Once for each new message: the box is announced whenever it is drawn.
+  const say = (message) => {
+    if (message === said) return;
+    said = message;
+    showError(message);
+  };
   const tick = async () => {
+    let unavailable = null;
     try {
-      const { progress } = await api("GET", "/classify/progress");
+      const { progress, last } = await api("GET", "/classify/progress");
       if (stopped) return;
       if (progress) {
         if (progress.done !== p?.done || progress.stage !== p?.stage) movedAt = Date.now();
-        offset = progress.elapsed - (Date.now() - started) / 1000;
+        offset = progress.elapsed - (Date.now() - began) / 1000;
         p = progress;
-      } else if (p) {
-        gone();
+      } else if (gone) {
+        gone(last);
         return;
       }
     } catch (e) {
-      // A server from before progress has no such route; the clock still runs.
-      p = null;
-      note = e?.status === 404 ? "Running. This server doesn't report progress; upgrade it to see it." : `Progress unavailable: ${messageOf(e)}`;
+      unavailable = `Progress unavailable: ${messageOf(e)}`;
     }
     if (stopped) return;
-    const seconds = (Date.now() - started) / 1000;
-    render(panel, progressView(p, Math.max(0, seconds + offset), (Date.now() - movedAt) / 1000, note));
+    const seconds = (Date.now() - began) / 1000;
+    say(unavailable ?? p?.last_error ?? null);
+    render(panel, runningView(p, Math.max(0, seconds + offset), (Date.now() - movedAt) / 1000));
     timer = setTimeout(tick, 500);
   };
-  render(panel, progressView(null, 0, 0, note));
+  panel.setAttribute("data-running", "");
+  render(panel, runningView(null, 0, 0));
   tick();
   return () => {
     stopped = true;
@@ -119,28 +202,56 @@ function watchProgress(panel, gone = () => {}) {
   };
 }
 
-/** The dialog for a run already going: its progress, until it ends. */
+/**
+ * The dialog for a run already going: its progress, then its final counts, until it is
+ * closed. A run this window started is followed by what it moved.
+ */
 async function watchRunning() {
+  const own = running ? started : null;
   let stop = () => {};
+  let finished = false;
   await form({
-    title: "Re-categorizing transactions",
-    description: "You can close this; the run goes on, on the server.",
+    title: TITLES.running,
     fields: html`<div class="redo-progress" id="redo-progress" role="status"></div>`,
     submit: "Close",
     cancel: false,
-    init: (dialog) => {
+    errorFirst: true,
+    init: (dialog, showError) => {
       const panel = $("#redo-progress", dialog);
-      stop = watchProgress(panel, () => render(panel, html`<p>The run has finished.</p>`));
+      stop = watchProgress(panel, showError, (last) => {
+        finished = true;
+        if (last) {
+          complete(dialog, panel, last, showError);
+          return;
+        }
+        // The server kept no counts: the run failed, or the server started again.
+        showError("The run did not finish");
+        panel.removeAttribute("data-running");
+        panel.replaceChildren();
+      });
     },
     save: () => true,
   });
   stop();
+  if (!finished || !own) return;
+  // A run that failed has already said so.
+  const result = await own.catch(() => null);
+  if (result?.moves?.length) await showMoves(result);
 }
 
 /** The server's progress, or null when nothing runs (or it can't say). */
 async function progressNow() {
   try {
     return (await api("GET", "/classify/progress")).progress;
+  } catch {
+    return null;
+  }
+}
+
+/** The finished run's counts, or null when the server can't say. */
+async function lastCounts() {
+  try {
+    return (await api("GET", "/classify/progress")).last;
   } catch {
     return null;
   }
@@ -157,13 +268,25 @@ export async function recategorize({ ids } = {}) {
     await watchRunning();
     return;
   }
-  let asked = 0;
   let stop = () => {};
+  // The key of the request the fields describe now, and the request whose counts show.
+  let wanted;
+  let previewed = null;
+  let update = () => {};
+  let fail = () => {};
+  let showError = () => {};
   const done = await form({
     title: ids ? `Re-categorize ${plural(ids.length, "selected transaction")}` : "Re-categorize transactions",
-    description: "Runs your rules and the decision model again, with the categories as they are now.",
     fields: html`
       <div class="redo-fields">
+        <div class="field">
+          <label for="redo-method">How to re-categorize</label>
+          <select class="select" id="redo-method" name="method">
+            <option value="both">Decision model and rules</option>
+            <option value="model">Decision model only</option>
+            <option value="rules">Rules only</option>
+          </select>
+        </div>
         <div class="field">
           <label for="redo-source">Which categories to redo</label>
           <select class="select" id="redo-source" name="source">
@@ -172,71 +295,116 @@ export async function recategorize({ ids } = {}) {
             <option value="jev">Only what the decision model chose</option>
           </select>
         </div>
-        <div class="field-row" ${ids ? "hidden" : ""}>
-          <div class="field">
-            <label for="redo-since">Transactions from</label>
-            <select class="select" id="redo-since" name="since">
-              <option value="">All time</option>
-              <option value="30">The last 30 days</option>
-              <option value="90">The last 90 days</option>
-              <option value="date">A date…</option>
-            </select>
-          </div>
-          <div class="field" id="redo-date-field" hidden>
-            <label for="redo-date">Date</label>
-            <input class="input" type="date" id="redo-date" name="date">
-          </div>
+        <div class="field" ${ids ? "hidden" : ""}>
+          <label for="redo-range">Transactions to include</label>
+          <select class="select" id="redo-range" name="range">
+            <option value="">All time</option>
+            <option value="30">The last 30 days</option>
+            <option value="90">The last 90 days</option>
+            <option value="custom">Custom</option>
+          </select>
         </div>
-        <p class="redo-preview" id="redo-preview" aria-live="polite">Counting…</p>
-        <p class="hint muted">Categories you chose by hand, and ones inherited from a pending transaction, are never changed.</p>
+        <div class="field-row" id="redo-custom" hidden>
+          ${dateField("start", "Start date")}
+          ${dateField("end", "End date")}
+        </div>
+        <div class="redo-changes" id="redo-changes" aria-live="polite"><p class="muted">Counting…</p></div>
       </div>
       <div class="redo-progress" id="redo-progress" role="status" hidden></div>`,
     submit: "Re-categorize",
-    init: (dialog) => {
+    errorFirst: true,
+    init: (dialog, show, setReady) => {
+      showError = show;
       const formElement = $("form", dialog);
-      const note = $("#redo-preview", dialog);
-      const preview = async () => {
-        const mine = ++asked;
+      const changes = $("#redo-changes", dialog);
+      let failed = false;
+      // Counts what the fields describe; the button is off until their counts show.
+      update = async () => {
         const values = Object.fromEntries(new FormData(formElement));
-        $("#redo-date-field", dialog).hidden = values.since !== "date";
-        let text;
+        const custom = !ids && values.range === "custom";
+        $("#redo-custom", dialog).hidden = !custom;
+        const request = checkDates(dialog, custom) ? null : requestOf(values, ids);
+        const key = JSON.stringify(request);
+        if (key === wanted) return;
+        wanted = key;
+        previewed = null;
+        setReady(false);
+        changes.setAttribute("aria-busy", "true");
+        let counts = null;
+        let error = null;
         try {
-          text = previewText(await api("POST", `${route}/preview`, requestOf(values, ids)), ids?.length);
+          if (request) counts = await api("POST", `${route}/preview`, request);
         } catch (e) {
-          text = messageOf(e);
+          error = messageOf(e);
         }
-        if (mine === asked) note.textContent = text;
+        if (key !== wanted) return;
+        changes.removeAttribute("aria-busy");
+        if (counts) render(changes, changesView(counts, request.method));
+        else changes.replaceChildren();
+        // Only what a preview put there is taken away: a failed run's message stays.
+        if (error !== null || failed) showError(error);
+        failed = error !== null;
+        if (failed) wanted = undefined; // any change asks again
+        if (counts) {
+          previewed = request;
+          setReady(true);
+        }
       };
-      formElement.addEventListener("change", preview);
-      preview();
+      fail = () => {
+        wanted = undefined;
+        update();
+      };
+      // A date typed in part may fire neither input nor change.
+      for (const type of ["input", "change", "keyup", "focusout"]) formElement.addEventListener(type, update);
+      update();
     },
-    save: async (values) => {
+    // The fields may have changed with no event, or the day turned over.
+    check: () => {
+      update();
+      return previewed !== null;
+    },
+    save: async () => {
       if (running) throw new Error("Already re-categorizing.");
-      const request = requestOf(values, ids);
+      // Exactly what was counted.
+      const request = previewed;
       const dialog = document.querySelector(".form-dialog[open]");
       const panel = $("#redo-progress", dialog);
       const button = $("button[type=submit]", dialog);
       const close = $("footer [data-cancel]", dialog);
+      const heading = $("h2", dialog);
+      const title = heading.textContent;
       const settings = (shown) => {
+        heading.textContent = shown ? title : TITLES.running;
         $(".redo-fields", dialog).hidden = !shown;
         panel.hidden = shown;
         button.hidden = !shown;
-        close.textContent = shown ? "Cancel" : "Close (keeps running)";
+        close.textContent = shown ? "Cancel" : "Close";
+        if (shown) close.setAttribute("data-variant", "outline");
+        else close.removeAttribute("data-variant");
       };
       settings(false);
+      close.focus();
       running = true;
-      stop = watchProgress(panel);
+      started = api("POST", route, request);
+      stop = watchProgress(panel, showError);
       try {
-        const result = await api("POST", route, request);
+        const result = await started;
+        stop();
         announce(result);
-        return result;
+        const last = dialog.open ? await lastCounts() : null;
+        // Closed while this ran, or no counts to be had: there is nothing to keep open.
+        if (!last) return result;
+        complete(dialog, panel, last, showError);
+        return keepOpen(result);
       } catch (e) {
         // The dialog may have been closed while this ran.
         toast("error", "Re-categorizing failed", messageOf(e));
         settings(true);
+        fail();
         throw e;
       } finally {
         running = false;
+        started = null;
         stop();
       }
     },
@@ -246,13 +414,8 @@ export async function recategorize({ ids } = {}) {
 }
 
 /** The toast after a run. */
-function announce({ examined, changed, waiting, failed, alerts, summary }) {
+function announce({ examined, changed, waiting, failed, alerts }) {
   const sent = alerts?.subjects?.length ?? 0;
-  // A server from before the counts sends only its summary line.
-  if (examined === undefined) {
-    toast("success", "Re-categorized", summary);
-    return;
-  }
   const lines = [`${plural(examined, "transaction")} examined.`];
   if (failed) lines.push(`The decision model failed on ${failed.toLocaleString()}; run it again to retry.`);
   if (waiting) lines.push(`${waiting.toLocaleString()} still without a category.`);
@@ -272,6 +435,7 @@ function showMoves({ changed, moves }) {
       ${more > 0 ? html`<p class="muted small">And ${more.toLocaleString()} more.</p>` : ""}`,
     submit: "Done",
     cancel: false,
+    errorFirst: true,
     save: () => true,
   });
 }

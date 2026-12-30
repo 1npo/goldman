@@ -98,6 +98,8 @@ pub struct Api {
     service: TowerToHyperService<axum::Router>,
     runtime: Arc<Runtime>,
     pub token: String,
+    /// Who holds a token; `token` is the device `test`'s.
+    pub devices: DeviceStore,
     pub db: Arc<MemoryDb>,
     pub clock: Arc<FixedClock>,
     pub events: Bus,
@@ -201,7 +203,7 @@ impl Api {
             facts: Arc::default(),
         };
         let app = router(AppState {
-            devices,
+            devices: devices.clone(),
             db: db.clone(),
             maintenance: maintenance.clone(),
             clock: clock.clone(),
@@ -215,6 +217,7 @@ impl Api {
             service: TowerToHyperService::new(app),
             runtime,
             token,
+            devices,
             db,
             clock,
             events,
@@ -234,7 +237,7 @@ impl Api {
     fn request(&self, method: &str, path: &str, token: Option<&str>, body: Body) -> Reply {
         let mut builder = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{path}"));
+            .uri(format!("/api/v2{path}"));
         if let Some(token) = token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -260,7 +263,7 @@ impl Api {
         let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
         let mut builder = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{path}"))
+            .uri(format!("/api/v2{path}"))
             .header(header::AUTHORIZATION, format!("Bearer {}", self.token));
         if method != "GET" && method != "DELETE" {
             builder = builder.header(header::CONTENT_TYPE, "application/json");
@@ -274,7 +277,7 @@ impl Api {
         (status, serde_json::from_slice(&bytes).unwrap())
     }
 
-    /// Any request, as a client sends it: `path` follows `/api/v1` and may carry a
+    /// Any request, as a client sends it: `path` follows `/api/v2` and may carry a
     /// query. Returns the status, the headers, and the whole body.
     pub fn send(
         &self,
@@ -283,9 +286,21 @@ impl Api {
         token: &str,
         body: Option<(&str, Vec<u8>)>,
     ) -> (u16, Vec<(String, String)>, Vec<u8>) {
+        self.send_to(method, &format!("/api/v2{path}"), token, body)
+    }
+
+    /// As [`Api::send`], with the whole path: what a client of another API version
+    /// sends.
+    pub fn send_to(
+        &self,
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: Option<(&str, Vec<u8>)>,
+    ) -> (u16, Vec<(String, String)>, Vec<u8>) {
         let mut builder = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{path}"))
+            .uri(uri)
             .header(header::AUTHORIZATION, format!("Bearer {token}"));
         let body = match body {
             Some((content_type, bytes)) => {
@@ -350,7 +365,7 @@ impl Api {
     pub fn stream(&self, path: &str) -> Events {
         let response = self.call(
             Request::builder()
-                .uri(format!("/api/v1{path}"))
+                .uri(format!("/api/v2{path}"))
                 .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
                 .body(Body::empty())
                 .unwrap(),

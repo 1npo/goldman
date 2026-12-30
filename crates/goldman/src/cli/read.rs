@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::conditions::describe;
 use super::output::table;
 use super::{BudgetPeriod, Ctx};
 use crate::client::Client;
@@ -221,16 +222,6 @@ pub(super) fn budget_status(
 
 // --- rules and transaction categories -------------------------------------------------
 
-fn spend_text(rule: &Rule) -> String {
-    let low = rule.min_spend.map(|m| m.to_string()).unwrap_or_default();
-    let high = rule.max_spend.map(|m| m.to_string()).unwrap_or_default();
-    if low.is_empty() && high.is_empty() {
-        String::new()
-    } else {
-        format!("{low}..{high}")
-    }
-}
-
 pub(super) fn rules_list(ctx: &mut Ctx<'_, '_>, all: bool) -> Result<()> {
     let config = ctx.config()?;
     let (names, rules) = ctx.with_client(&config, |_, c| {
@@ -249,10 +240,7 @@ pub(super) fn rules_list(ctx: &mut Ctx<'_, '_>, all: bool) -> Result<()> {
             vec![
                 r.id.to_string(),
                 r.priority.to_string(),
-                r.field.to_string(),
-                r.match_kind.to_string(),
-                r.pattern.clone(),
-                spend_text(r),
+                describe(&r.when),
                 names
                     .iter()
                     .find(|c| c.id == r.transaction_category_id)
@@ -262,9 +250,7 @@ pub(super) fn rules_list(ctx: &mut Ctx<'_, '_>, all: bool) -> Result<()> {
         })
         .collect();
     ctx.print(&table(
-        &[
-            "ID", "PRIORITY", "FIELD", "MATCH", "PATTERN", "SPEND", "CATEGORY", "ON",
-        ],
+        &["ID", "PRIORITY", "WHEN", "CATEGORY", "ON"],
         &rows,
         &[0, 1],
     ));
@@ -272,30 +258,63 @@ pub(super) fn rules_list(ctx: &mut Ctx<'_, '_>, all: bool) -> Result<()> {
 }
 
 #[derive(Deserialize)]
-struct RuleTest {
+struct Verdict {
+    depends_on: Vec<String>,
+    outcomes: Vec<Outcome>,
+}
+
+#[derive(Deserialize)]
+struct Outcome {
     rule: Option<Rule>,
     category: Option<TransactionCategory>,
 }
 
-pub(super) fn rules_test(ctx: &mut Ctx<'_, '_>, text: &str) -> Result<()> {
-    let config = ctx.config()?;
-    let found: RuleTest = ctx.with_client(&config, |_, c| {
-        c.get(&query("/rules/test", &[("text", Some(text.to_owned()))]))
+pub(super) fn rules_test(
+    ctx: &mut Ctx<'_, '_>,
+    text: &str,
+    amount: Option<Money>,
+    account: Option<&str>,
+    pfc: Option<&str>,
+) -> Result<()> {
+    let found: Verdict = ctx.call(|c| {
+        c.post(
+            "/rules/test",
+            &json!({
+                "text": text,
+                "amount": amount.map(|m| m.decimal()),
+                "account": account,
+                "plaid_category": pfc,
+            }),
+        )
     })?;
-    match found.rule {
-        Some(rule) => {
-            let target = found
-                .category
-                .map_or_else(|| rule.transaction_category_id.to_string(), |c| c.name);
-            ctx.print(&format!(
-                "Rule {} matches: {} {} {} -> {target}\n",
+    let line = |o: &Outcome, matches: &str| {
+        o.rule.as_ref().map(|rule| {
+            let target = o.category.as_ref().map_or_else(
+                || rule.transaction_category_id.to_string(),
+                |c| c.name.clone(),
+            );
+            format!(
+                "Rule {}{matches}: {} -> {target}\n",
                 rule.id,
-                rule.field,
-                rule.match_kind,
-                quote(&rule.pattern)
-            ));
-        }
-        None => ctx.print(&format!("No rule matches {}\n", quote(text))),
+                describe(&rule.when)
+            )
+        })
+    };
+    if let [only] = found.outcomes.as_slice() {
+        let decided = line(only, " matches");
+        ctx.print(&decided.unwrap_or_else(|| format!("No rule matches {}\n", quote(text))));
+        return Ok(());
+    }
+    // A condition's field, and the option that gives it.
+    let option = |field: &str| match field {
+        "plaid_pfc" => "--pfc".to_owned(),
+        other => format!("--{other}"),
+    };
+    let needed: Vec<String> = found.depends_on.iter().map(|f| option(f)).collect();
+    ctx.print(&format!("Depends on {}:\n", needed.join(", ")));
+    for outcome in &found.outcomes {
+        let possible = line(outcome, "").unwrap_or_else(|| "No rule\n".to_owned());
+        ctx.print(&format!("  {possible}"));
     }
     Ok(())
 }

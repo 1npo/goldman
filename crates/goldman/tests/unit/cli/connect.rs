@@ -4,7 +4,8 @@
 use goldman::mdns::Found;
 
 use super::Machine;
-use crate::fakes::remote::{FINGERPRINT, URL};
+use crate::fakes::api::Api;
+use crate::fakes::remote::{FINGERPRINT, OTHER_FINGERPRINT, OTHER_URL, URL};
 
 /// What the user types: trust the server, then the token.
 fn answers(machine: &Machine) -> String {
@@ -73,7 +74,7 @@ mod with_a_url {
                  Check that it matches the one `goldman server fingerprint` prints on the server.\n\
                  Trust this server? [y/N]: \
                  Device token (from goldman server token add DEVICE on the server): \
-                 Connected to {URL} as 'test' (server goldman {}, API v1).\n",
+                 Connected to {URL} as 'test' (server goldman {}, API v2).\n",
                 env!("CARGO_PKG_VERSION")
             )
         );
@@ -282,6 +283,133 @@ mod on_the_lan {
                 "error: No goldman server answered on the LAN. Give its URL: \
                  goldman connect https://HOST:24443\n"
             )
+        );
+    }
+}
+
+mod the_old_token {
+    use super::*;
+
+    /// A second server at [`OTHER_URL`], and a token it issued to `laptop`.
+    fn elsewhere(machine: &Machine) -> (std::sync::Arc<Api>, String) {
+        let other = machine.remote.add_other(Api::start());
+        let token = other.devices.add("laptop").unwrap();
+        (other, token)
+    }
+
+    fn accepts(api: &Api, token: &str) -> bool {
+        api.get_with_token("/about", token).status == 200
+    }
+
+    /// Points the saved connection at a server that is not there, keeping the token.
+    /// `fingerprint` is that server's.
+    fn saved_at_a_gone_address(machine: &Machine, fingerprint: &str) {
+        machine.fs.put(
+            Machine::config_file(),
+            &format!(
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{fingerprint}\"\n"
+            ),
+        );
+    }
+
+    #[test]
+    fn of_a_server_that_moved_is_deleted_at_its_new_address() {
+        let machine = Machine::connected();
+        saved_at_a_gone_address(&machine, FINGERPRINT);
+        let new = machine.api().devices.add("new").unwrap();
+
+        let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));
+
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        assert!(!accepts(machine.api(), &machine.api().token));
+    }
+
+    #[test]
+    fn is_deleted_once_the_new_one_works() {
+        let machine = Machine::connected();
+        let (other, token) = elsewhere(&machine);
+
+        let run = machine.run_with_input(&["connect", OTHER_URL], &format!("y\n{token}\n"));
+
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        assert!(!accepts(machine.api(), &machine.api().token));
+        assert!(accepts(&other, &token));
+    }
+
+    #[test]
+    fn is_kept_when_the_same_one_is_entered_again() {
+        let machine = Machine::connected();
+
+        let run = machine.run_with_input(&["connect", URL], &answers(&machine));
+
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        assert!(accepts(machine.api(), &machine.api().token));
+    }
+
+    #[test]
+    fn stays_when_the_new_one_is_refused() {
+        let machine = Machine::connected();
+
+        let run = machine.run_with_input(&["connect", URL], "y\nwrong\n");
+
+        assert_eq!(run.code, 1);
+        assert!(accepts(machine.api(), &machine.api().token));
+    }
+
+    #[test]
+    fn that_cannot_be_deleted_is_told_about_with_why_and_how_to_revoke_it() {
+        let machine = Machine::new();
+        machine.run_with_input(&["connect", URL], &answers(&machine));
+        // The server it named is no longer there.
+        saved_at_a_gone_address(&machine, OTHER_FINGERPRINT);
+        let new = machine.api().devices.add("new").unwrap();
+
+        let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));
+
+        assert_eq!(run.code, 0);
+        assert!(run.stdout.contains("Connected to "), "{}", run.stdout);
+        assert_eq!(
+            run.stderr,
+            format!(
+                "Error: Unable to delete the token on the goldman v{} server at \
+                 https://gone.test:24443.\n\
+                 Reason: cannot connect\n\
+                 Warning: This device will remain paired on https://gone.test:24443 until you \
+                 revoke its token.\n\
+                 To revoke the old token\n  \
+                 goldman server token revoke test\n",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        assert_eq!(
+            machine.fs.text(Machine::token_file()),
+            Some(format!("{new}\n"))
+        );
+    }
+
+    #[test]
+    fn saved_without_a_name_is_looked_up_with_the_list() {
+        let machine = Machine::connected();
+        saved_at_a_gone_address(&machine, OTHER_FINGERPRINT);
+        let new = machine.api().devices.add("new").unwrap();
+
+        let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));
+
+        assert!(
+            run.stderr.starts_with(
+                "Error: Unable to delete the token on the goldman server at \
+                 https://gone.test:24443.\n"
+            ),
+            "{}",
+            run.stderr
+        );
+        assert!(
+            run.stderr.ends_with(
+                "To revoke the old token\n  goldman server token list\n  \
+                 goldman server token revoke NAME\n"
+            ),
+            "{}",
+            run.stderr
         );
     }
 }

@@ -3,9 +3,9 @@
 // the ones that work everywhere follow. Basecoat's command component handles the arrow
 // keys and Enter; the filtering is ours, so that every word typed must match.
 
-import { $, $$, html, raw, render, escape } from "./dom.js";
+import { $, html, raw, render, escape } from "./dom.js";
 import { keysMarkup } from "./keys.js";
-import { glideTo, stopGlide } from "./glide.js";
+import { fromTheTop, keyHints, MOVING, pageKeys } from "./list-card.js";
 
 export class Palette {
   /**
@@ -21,12 +21,7 @@ export class Palette {
     this.input = $("#palette-input");
     this.list = $("#palette-list");
     this.input.addEventListener("input", () => this.fill());
-    this.input.addEventListener("keydown", (event) => {
-      const by = { PageUp: -1, PageDown: 1 }[event.key];
-      if (!by || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
-      event.preventDefault();
-      this.turnPage(by);
-    });
+    pageKeys(this.input, this.list);
     this.list.addEventListener("click", (event) => {
       const option = event.target.closest("[role=option]");
       if (!option) return;
@@ -45,7 +40,7 @@ export class Palette {
       return;
     }
     this.input.value = "";
-    stopGlide(this.list);
+    fromTheTop(this.list);
     this.fill();
     this.hints();
     this.dialog.showModal();
@@ -53,35 +48,10 @@ export class Palette {
     this.input.focus();
   }
 
-  /** Moves the selection a list's height down (`by` 1) or up (-1), stopping at the ends. */
-  turnPage(by) {
-    const options = $$("[role=option]", this.list);
-    if (!options.length) return;
-    const at = Math.max(options.findIndex((o) => o.classList.contains("active")), 0);
-    // One row of the last page stays in view.
-    const rows = Math.max(Math.floor(this.list.clientHeight / options[0].offsetHeight) - 1, 1);
-    const to = Math.min(Math.max(at + by * rows, 0), options.length - 1);
-    // The selection is Basecoat's, which takes it from the pointer: tell it the pointer is there.
-    options[to].dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-    // Just into view, or to the very top: the first group's heading too.
-    const list = this.list.getBoundingClientRect();
-    const row = options[to].getBoundingClientRect();
-    const above = row.top - list.top;
-    const below = row.bottom - list.bottom;
-    const move = above < 0 ? above : Math.max(below, 0);
-    glideTo(this.list, to === 0 ? 0 : this.list.scrollTop + move);
-  }
-
   /** The keys that work in the palette itself. */
   hints() {
     const toggle = this.toggleKeys();
-    const hint = (keys, what) => html`<span>${keys.map((k) => html`<kbd class="kbd">${k}</kbd>`)} ${what}</span>`;
-    render($("#palette-hints"), html`
-      ${hint(["↑", "↓"], "move")}
-      ${hint(["PageUp", "PageDown"], "page")}
-      ${hint(["Home", "End"], "first, last")}
-      ${hint(["Enter"], "run")}
-      ${hint(["ESC", ...(toggle ? [toggle] : [])], "close")}`);
+    keyHints($("#palette-hints"), [...MOVING, [["Enter"], "run"], [["ESC", ...(toggle ? [toggle] : [])], "close"]]);
   }
 
   fill() {

@@ -28,7 +28,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::bridge::{
-    About, Answer, AutoHoursState, Bridge, Details, Discovered, Probe, UiError, UiResult,
+    Answer, AutoHoursState, Bridge, Connected, Details, Discovered, Probe, UiError, UiResult,
 };
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
@@ -95,6 +95,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             browse,
             probe,
             connect,
+            disconnect,
             call,
             set_theme,
             set_auto_hours,
@@ -170,8 +171,6 @@ struct LogLines {
     entries: Vec<LogEntry>,
     missed: u64,
     message: Option<String>,
-    /// The HTTP status of a refusal: 404 from a server too old to stream its log.
-    status: Option<u16>,
 }
 
 /// Sends the page `source`'s log (`client` or `server`) as it is written, as `log-lines`
@@ -196,7 +195,6 @@ fn follow_log(
         // Nothing new: only whether to go on.
         let quiet = kind == "lines" && new.is_empty();
         if on && !quiet {
-            let status = error.as_ref().and_then(|e| e.status);
             let _ = handle.emit(
                 "log-lines",
                 LogLines {
@@ -205,7 +203,6 @@ fn follow_log(
                     entries: new.entries,
                     missed: new.missed,
                     message: error.map(|e| e.message),
-                    status,
                 },
             );
         }
@@ -213,6 +210,11 @@ fn follow_log(
     };
     let name = "goldman-log".to_owned();
     let thread = std::thread::Builder::new().name(name);
+    // The server's log stream ends once the page follows another, even while it is quiet.
+    let wanted = {
+        let current = Arc::clone(&app.log_follower);
+        move || current.load(Ordering::SeqCst) == id
+    };
     let started = match source.as_str() {
         "client" => {
             let book = Arc::clone(&app.log);
@@ -220,7 +222,7 @@ fn follow_log(
         }
         "server" => {
             let bridge = Arc::clone(&app.bridge);
-            thread.spawn(move || follow_server_log(&bridge, &level, limit, more))
+            thread.spawn(move || follow_server_log(&bridge, &level, limit, wanted, more))
         }
         _ => return,
     };
@@ -246,6 +248,7 @@ fn follow_server_log(
     bridge: &Bridge,
     level: &str,
     limit: usize,
+    wanted: impl Fn() -> bool + Clone + Send + 'static,
     more: impl Fn(&'static str, NewEntries, Option<UiError>) -> bool,
 ) {
     let mut delay = Duration::from_secs(1);
@@ -258,7 +261,7 @@ fn follow_server_log(
             }
             Err(e) => Some(e),
             Ok(stream) => {
-                for event in stream {
+                for event in stream.only_while(wanted.clone()) {
                     let Ok(event) = event else { break };
                     let Ok(new) = serde_json::from_str(&event.data) else {
                         continue;
@@ -301,10 +304,19 @@ async fn connect(
     url: String,
     fingerprint: String,
     token: String,
-) -> UiResult<About> {
-    let about = blocking(&app, move |b| b.connect(&url, &fingerprint, &token)).await?;
+) -> UiResult<Connected> {
+    let connected = blocking(&app, move |b| b.connect(&url, &fingerprint, &token)).await?;
     follow(&handle, &app);
-    Ok(about)
+    Ok(connected)
+}
+
+/// Ends the connection (see [`Bridge::disconnect`]), and then stops following the server:
+/// the new follower finds no connection and says so, and the old one's stream is dropped.
+#[tauri::command]
+async fn disconnect(handle: AppHandle, app: State<'_, App>, local_only: bool) -> UiResult<()> {
+    blocking(&app, move |b| b.disconnect(local_only)).await?;
+    follow(&handle, &app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -572,6 +584,12 @@ struct ServerEvent {
 /// the follower of the previous connection.
 fn follow(handle: &AppHandle, app: &App) {
     let me = app.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    // Before the thread starts, so that what `connection` answers from now on is about
+    // this server: the page asks, rather than assume, as "live" may come at once.
+    *app.connection.lock().expect("connection lock") = Connection {
+        state: "connecting",
+        message: None,
+    };
     let generation = Arc::clone(&app.generation);
     let bridge = Arc::clone(&app.bridge);
     let connection = Arc::clone(&app.connection);
@@ -580,6 +598,10 @@ fn follow(handle: &AppHandle, app: &App) {
         .name("goldman-events".to_owned())
         .spawn(move || {
             let current = || generation.load(Ordering::SeqCst) == me;
+            let wanted = {
+                let generation = Arc::clone(&generation);
+                move || generation.load(Ordering::SeqCst) == me
+            };
             let tell = |state, message: Option<String>| {
                 if current() {
                     if let Some(why) = &message {
@@ -603,7 +625,7 @@ fn follow(handle: &AppHandle, app: &App) {
                     Err(e) => tell("lost", Some(e.message)),
                     Ok(stream) => {
                         let mut why = "The server closed the event stream.".to_owned();
-                        for event in stream {
+                        for event in stream.only_while(wanted.clone()) {
                             if !current() {
                                 return;
                             }
@@ -613,6 +635,9 @@ fn follow(handle: &AppHandle, app: &App) {
                                         session.live(Timestamp::now());
                                         tell("live", None);
                                         delay = Duration::from_secs(1);
+                                        // On a thread of its own: events don't wait for it.
+                                        let bridge = Arc::clone(&bridge);
+                                        std::thread::spawn(move || bridge.learn());
                                     }
                                     let _ = handle
                                         .emit("server-event", ServerEvent { name: event.name });

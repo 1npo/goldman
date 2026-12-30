@@ -161,7 +161,8 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .dot-spinner { --speed: 3s; }
   #palette[open], #palette[open]::backdrop, #palette[open] > .command,
-  #about[open], #about[open]::backdrop, #about[open] > .command { animation: none; }
+  #about[open], #about[open]::backdrop, #about[open] > .command,
+  #picker[open], #picker[open]::backdrop, #picker[open] > .command { animation: none; }
   * { transition-duration: 0s !important; }
 }
 
@@ -618,8 +619,15 @@ body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"]
   padding-top: 1rem;
 }
 
+/* As wide as the page's cards, whichever width the page has. */
 .banner {
   position: relative;
+  max-width: var(--page-width, 56rem);
+  margin-inline: auto;
+}
+
+#main:has(> #view > .page.wide), #main:has(> #view > .page.transactions-page) {
+  --page-width: 72rem;
 }
 
 .banner-close, .banner-action {
@@ -714,7 +722,8 @@ body[data-sidebar="closed"] .segmented.theme-picker button[aria-checked="false"]
 
 .page .card > [data-stuck] {
   border-radius: 0;
-  box-shadow: 0 1px 0 var(--border);
+  /* The line at the top closes the card, whose own top edge has scrolled away. */
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent), 0 1px 0 var(--border);
 }
 
 .page .card > [data-stuck]::after {
@@ -995,7 +1004,14 @@ p + .facts {
 .about-page {
   --about-pad: calc(var(--spacing) * 4);
   --about-row: calc(var(--spacing) * 10);
-  --about-label: 11rem;
+  --about-label: 8.5rem;
+  /* The columns "Syncing and jobs" shares: the name, the time, and the status after it.
+     The jobs table's name column starts after its disclosure button. */
+  --about-toggle: calc(var(--about-pad) + var(--spacing) * 7);
+  --col-job: 8.5rem;
+  --col-name: calc(var(--about-toggle) + var(--col-job));
+  --col-time: 10rem;
+  --col-state: 7.5rem;
   --about-heading: calc(var(--spacing) * 11);
   gap: calc(var(--spacing) * 5);
   padding-bottom: calc(var(--spacing) * 2);
@@ -1055,7 +1071,7 @@ p + .facts {
 
 .about-facts > div {
   display: grid;
-  grid-template-columns: var(--about-label) minmax(0, 1fr);
+  grid-template-columns: var(--about-label) minmax(0, 1fr) auto;
   column-gap: calc(var(--spacing) * 4);
   align-items: baseline;
   min-height: var(--about-row);
@@ -1199,28 +1215,32 @@ p + .facts {
   overflow-wrap: anywhere;
 }
 
-/* Name and time are as wide as their text, and Status has the rest. */
-.about-table.about-institutions {
-  table-layout: auto;
+/* At the end of a row of facts: it copies the value alone. */
+.about-facts .copy-button {
+  grid-column: 3;
+  align-self: center;
+  margin-block: calc(var(--spacing) * -1);
+  color: var(--muted-foreground);
 }
 
-.about-institutions th:nth-child(-n + 2) { width: 1%; }
-
-.about-institutions th:nth-child(-n + 2), .about-institutions td:nth-child(-n + 2) {
-  padding-right: calc(var(--spacing) * 8);
+.about-schedule td {
+  white-space: normal;
 }
+
+/* Institutions, Latest jobs, and Schedule: their columns start at the same places. */
+.about-institutions th:nth-child(1), .about-schedule th:nth-child(1) { width: var(--col-name); }
+.about-institutions th:nth-child(2), .about-schedule th:nth-child(2) { width: var(--col-time); }
 
 .about-institutions .institution {
   display: block;
-  max-width: 18rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.about-jobs .col-toggle { width: calc(var(--about-pad) + var(--spacing) * 7); }
-.about-jobs .col-job { width: 8.5rem; }
-.about-jobs .col-time { width: 9rem; }
-.about-jobs .col-status { width: 7.5rem; }
+.about-jobs .col-toggle { width: var(--about-toggle); }
+.about-jobs .col-job { width: var(--col-job); }
+.about-jobs .col-time { width: var(--col-time); }
+.about-jobs .col-status { width: var(--col-state); }
 
 /* A bank's name may run into the Started column, which its row leaves empty. */
 .about-jobs .sub-name {
@@ -1230,40 +1250,27 @@ p + .facts {
 .about-jobs .sub-name > span {
   display: block;
   width: max-content;
-  max-width: calc(8.5rem + 9rem - var(--spacing) * 6);
+  max-width: calc(var(--col-job) + var(--col-time) - var(--spacing) * 6);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.about-jobs .job-when {
-  display: none;
-}
-
-/* In a narrow card the time goes under the job's name, to leave the message room. */
 .about-card {
   container-type: inline-size;
 }
 
+/* In a narrow card the shared columns are narrower, and a time takes two lines. */
 @container (max-width: 44rem) {
-  .about-jobs .time {
-    display: none;
+  .about-institutions, .about-jobs, .about-schedule {
+    --col-job: 7rem;
+    --col-name: calc(var(--about-toggle) + var(--col-job));
+    --col-time: 6.75rem;
+    --col-state: 6.75rem;
   }
 
-  .about-jobs .job-when {
-    display: block;
-    font-size: 0.75rem;
-    line-height: 1rem;
-    font-variant-numeric: tabular-nums;
+  .about-table .time {
+    white-space: normal;
   }
-
-  .about-jobs .col-job { width: 9.5rem; }
-  .about-jobs .col-status { width: 7rem; }
-
-  .about-jobs .sub-name > span {
-    max-width: calc(9.5rem - var(--spacing) * 6);
-  }
-
-  .about-institutions .institution { max-width: 10rem; }
 }
 
 /* The disclosure sits in the padding's column, so job names line up with the rows'
@@ -1334,24 +1341,19 @@ p + .facts {
 .about-clients th:nth-child(7) { width: 5.5rem; }
 .about-clients td:first-child, .about-clients td.time { white-space: normal; }
 
-.about-table .client-where {
-  display: none;
-  font-size: 0.75rem;
-}
-
-/* The columns' widths leave the device no room in a narrower card: platform, address, and
-   since go under its name. */
+/* In a narrower card the columns are tighter, and their text smaller and on two lines
+   where it must be. */
 @container (max-width: 52rem) {
-  .about-clients :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(6)) {
-    display: none;
-  }
-
-  .about-table .client-where {
-    display: block;
-  }
+  .about-clients { font-size: 0.75rem; }
+  .about-clients th, .about-clients td { white-space: normal; overflow-wrap: anywhere; padding-right: calc(var(--spacing) * 1.5); }
+  .about-clients th:nth-child(2) { width: 4.75rem; }
+  .about-clients th:nth-child(3) { width: 4.75rem; }
+  .about-clients th:nth-child(4) { width: 6.25rem; }
+  .about-clients th:nth-child(5) { width: 6rem; }
+  .about-clients th:nth-child(6) { width: 4.75rem; }
+  .about-clients th:nth-child(7) { width: 5rem; }
+  .about-clients .with-tags { flex-wrap: wrap; row-gap: calc(var(--spacing) * 1); }
 }
-
-.about-schedule th:nth-child(1) { width: 40%; }
 
 .about-checks { table-layout: auto; }
 .about-checks tr:first-child { border-top: 0; }
@@ -1424,10 +1426,6 @@ p + .facts {
   margin-right: 0.5rem;
   font-size: 0.8125rem;
   font-weight: 500;
-}
-
-.log-follow[hidden], [data-reload-log][hidden] {
-  display: none;
 }
 
 /* Its size is fixed, so lines that come don't lay out the page around it. */
@@ -1568,6 +1566,10 @@ p + .facts {
   margin-bottom: 1rem;
 }
 
+.keys-table th:first-child {
+  width: 50%;
+}
+
 .keys-table td {
   vertical-align: middle;
 }
@@ -1664,20 +1666,29 @@ p + .facts {
   margin-left: auto;
 }
 
-/* Wide enough for the hints to be one line. */
-#palette > .command {
+/* The palette and the picker, wide enough for their hints to be one line. */
+#palette > .command,
+#picker > .command {
   width: min(40rem, calc(100vw - 2rem));
   max-width: none;
+}
+
+/* The card starts a third of the way down: in a short window it stops at the bottom edge,
+   and its list scrolls in what the title, the filter, and the keys leave. */
+#picker > .command {
+  max-height: min(640px, calc(67vh - 0.5rem));
 }
 
 /* It opens with a quick fade, growing from 95%. An animation, not a transition: Basecoat's
    are off (see "Popups appear at once"), and this one touches nothing but the card. */
 #palette[open]::backdrop,
+#picker[open]::backdrop,
 #about[open]::backdrop {
   animation: palette-fade 100ms ease-out;
 }
 
 #palette[open] > .command,
+#picker[open] > .command,
 #about[open] > .command {
   animation: palette-open 100ms ease-out;
 }
@@ -1993,8 +2004,19 @@ p + .facts {
   height: 0.75rem;
 }
 
+/* Money in is green and money out red, each mixed with the text's colour far enough to
+   read on every theme's rows, the selected one included. */
 .amount.inflow {
-  color: var(--ok);
+  color: color-mix(in oklab, var(--ok) 70%, var(--foreground));
+}
+
+.amount.outflow {
+  color: color-mix(in oklab, var(--bad) 90%, var(--foreground));
+}
+
+/* A pending amount, and one whose purchases carry it, is grey. */
+.data-table tr:is(.pending, .superseded) .amount {
+  color: color-mix(in oklab, var(--muted-foreground) 85%, var(--foreground));
 }
 
 .needs-category {
@@ -2004,12 +2026,6 @@ p + .facts {
   gap: 0.3rem;
   color: var(--warn);
   font-weight: 500;
-}
-
-.source {
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  line-height: 1.2;
 }
 
 .actions-cell {
@@ -2138,6 +2154,47 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .budget-categories tbody td {
   padding-block: 0.25rem;
+}
+
+/* A narrow window closes the budget table up: long names wrap and the bar shortens; the
+   narrowest leaves the percentage and warning without it. */
+.budget-categories {
+  container-type: inline-size;
+}
+
+@container (max-width: 44rem) {
+  .budget-categories .data-table {
+    font-size: 0.8125rem;
+  }
+
+  .budget-categories .data-table :is(th, td) {
+    padding-inline: 0.375rem;
+  }
+
+  .budget-categories .data-table td:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .budget-categories .bar-cell {
+    width: auto;
+  }
+
+  .budget-categories .bar-with-value {
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .budget-categories .budget-bar {
+    flex: none;
+    width: 3.5rem;
+  }
+}
+
+@container (max-width: 37rem) {
+  .budget-categories .budget-bar {
+    display: none;
+  }
 }
 
 .sum-card {
@@ -2587,35 +2644,96 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions: what to do with the checked rows, at the end of the toolbar. Stretched
-   to the search's height, so the toolbar doesn't grow when it appears. */
-.bulk-bar {
+/* Transactions keeps Search, Filter, Columns, and Re-categorize on one row at any width: the
+   search gives way. */
+.transactions-page .search {
+  flex-basis: 10rem;
+  min-width: 0;
+}
+
+/* The buttons for checked rows: in that row if all fit, else on the next. */
+.checked-actions {
   display: flex;
-  align-self: stretch;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.375rem;
-  padding-inline: 0.75rem 0.125rem;
-  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
-  border-radius: var(--radius);
-  background: var(--gold-soft);
-  white-space: nowrap;
+  gap: 0.5rem;
 }
 
-.bulk-bar[hidden] {
+.checked-actions[hidden] {
   display: none;
 }
 
-.toolbar-end {
-  margin-inline-start: auto;
+/* The filter panel hangs from the row's right end: from under its own button it would run
+   under the sidebar in a narrow window. */
+.transactions-page .toolbar {
+  position: relative;
 }
 
-.toolbar-end[hidden] {
-  display: none;
+.transactions-page .filter-anchor {
+  position: static;
 }
 
 /* The re-categorize dialog. */
-.redo-preview {
+.redo-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.redo-changes p {
   margin: 0;
+}
+
+/* The counts of the values before, while the current ones are counted. */
+.redo-changes[aria-busy] {
+  opacity: 0.5;
+}
+
+.redo-changes .alert-box > div {
+  flex: 1;
+}
+
+/* The counts fill the box, a little inside it. */
+.redo-changes .result-table.compact-table {
+  width: 94%;
+}
+
+.redo-fields .field-row > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A date left empty: WebKitGTK draws today's in it, so "Any" goes over that until the
+   field is being edited, and the drawn date is dimmed while it is. */
+.redo-date {
+  position: relative;
+}
+
+.redo-date > input {
+  width: 100%;
+}
+
+.redo-date > span {
+  display: none;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0.75rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+.redo-date[data-empty] > input::-webkit-datetime-edit {
+  opacity: 0.45;
+}
+
+.redo-date[data-empty] > input:not(:focus)::-webkit-datetime-edit {
+  opacity: 0;
+}
+
+.redo-date[data-empty] > input:not(:focus) + span {
+  display: flex;
 }
 
 .redo-fields,
@@ -2625,8 +2743,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   gap: 0.75rem;
 }
 
-/* Room for the error line from the start, so the dialog doesn't grow under the pointer. */
-.redo-progress:has(progress) {
+/* Room for the table from the start, so the dialog doesn't grow under the pointer. */
+.redo-progress[data-running] {
   min-height: 17rem;
 }
 
@@ -2637,16 +2755,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   display: none;
 }
 
-.redo-progress p,
-.redo-stats {
+.redo-progress p {
   margin: 0;
-}
-
-.redo-stage {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 500;
 }
 
 .redo-progress progress {
@@ -2687,39 +2797,13 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-variant-numeric: tabular-nums;
 }
 
-.redo-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-}
-
-.redo-stats > div {
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-}
-
-.redo-stats dt {
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-}
-
-.redo-stats dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.redo-current {
+.redo-asking td {
+  vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .redo-notice {
   color: var(--gold);
-}
-
-.redo-error {
-  color: var(--bad);
 }
 
 .redo-moves {
@@ -2842,9 +2926,9 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 /* Transactions cuts text short rather than grow past its width: the description first
-   (it has the width the others leave), then the account and the categories. Date,
-   amount, the checkbox, and the actions are never cut. A row expanded with its arrow
-   wraps everything instead. */
+   (it has the width the others leave), then the account. Category names show in full,
+   wrapping in a narrow window; date, amount, and the checkbox are never
+   cut. A row expanded with its arrow wraps everything instead. */
 .data-table td.txn-cell {
   min-width: 9rem;
 }
@@ -2855,15 +2939,61 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   text-overflow: ellipsis;
 }
 
-.txn-line {
+/* As wide as the name, up to a limit that depends on the window, so that the column takes
+   what its longest name needs and the description gives it up. */
+.category-cell .category-name,
+.category-cell .stacked > div,
+.category-cell .needs-category {
+  width: max-content;
+  max-width: 13rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.category-cell .category-name {
+  display: block;
+}
+
+.category-cell .stacked > div {
+  height: auto;
+  min-height: 1.25rem;
+}
+
+/* A Plaid code is one long word to wrapping but for its underscores: its column stays
+   wide enough for the longest of them, in every window. */
+#txn-results .category-cell .category-name.plaid-code {
+  max-width: 10rem;
+}
+
+/* Not only the cell's own: in the rows that size the columns, the cell is in a div. */
+.date-cell span {
+  display: block;
+  white-space: nowrap;
+}
+
+.date-year {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+/* A text that is cut short, with the chevron that shows it in full: a transaction's
+   description, an institution's name. */
+.txn-line, .cut-line {
   display: flex;
   align-items: center;
   gap: 0.25rem;
 }
 
-.txn-text {
+.txn-text, .cut-text {
   flex: 1;
   min-width: 0;
+}
+
+.cut-text > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .row-expand {
@@ -2879,15 +3009,23 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   transform: rotate(90deg);
 }
 
-.data-table tr.expanded :is(.txn-desc .strong, .txn-sub, td.name-cell, .stacked > div) {
+.data-table tr.expanded :is(.txn-desc .strong, .txn-sub, td.name-cell, .stacked > div, .cut-text > span) {
   height: auto;
   overflow: visible;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-#txn-results {
+/* The view, not the results, is what the narrow layouts below ask the width of: a size
+   container can't grow with what it holds, and a table with more columns than fit, or
+   long category names, must widen the page, so the view scrolls sideways under a bar that
+   stays. */
+#view:has(> .transactions-page) {
   container-type: inline-size;
+}
+
+.page.transactions-page {
+  min-width: min-content;
 }
 
 .link-pill .link-count {
@@ -2907,16 +3045,16 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   .data-table td.name-cell {
     max-width: 7rem;
   }
+
+  .category-cell .category-name,
+  .category-cell .stacked > div,
+  .category-cell .needs-category {
+    max-width: 8rem;
+  }
 }
 
-.name-cell .needs-category > span {
+.category-cell .needs-category > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.data-table tr.expanded .needs-category > span {
-  white-space: normal;
 }
 
 /* The narrowest window: smaller text and less room between columns, so that the date
@@ -2950,6 +3088,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
   #txn-results .data-table td.name-cell {
     max-width: 3.5rem;
+  }
+
+  #txn-results .category-cell .category-name,
+  #txn-results .category-cell .stacked > div,
+  #txn-results .category-cell .needs-category {
+    max-width: 6rem;
   }
 
   #txn-results .needs-category .icon {
@@ -3272,6 +3416,37 @@ dialog::backdrop {
   color: var(--gold);
 }
 
+/* A list that stays open (the columns): a check mark, or its room, before each name. */
+#picker .checklist [role="option"] {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.picker-check {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--gold);
+}
+
+.picker-check[data-locked] {
+  color: var(--muted-foreground);
+}
+
+#picker [role="option"] .picker-check .icon {
+  width: 1rem;
+  height: 1rem;
+  color: inherit; /* not the colour Basecoat gives an option's icons */
+}
+
+#picker [role="option"][data-separate] {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
 .picker-detail {
   overflow: hidden;
   color: var(--muted-foreground);
@@ -3294,8 +3469,23 @@ dialog::backdrop {
   padding-inline: 0;
 }
 
+/* The typed confirmation stands apart from what it confirms. */
+.form-fields .confirm-field {
+  margin-top: 0.5rem;
+}
+
+/* The word to type ends something: its label and input are red. */
+.form-fields .confirm-field label {
+  color: var(--destructive);
+}
+
+.form-fields .confirm-field .input {
+  --tw-ring-color: color-mix(in oklab, var(--destructive) 40%, transparent);
+  border-color: var(--destructive);
+}
+
 /* A confirm (form.js with no fields) until it has an error to show. */
-.form-fields[data-empty]:has(> .form-error[hidden]) {
+.form-fields[data-empty]:not(:has(> .form-error:not([hidden]))) {
   display: none;
 }
 
@@ -3326,6 +3516,107 @@ dialog::backdrop {
   border-radius: 0.5rem;
   background: color-mix(in oklab, var(--bad) 12%, transparent);
   color: var(--bad);
+}
+
+/* alert.js: an error (red), a warning (yellow), or a notice (blue). The text keeps the
+   foreground colour, which reads in every theme; the tone is in the icon, the edge, the
+   wash, and the title. */
+.alert-box {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--tone) 12%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.alert-box[data-tone="error"] { --tone: var(--bad); }
+.alert-box[data-tone="warning"] { --tone: var(--warn); }
+.alert-box[data-tone="notice"] { --tone: var(--link-hue); }
+
+.alert-box > .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  color: var(--tone);
+}
+
+.alert-box > div {
+  min-width: 0;
+}
+
+.alert-box > div > strong {
+  display: block;
+  font-weight: 600;
+  color: color-mix(in oklab, var(--tone) 60%, var(--foreground));
+}
+
+.alert-box p {
+  margin: 0;
+}
+
+.alert-box p.alert-next {
+  margin-top: 0.6rem;
+}
+
+/* A command to run on the server, with its copy button. */
+.command-block {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--muted);
+}
+
+.command-block code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Commands under their labels, set apart from what is above and below. */
+.command-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-block: 0.75rem 0.5rem;
+}
+
+.command-steps h3 {
+  font-weight: 500;
+}
+
+.command-steps .command-block + h3 {
+  margin-top: 0.6rem;
+}
+
+/* The green counterpart of a destructive button: System's "Connect to a server". */
+.btn.connect-go {
+  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
+  background: color-mix(in oklab, var(--ok) 20%, transparent);
+  color: color-mix(in oklab, var(--ok) 45%, var(--foreground));
+}
+
+.btn.connect-go:hover {
+  background: color-mix(in oklab, var(--ok) 30%, transparent);
+}
+
+/* The connection banner: what failed, and that it is trying again. */
+.banner section p {
+  margin: 0;
+}
+
+/* The spinner stands under the banner's icon, in its column, and the word under the title. */
+.banner .retrying {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: -1.5rem;
 }
 
 .dialog-close {
@@ -3584,6 +3875,45 @@ dl.split-list dd {
   color: var(--muted-foreground);
 }
 
+.result-table.compact-table {
+  width: auto;
+  margin-inline: auto;
+}
+
+.compact-table th, .compact-table td {
+  padding-block: 0.15rem;
+}
+
+/* results.js: one value to a tile, as many to a row as fit. */
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.stat-tiles > div {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.stat-tiles dt {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.stat-tiles dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stat-tiles > div[data-wide] {
+  grid-column: 1 / -1;
+}
+
 .delta-add {
   color: var(--ok);
 }
@@ -3682,10 +4012,11 @@ dl.split-list dd {
   white-space: normal;
 }
 
-.data-table td.institution-name {
-  max-width: 11rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* As wide as the name, up to a limit: without one the accounts take all but the heading's
+   width. A longer name is cut, and takes two lines when expanded. */
+.institutions-table .cut-text > span {
+  width: max-content;
+  max-width: 8.5rem;
 }
 
 /* Every cell starts at the top, level with the first account. */
@@ -3722,16 +4053,33 @@ dl.split-list dd {
     display: none;
   }
 
-  .data-table td.institution-name {
-    max-width: 7rem;
+  .institutions-table .cut-text > span {
+    max-width: 6.5rem;
   }
 
   .data-table td.accounts-cell {
-    min-width: 8rem;
+    min-width: 9.5rem;
   }
 
   .institutions-table :is(th, td) {
     padding-inline: 0.375rem;
+  }
+}
+
+/* The narrowest window: the date takes two lines, as on Transactions. */
+@container (max-width: 36rem) {
+  .institutions-table .cut-text > span {
+    max-width: 6rem;
+  }
+
+  .institutions-table .nowrap {
+    display: block;
+    width: 3.5rem;
+    white-space: normal;
+  }
+
+  .institutions-table :is(th, td) {
+    padding-inline: 0.25rem;
   }
 }
 
@@ -3994,9 +4342,25 @@ dl.split-list dd {
 
 .data-table td.category-name {
   width: 100%;
-  min-width: 14rem;
+  min-width: 11rem;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The narrowest window closes the categories table up, so its row menu stays on screen. */
+#category-table {
+  container-type: inline-size;
+}
+
+@container (max-width: 38rem) {
+  /* Not the first column: its indent sets members apart. */
+  #category-table .data-table :is(th, td):not(:first-child) {
+    padding-inline: 0.375rem;
+  }
+
+  #category-table .data-table td.category-name {
+    min-width: 9rem;
+  }
 }
 
 /* As text in the row: no height or padding of its own. */
@@ -4026,31 +4390,46 @@ dl.split-list dd {
   container-type: inline-size;
 }
 
-/* Amount and origin are columns on a wide page, and a line under the rule's sentence on a
-   narrow one. */
-.rule-origin-line {
-  display: none;
+/* A narrow window: the columns close up and their headings wrap, so that all of them fit
+   (the category names break at their hyphens). */
+@container (max-width: 44rem) {
+  .rules-page .data-table :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+
+  .rules-page .data-table :is(th:first-child, td:first-child) {
+    padding-inline-start: 0.5rem;
+  }
+
+  .rules-page .data-table :is(th, .th-sort) {
+    white-space: normal;
+    text-align: start;
+  }
+
+  .rules-page .data-table td.rule-origin-cell {
+    white-space: normal;
+  }
+
+  .rules-page .data-table th.num .th-sort {
+    text-align: end;
+  }
+
+  /* The conditions take what the other columns don't need. */
+  .rules-page .data-table td.rule-when-cell {
+    width: 100%;
+    min-width: 7.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .rules-page .data-table td.rule-category-cell {
+    min-width: 0;
+  }
 }
 
-@container (max-width: 44rem) {
-  .data-table .rule-origin-cell {
+/* The narrowest window has no room for who added a rule, which the search still finds. */
+@container (max-width: 37rem) {
+  .rules-page .data-table .rule-origin-cell {
     display: none;
-  }
-
-  .rule-origin-line {
-    display: block;
-  }
-
-  .rules-page .data-table td.rule-when-cell {
-    min-width: 8rem;
-  }
-
-  .rules-page .data-table :is(th, td) {
-    padding-inline: 0.5rem;
-  }
-
-  .data-table td.rule-category-cell {
-    white-space: normal;
   }
 }
 
@@ -4065,7 +4444,12 @@ dl.split-list dd {
   overflow-wrap: anywhere;
 }
 
-.rule-sentence, .data-table [data-matches] {
+.data-table td.rule-category-cell {
+  min-width: 6rem;
+  white-space: normal;
+}
+
+.rule-when-cell, .data-table [data-matches] {
   font-variant-numeric: tabular-nums;
 }
 
@@ -4073,12 +4457,75 @@ dl.split-list dd {
   color: var(--muted-foreground);
 }
 
-/* The rule dialog: wider than a small form, for the sentence and the preview. Its
+/* rules.js `whenList`: a condition to a line, "and" or "or" in a column of their own; a
+   line sets each "or" alternative apart. */
+.when-list {
+  display: grid;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.when-list[data-joined] .when-row {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.when-row[data-join="or"] {
+  margin-top: 0.2rem;
+  padding-top: 0.2rem;
+  border-top: 1px solid var(--border);
+}
+
+.when-join {
+  color: var(--muted-foreground);
+}
+
+/* In a stat tile, whose value is bold, the conditions are not. */
+.stat-tiles .when-list {
+  font-weight: 400;
+}
+
+/* Labels at the left, their controls or values aligned beside them. */
+.labeled-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+  align-items: start;
+  margin: 0;
+}
+
+.labeled-rows > :is(label, span) {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.labeled-rows > dt {
+  color: var(--muted-foreground);
+}
+
+.labeled-rows > dd {
+  margin: 0;
+  min-width: 0;
+}
+
+/* A field's error, beside it. */
+.field-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+
+/* The rule dialog: wider than a small form, for the condition rows and the matches. Its
    fields scroll between the header and the buttons on a short window. */
 .form-dialog.rule-dialog > div {
   display: flex;
   flex-direction: column;
-  width: min(40rem, calc(100vw - 2rem));
+  width: min(42rem, calc(100vw - 2rem));
   max-width: none;
   max-height: calc(100vh - 2rem);
 }
@@ -4086,19 +4533,68 @@ dl.split-list dd {
 .form-dialog.rule-dialog form {
   min-height: 0;
   overflow-y: auto;
-  padding-inline: 0.25rem 0.75rem;
+  padding: 0.125rem 0.75rem 0.125rem 0.25rem;
   margin-inline: -0.25rem -0.75rem;
+  gap: 1rem;
 }
 
-.rule-try .hint:empty {
-  display: none;
+.form-dialog.rule-dialog form > * {
+  flex: none;
 }
 
-.rule-when {
+.rule-conditions, #rule-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* One "or" alternative: its rows must all hold. */
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+}
+
+.rule-or {
+  align-self: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.rule-add-or {
+  align-self: center;
+}
+
+.rule-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-  align-items: end;
+  grid-template-columns: 2.75rem 8.75rem 10.25rem minmax(0, 1fr) auto;
+  gap: 0 0.4rem;
+  align-items: center;
+  align-self: stretch;
+}
+
+.rule-join {
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.rule-row .field-error {
+  grid-column: 4 / -1;
+}
+
+.rule-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: center;
 }
 
 .rule-category {
@@ -4117,88 +4613,76 @@ dl.split-list dd {
   font-weight: 400;
 }
 
-.rule-spend {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-
-.rule-spend legend {
-  font-size: 0.875rem;
-  font-weight: 500;
-  margin-bottom: 0.5rem;
-}
-
-.rule-spend-row {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 0.5rem;
-  align-items: center;
+.rule-category[aria-invalid="true"] {
+  border-color: var(--bad);
 }
 
 .rule-priority {
   max-width: 8rem;
 }
 
-.rule-preview {
+.rule-matches-box, .rule-test {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.rule-matches-box[hidden] {
+  display: none;
+}
+
+.rule-matches-box h3, .rule-test h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.rule-test {
   padding: 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in oklab, var(--muted) 45%, transparent);
-  font-size: 0.875rem;
 }
 
-.rule-preview p {
-  margin: 0;
+.rule-test-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.6rem;
 }
 
-.rule-preview .icon {
-  vertical-align: -0.125em;
+.rule-test-inputs .field-error {
+  margin-top: -0.25rem;
 }
 
-.rule-invalid {
+.rule-test-inputs .field[hidden] {
+  display: none;
+}
+
+.rule-test-wide {
+  grid-column: 1 / -1;
+}
+
+#rule-test-result {
   display: flex;
-  gap: 0.5rem;
-  align-items: flex-start;
-  color: var(--bad);
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-/* A regex error points at the place with a caret on the next lines. */
-.rule-invalid > span {
-  white-space: pre-wrap;
+#rule-test-result:empty {
+  display: none;
 }
 
-.rule-invalid > .icon {
-  flex: none;
-  margin-top: 0.15em;
+/* The sample of matches, and what a sample could be: rows of data, a long one wrapping. */
+.rule-dialog .result-table td {
+  vertical-align: top;
 }
 
-.rule-matches {
-  display: grid;
-  gap: 0.25rem;
-  margin: 0.5rem 0 0;
-  padding: 0;
-  list-style: none;
+.rule-sample-name {
+  overflow-wrap: anywhere;
 }
 
-.rule-matches li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 6rem 7.5rem;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-.rule-matches .rule-match-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rule-matches .amount {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
-.rule-matches .badge {
-  justify-self: start;
+.rule-sample tr.kept td {
+  color: var(--muted-foreground);
 }

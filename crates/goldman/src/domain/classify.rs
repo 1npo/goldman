@@ -13,11 +13,15 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use regex::{Regex, RegexBuilder};
+use jiff::civil::Date;
 
+use super::matching::{Matcher, place};
+pub use super::matching::{
+    Sample, SampleOutcome, SampleVerdict, rule_matches, test_sample, validate_rule,
+};
 use super::{
-    AMAZON_ACCOUNT_ID, Account, Classification, ClassificationSource, Clock, MatchKind, Rule,
-    RuleField, RuleOrigin, Transaction, TransactionCategory,
+    Account, Classification, ClassificationSource, Clock, Condition, Rule, RuleField, RuleOrigin,
+    TextOp, Transaction, TransactionCategory,
 };
 use crate::error::{Error, Result, quote};
 use crate::storage::{Database, TransactionFilter, Tx};
@@ -69,41 +73,6 @@ pub trait Classifier: Sync {
 
 // --- Rules -------------------------------------------------------------------------
 
-fn compile(pattern: &str) -> Result<Regex> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .build()
-        .map_err(|e| {
-            Error::Rule(format!(
-                "{} is not a valid regular expression: {e}",
-                quote(pattern)
-            ))
-        })
-}
-
-/// Refuses a blank pattern, a regex that doesn't compile, or bounds that disagree.
-pub fn validate_rule(rule: &Rule) -> Result<()> {
-    if rule.pattern.trim().is_empty() {
-        return Err(Error::Rule("A rule needs a pattern".to_owned()));
-    }
-    if rule.match_kind == MatchKind::Regex {
-        compile(&rule.pattern)?;
-    }
-    if let (Some(low), Some(high)) = (rule.min_spend, rule.max_spend) {
-        if low.currency() != high.currency() {
-            return Err(Error::Rule(
-                "A rule's minimum and maximum must use one currency".to_owned(),
-            ));
-        }
-        if low > high {
-            return Err(Error::Rule(
-                "A rule's minimum spend is above its maximum".to_owned(),
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Validates and stores `rule`.
 pub fn add_rule(tx: &mut impl Tx, rule: &Rule) -> Result<Rule> {
     validate_rule(rule)?;
@@ -123,101 +92,27 @@ pub fn delete_rule(tx: &mut impl Tx, id: i64) -> Result<()> {
     tx.delete_rule(id)
 }
 
-/// A rule ready to match: its regex compiled once.
-struct Matcher<'a> {
-    rule: &'a Rule,
-    regex: Option<Regex>,
-}
-
-impl<'a> Matcher<'a> {
-    fn new(rule: &'a Rule) -> Result<Self> {
-        let regex = match rule.match_kind {
-            MatchKind::Regex => Some(compile(&rule.pattern)?),
-            _ => None,
-        };
-        Ok(Self { rule, regex })
-    }
-
-    fn matches(&self, txn: &Transaction, account_name: &str, check_spend: bool) -> bool {
-        let rule = self.rule;
-        if !rule.enabled {
-            return false;
-        }
-        let texts: Vec<&str> = match rule.field {
-            // Every order line has the merchant "Amazon"; the product name is what
-            // tells them apart, so a merchant rule must not swallow them all.
-            RuleField::Merchant if txn.account_id == AMAZON_ACCOUNT_ID => vec![&txn.name],
-            RuleField::Merchant => vec![txn.merchant_or_name()],
-            RuleField::Name => vec![&txn.name],
-            RuleField::PlaidPfc => [&txn.pfc_primary, &txn.pfc_detailed]
-                .into_iter()
-                .flatten()
-                .map(String::as_str)
-                .filter(|p| !p.is_empty())
-                .collect(),
-            RuleField::Account => vec![account_name],
-        };
-        let pattern = rule.pattern.to_lowercase();
-        let text_matches = |text: &str| match &self.regex {
-            Some(regex) => regex.is_match(text),
-            None if rule.match_kind == MatchKind::Exact => text.to_lowercase() == pattern,
-            None => text.to_lowercase().contains(&pattern),
-        };
-        texts.into_iter().any(text_matches) && (!check_spend || spend_in_bounds(rule, txn))
-    }
-}
-
-fn spend_in_bounds(rule: &Rule, txn: &Transaction) -> bool {
-    let spend = txn.spend();
-    let bounds = [rule.min_spend, rule.max_spend];
-    if bounds
-        .iter()
-        .flatten()
-        .any(|b| b.currency() != spend.currency())
-    {
-        return false;
-    }
-    rule.min_spend.is_none_or(|low| spend >= low) && rule.max_spend.is_none_or(|high| spend <= high)
-}
-
-/// Whether an enabled `rule` applies to `txn`. Text matching ignores case; a regex
-/// may match anywhere in the text; spend bounds are inclusive and need the
-/// transaction's currency. `check_spend: false` ignores the bounds (for `rules test`,
-/// which has only a name).
-pub fn rule_matches(
-    rule: &Rule,
-    txn: &Transaction,
-    account_name: &str,
-    check_spend: bool,
-) -> Result<bool> {
-    Ok(Matcher::new(rule)?.matches(txn, account_name, check_spend))
-}
-
 /// The rule a manual correction suggests: this merchant (or name) belongs to
 /// `transaction_category_id`.
 #[must_use]
 pub fn rule_for_correction(txn: &Transaction, transaction_category_id: i64) -> Rule {
-    let (field, pattern) = match txn.merchant_name.as_deref().filter(|m| !m.is_empty()) {
+    let (field, value) = match txn.merchant_name.as_deref().filter(|m| !m.is_empty()) {
         Some(merchant) => (RuleField::Merchant, merchant),
         None => (RuleField::Name, txn.name.as_str()),
     };
     Rule {
         id: 0,
         priority: DEFAULT_RULE_PRIORITY,
-        field,
-        pattern: pattern.to_owned(),
-        match_kind: MatchKind::Exact,
+        when: Condition::text(field, TextOp::Exact, value).into(),
         transaction_category_id,
         created_from: RuleOrigin::ManualCorrection,
-        min_spend: None,
-        max_spend: None,
         enabled: true,
     }
 }
 
 // --- Previewing and applying a rule --------------------------------------------------
 
-/// What a rule would do to a transaction its condition matches.
+/// What a rule would do to a transaction its conditions match.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewOutcome {
@@ -254,7 +149,7 @@ pub struct RulePreview {
     pub recent: Vec<PreviewItem>,
 }
 
-/// Every current transaction `rule`'s condition matches, newest first, with what the
+/// Every current transaction `rule`'s conditions match, newest first, with what the
 /// rule would do to it. A disabled rule is judged as if it were on. A rule not yet
 /// stored (id 0) is placed where it would go: after those of its priority.
 fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
@@ -264,11 +159,10 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
         ..rule.clone()
     };
     let matcher = Matcher::new(&on)?;
-    let place = (rule.priority, if rule.id == 0 { i64::MAX } else { rule.id });
     let earlier_rules: Vec<Rule> = tx
         .rules(false)?
         .into_iter()
-        .filter(|r| r.id != rule.id && (r.priority, r.id) < place)
+        .filter(|r| r.id != rule.id && place(r) < place(rule))
         .collect();
     let earlier: Vec<Matcher> = earlier_rules
         .iter()
@@ -285,7 +179,7 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
             .get(&txn.account_id)
             .cloned()
             .unwrap_or_else(|| txn.account_id.clone());
-        if !matcher.matches(&txn, &account_name, true) {
+        if !matcher.matches(&txn, &account_name) {
             continue;
         }
         let current = tx.current_classification(&txn.transaction_id)?;
@@ -298,7 +192,7 @@ fn rule_effect(tx: &impl Tx, rule: &Rule) -> Result<Vec<PreviewItem>> {
             PreviewOutcome::Manual
         } else if category == Some(rule.transaction_category_id) {
             PreviewOutcome::Already
-        } else if earlier.iter().any(|m| m.matches(&txn, &account_name, true)) {
+        } else if earlier.iter().any(|m| m.matches(&txn, &account_name)) {
             PreviewOutcome::Earlier
         } else {
             PreviewOutcome::Change
@@ -438,14 +332,18 @@ pub const DEFAULT_PFC_SEEDS: [PfcSeed; 14] = [
     primary("TRAVEL", "travel"),
 ];
 
-/// Creates a rule per seed whose transaction category exists and that has no rule
-/// yet (disabled ones count). Returns the new rules and the names of transaction
+/// Creates a rule per seed whose transaction category exists and that has no rule yet
+/// (disabled ones count): one that asks only for its Plaid category, with or without an
+/// amount range. A rule with other conditions doesn't count. Returns the new rules and the names of transaction
 /// categories that don't exist, once each, in seed order.
 pub fn init_rules(tx: &mut impl Tx, seeds: &[PfcSeed]) -> Result<(Vec<Rule>, Vec<String>)> {
     let mut existing: HashSet<_> = tx
         .rules(true)?
         .into_iter()
-        .map(|r| (r.field, r.pattern.to_lowercase(), r.match_kind))
+        .filter_map(|r| {
+            let only = r.when.simple()?;
+            Some((only.field, only.value.to_lowercase(), only.op))
+        })
         .collect();
     let mut created = Vec::new();
     let mut missing: Vec<String> = Vec::new();
@@ -456,24 +354,16 @@ pub fn init_rules(tx: &mut impl Tx, seeds: &[PfcSeed]) -> Result<(Vec<Rule>, Vec
             }
             continue;
         };
-        let key = (
-            RuleField::PlaidPfc,
-            seed.pfc.to_lowercase(),
-            MatchKind::Exact,
-        );
+        let key = (RuleField::PlaidPfc, seed.pfc.to_lowercase(), TextOp::Exact);
         if !existing.insert(key) {
             continue;
         }
         created.push(tx.insert_rule(&Rule {
             id: 0,
             priority: seed.priority,
-            field: RuleField::PlaidPfc,
-            pattern: seed.pfc.to_owned(),
-            match_kind: MatchKind::Exact,
+            when: Condition::text(RuleField::PlaidPfc, TextOp::Exact, seed.pfc).into(),
             transaction_category_id: category.id,
             created_from: RuleOrigin::User,
-            min_spend: None,
-            max_spend: None,
             enabled: true,
         })?);
     }
@@ -509,7 +399,7 @@ fn decide(
     now: Timestamp,
 ) -> (Option<Classification>, Option<String>) {
     let id = &txn.transaction_id;
-    if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name, true)) {
+    if let Some(m) = rules.iter().find(|m| m.matches(txn, &account.name)) {
         let by_rule = Classification {
             confidence: Some(1.0),
             rule_id: Some(m.rule.id),
@@ -552,8 +442,10 @@ pub struct ClassifySummary {
     pub rule: usize,
     pub jev: usize,
     pub queued: usize,
-    /// Left alone: no rule matched and no classifier is configured.
+    /// Left alone: no rule matched and no classifier was there to ask.
     pub unclassified: usize,
+    /// The method asked for no classifier, so none was missing.
+    pub rules_only: bool,
 }
 
 impl ClassifySummary {
@@ -575,7 +467,12 @@ impl fmt::Display for ClassifySummary {
             self.queued
         )?;
         if self.unclassified > 0 {
-            write!(f, ", {} left for lack of a classifier", self.unclassified)?;
+            let why = if self.rules_only {
+                "with no matching rule"
+            } else {
+                "for lack of a classifier"
+            };
+            write!(f, ", {} left {why}", self.unclassified)?;
         }
         Ok(())
     }
@@ -590,16 +487,23 @@ fn describe_txn(txn: &Transaction) -> String {
     )
 }
 
-/// The transactions of `ids` that classifying would decide, with their accounts: still
-/// current, and either unclassified or classified by a source in `redo` (never manual).
-fn eligible(
-    tx: &impl Tx,
-    ids: &[&str],
-    redo: &[ClassificationSource],
-) -> Result<Vec<(Transaction, Account)>> {
+/// What classifying makes of the transactions it was given.
+#[derive(Default)]
+struct Eligible {
+    /// Those it decides, with their accounts.
+    todo: Vec<(Transaction, Account)>,
+    /// Current ones it leaves because their category was chosen by hand.
+    by_hand: usize,
+    /// Current ones it leaves because their category was inherited.
+    inherited: usize,
+}
+
+/// Which of `ids` classifying would decide: those still current, and either unclassified
+/// or classified by a source in `redo` (never manual).
+fn eligible(tx: &impl Tx, ids: &[&str], redo: &[ClassificationSource]) -> Result<Eligible> {
     let mut accounts: BTreeMap<String, Option<Account>> = BTreeMap::new();
     let mut seen = HashSet::new();
-    let mut todo = Vec::new();
+    let mut out = Eligible::default();
     for &id in ids {
         if !seen.insert(id) {
             continue;
@@ -611,21 +515,24 @@ fn eligible(
         if tx.is_superseded(id)? {
             continue;
         }
-        let may = match tx.current_classification(id)? {
-            None => true,
-            Some(c) => c.source != ClassificationSource::Manual && redo.contains(&c.source),
-        };
-        if !may {
+        if let Some(c) = tx.current_classification(id)?
+            && (c.source == ClassificationSource::Manual || !redo.contains(&c.source))
+        {
+            match c.source {
+                ClassificationSource::Manual => out.by_hand += 1,
+                ClassificationSource::Inherited => out.inherited += 1,
+                _ => {}
+            }
             continue;
         }
         if !accounts.contains_key(&txn.account_id) {
             accounts.insert(txn.account_id.clone(), tx.account(&txn.account_id)?);
         }
         if let Some(account) = accounts[&txn.account_id].clone() {
-            todo.push((txn, account));
+            out.todo.push((txn, account));
         }
     }
-    Ok(todo)
+    Ok(out)
 }
 
 /// Where a run is.
@@ -827,7 +734,15 @@ pub fn classify_transactions<D: Database>(
     clock: &dyn Clock,
     redo: &[ClassificationSource],
 ) -> Result<ClassifySummary> {
-    classify_watched(db, transaction_ids, classifier, clock, redo, &|_| {})
+    classify_watched(
+        db,
+        transaction_ids,
+        classifier,
+        clock,
+        redo,
+        Method::Both,
+        &|_| {},
+    )
 }
 
 /// [`classify_transactions`], telling `watch` how far it has got: before and after
@@ -838,13 +753,15 @@ fn classify_watched<D: Database>(
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+    method: Method,
     watch: &dyn Fn(&RedoProgress),
 ) -> Result<ClassifySummary> {
+    let classifier = classifier.filter(|_| method.asks_the_classifier());
     let (rules, categories, todo) = {
         let tx = db.begin()?;
-        let rules = tx.rules(false)?;
+        let rules = method.rules(&tx)?;
         let categories = tx.transaction_categories(false)?;
-        let todo = eligible(&tx, transaction_ids, redo)?;
+        let todo = eligible(&tx, transaction_ids, redo)?.todo;
         (rules, categories, todo)
     };
     tracing::debug!(
@@ -883,6 +800,7 @@ fn classify_watched<D: Database>(
     watch(&progress);
     let mut summary = ClassifySummary {
         unclassified: todo.len() - decided.len(),
+        rules_only: !method.asks_the_classifier(),
         ..ClassifySummary::default()
     };
     let mut tx = db.begin()?;
@@ -932,6 +850,74 @@ fn describe_outcome(c: &Classification, names: &BTreeMap<i64, &str>) -> String {
 /// The most changes a re-categorize lists.
 pub const MOVES_LISTED: usize = 20;
 
+/// Which transactions a re-categorize looks at.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Redo {
+    /// Those whose day (authorized, else posted) is in the range, both ends included; a
+    /// missing end leaves that side open.
+    Between {
+        since: Option<Date>,
+        until: Option<Date>,
+    },
+    /// These ones.
+    Ids(Vec<String>),
+}
+
+impl Redo {
+    /// The ids of the transactions it means. A range takes current, unsuperseded ones,
+    /// and is refused when it ends before it starts.
+    pub fn ids(&self, tx: &impl Tx) -> Result<Vec<String>> {
+        let (since, until) = match *self {
+            Self::Ids(ref ids) => return Ok(ids.clone()),
+            Self::Between { since, until } => (since, until),
+        };
+        if let (Some(since), Some(until)) = (since, until)
+            && until < since
+        {
+            return Err(Error::Invalid(format!(
+                "The end date {until} is before the start date {since}"
+            )));
+        }
+        Ok(tx
+            .transactions(&TransactionFilter {
+                since,
+                // The filter stops before its day, so the day after the last one.
+                until: until.and_then(|day| day.tomorrow().ok()),
+                ..TransactionFilter::default()
+            })?
+            .into_iter()
+            .map(|t| t.transaction_id)
+            .collect())
+    }
+}
+
+/// What a re-categorize decides by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    /// Rules first, then the classifier for what they leave.
+    #[default]
+    Both,
+    /// The classifier about every one; no rule is tried.
+    Model,
+    /// Rules only: what none matches is left alone.
+    Rules,
+}
+
+impl Method {
+    /// The enabled rules it tries.
+    fn rules(self, tx: &impl Tx) -> Result<Vec<Rule>> {
+        match self {
+            Self::Model => Ok(Vec::new()),
+            Self::Both | Self::Rules => tx.rules(false),
+        }
+    }
+
+    fn asks_the_classifier(self) -> bool {
+        self != Self::Rules
+    }
+}
+
 /// What running the pipeline again would do, without asking the classifier.
 #[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RedoPreview {
@@ -943,8 +929,12 @@ pub struct RedoPreview {
     pub rule_same: usize,
     /// No rule matches: the classifier would be asked.
     pub classifier: usize,
-    /// No rule matches and there is no classifier: left alone.
+    /// No rule matches and no classifier is asked: left alone.
     pub left: usize,
+    /// Not looked at: a category chosen by hand.
+    pub by_hand: usize,
+    /// Not looked at: a category inherited, from a pending transaction or a purchase.
+    pub inherited: usize,
 }
 
 /// A transaction whose category a re-categorize changed, by category name.
@@ -969,20 +959,29 @@ pub struct Redone {
     pub moves: Vec<Moved>,
 }
 
-/// What [`redo_transactions`] would do with these.
+/// What [`redo_transactions`] would do with the same `which`, `redo` and `method`.
 pub fn preview_redo(
     tx: &impl Tx,
-    ids: &[&str],
+    which: &Redo,
     redo: &[ClassificationSource],
+    method: Method,
     has_classifier: bool,
     now: Timestamp,
 ) -> Result<RedoPreview> {
-    let rules = tx.rules(false)?;
+    let ids = which.ids(tx)?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let rules = method.rules(tx)?;
     let matchers: Vec<_> = rules.iter().filter_map(|r| Matcher::new(r).ok()).collect();
     let categories = tx.transaction_categories(false)?;
-    let todo = eligible(tx, ids, redo)?;
+    let Eligible {
+        todo,
+        by_hand,
+        inherited,
+    } = eligible(tx, &ids, redo)?;
     let mut out = RedoPreview {
         examined: todo.len(),
+        by_hand,
+        inherited,
         ..RedoPreview::default()
     };
     for (txn, account) in &todo {
@@ -992,22 +991,26 @@ pub fn preview_redo(
         match decide(txn, account, &matchers, None, &categories, now).0 {
             Some(c) if c.transaction_category_id == current => out.rule_same += 1,
             Some(_) => out.rule_changes += 1,
-            None if has_classifier => out.classifier += 1,
+            None if has_classifier && method.asks_the_classifier() => out.classifier += 1,
             None => out.left += 1,
         }
     }
     Ok(out)
 }
 
-/// [`classify_transactions`] with `redo`, reporting what moved.
+/// [`classify_transactions`] with `redo`, over the transactions `which` means, deciding
+/// by `method`, and reporting what moved.
 pub fn redo_transactions<D: Database>(
     db: &D,
-    ids: &[&str],
+    which: &Redo,
     classifier: Option<&dyn Classifier>,
     clock: &dyn Clock,
     redo: &[ClassificationSource],
+    method: Method,
     watch: &dyn Fn(&RedoProgress),
 ) -> Result<Redone> {
+    let ids = which.ids(&db.begin()?)?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     let category_of = |tx: &D::Tx<'_>, id: &str| -> Result<Option<i64>> {
         Ok(tx
             .current_classification(id)?
@@ -1016,13 +1019,13 @@ pub fn redo_transactions<D: Database>(
     let before = {
         let tx = db.begin()?;
         let mut before = Vec::new();
-        for (txn, _) in eligible(&tx, ids, redo)? {
+        for (txn, _) in eligible(&tx, &ids, redo)?.todo {
             let category = category_of(&tx, &txn.transaction_id)?;
             before.push((txn, category));
         }
         before
     };
-    let summary = classify_watched(db, ids, classifier, clock, redo, watch)?;
+    let summary = classify_watched(db, &ids, classifier, clock, redo, method, watch)?;
     let tx = db.begin()?;
     // Archived ones too: a transaction may be leaving one.
     let names: BTreeMap<_, _> = tx

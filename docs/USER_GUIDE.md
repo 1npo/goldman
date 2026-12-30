@@ -17,6 +17,7 @@ This guide covers installing, setting up, and using goldman. To change goldman i
   - [Connect a client](#connect-a-client)
   - [Check the connection](#check-the-connection)
   - [Manage device tokens](#manage-device-tokens)
+  - [Disconnect a device](#disconnect-a-device)
 - [Getting started](#getting-started)
 - [Running it](#running-it)
   - [Commands that work differently from a client](#commands-that-work-differently-from-a-client)
@@ -54,7 +55,7 @@ This guide covers installing, setting up, and using goldman. To change goldman i
   - [Subscriptions and repeating charges](#subscriptions-and-repeating-charges)
   - [Pending and posted transactions](#pending-and-posted-transactions)
   - [When an Item needs attention](#when-an-item-needs-attention)
-  - [Relinked accounts](#relinked-accounts)
+  - [Linking a bank again](#linking-a-bank-again)
   - [Balances](#balances)
   - [Sandbox and production data](#sandbox-and-production-data)
 - [Importing Amazon orders](#importing-amazon-orders)
@@ -220,10 +221,10 @@ goldman --version
 ```
 
 ```text
-goldman X.Y.Z (api v1)
+goldman X.Y.Z (api v2)
 ```
 
-`api v1` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
+`api v2` is the version of the API the server and its clients speak. On a server, install `goldman-headless_X.Y.Z_amd64.deb` the same way.
 
 Both packages install `/usr/bin/goldman` and the systemd user unit `/usr/lib/systemd/user/goldman-server.service`, which is not enabled (see [Running on a server](#running-on-a-server)). The `goldman` package also installs WebKitGTK (through its dependencies), a menu entry, **goldman**, which opens the app, and its icon. The two packages replace each other: installing one removes the other.
 
@@ -271,7 +272,7 @@ On Windows, the app uses the WebView2 runtime that comes with Windows 10 and 11.
 
 ### Upgrade and uninstall
 
-Install the new version the same way, then restart the server so it runs it: `systemctl --user restart goldman-server`. A client and a server of different versions work together as long as the API version (`api v1`) matches; commands print a one-line note when the versions differ. If the API versions differ, the client refuses and says which side to upgrade.
+Install the new version the same way, then restart the server so it runs it: `systemctl --user restart goldman-server`. A client and a server of different versions work together as long as the API version (`api v2`) matches; commands print a one-line note when the versions differ. If the API versions differ, the client refuses and says which side to upgrade.
 
 | Installed with | Uninstall |
 |---|---|
@@ -366,7 +367,7 @@ Trust this server? [y/N]: y
 Device token (from goldman server token add DEVICE on the server):
 (Tab shows or hides what you type)
 > ****************************************************************
-Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v1).
+Connected to https://192.168.1.10:24443 as 'laptop' (server goldman X.Y.Z, API v2).
 ```
 
 The token shows as `*` while you type or paste it: press Tab to see it, Tab again to hide it, Enter when done, or Ctrl-C to give up. When stdin isn't a terminal (`printf 'y\n%s\n' "$TOKEN" | goldman connect myserver`), connect reads the token as a plain line.
@@ -374,6 +375,20 @@ The token shows as `*` while you type or paste it: press Tab to see it, Tab agai
 If it finds several servers, it lists them and asks which. If it finds none, or your network doesn't pass multicast DNS, give the address: `goldman connect myserver`, `goldman connect 192.168.1.10:24443`, or `goldman connect https://myserver:24443`. The port defaults to 24443.
 
 `connect` writes the server's URL and fingerprint to `[client]` in `config.toml` (keeping the rest of the file and its comments) and the token to `client-token` beside it, readable only by you. Run it again to switch servers or replace the token.
+
+### Switch servers or replace the token
+
+Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind. Entering the same token again keeps it. When that server only moved to a new address (its certificate is the same), the old token is deleted through the new one. If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it. The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
+
+```text
+Error: Unable to delete the token on the goldman vX.Y.Z server at https://192.168.1.10:24443.
+Reason: cannot connect
+Warning: This device will remain paired on https://192.168.1.10:24443 until you revoke its token.
+To revoke the old token
+  goldman server token revoke laptop
+```
+
+Run the command on the old server. A connection saved by version 0.38 or earlier that hasn't reached its server since has no record of the device's name: the command then ends in `NAME`, and `goldman server token list` is shown before it, to find the name.
 
 On a machine that is both server and client, connect to it by `localhost`:
 
@@ -413,6 +428,17 @@ goldman server token revoke laptop
 ```
 
 A revoked token stops working at once; the server needn't restart. A device's next command fails until it gets a new token (`server token add`, then `goldman connect`).
+
+### Disconnect a device
+
+To stop using a server from a machine, open the desktop app's **System** page and choose **Disconnect** on the **Client** card, or run **Disconnect from the server…** from the command palette. You confirm twice, the second time by typing `disconnect`. goldman then deletes this machine's token on the server, and only that one, and after that the copy here. The app stays on System, shows **Disconnected**, and offers **Connect to a server** with the old address filled in. The command line on the same machine shares the connection, so it is disconnected too. To connect again, make a new token (`goldman server token add DEVICE` on the server).
+
+If the server can't delete the token (it can't be reached, or it fails), nothing changes and a dialog says why. A token the server no longer accepts counts as deleted. **Disconnect anyway…**, confirmed the same way, forgets the token on this machine only. The server still holds it, so the dialog shows the commands to run there, each with a button that copies it:
+
+```sh
+goldman server token revoke laptop   # ends the old token
+goldman server token add laptop      # makes a new one, to connect again
+```
 
 ## Getting started
 
@@ -482,7 +508,7 @@ This tutorial sets a budget and previews a report on a throwaway server in one f
    Check that it matches the one `goldman server fingerprint` prints on the server.
    Trust this server? [y/N]: y
    Device token (from goldman server token add DEVICE on the server):
-   Connected to https://127.0.0.1:24999 as 'tutorial' (server goldman X.Y.Z, API v1).
+   Connected to https://127.0.0.1:24999 as 'tutorial' (server goldman X.Y.Z, API v2).
    ```
 
    The connection is saved in the tutorial folder, so later commands don't ask again.
@@ -605,7 +631,7 @@ These options show what would happen and change nothing:
 
 ## The desktop app
 
-How to use `goldman ui`.
+How to use `goldman ui`. [Screenshots](user-guide/screenshots.md) show each page.
 
 ### Open it
 
@@ -623,7 +649,7 @@ On a machine that isn't connected yet, the app opens on **Connect**, which takes
 2. **Check its certificate.** Compare the fingerprint with the one `goldman server fingerprint` prints on the server, and choose **Continue**.
 3. **Give a device token** made on the server with `goldman server token add DEVICE`. **Show** reveals what you typed.
 
-The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (under **Configuration** in the sidebar) and choose **Connect to another server**.
+The app saves the connection where `goldman connect` does, so a machine connected either way is connected for both. To switch servers, open **System** (under **Configuration** in the sidebar) and choose **Change servers**; see [Switch servers or replace the token](#switch-servers-or-replace-the-token) for what happens to the old token. To stop using a server, see [Disconnect a device](#disconnect-a-device).
 
 ### Find your way around
 
@@ -632,12 +658,12 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 | Sidebar | The app's name with the version under it (the window's title shows them too), then the connection (**Live** when the server's updates arrive, **Reconnecting…** when the connection dropped and the app is retrying, **Not connected**) with the server's address and the Plaid environment it runs in (`production` is blue), then the views in four groups: **Money** (Budgets, Transactions, Balances), **Insights** (Analytics, Alerts), **Setup** (Institutions, Categories, Rules), and **Configuration** (System, Settings). Collapse it to a narrow bar of icons with the button beside the name (which shows its keys) or **Ctrl+B**, and expand it the same way; the app remembers which. Point at an icon for its name. Collapsed, only the connection's dot shows, and the theme buttons become one, for the theme in use; click it for the next. Each listed page's keys are shown at the end of its row; **Ctrl+PageDown** and **Ctrl+PageUp** go to the next and previous page in the sidebar's order, wrapping around at the ends and skipping pages that need a server while none is connected. Transactions shows how many transactions wait for a category. At the bottom, each with its keys: **Sync** (sync every Item now, as `goldman sync` does; a notice then shows a table of what each bank added, changed, and removed), **Commands**, and **About** (see [About](#about)). The theme buttons are last. |
 | Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
-| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection, or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
+| Banners | A server problem (such as webhooks that can't be pulled), an institution that needs you to log in again (**Fix login** opens Institutions), a dropped connection (**Disconnected from the server**, with why, and **Retrying**), or a server that runs another goldman version. A server problem or a version difference has an **×** that closes it, until the problem clears and returns; the others stay while their cause lasts. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
-Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order; **Default order** in the sort list (`S`) does the same at once, and `Shift+S` reverses the default order itself. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
+Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order. From the keyboard, Tab to the headings, move along them with ← and →, and press Enter to sort. `Shift+S` reverses the current order, the default one included. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
 
 ### The Budgets view
 
@@ -666,7 +692,7 @@ A group shows its parts only when it has more than one. Under the bars:
 
 **Interest** put in a contributions category (a transaction category such as `contribution-interest` that belongs to it) counts as a contribution, not as income: it pays for part of the target. Money taken back out of savings reduces contributions.
 
-The **Categories** table follows. Each budget has a row with what was spent, what is left, and a bar. The bar is red, with a warning sign, only past the budget; exactly at it is fine. It is amber from 80% while the month is running. A contribution's bar is red under its target and green, with a check mark, from the target on, and **Left** shows how far past it is (`+$700.00`). In the current month a line on each bar marks how much of the month is gone. Spending in a category without a budget, or with no category yet (`unclassified`), is listed last, so no spending is missing.
+The **Categories** table follows. Each budget has a row with how many payments it took (**Transactions**), what was spent, what is left, and a bar. **Transactions** counts money paid out once, however many transactions record it: a PayPal purchase and its card charge are one, and so is a charge for three Amazon items (one in each category those items are in). Refunds, and interest or dividends earned, are not counted; interest you are charged is. The bar is red, with a warning sign, only past the budget; exactly at it is fine. It is amber from 80% while the month is running. A contribution's bar is red under its target and green, with a check mark, from the target on, and **Left** shows how far past it is (`+$700.00`). In the current month a line on each bar marks how much of the month is gone. Spending in a category without a budget, or with no category yet (`unclassified`), is listed last, so no spending is missing.
 
 - **Month**: the arrows (or `[` and `]`) step to the previous and next month, and **This month** (or `.`) comes back. Budgets are shown by the month; weekly, quarterly, and yearly ones are in Analytics and `goldman budget status`.
 - **Edit** (the pencil on each row, or `E` for the selected one): a new amount for that budget, from the start of the month shown or of the next one. The server keeps the earlier amount for the months before. On a row without a budget, the plus sets one.
@@ -691,23 +717,50 @@ Ending a budget, thresholds, and per-category alert limits stay in `goldman budg
 
 ### The Transactions view
 
-Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one): the date, the merchant and the bank's description, its link, the account, the transaction category and how it was chosen (`rule`, `decision model`, `inherited`; none for one chosen by hand), the budget category, and the amount (money in is green). A charge whose purchases were linked to it is struck through: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike). Pending transactions are marked. The search and the column headings stay in view as you scroll. Long text is cut short with an ellipsis (point at it to read all of it); the small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
+Every transaction, newest first (the newest 100 show at once, and the older ones follow by themselves within a moment; how many there are is under the last one). The columns, from the left:
+
+| Column | Shows |
+|---|---|
+| Date | The year, with the month and day under it. |
+| Account | The account's name. |
+| Link | What the row is linked with (below). |
+| Description | The merchant, with the bank's description under it. Pending transactions are marked. |
+| Amount | Money that left the account is red and money that came in green; a zero is uncolored. A pending amount is grey. |
+| Plaid Category (hidden at first) | Plaid's detailed code for the transaction, else its primary one. |
+| Transaction Category | The category, or **Needs a category**. |
+| Transaction Category From (hidden at first) | Who chose the category: **Rule**, **Decision model**, **By hand**, or **Inherited** (from the pending transaction). |
+| Budget Category | The budget category the transaction category belongs to. |
+
+A charge whose purchases were linked to it is struck through and grey: the purchases carry its spending, and the category columns list theirs, one line for each purchase, in the same order in every column (a long name that wraps can push the lines apart). The search and the column headings stay in view as you scroll. Category names show in full, wrapping in a narrow window, and the description and account are cut short with an ellipsis (point at it to read all of it). When the columns don't fit, the table scrolls sideways. The small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
 - **Filter** (`F`): a panel with the budget category (`C`), the transaction category (`T`), the account (`A`), the dates (`D`), linked or not, and only those that need a category (`R` switches this without the panel). Each change applies at once; Escape, **Done**, or a click outside closes the panel. The button counts the filters in use, and each is a chip under the search: **×** removes it, **Clear all** (`X`) removes every one and the search. Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
-- **Columns** (`O`, or the button at the right of the headings): move, hide, or show a column, or go back to the default ones. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
-- **Change the category** (`E`, or Enter): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
+- **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown. Enter or a click shows or hides the active one and the list stays open; **Shift+↑** and **Shift+↓** move it; at least one column stays shown; **Reset to the default columns** puts back the order and what is hidden. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
+- **Change the category** (`E`, or Enter, or a double click): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
-- **Set the category of the selected rows** (`Shift+E`, or **Set category…** in the bar that appears beside **Filter**): pick a category, then confirm. The confirm names the count and the category and what the rows have now ("Now: 7 transfers, 3 without a category"). Each becomes your choice, as with `E`; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
-- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** in the bar): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
-- **Make a rule from this** (`M`, in the row's **…** list, or **Make a rule…** in the bar when the checked rows share a merchant or a description): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
+- **With rows checked**, the row with the search also shows how many, and a button for each thing that can be done with them. When they don't fit beside the others they take the lines below, and the table moves down to make room. **Re-categorize…**, always there, then covers just the checked rows. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
+
+  | Button | Key | Shown |
+  |---|---|---|
+  | **Set category…** | `Shift+E`, `E` | Always. |
+  | **Re-categorize…** | `Shift+C` | Always, also with nothing checked. |
+  | **Create rule…** | `M` | One row, or several that share a merchant or a description. |
+  | **Link to charge…** | `L` | One Amazon or PayPal purchase. |
+  | **Link to refunded purchase…** | `Shift+L` | One row of money that came back. |
+  | **Unlink** (**Unlink its purchases** for a charge) | `U` | One linked row. |
+  | **Show linked** | `V` | One linked row. |
+  | **Clear** | `Escape` | Always. |
+
+  With several rows checked, `E` changes all of them, and `L`, `Shift+L`, `U`, and `V` say to check one transaction.
+- **Set the category of the selected rows** (`Shift+E` or `E`, or **Set category…**): pick a category, then confirm. The confirm names the count and the category, warns that rules and the decision model won't change these transactions afterwards, and counts the rows by the category they have now. Each becomes your choice; a row already in that category by your choice is left as it is. At most 500 at a time, and all or none: if one fails, none changes. The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since. With one row checked, this is **Change the category**, with its offer of a rule.
+- **Re-categorize the selected rows** (`Shift+C`, or **Re-categorize…** with rows checked): runs your rules and the decision model again on just those, in the [re-categorize dialog](#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
+- **Make a rule from this** (`M`, or **Create rule…**): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
 - **Link to a charge** (`L`): for an Amazon or PayPal purchase, the card charge that paid for it, from the charges within 10 days (those with the same amount first).
 - **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
-- **Re-categorize…** (at the right of the toolbar, hidden while rows are checked): the [re-categorize dialog](#run-the-pipeline-again).
-- **…** at the end of a row lists the actions that apply to it.
+- **Re-categorize…** with no row checked: the [re-categorize dialog](#run-the-pipeline-again), for transactions by date.
 
 ### The Analytics view
 
@@ -731,7 +784,7 @@ Income is money in under a category named `income`, a paycheck on its [payday](#
 Every linked account with its newest balance, and your net worth. Each sync saves the balances the bank last gave Plaid (usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request).
 
 - **Assets**, **Liabilities** (credit cards and loans), and **Net worth** at the top, with how net worth has changed since the first reading.
-- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The line appears after a second day of syncs. The tile beside it says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
+- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The chart is shown once there are readings from two days. The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
 - **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.
   - Drag to move the chart. Drag along the time axis, or along the dollar axis, to select a span to zoom to; **Escape** cancels a drag.
@@ -739,6 +792,7 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - The chart doesn't zoom past three days or five dollars, or beyond the readings. A zoom you made by hand lasts while you change theme or visit another view, but not a restart; the range does.
 - The accounts: institution, name and mask, type, **Balance** (what it is worth to you: what you owe on a card or loan is negative, in red), **Available**, **Limit** (cards), and **Updated** (`never` for an account not read yet). Accounts on removed Items are left out, and amounts not in US dollars are left out of the totals.
 - **Transactions** (`T`, or Enter): the selected account's transactions.
+- With no accounts yet, the page has a **Link an account** button, which does what the one on [Institutions](#the-institutions-view) does.
 
 ### The Categories view
 
@@ -749,19 +803,25 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Make its budget a target (contributions)**, or a limit again, in a budget category's **…** list: see [Budgets](#the-budgets-view).
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
-- **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
-- When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
+- **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. An archived category's transactions stay in it until you re-categorize.
+- When the server has no categories yet, **Add the starter set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
 
 Changes made from the command line show up in the open page.
 
 ### The Rules view
 
-Your [rules](#rules), in the order they are tried: the priority, the condition as a sentence (`Description contains "to Savings account XXXXXX4751"`), the category it sends transactions to (with its budget category), the amount it is limited to, where it came from (**Added by you**, **From a correction**, or **Plaid category** for a rule on Plaid's own categories), how many transactions it matches now, and a switch that turns it on or off. On a narrow window, the amount and where it came from move under the sentence.
+Your [rules](#rules), in the order they are tried: **Priority**, **When** (each condition on its own line, joined by "and" and "or"), **Category** and **Budget Category**, **Added by** (**You**, **Correction**, or **Plaid categories** for a rule on one of Plaid's own categories at a priority `goldman rules init` uses, 900 or 1000), **Matches** (how many transactions it matches now), and **On**, a switch. The narrowest window leaves out **Added by**; the search still finds it.
 
-- **Search** (`/`) the text, the category, or where a rule came from. **Hide disabled** (`V`) is on at first; **Hide Plaid categories** (`P`) hides the rules `goldman rules init` makes.
-- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions): a dialog with the field and how it matches, the text, the category (type to find one by name or description), an amount range, and the priority. As you type, it shows how many transactions the rule would match and, of those, how many would change and how many stay: chosen by hand, already in that category, or decided by a rule tried earlier, with the newest five. **Try it on** says whether the rule matches a text you paste, and which saved rule matches it now. A pattern the server refuses (a blank one, a regex that doesn't compile, a minimum above the maximum) is shown there before you save.
+- **Search** (`/`) the text, the category, or who added a rule. **Hide disabled** (`V`) is on at first. **Hide Plaid categories** (`P`) hides the rules whose only conditions are one Plaid category and, if any, an amount, such as those `goldman rules init` makes.
+- **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions) open the same dialog:
+  - **When** and **and** rows: a field, how it matches, and the text, or **from** and **to** for an amount (leave one as `any`). **+ and** adds a condition that must hold too. **+ or** adds another card, and the rule matches when all the conditions of any one card hold. **×** removes a condition; a card goes with its last one.
+  - **Set transaction category to** (type to find one by name or description) and **Priority** (lower is tried first).
+  - **Matches**, once every condition is filled in: how many transactions, the newest four of them, and, once a category is chosen, how many **Will change**, are **Already there**, are decided by an **Earlier rule**, or were **Set by hand**. A row that won't change is grey; point at it to see why.
+  - **Test here**: type a description, which stands for the merchant too. Amount, account and Plaid category are asked when your conditions use them. It shows the category such a transaction would get with this rule added, which rule decides, and whether this one matches. When the answer depends on something not filled in, **Depends on** names it and lists what could happen.
+
+  What's wrong with a field (nothing typed, a regex that doesn't compile, **from** above **to**) is shown beside it, and the rule isn't saved until it is right.
 - **Disable** or **Enable** (`D`, or the switch). A disabled rule stops sorting new transactions; those it sorted keep their category.
-- **Apply to existing transactions** (`R`): after a confirm that says how many, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. The dialog offers the same after you save a rule.
+- **Apply to existing transactions** (`R`): after a confirm with the new category and the counts, moves the transactions the rule matches now to its category. Transactions you categorized by hand stay, and so do those a rule tried earlier decides. Saving a rule that would change any offers the same.
 - **Delete** (`Delete`): after a confirm. Transactions it sorted keep their category.
 
 The decision model and categories with clear descriptions stay the main way transactions are sorted. A rule is for what a description can't tell the model, such as which of your accounts a transfer went to.
@@ -786,6 +846,7 @@ The institutions the server syncs (its Items, see [Linking accounts](#linking-ac
 
 - **Link an account** (`A`): opens Plaid Link in a window of its own. Pick the institution, sign in, and choose the accounts, as in [Link an account](#link-an-account); when it is done the window closes and the app says what happened. An institution that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on. If the institution is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
 - Each row ends with **Fix login** and **Remove** buttons, which act on that row's institution; the keys act on the selected row.
+- A name too long for its column is cut short; the arrow beside it shows it all.
 - **Fix login** (`F`): Plaid Link for the selected institution, to sign in again or change which accounts it shares.
 - **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](#remove-an-account)). Its transactions stay.
 
@@ -798,15 +859,17 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 | Card | What it shows |
 |---|---|
 | goldman | The client's version and the server's, each with its API version. The older of the two is marked **Outdated**. |
-| Client | The connection, with the server's response time and the last error if there is one, the app's web engine, and where its configuration and shortcuts are saved. |
-| Server | Its address and certificate, its data folder, database, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions are uncategorized. **Connect to another server** is here. |
+| Client | The connection, with the server's response time and the last error if there is one, the app's web engine, and where its configuration and shortcuts are saved. **[Disconnect](#disconnect-a-device)** is here; it reads **Disconnected**, greyed, when there is no connection. |
+| Server | Its address and certificate, its data folder, database, and log file, the Plaid environment, the webhook loop's state (with its last error), and how many transactions are uncategorized. **Change servers** is here, or **Connect to a server** when there is no connection. |
 | Connected clients | The clients connected now, this device first (**You**): the program (**App**, or **CLI** for the command line) and its version (in yellow when outdated), its platform, its address, its status and since when (when it connected or, offline, its last call), and how many requests it has made since the server started. A client that lost the server for less than five minutes (while it restarted for an upgrade, say) keeps the time it first connected. Versions up to 0.36 don't report that, so theirs reads **Before** the time they came back when the server has restarted since; versions before 0.36 don't report a platform. After them, as **Offline**, come the others that have called since the server started, with their last call, and the devices that have a token but haven't called. Only an open desktop app stays connected; the command line calls and leaves. |
 | Institutions | When each last synced, and whether it is connected or needs a new login. |
 | Latest jobs | The last five jobs, or all the server remembers with **Show all**. A sync says which institutions changed and which failed. A job's arrow opens what each institution did, the exact times, and everything the server logged while it ran. A sync where an institution failed starts open. |
 | Schedule | What the server runs by itself, and when each runs next. **Custom** marks what isn't the default. **Change the schedule** sets how often it syncs and when the other jobs run, or turns one off, as `goldman schedule set` does; it takes effect at once. |
 | Health checks | **Run the checks** runs `goldman doctor` on the server. |
-| Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. A server from before 0.37 can't send its log as it is written: there, **Reload** takes the place of Follow. |
+| Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. |
 | Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
+
+In the first three cards, the button at the end of a row (versions, web engine, paths, address, and certificate) copies the value alone, and a notice says it was copied.
 
 ### About
 
@@ -840,6 +903,7 @@ Every action is a command with a name, and most have keys. **Ctrl+K** opens the 
 | Ctrl+B | Collapse or expand the sidebar | `sidebar.toggle` |
 | Ctrl+Q | Quit | `app.quit` |
 | none | Re-categorize transactions… | `classify.reclassify` |
+| none | Disconnect from the server… | `server.disconnect` |
 
 These work only in their view:
 
@@ -886,9 +950,11 @@ These work only in their view:
 | A | Institutions: link an account | `institutions.link` |
 | F | Institutions: fix the login | `institutions.fix` |
 | Delete | Institutions: remove | `institutions.remove` |
-| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `institutions.sort`, and `.reverse` |
+| Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: reverse the sort | `budgets.sort.reverse`, `transactions.sort.reverse`, `analytics.sort.reverse`, `balances.sort.reverse`, `alerts.sort.reverse`, `institutions.sort.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
+
+The other lists that open in the middle of the window (categories, accounts, charges, rules, columns) work like the palette: type to filter, **↑** and **↓**, **PageUp** and **PageDown**, **Home** and **End**, **Enter**, and **ESC** or a click outside to close. The bar at the bottom lists the keys.
 
 "G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog, or the notices at the corner of the window when no dialog is open.
 
@@ -989,7 +1055,7 @@ If the institution is already linked with some of the same accounts, the page as
 | Choice | Effect |
 |---|---|
 | **Fix the existing link** (recommended) | Opens the existing Item's login instead. Nothing new is linked. |
-| **Replace it** | Saves the new Item, then removes the old one at Plaid and from the token entry. |
+| **Replace it** | Saves the new Item, then removes the old one at Plaid and from the token entry. The new Item takes over its accounts (see [Linking a bank again](#linking-a-bank-again)). |
 | **Cancel** | Nothing is saved. |
 
 If the server can't write the token entry right after linking (for example, its password store is locked), the page says so and names the Item: `The account was linked at Plaid (Item <item_id>) but the token store could not be written: ... Remove the Item at Plaid and link again.` The Item exists at Plaid and is billed, but goldman never shows or logs its access token, so remove it in the Plaid dashboard, unlock the store (`encamp secrets unlock` on the server), and link the account again.
@@ -1013,7 +1079,7 @@ Click **Remove** on the Item and confirm, or from the command line:
 goldman link remove <ITEM_ID>
 ```
 
-The server asks Plaid to delete the Item (its access token stops working and Plaid stops billing for it), then deletes it from the token entry. If Plaid has already deleted the Item, it just deletes the entry. This cannot be undone; to get the account back, link it again.
+The server asks Plaid to delete the Item (its access token stops working and Plaid stops billing for it), then deletes it from the token entry. If Plaid has already deleted the Item, it just deletes the entry. This cannot be undone; to get the account back, link it again (see [Linking a bank again](#linking-a-bank-again)). The Item's transactions stay.
 
 ### Import Items from the Plaid Quickstart
 
@@ -1038,7 +1104,7 @@ Some banks have you log in on their own site (OAuth). In a desktop browser, Plai
 
 ### Where tokens are stored
 
-The server keeps the access token for every linked Item in one [`pass`](https://www.passwordstore.org/) entry, `goldman/token.json` (`token_entry` in the config), encrypted to your GnuPG key like your other `pass` entries. An access token is a permanent key to read that Item's accounts. The entry is a JSON document that also records each Item's environment, institution, accounts, and link time. goldman only uses the Items whose environment matches `plaid.environment`, so sandbox and production Items share the entry. Clients never see it.
+The server keeps the access token for every linked Item in one [`pass`](https://www.passwordstore.org/) entry, `goldman/token.json` (`token_entry` in the config), encrypted to your GnuPG key like your other `pass` entries. An access token is a permanent key to read that Item's accounts. The entry is a JSON document that also records each Item's environment, institution, accounts, link time, and which older accounts it takes over. goldman only uses the Items whose environment matches `plaid.environment`, so sandbox and production Items share the entry. Clients never see it.
 
 - The server reads it with `gpg --decrypt`, the same way `pass show` does, so the store must be unlocked: run `encamp secrets unlock` on the server once per boot (see the [encamp secrets guide](https://github.com/1npo/encamp/blob/main/docs/guides/secrets.md)). If it is locked, commands that need it stop with ``Cannot read the pass entry goldman/token.json. If the password store is locked, run `encamp secrets unlock` and try again.``, and scheduled jobs try again later.
 - Writes are encrypted to the store's `.gpg-id` recipients (or `PASSWORD_STORE_KEY`) and replace the entry atomically, under a lock in `$XDG_RUNTIME_DIR/goldman/`, so two goldman processes cannot overwrite each other.
@@ -1113,9 +1179,33 @@ The bank wants you to log in again (a changed password, expired consent). goldma
 
 Any other failure prints `<institution>: failed: <reason>` and the rest still sync. `goldman sync` exits 1 if any Item failed.
 
-### Relinked accounts
+### Linking a bank again
 
-If you linked an account again and chose Replace (see [Link an account](#link-an-account)), the new Item downloads the same history again. On its sync, goldman retires the old Item and its accounts, and hides the old Item's transactions from the new Item's earliest transaction date on, so nothing is counted twice. Older history from the old Item stays.
+When you link a bank you removed, or choose **Replace** (see [Link an account](#link-an-account)), the new Item downloads history that goldman already has. So that nothing counts twice, a new account **takes over** an old one with the same institution, type, subtype, mask, and name. On the new Item's syncs:
+
+- The old account is retired, and its transactions dated on or after the new account's earliest one are hidden. Older history stays.
+- What you set on a hidden transaction moves to its new copy:
+  - a category you chose by hand, also one a posted transaction inherited from its pending one;
+  - a charge link or refund link you made;
+  - a pair you unlinked.
+- The copy is the new transaction with the same date, amount, and description, when exactly one hidden and one new transaction on the account share them. What you already set on the copy wins.
+- Other links on hidden transactions are deleted. Automatic links are found again.
+
+Where several transactions share a date, amount, and description, or the bank now reports one differently, nothing moves: categorize or link the new ones again.
+
+With **Replace**, the old Item and all its accounts are retired, matched or not.
+
+When goldman has accounts of removed or replaced links at that institution, a new account that matches none of them, or more than one, is left alone, and the link says so:
+
+```text
+Not matched to a removed account, so nothing was hidden: Plaid Checking ··0000
+```
+
+If it is in fact an account you had before (renamed by the bank, or one of two that look alike), the history both downloaded counts twice.
+
+Accounts you add to an Item with [Fix login](#fix-a-login) take nothing over.
+
+An Item linked with **Replace** before goldman 0.39.0 still hides all of the old Item's transactions from the new Item's earliest date on, and moves nothing.
 
 ### Balances
 
@@ -1162,7 +1252,7 @@ Importing is safe to repeat on every new export. Lines already imported and unch
 
 By default goldman imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](#goldman-import-amazon).
 
-New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. A rule on the merchant `Amazon` does not match imported order lines (every line has that merchant), so write rules on the product name instead.
+New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. On imported order lines, a `merchant` condition reads the product name, because every line has the merchant `Amazon`. So a rule on the merchant `Amazon` does not match them; write rules on the product name instead.
 
 ### What an imported order looks like
 
@@ -1340,7 +1430,7 @@ A posted transaction keeps the transaction category of the pending one it replac
 
 ### Rules
 
-A rule says: when this field matches this text, use this transaction category. Rules are for tweaks and edge cases; the decision model does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell the model. A transfer to your savings account, for example, shows up only as a description that names the account:
+A rule says: when these conditions hold, use this transaction category. Rules are for tweaks and edge cases; the decision model does the bulk of the sorting, and a transaction category with a clear description (`goldman txn-category describe`) is usually all it needs. Make a rule for what a description can't tell the model. A transfer to your savings account, for example, shows up only as a description that names the account:
 
 ```sh
 goldman rules add name "to Savings account XXXXXX4751" contribution-savings --kind contains
@@ -1352,7 +1442,7 @@ goldman rules apply 4
 #   ...
 ```
 
-The other half of the transfer, on the savings account, reads `Internet transfer from Spending account ...`, so the rule doesn't touch it. The desktop app does the same from the [Rules](#the-rules-view) page, or from a transaction (**Make a rule from this**).
+The other half of the transfer, on the savings account, reads `Internet transfer from Spending account ...`, so the rule doesn't touch it. The desktop app does the same from the [Rules](#the-rules-view) page, or from a transaction (check it, then **Create rule…**, or press `M`).
 
 ```sh
 goldman rules init
@@ -1362,20 +1452,28 @@ goldman rules add merchant "Blue Bottle" dining --kind contains
 goldman rules test "Blue Bottle Coffee"
 # Rule 15 matches: merchant contains 'Blue Bottle' -> dining
 goldman rules list
-# ID  PRIORITY  FIELD      MATCH     PATTERN                            SPEND  CATEGORY              ON
-# 15       100  merchant   contains  Blue Bottle                               dining                yes
+# ID  PRIORITY  WHEN                                              CATEGORY  ON
+# 15       100  merchant contains 'Blue Bottle'                   dining    yes
 # ...
 ```
 
-- **Fields:** `merchant` (Plaid's merchant name, or the transaction name when there is none), `name` (the name as the bank shows it), `plaid_pfc` (Plaid's own category, primary or detailed, such as `FOOD_AND_DRINK`), and `account` (the account's name).
-- **Match kinds:** `exact`, `contains`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile.
-- **Spend limits:** `--min` and `--max` keep a rule to purchases of at least or at most an amount (inclusive).
+A rule can have several conditions, each written `"FIELD KIND VALUE"`. `--and` adds one that must hold too, and `--or` starts another set; the rule matches when every condition of any one set holds. In other words, "and" binds before "or": `A or B and C` is `A or (B and C)`.
+
+```sh
+goldman rules add name "CREDIT CRD" credit-card-payments --kind contains --and "amount between 50.." --or "name exact CARD AUTOPAY"
+# Added rule 16: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+```
+
+- **Fields:** `merchant` (Plaid's merchant name, or the transaction name when there is none), `name` (the name as the bank shows it), `plaid_pfc` (Plaid's own category, primary or detailed, such as `FOOD_AND_DRINK`), `account` (the account's name), and `amount` (what the transaction spends: a purchase is positive, a refund or income negative).
+- **Kinds, for text:** `contains`, `not-contains`, `exact`, `not-exact`, and `regex`, all ignoring case. A regex matches anywhere in the text; goldman rejects one that doesn't compile. The two `not-` kinds are the exact opposite of their pair, so `plaid_pfc not-exact TRAVEL` also matches a transaction that has no Plaid category.
+- **Kind, for `amount`:** `between MIN..MAX`, both inclusive. Leave either out for any: `50..`, `..20`. `--min` and `--max` are a shorter way to add such a range to the first condition.
 - **Priority:** lower is tried first. Rules you add and rules made from corrections get 100. `rules init` makes one rule per Plaid category with priority 900 (detailed, such as groceries) or 1000 (primary, such as food and drink), so yours win and groceries beat dining.
 - `goldman rules disable ID` stops using a rule, and `goldman rules delete ID` removes it; classifications it already made stay either way.
-- `goldman rules edit ID` changes only what you give it (`--pattern`, `--kind`, `--category`, `--priority`, `--min` or `--no-min`, ...).
+- `goldman rules edit ID` changes only what you give it. `--when`, with any `--and` and `--or` after it, replaces all the conditions. `--field`, `--pattern`, `--kind`, `--min` and `--max` change part of a rule that has one text condition, with or without an amount range; goldman refuses them on any other rule.
+- `goldman rules test TEXT` shows which rule would decide a transaction with that merchant and description. When that depends on something else, it says which options to add and lists what could happen (see [`goldman rules`](#goldman-rules)).
 - `goldman rules apply ID` runs one rule over the transactions it matches now. Your own choices stay, and so do transactions a rule tried earlier decides. `goldman reclassify` runs every rule and the decision model again instead.
 
-`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names it skipped. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
+`rules init` only creates rules for transaction categories that exist (the Plaid categories map to the default ones), skips any that already exist, and prints the names of the categories it skipped. A Plaid category rule that you gave other conditions (an amount range aside) no longer counts as existing, so `rules init` makes the plain one again. Plaid categories with no obvious home (bank fees, general services, personal care, loan payments other than credit cards) have no rule; the decision model or you decide.
 
 ### Review what is left
 
@@ -1400,7 +1498,7 @@ After you pick a number, goldman offers `Create a rule? merchant = "Trader Joe's
 ```sh
 goldman categorize txn-2 shopping --rule
 # txn-2 -> shopping
-# Added rule 16: merchant 'Acme Hardware' -> shopping
+# Added rule 17: merchant 'Acme Hardware' -> shopping
 ```
 
 The transaction id is in `goldman review --list` and the `v_transactions` view. A corrected transaction category is never replaced by rules or the decision model. `--rule` also adds a rule for that merchant.
@@ -1414,18 +1512,35 @@ goldman reclassify
 # Classified 3: 3 rule, 0 decision model, 0 queued for review
 ```
 
-`reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|model` limits it (`jev` also means `model`) to one source and `--since YYYY-MM-DD` to recent transactions. If the model fails on a transaction that has a category, the category stays.
+`reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves alone manual choices, and categories inherited from a pending transaction or from a refund's purchase. If the model fails on a transaction that has a category, the category stays. These flags narrow what it does:
 
-To see what it would do first, add `--dry-run`. The decision model isn't asked, so it can't say where it would put a transaction:
+| Flag | What it does |
+|---|---|
+| `--since YYYY-MM-DD`, `--until YYYY-MM-DD` | Only transactions from and up to these days, both included; either can be left out. A transaction's day is its authorized date, else its posted date. An end before the start is refused. |
+| `--method both\|model\|rules` | `both` (the default) tries your rules and asks the decision model about the rest. `model` asks the decision model about every one and tries no rule. `rules` tries your rules only and leaves alone what none matches. |
+| `--source rule\|model` | Only the categories one of them chose (`jev` also means `model`). |
+
+To see what it would do first, add `--dry-run`. The decision model isn't asked, so it can't say where it would put a transaction. A second line counts what stays because you chose its category or it was inherited, when there is any:
 
 ```sh
 goldman reclassify --dry-run
-# Would examine 29: 1 moved by a rule, 4 unchanged by a rule, 0 to ask the decision model, 24 left alone
+# Would examine 46: 0 moved by a rule, 10 unchanged by a rule, 36 to ask the decision model, 0 left alone
+# Would not change: 14 chosen by hand, 2 inherited
 ```
 
-In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only the decision model's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
+In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same, with these choices:
 
-While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, the transactions it is being asked about, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits). Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
+| Field | Choices |
+|---|---|
+| **How to re-categorize** | **Decision model and rules** (the default), **Decision model only**, **Rules only** |
+| **Which categories to redo** | Everything chosen by a rule or the decision model, only what rules chose, or only what the decision model chose |
+| **Transactions to include** | **All time**, **The last 30 days**, **The last 90 days**, or **Custom**: a **Start date** and an **End date**, both included, where one left empty (**Any**) leaves that side open. Not asked for checked rows. |
+
+Before you run it, **What will change** counts the transactions included, those a rule would move, and those the decision model would be asked about. **What will not change** counts those a rule would leave as they are, those left alone for lack of a matching rule or a decision model, and those you chose by hand or that were inherited. A count of zero is left out, except the transactions included. **Re-categorize** stays off until those counts are in, and while a date is half typed or the end date is before the start date.
+
+While it runs, the dialog shows a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, how many the model is being asked about and which has waited longest, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits).
+
+When it finishes, the dialog stays open with the final counts. After you close it, in the window that started the run, the first 20 transactions that moved are listed with the old and new category. Closing the dialog doesn't stop the run; opening **Re-categorize…** again while it runs shows its progress, then its final counts. Only one runs at a time.
 
 ### What is sent to the decision model
 
@@ -1859,6 +1974,8 @@ See [`goldman doctor`](#goldman-doctor) for the checks.
 
 The server's `backup` job runs every day at 03:30. It copies the database of the server's Plaid environment with SQLite's online backup, which is safe while goldman runs, and keeps the newest 14 copies in `backups/` beside the database. It needs no secrets. `goldman db backup` does the same for both databases at once.
 
+Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies. If the copy can't be written, the database is left as it was and the server doesn't start. To go back to the version you had, stop the server, put that copy in place of `goldman.db` (delete `goldman.db-wal` and `goldman.db-shm` if they are there), and install the old version: anything newer than the copy is lost.
+
 To keep a copy off the server, download one from a client:
 
 ```sh
@@ -2043,10 +2160,11 @@ goldman checks the whole file when it starts. Unknown keys, wrong types, and out
 | File | Where (Linux) | Holds |
 |---|---|---|
 | `config.toml` | `~/.config/goldman/` | Settings, on server and clients. |
-| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen. |
+| `client-token` | beside `config.toml` | This machine's device token, readable only by you. Written by `goldman connect` and the app's Connect screen; deleted by Disconnect. |
+| `client-about.json` | beside `config.toml` | What the server said about that token: the device's name and the server's version, with a hash of the token. Used to word the commands that revoke it. Safe to delete. |
 | `keybindings.toml` | beside `config.toml` | The [desktop app's shortcuts](#change-a-shortcut) that differ from the defaults. |
 | `goldman.db`, `goldman-sandbox.db` | `~/.local/share/goldman/` (or `database`) | The databases, on the server. |
-| `backups/` | beside the database | The server's database backups. |
+| `backups/` | beside the database | The server's database backups, and the copies made before an upgrade (`pre-vN-...`). |
 | `server-cert.pem`, `server-key.pem` | `~/.local/share/goldman/` | The server's certificate and key, made on first start. Delete both to make a new certificate; then run `goldman connect` on every client. With only one of them, or a damaged one, the server doesn't start. |
 | `devices.json` | `~/.local/share/goldman/` | The device names and token hashes, on the server. |
 | `jobs.json` | `~/.local/share/goldman/` | The newest 500 scheduled job runs, on the server (see [See what ran](#see-what-ran)). |
@@ -2275,7 +2393,7 @@ With no command, goldman opens the [desktop app](#open-it) where there is a desk
 
 | Option | Default | Description |
 |---|---|---|
-| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v1)`, and exit. |
+| `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v2)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
 | `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
@@ -2336,7 +2454,7 @@ Run on the server. Ends `DEVICE`'s token at once, even while the server runs, an
 goldman connect [URL]
 ```
 
-Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v1).` See [Connect a client](#connect-a-client).
+Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).` Then it deletes the token this machine had before on the server that issued it, if it differs; if it can't, it says so on stderr, with the command that revokes it, and still exits 0. See [Connect a client](#connect-a-client) and [Switch servers or replace the token](#switch-servers-or-replace-the-token).
 
 Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
 
@@ -2489,16 +2607,30 @@ Errors (a file that isn't a zip, a zip without `Order History.csv` or `Refund De
 ```sh
 goldman rules init
 goldman rules list [--all]
-goldman rules add FIELD PATTERN CATEGORY [--kind exact|contains|regex] [--priority N] [--min AMOUNT] [--max AMOUNT]
-goldman rules edit ID [--field FIELD] [--pattern TEXT] [--category CATEGORY] [--kind exact|contains|regex] [--priority N] [--min AMOUNT | --no-min] [--max AMOUNT | --no-max]
+goldman rules add FIELD PATTERN CATEGORY [--kind KIND] [--min AMOUNT] [--max AMOUNT] [--and "FIELD KIND VALUE"]... [--or "FIELD KIND VALUE"]... [--priority N]
+goldman rules edit ID [--when "FIELD KIND VALUE" [--and "FIELD KIND VALUE"]... [--or "FIELD KIND VALUE"]...] [--category CATEGORY] [--priority N]
+goldman rules edit ID [--field FIELD] [--pattern TEXT] [--kind KIND] [--min AMOUNT | --no-min] [--max AMOUNT | --no-max] [--category CATEGORY] [--priority N]
 goldman rules apply ID
 goldman rules disable ID
 goldman rules enable ID
 goldman rules delete ID
-goldman rules test TEXT
+goldman rules test TEXT [--amount AMOUNT] [--account NAME] [--pfc PLAID_CATEGORY]
 ```
 
-Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, or `account`; `--kind` defaults to `exact` and `--priority` to 100. `edit` changes only the settings given (at least one); `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. `test` shows the first rule that would match TEXT tried as a merchant, name, Plaid category, and account, ignoring spend limits. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount or option value.
+Manage classification rules; see [Rules](#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, `account`, or `amount`, and KIND `contains`, `not-contains`, `exact`, `not-exact`, or `regex`; `amount` takes only `between`, with PATTERN `MIN..MAX`. `--kind` defaults to `exact` (`between` for `amount`) and `--priority` to 100. `--and` and `--or` apply in the order given. `edit` changes only the settings given (at least one); `--when` replaces every condition and doesn't go with the flags that change one, and `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount, condition, or option value.
+
+`test` shows the rule that would decide a transaction whose merchant and description are TEXT. When the answer depends on something you didn't give, it names the options to add and lists every rule that could decide, in the order they are tried:
+
+```sh
+goldman rules test "CHASE CREDIT CRD AUTOPAY"
+# Depends on --amount, --pfc:
+#   Rule 16: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+#   Rule 1: plaid_pfc exact 'FOOD_AND_DRINK_GROCERIES' -> groceries
+#   ...
+#   No rule
+goldman rules test "CHASE CREDIT CRD AUTOPAY" --amount 75
+# Rule 16 matches: name contains 'CREDIT CRD' and amount between $50.00.. or name exact 'CARD AUTOPAY' -> credit-card-payments
+```
 
 ### `goldman categorize`
 
@@ -2540,10 +2672,11 @@ Walks the transactions that have no category, oldest first; see [Review what is 
 ### `goldman reclassify`
 
 ```sh
-goldman reclassify [--since YYYY-MM-DD] [--source rule|model] [--dry-run]
+goldman reclassify [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--method both|model|rules]
+                   [--source rule|model] [--dry-run]
 ```
 
-Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine. Exits 2 for a bad date.
+Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine and what it would not change. Exits 2 for a bad date or method, and 1 for an end date before the start date.
 
 ### `goldman budget init`
 
@@ -2740,7 +2873,7 @@ With no subcommand, prints each [schedule key](#schedule-keys), its value (marke
 goldman db migrate
 ```
 
-Has the server create the production and sandbox databases (and their directory, mode `700`) if they don't exist and apply any schema updates. Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
+Has the server create the production and sandbox databases (and their directory, mode `700`) if they don't exist and apply any schema updates, after copying an existing database to `backups/pre-vN-<name>.db` beside it (see [Back up the database](#back-up-the-database)). Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](#troubleshooting)).
 
 ### `goldman db backup`
 
@@ -2793,6 +2926,7 @@ Empty environment variables are ignored.
 | `No goldman server answered on the LAN` from `goldman connect` | The server isn't running, is bound to a loopback address, or multicast DNS doesn't cross your network. Give the address: `goldman connect myserver:24443`. |
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
+| `Unable to delete the token on the goldman vX.Y.Z server at ...`, on connecting elsewhere or disconnecting (without the version when this device never reached that server) | The server that issued the old token couldn't be reached or failed. Run the shown `goldman server token revoke` command on that server. See [Disconnect a device](#disconnect-a-device). |
 | A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
 | `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |

@@ -4,11 +4,11 @@
 use std::sync::Mutex;
 
 use goldman::doctor::Check;
-use goldman::domain::classify::{RedoPreview, RedoProgress};
+use goldman::domain::classify::{Method, Redo, RedoPreview};
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
     AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
-    Reclassified, RecurringReport, Redo, RedoSource, ReportOutcome, ReportSent, SyncReport,
+    Reclassified, RecurringReport, RedoSource, RedoState, ReportOutcome, ReportSent, SyncReport,
     WebhookOutcome,
 };
 use jiff::civil::Date;
@@ -16,7 +16,7 @@ use serde_json::Value;
 
 fn named(which: &Redo) -> String {
     match which {
-        Redo::Since(since) => format!("{since:?}"),
+        Redo::Between { since, until } => format!("{since:?}..{until:?}"),
         Redo::Ids(ids) => ids.join(","),
     }
 }
@@ -30,6 +30,7 @@ pub struct ScriptedOps {
     pub alerts: Mutex<AlertReport>,
     pub report: Mutex<ReportSent>,
     pub reclassified: Mutex<Reclassified>,
+    pub redo_preview: Mutex<RedoPreview>,
     pub webhooks: Mutex<WebhookOutcome>,
     pub recurring: Mutex<RecurringReport>,
     pub to: Vec<String>,
@@ -49,6 +50,13 @@ impl Default for ScriptedOps {
             report: Mutex::new(ReportSent {
                 outcome: ReportOutcome::Sent,
                 period: "2026-10".to_owned(),
+            }),
+            redo_preview: Mutex::new(RedoPreview {
+                examined: 6,
+                rule_changes: 2,
+                rule_same: 1,
+                classifier: 3,
+                ..RedoPreview::default()
             }),
             reclassified: Mutex::new(Reclassified {
                 summary: "Classified 0: 0 rule, 0 decision model, 0 queued for review".to_owned(),
@@ -116,28 +124,31 @@ impl Operations for ScriptedOps {
         Ok(self.to.clone())
     }
 
-    fn reclassify(&self, which: Redo, source: Option<RedoSource>) -> goldman::Result<Reclassified> {
-        self.note(format!("reclassify {} {source:?}", named(&which)))?;
+    fn reclassify(
+        &self,
+        which: Redo,
+        source: Option<RedoSource>,
+        method: Method,
+    ) -> goldman::Result<Reclassified> {
+        self.note(format!(
+            "reclassify {} {source:?} {method:?}",
+            named(&which)
+        ))?;
         Ok(self.reclassified.lock().unwrap().clone())
     }
 
-    fn reclassify_progress(&self) -> Option<RedoProgress> {
-        None
+    fn reclassify_progress(&self) -> RedoState {
+        RedoState::default()
     }
 
     fn preview_reclassify(
         &self,
         which: Redo,
         source: Option<RedoSource>,
+        method: Method,
     ) -> goldman::Result<RedoPreview> {
-        self.note(format!("preview {} {source:?}", named(&which)))?;
-        Ok(RedoPreview {
-            examined: 6,
-            rule_changes: 2,
-            rule_same: 1,
-            classifier: 3,
-            left: 0,
-        })
+        self.note(format!("preview {} {source:?} {method:?}", named(&which)))?;
+        Ok(self.redo_preview.lock().unwrap().clone())
     }
 
     fn link_token(&self, item_id: Option<&str>) -> goldman::Result<String> {

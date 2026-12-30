@@ -364,7 +364,7 @@ mod rules {
 
         assert_eq!(
             ok(&run),
-            "Added rule 1: merchant contains \"Joe's\" -> Groceries\n"
+            "Added rule 1: merchant contains \"Joe's\" and amount between $10.00.. -> Groceries\n"
         );
         let listed = machine.run(&["rules", "list"]);
         assert!(listed.stdout.contains("$10.00.."), "{listed:?}");
@@ -447,11 +447,251 @@ mod rules {
         );
         let rule = machine.api().db.begin().unwrap().rule(1).unwrap().unwrap();
         assert_eq!(
-            (rule.priority, rule.max_spend, rule.enabled),
+            (rule.priority, rule.when.simple().unwrap().max, rule.enabled),
             (100, None, true)
         );
         let nothing = machine.run(&["rules", "edit", "1"]);
         assert_eq!(nothing.code, 2, "{nothing:?}");
+    }
+
+    /// The conditions of the one rule, as `rules list` shows them.
+    fn when(machine: &Machine) -> String {
+        let listed = machine.run(&["rules", "list"]);
+        let row = listed.stdout.lines().nth(1).unwrap().to_owned();
+        let row = row.trim_start().split_once("100  ").unwrap().1.to_owned();
+        row.split("  ").next().unwrap().to_owned()
+    }
+
+    #[test]
+    fn and_and_or_apply_in_the_order_given() {
+        let more = [
+            "--or",
+            "account contains Joint Card",
+            "--and",
+            "amount between 5..",
+            "--or",
+            "amount between ..-1,000.50",
+            "--and",
+            "plaid_pfc not-exact TRAVEL",
+            "--and=name not-contains  FEE ",
+        ];
+        for at in [5, 2] {
+            let (machine, _) = groceries();
+            let mut args = vec!["rules", "add", "name", "AUTOPAY", "Groceries"];
+            args.splice(at..at, more);
+            args.extend(["--min", "20", "--kind", "regex"]);
+
+            ok(&machine.run(&args));
+
+            assert_eq!(
+                when(&machine),
+                "name regex 'AUTOPAY' and amount between $20.00.. \
+                 or account contains 'Joint Card' and amount between $5.00.. \
+                 or amount between ..-$1,000.50 and plaid_pfc not-exact 'TRAVEL' \
+                 and name not-contains 'FEE '"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rule_may_start_with_an_amount_range() {
+        let (machine, _) = groceries();
+
+        let run = machine.run(&["rules", "add", "amount", "$5..20", "Groceries"]);
+
+        assert_eq!(
+            ok(&run),
+            "Added rule 1: amount between $5.00..$20.00 -> Groceries\n"
+        );
+    }
+
+    #[test]
+    fn an_amount_below_zero_needs_no_separator() {
+        let (machine, _) = groceries();
+
+        let ranged = machine.run(&["rules", "add", "amount", "-100..-50", "Groceries"]);
+        let joined = machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--min",
+            "-80",
+            "--max",
+            "-20",
+        ]);
+
+        assert_eq!(
+            ok(&ranged),
+            "Added rule 1: amount between -$100.00..-$50.00 -> Groceries\n"
+        );
+        assert!(ok(&joined).starts_with("Added rule 2: "));
+    }
+
+    #[test]
+    fn conditions_that_make_no_sense_are_refused() {
+        let (machine, _) = groceries();
+        for (args, code, says) in [
+            (
+                vec!["name", "x", "Groceries", "--and", "name x"],
+                2,
+                "a condition is FIELD KIND VALUE",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--or", "memo exact x"],
+                2,
+                "'memo' is not a field",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--or", "name like x"],
+                2,
+                "'like' is not a kind",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--and", "amount between 5"],
+                2,
+                "is not an amount range",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--and", "amount exact 5"],
+                2,
+                "amount goes with between",
+            ),
+            (
+                vec!["name", "x", "Groceries", "--kind", "between"],
+                1,
+                "between goes with amount",
+            ),
+            (
+                vec!["amount", "5..", "Groceries", "--kind", "exact"],
+                1,
+                "amount goes with between",
+            ),
+            (
+                vec!["amount", "..", "Groceries"],
+                1,
+                "needs a minimum or a maximum",
+            ),
+            (vec!["amount", "9..1", "Groceries"], 1, "above its maximum"),
+            (
+                vec!["name", "x", "Groceries", "--or", "name regex ("],
+                1,
+                "not a valid regular expression",
+            ),
+        ] {
+            let run = machine.run(&[vec!["rules", "add"], args].concat());
+            assert_eq!(run.code, code, "{run:?}");
+            assert!(run.stderr.contains(says), "{run:?}");
+        }
+        assert_eq!(machine.run(&["rules", "list"]).stdout, "No rules\n");
+    }
+
+    #[test]
+    fn edit_replaces_all_the_conditions_with_when() {
+        let (machine, _) = groceries();
+        machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--or",
+            "name exact y",
+        ]);
+
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--when",
+            "merchant contains A",
+            "--and",
+            "amount between 1..",
+            "--or",
+            "name exact B",
+            "--category",
+            "Dining",
+        ]);
+
+        assert_eq!(
+            ok(&run),
+            "Changed rule 1: merchant contains 'A' and amount between $1.00.. \
+             or name exact 'B' -> Dining\n"
+        );
+    }
+
+    #[test]
+    fn edits_of_one_condition_are_refused_on_a_rule_with_several() {
+        let (machine, _) = groceries();
+        machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--or",
+            "name exact y",
+        ]);
+
+        for flags in [
+            ["--pattern", "z"],
+            ["--kind", "regex"],
+            ["--field", "account"],
+            ["--min", "1"],
+        ] {
+            let run = machine.run(&[&["rules", "edit", "1"], &flags[..]].concat());
+            assert_eq!(
+                failed(&run),
+                "error: Rule 1 is name exact 'x' or name exact 'y': change its conditions with \
+                 --when, --and and --or\n"
+            );
+        }
+        // What isn't a condition can still be changed, and the conditions stay.
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--category",
+            "Dining",
+            "--priority",
+            "3",
+        ]);
+        assert_eq!(
+            ok(&run),
+            "Changed rule 1: name exact 'x' or name exact 'y' -> Dining\n"
+        );
+    }
+
+    #[test]
+    fn edit_refuses_and_without_when_and_when_with_the_flags_it_replaces() {
+        let (machine, _) = groceries();
+        machine.run(&["rules", "add", "name", "x", "Groceries"]);
+
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--priority",
+            "3",
+            "--and",
+            "name exact y",
+        ]);
+        assert!(
+            failed(&run).contains("--and and --or follow --when"),
+            "{run:?}"
+        );
+        let run = machine.run(&[
+            "rules",
+            "edit",
+            "1",
+            "--when",
+            "name exact y",
+            "--pattern",
+            "z",
+        ]);
+        assert_eq!(run.code, 2, "{run:?}");
+        assert_eq!(when(&machine), "name exact 'x'");
     }
 
     #[test]
@@ -618,7 +858,10 @@ mod reclassify {
             ok(&run),
             "Classified 0: 0 rule, 0 decision model, 0 queued for review\n"
         );
-        assert_eq!(ops.calls(), ["reclassify Some(2026-11-01) Some(Rule)"]);
+        assert_eq!(
+            ops.calls(),
+            ["reclassify Some(2026-11-01)..None Some(Rule) Both"]
+        );
     }
 
     #[test]
@@ -628,7 +871,11 @@ mod reclassify {
 
             ok(&machine.run(&["reclassify", "--source", source]));
 
-            assert_eq!(ops.calls(), ["reclassify None Some(Jev)"], "{source}");
+            assert_eq!(
+                ops.calls(),
+                ["reclassify None..None Some(Jev) Both"],
+                "{source}"
+            );
         }
     }
 
@@ -642,14 +889,67 @@ mod reclassify {
             ok(&run),
             "Would examine 6: 2 moved by a rule, 1 unchanged by a rule, 3 to ask the decision model, 0 left alone\n"
         );
-        assert_eq!(ops.calls(), ["preview None None"]);
+        assert_eq!(ops.calls(), ["preview None..None None Both"]);
     }
 
     #[test]
-    fn a_bad_date_exits_2() {
-        let (machine, _) = with_ops();
+    fn a_dry_run_says_what_it_would_not_change() {
+        let (machine, ops) = with_ops();
+        {
+            let mut preview = ops.redo_preview.lock().unwrap();
+            preview.by_hand = 2;
+            preview.inherited = 1;
+        }
 
-        assert_eq!(machine.run(&["reclassify", "--since", "soon"]).code, 2);
+        let run = machine.run(&["reclassify", "--dry-run"]);
+
+        assert_eq!(
+            ok(&run).lines().nth(1),
+            Some("Would not change: 2 chosen by hand, 1 inherited")
+        );
+    }
+
+    #[test]
+    fn an_end_date_and_a_method_are_passed_on_to_the_run_and_the_dry_run() {
+        for method in ["both", "model", "rules"] {
+            let (machine, ops) = with_ops();
+            let args = [
+                "reclassify",
+                "--since",
+                "2026-11-01",
+                "--until",
+                "2026-11-30",
+                "--method",
+                method,
+            ];
+
+            ok(&machine.run(&args));
+            ok(&machine.run(&[&args[..], &["--dry-run"]].concat()));
+
+            let named = format!("{}{}", &method[..1].to_uppercase(), &method[1..]);
+            let asked = format!("Some(2026-11-01)..Some(2026-11-30) None {named}");
+            assert_eq!(
+                ops.calls(),
+                [format!("reclassify {asked}"), format!("preview {asked}")],
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bad_date_or_method_exits_2() {
+        for args in [
+            ["--since", "soon"],
+            ["--until", "soon"],
+            ["--method", "jev"],
+        ] {
+            let (machine, ops) = with_ops();
+
+            let run = machine.run(&["reclassify", args[0], args[1]]);
+
+            assert_eq!(run.code, 2, "{args:?}");
+            assert!(ops.calls().is_empty());
+        }
     }
 }
 

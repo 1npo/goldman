@@ -145,6 +145,9 @@ pub trait Tx {
     fn reject_link(&mut self, detail_id: &str, settlement_id: &str, at: Timestamp) -> Result<()>;
     /// Settlements rejected for any of the details.
     fn rejected_for(&self, detail_ids: &[&str]) -> Result<BTreeSet<String>>;
+    /// Every rejected pair, refunds' included, as `(detail or refund, settlement or
+    /// purchase)`, ordered.
+    fn link_rejections(&self) -> Result<Vec<(String, String)>>;
 
     // --- Links from refunds to the purchase they refund ---------------------------
 
@@ -224,7 +227,7 @@ pub trait Tx {
 
     // --- Rules -------------------------------------------------------------------
 
-    /// Stores a new rule and returns it with its id. Doesn't validate it: see
+    /// Stores a new rule, conditions included, and returns it with its id. Doesn't validate it: see
     /// [`crate::domain::classify::add_rule`].
     fn insert_rule(&mut self, rule: &Rule) -> Result<Rule>;
     fn rule(&self, id: i64) -> Result<Option<Rule>>;
@@ -232,10 +235,11 @@ pub trait Tx {
     /// unless `include_disabled`.
     fn rules(&self, include_disabled: bool) -> Result<Vec<Rule>>;
     fn set_rule_enabled(&mut self, id: i64, enabled: bool) -> Result<()>;
-    /// Replaces every field of the rule with `rule.id` (its id and `created_from` stay).
+    /// Replaces every field of the rule with `rule.id`, all its conditions included (its
+    /// id and `created_from` stay).
     /// Doesn't validate it: see [`crate::domain::classify::update_rule`].
     fn update_rule(&mut self, rule: &Rule) -> Result<Rule>;
-    /// Deletes the rule. The classifications it made stay, no longer naming it.
+    /// Deletes the rule and its conditions. The classifications it made stay, no longer naming it.
     fn delete_rule(&mut self, id: i64) -> Result<()>;
 
     // --- Sync cursors ------------------------------------------------------------

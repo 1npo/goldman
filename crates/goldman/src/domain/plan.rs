@@ -215,6 +215,8 @@ pub struct PlanLine {
     #[serde(flatten)]
     pub status: BudgetStatus,
     pub standing: Standing,
+    /// As [`CategorySpend::payments`].
+    pub payments: u64,
 }
 
 /// Money in: what has arrived, and what the whole month should bring.
@@ -267,7 +269,25 @@ pub struct MonthPlan {
     pub left: Money,
     pub budgets: Vec<PlanLine>,
     /// Spending in categories with no monthly budget, or with no category yet.
+    #[serde(serialize_with = "with_payments")]
     pub unbudgeted: Vec<CategorySpend>,
+}
+
+/// The unbudgeted entries with their payments, which [`CategorySpend`] leaves out.
+fn with_payments<S: serde::Serializer>(
+    rows: &[CategorySpend],
+    to: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    #[derive(serde::Serialize)]
+    struct Row<'a> {
+        #[serde(flatten)]
+        spend: &'a CategorySpend,
+        payments: u64,
+    }
+    to.collect_seq(rows.iter().map(|spend| Row {
+        spend,
+        payments: spend.payments,
+    }))
 }
 
 /// What came in `period` from the streams `wanted`, and with it what is still to come.
@@ -364,6 +384,10 @@ pub fn month_plan(tx: &impl Tx, period: Period, today: Date) -> Result<MonthPlan
     let (spending_cap, contribution_target) = (caps(false), caps(true));
     let allocated = spending_cap + contribution_target;
     let budgeted: HashSet<i64> = statuses.iter().map(|s| s.category.id).collect();
+    let payments: BTreeMap<Option<i64>, u64> = by_category
+        .iter()
+        .map(|c| (c.category_id, c.payments))
+        .collect();
     let running = today < period.end();
     Ok(MonthPlan {
         period,
@@ -388,6 +412,7 @@ pub fn month_plan(tx: &impl Tx, period: Period, today: Date) -> Result<MonthPlan
             .into_iter()
             .map(|status| PlanLine {
                 standing: status.standing(running),
+                payments: payments.get(&Some(status.category.id)).map_or(0, |p| *p),
                 status,
             })
             .collect(),
