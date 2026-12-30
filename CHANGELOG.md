@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`.
+
 ## [0.39.2] - 2026-12-30
 
 ### Changed
