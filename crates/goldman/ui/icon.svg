@@ -1,5 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-56 -60 368 368">
-  <!-- A bank in a ring; the ring is as thick as the drawing's lines (16). -->
-  <path fill="#000000" fill-rule="evenodd" d="M128,-60 a184,184 0 1,0 0,368 a184,184 0 1,0 0,-368 Z M128,-44 a168,168 0 1,0 0,336 a168,168 0 1,0 0,-336 Z"/>
-  <path fill="#000000" d="M24,104H48v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16H208V104h24a8,8,0,0,0,4.19-14.81l-104-64a8,8,0,0,0-8.38,0l-104,64A8,8,0,0,0,24,104Zm40,0H96v64H64Zm80,0v64H112V104Zm48,64H160V104h32ZM128,41.39,203.74,88H52.26ZM248,208a8,8,0,0,1-8,8H16a8,8,0,0,1,0-16H240A8,8,0,0,1,248,208Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="24 24 208 208" fill="none">
+  <!-- A ledger table in a clockwise arrow, cropped to the ring. -->
+  <g stroke="#000000" stroke-opacity="1" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Progress indicator: unified arc + clockwise arrow -->
+    <path d="M 81.05 39.71 A 100 100 0 1 1 63.72 51.40" />
+    <path d="M 46.78 49.92 L 63.72 51.40 L 62.24 68.34" />
+
+    <!-- Table outer border -->
+    <path d="M 176 139 V 81 A 8 8 0 0 0 168 73 H 88 A 8 8 0 0 0 80 81 V 175 A 8 8 0 0 0 88 183 H 122" />
+
+    <!-- Table horizontal dividers -->
+    <line x1="80" y1="95"  x2="176" y2="95" />
+    <line x1="80" y1="117" x2="176" y2="117" />
+    <line x1="80" y1="139" x2="176" y2="139" />
+    <line x1="80" y1="161" x2="122" y2="161" />
+
+    <!-- Table vertical dividers -->
+    <line x1="112" y1="95" x2="112" y2="183" />
+    <line x1="144" y1="95" x2="144" y2="139" />
+
+    <!-- Plus sign (flush with x=144 & y=161) -->
+    <line x1="144" y1="151" x2="144" y2="171" />
+    <line x1="134" y1="161" x2="154" y2="161" />
+
+    <!-- Minus sign (flush with y=183) -->
+    <line x1="134" y1="183" x2="154" y2="183" />
+
+    <!-- Dollar sign: #10 Rounded Box (flush with x=176) -->
+    <line x1="176" y1="151" x2="176" y2="187" />
+    <path d="M 185 159 Q 185 155 181 155 H 171 Q 167 155 167 159 V 165 Q 167 169 171 169 H 181 Q 185 169 185 173 V 179 Q 185 183 181 183 H 171 Q 167 183 167 179" />
+  </g>
 </svg>

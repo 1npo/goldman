@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The logo and app icon are new: a ledger table inside a clockwise arrow, in the same colors as before.
 - The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`, and dense text across the docs is broken into lists and tables.
 - SQLite is built without its memory statistics, so database connections used at the same time no longer wait on each other to allocate memory.
 - Releases are built while the tests run, so they are published sooner.
