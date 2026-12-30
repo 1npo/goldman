@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.39.2] - 2026-12-30
+
 ### Changed
 
-- The System page says "Needs a category" where it said "Uncategorized", and a budget category's menu says "set a budget" where it said "set a cap". The alerts view, the keyboard shortcut list and two error messages say "budget" instead of "cap" too.
+- The System page says "Needs a category" where it said "Uncategorized", and a budget category's menu says "set a budget" where it said "set a cap". Analytics, the alerts view, the keyboard shortcut list, `budget` help text and two error messages say "budget" instead of "cap" too.
 - On the command line, budget tables head the amount `BUDGET` instead of `CAP`, and categorizing reports `Categorized N: … need a category` instead of `Classified N: … queued for review`.
 - Release notes name the code that every part shares, such as settings, when it changes.
 
@@ -472,7 +474,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The project's first version.
 
-[unreleased]: https://github.com/1npo/goldman/compare/v0.39.1...HEAD
+[unreleased]: https://github.com/1npo/goldman/compare/v0.39.2...HEAD
+[0.39.2]: https://github.com/1npo/goldman/compare/v0.39.1...v0.39.2
 [0.39.1]: https://github.com/1npo/goldman/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/1npo/goldman/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/1npo/goldman/compare/v0.37.7...v0.38.0
