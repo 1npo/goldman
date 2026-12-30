@@ -15,8 +15,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::keys::{Bindings, Keymap};
-use crate::cli::Remote;
-use crate::client::{self, Client, EventStream, Method};
+use crate::cli::{Remote, retire};
+use crate::client::{self, Client, EventStream, Leftover, Method, TokenCommands};
+use crate::config::client::Identity;
 use crate::config::{self, AutoHours, Config, Env, Theme};
 use crate::error::Error;
 use crate::mdns::Found;
@@ -183,6 +184,8 @@ impl From<AutoHours> for AutoHoursState {
 pub struct State {
     /// The saved server, if this machine is connected.
     pub server: Option<Server>,
+    /// The saved server's address, connected or not: Connect fills it in.
+    pub saved_url: Option<String>,
     /// The choice: `system`, `day`, `dusk`, `night`, or `auto`.
     pub theme: &'static str,
     /// When `auto` switches: `"HH:MM"` for day, dusk, and night.
@@ -206,6 +209,11 @@ pub struct State {
 pub struct Server {
     pub url: String,
     pub fingerprint: String,
+    /// The last app version this server reported to this token, if it ever did.
+    pub version: Option<String>,
+    /// The commands that end this device's token on the server and issue a new one, for
+    /// when the app can't do it.
+    pub commands: TokenCommands,
 }
 
 /// This app: the program, the machine, and its files, for the System page.
@@ -255,6 +263,14 @@ pub struct About {
     pub device: String,
 }
 
+/// A new connection, and the token it replaced if that one is still on its server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Connected {
+    #[serde(flatten)]
+    pub about: About,
+    pub old_token: Option<Leftover>,
+}
+
 /// The Rust side of the app.
 pub struct Bridge {
     config_path: Option<PathBuf>,
@@ -301,14 +317,22 @@ impl Bridge {
     pub fn state(&self) -> UiResult<State> {
         let config = self.config()?;
         let server = match (&config.client.url, &config.client.fingerprint) {
-            (Some(url), Some(fingerprint)) if self.token(&config)?.is_some() => Some(Server {
-                url: url.clone(),
-                fingerprint: fingerprint.clone(),
+            (Some(url), Some(fingerprint)) => self.token(&config)?.map(|token| {
+                let identity = config::client::load_identity(self.fs.as_ref(), &config, &token);
+                Server {
+                    url: url.clone(),
+                    fingerprint: fingerprint.clone(),
+                    version: identity.as_ref().map(|i| i.version.clone()),
+                    commands: TokenCommands::for_device(
+                        identity.as_ref().map(|i| i.device.as_str()),
+                    ),
+                }
             }),
             _ => None,
         };
         Ok(State {
             server,
+            saved_url: config.client.url.clone(),
             theme: config.client.theme.name(),
             auto_hours: config.client.auto_hours.into(),
             app_version: env!("CARGO_PKG_VERSION"),
@@ -358,8 +382,9 @@ impl Bridge {
     }
 
     /// Checks `token` against the server at `url` with the certificate pinned to
-    /// `fingerprint` (what the user confirmed), then saves all three.
-    pub fn connect(&self, url: &str, fingerprint: &str, token: &str) -> UiResult<About> {
+    /// `fingerprint` (what the user confirmed), then saves all three. The token this
+    /// machine had before is then deleted on its server.
+    pub fn connect(&self, url: &str, fingerprint: &str, token: &str) -> UiResult<Connected> {
         let token = token.trim();
         if token.is_empty() {
             return Err(UiError::new("invalid", "Give the device token."));
@@ -374,9 +399,37 @@ impl Bridge {
             ),
             other => other.into(),
         })?;
+        let previous = config::client::saved(self.fs.as_ref(), &config);
         config::client::save_connection(self.fs.as_ref(), &config, url, fingerprint, token)?;
-        *self.client.lock().expect("client lock") = None;
-        Ok(about)
+        self.forget_client();
+        self.record(&config, token, &about.device, &about.app_version);
+        let old_token = retire(self.remote.as_ref(), previous, token);
+        Ok(Connected { about, old_token })
+    }
+
+    /// Ends this machine's connection. Unless `local_only`, the server deletes the token
+    /// first: a token it doesn't accept counts as deleted, and on any other failure
+    /// nothing here changes. `local_only` forgets the token here and leaves it on the
+    /// server, which the user has confirmed.
+    pub fn disconnect(&self, local_only: bool) -> UiResult<()> {
+        let config = self.config()?;
+        if !local_only && let Some(token) = self.token(&config)? {
+            let (Some(url), Some(pin)) = (&config.client.url, &config.client.fingerprint) else {
+                return Err(UiError::not_connected());
+            };
+            // From the files, not the cached client: what is deleted on the server must be
+            // what is removed here.
+            Client::new(self.remote.transport(url, pin)?, token).delete_own_token()?;
+        }
+        config::client::remove_token(self.fs.as_ref(), &config)?;
+        self.forget_client();
+        Ok(())
+    }
+
+    /// Asks the server who this token is (`GET /about`) and records the answer, so that it
+    /// is known when the server can no longer be asked. A failure changes nothing.
+    pub fn learn(&self) {
+        let _ = self.call("GET", "/about", None);
     }
 
     /// One API call, if the UI may make it.
@@ -397,17 +450,26 @@ impl Bridge {
                 ),
             ));
         }
-        let client = self.client()?;
         let empty = Value::Object(serde_json::Map::new());
         let body = body.unwrap_or(&empty);
         let body = matches!(method, Method::Post | Method::Put).then_some(body);
-        let (data, notice) = client.answer(method, path, body)?;
+        // Disconnect asks for `/about` to see whether the server is there.
+        let timeout = if path == "/about" {
+            client::QUICK_TIMEOUT
+        } else {
+            client::CALL_TIMEOUT
+        };
+        let (client, (data, notice)) =
+            self.with_client(|client| client.answer_within(method, path, body, timeout))?;
+        if method == Method::Get && path == "/about" {
+            self.remember(&client, &data);
+        }
         Ok(Answer { data, notice })
     }
 
     /// The server's event stream, open until dropped.
     pub fn events(&self, connected_for: Duration) -> UiResult<EventStream> {
-        Ok(self.client()?.events(connected_for)?)
+        Ok(self.with_client(|client| client.events(connected_for))?.1)
     }
 
     /// The server's log as it is written.
@@ -415,7 +477,9 @@ impl Bridge {
         if !["DEBUG", "INFO", "WARNING", "ERROR"].contains(&level) {
             return Err(UiError::new("invalid", format!("No such level: {level}")));
         }
-        Ok(self.client()?.follow_logs(level, limit)?)
+        Ok(self
+            .with_client(|client| client.follow_logs(level, limit))?
+            .1)
     }
 
     /// Saves `[client] theme`.
@@ -493,14 +557,56 @@ impl Bridge {
     }
 
     fn token(&self, config: &Config) -> UiResult<Option<String>> {
-        let path = config::client::token_path(config);
-        match self.fs.read_to_string(&path) {
-            Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(UiError::new(
-                "config",
-                format!("Cannot read the device token {}: {e}", path.display()),
-            )),
+        config::client::read_token(self.fs.as_ref(), config)
+            .map_err(|e| UiError::new("config", e.to_string()))
+    }
+
+    fn forget_client(&self) {
+        *self.client.lock().expect("client lock") = None;
+    }
+
+    /// Runs `work` with the saved connection's client, and answers both. A token the server
+    /// refuses may have been replaced from outside (`goldman connect` deletes the old one):
+    /// then the client is made again from what is saved now, and `work` runs once more.
+    fn with_client<T>(
+        &self,
+        work: impl Fn(&Client) -> crate::Result<T>,
+    ) -> UiResult<(Arc<Client>, T)> {
+        let client = self.client()?;
+        match work(&client) {
+            Err(Error::Api { status: 401, .. })
+                if self.token(&self.config()?)?.as_deref() != Some(client.token()) =>
+            {
+                self.forget_client();
+                let client = self.client()?;
+                let done = work(&client)?;
+                Ok((client, done))
+            }
+            done => Ok((client, done?)),
+        }
+    }
+
+    /// Records what `/about` answered about `client`'s token, if that is still the saved one.
+    fn remember(&self, client: &Client, about: &Value) {
+        let (Some(device), Some(version)) =
+            (about["device"].as_str(), about["app_version"].as_str())
+        else {
+            return;
+        };
+        let Ok(config) = self.config() else { return };
+        if self.token(&config).ok().flatten().as_deref() == Some(client.token()) {
+            self.record(&config, client.token(), device, version);
+        }
+    }
+
+    /// Writes down the device's name and the server's version. A failure only loses that.
+    fn record(&self, config: &Config, token: &str, device: &str, version: &str) {
+        let identity = Identity {
+            device: device.to_owned(),
+            version: version.to_owned(),
+        };
+        if let Err(e) = config::client::save_identity(self.fs.as_ref(), config, token, &identity) {
+            tracing::warn!("{e}");
         }
     }
 

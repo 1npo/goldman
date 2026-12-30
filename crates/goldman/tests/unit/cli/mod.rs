@@ -152,7 +152,7 @@ mod not_connected {
     #[test]
     fn a_missing_token_file_means_not_connected() {
         let machine = Machine::connected();
-        machine.fs.remove(Machine::token_file());
+        machine.fs.delete(Machine::token_file());
 
         let run = machine.run(&["db", "path"]);
 

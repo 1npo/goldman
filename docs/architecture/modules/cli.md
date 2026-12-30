@@ -30,7 +30,7 @@ The commands are defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.r
 
 Every command but `server` is a client of the API, even on the server's own machine. The CLI reads `[client] url` and `fingerprint` from `config.toml` and the device token from `client-token` beside it (mode 0600); `goldman connect` writes all three. Without them a command fails with "This machine is not connected to a goldman server. Run goldman connect." The one exception is `config show`, which prints the local file as the Python build did until `[client] url` is set, and then the server's configuration (`GET /config`) followed by the client's.
 
-- `connect [URL]` takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443). Without a URL it browses mDNS for 3 seconds and offers what it finds, by address. It shows the fingerprint, asks for confirmation and a token (on a terminal through `Host::read_secret`, which `OsHost` implements with crossterm raw mode: `*` per character, Tab to show or hide; from a pipe as a line), checks the token with `GET /about`, then saves. `[client]` is edited line by line (`config::client::set_server`), so comments and other tables stay; a `[client]` written with dotted keys or as an inline table is left for the user to change.
+- `connect [URL]` takes `https://HOST:PORT`, `HOST:PORT`, or `HOST` (port 24443). Without a URL it browses mDNS for 3 seconds and offers what it finds, by address. It shows the fingerprint, asks for confirmation and a token (on a terminal through `Host::read_secret`, which `OsHost` implements with crossterm raw mode: `*` per character, Tab to show or hide; from a pipe as a line), checks the token with `GET /about`, then saves. `[client]` is edited line by line (`config::client::set_server`), so comments and other tables stay; a `[client]` written with dotted keys or as an inline table is left for the user to change. After saving, `cli::retire` (which the desktop app uses too) deletes the token this machine had before on the server that issued it, unless it is the same one; a failure is printed to stderr with the command that revokes it, and the command still succeeds.
 
 ### Commands with behavior of their own
 
@@ -46,9 +46,13 @@ Every command but `server` is a client of the API, even on the server's own mach
 
 It exits 1 with `This machine is not connected to a goldman server. Run goldman connect.` Defined in [`cli/mod.rs`](../../../crates/goldman/src/cli/mod.rs).
 
+### CLI-B002: Connecting elsewhere leaves no token behind unsaid
+
+The old token is deleted only once the new one is accepted and saved; when it can't be deleted, the command says which server, why, and how to revoke it. Tests: `the_old_token` in [`unit/cli/connect.rs`](../../../crates/goldman/tests/unit/cli/connect.rs).
+
 ## Data and state
 
-`goldman connect` writes `[client]` in `config.toml` and `client-token` beside it.
+`goldman connect` writes `[client]` in `config.toml`, and `client-token` and `client-about.json` beside it.
 
 ## Failure, security, and observability
 

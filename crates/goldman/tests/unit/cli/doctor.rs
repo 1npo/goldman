@@ -88,7 +88,7 @@ fn an_unconnected_machine_fails_the_connection_check() {
 #[test]
 fn a_missing_token_fails_the_token_check() {
     let machine = Machine::connected();
-    machine.fs.remove(Machine::token_file());
+    machine.fs.delete(Machine::token_file());
 
     let run = machine.run(&["doctor"]);
 

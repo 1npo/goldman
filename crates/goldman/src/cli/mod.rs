@@ -16,6 +16,8 @@ mod review;
 mod server_info;
 mod write;
 
+#[cfg(feature = "ui")]
+pub(crate) use connect::retire;
 pub use link::page_router;
 
 use std::io::{BufRead, Write};
@@ -122,7 +124,7 @@ enum Command {
         command: Option<ScheduleCommand>,
     },
     /// Connect this machine to a goldman server: confirm its certificate and give
-    /// it a device token.
+    /// it a device token. The token it had before is deleted on its server.
     Connect {
         /// The server, as https://HOST:PORT (the port defaults to 24443). Without
         /// it, look for servers on the LAN.
@@ -1002,15 +1004,7 @@ impl Ctx<'_, '_> {
 
     /// The device token in `client-token`, if there is one.
     fn token(&self, config: &Config) -> Result<Option<String>> {
-        let path = config::client::token_path(config);
-        match self.system.fs.read_to_string(&path) {
-            Ok(text) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(Error::Client(format!(
-                "Cannot read the device token {}: {e}",
-                path.display()
-            ))),
-        }
+        config::client::read_token(self.system.fs, config)
     }
 
     /// A client for the server this machine is connected to.

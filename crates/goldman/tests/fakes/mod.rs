@@ -40,6 +40,8 @@ struct FsState {
     write_error: Option<io::ErrorKind>,
     /// Making a directory fails with this kind of error.
     dir_error: Option<io::ErrorKind>,
+    /// Deleting fails with this kind of error, leaving the file in place.
+    remove_error: Option<io::ErrorKind>,
 }
 
 struct File {
@@ -76,7 +78,7 @@ impl MemFs {
     }
 
     /// Deletes the file, if it is there.
-    pub fn remove(&self, path: impl AsRef<Path>) {
+    pub fn delete(&self, path: impl AsRef<Path>) {
         self.state.lock().unwrap().files.remove(path.as_ref());
     }
 
@@ -114,6 +116,10 @@ impl MemFs {
 
     pub fn fail_dirs_with(&self, kind: io::ErrorKind) {
         self.state.lock().unwrap().dir_error = Some(kind);
+    }
+
+    pub fn fail_removes_with(&self, kind: io::ErrorKind) {
+        self.state.lock().unwrap().remove_error = Some(kind);
     }
 }
 
@@ -165,6 +171,18 @@ impl Fs for MemFs {
             },
         );
         Ok(())
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        if let Some(kind) = state.remove_error {
+            return Err(io::Error::new(kind, "remove failed"));
+        }
+        state
+            .files
+            .remove(path)
+            .map(|_| ())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such file"))
     }
 }
 

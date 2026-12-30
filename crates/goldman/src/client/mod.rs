@@ -92,6 +92,10 @@ pub trait Transport: Send + Sync {
 /// How long an ordinary call may take. A sync of every Item is the slowest.
 pub const CALL_TIMEOUT: Duration = Duration::from_mins(15);
 
+/// How long a call the user is waiting on may take when the server only has to answer:
+/// deleting a token, or checking that the server is there.
+pub const QUICK_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The API from the client's side.
 pub struct Client {
     transport: Box<dyn Transport>,
@@ -108,6 +112,22 @@ impl Client {
             transport,
             token,
             notice: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The device token this client sends.
+    #[cfg(feature = "ui")]
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// Deletes this client's own token on the server (`DELETE /devices/self`). A token the
+    /// server doesn't accept counts as already deleted. Any other failure is an error, and
+    /// the token may still work.
+    pub fn delete_own_token(&self) -> Result<()> {
+        match self.request(Method::Delete, "/devices/self", None, Some(QUICK_TIMEOUT)) {
+            Ok(_) | Err(Error::Api { status: 401, .. }) => Ok(()),
+            Err(e) => Err(e),
         }
     }
 
@@ -171,7 +191,18 @@ impl Client {
         path: &str,
         body: Option<&impl Serialize>,
     ) -> Result<(serde_json::Value, Option<String>)> {
-        let response = self.request(method, path, body.map(json_body), Some(CALL_TIMEOUT))?;
+        self.answer_within(method, path, body, CALL_TIMEOUT)
+    }
+
+    /// [`Client::answer`] for a call that may take no longer than `timeout`.
+    pub fn answer_within(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&impl Serialize>,
+        timeout: Duration,
+    ) -> Result<(serde_json::Value, Option<String>)> {
+        let response = self.request(method, path, body.map(json_body), Some(timeout))?;
         let notes = notes(&response);
         let notice = (!notes.is_empty()).then(|| notes.join("\n"));
         Ok((parse(method, path, response)?, notice))
@@ -283,6 +314,71 @@ fn notes(response: &Response) -> Vec<String> {
         .header(crate::server::WARNING_HEADER)
         .map(|warning| format!("warning: {warning}"));
     version.into_iter().chain(warning).collect()
+}
+
+/// The commands run on the server to end a device's token and issue it a new one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TokenCommands {
+    /// Lists the devices that have a token. Present when this device's name isn't known,
+    /// and `revoke` and `add` then say `NAME`.
+    pub list: Option<String>,
+    pub revoke: String,
+    pub add: String,
+}
+
+impl TokenCommands {
+    /// For the device called `device`, if its name is known.
+    #[must_use]
+    pub fn for_device(device: Option<&str>) -> Self {
+        let name = device.map_or_else(|| "NAME".to_owned(), argument);
+        Self {
+            list: device
+                .is_none()
+                .then(|| "goldman server token list".to_owned()),
+            revoke: format!("goldman server token revoke {name}"),
+            add: format!("goldman server token add {name}"),
+        }
+    }
+}
+
+/// `name` as one argument of a command to copy into a shell.
+fn argument(name: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
+    let quoted = if !name.is_empty() && name.chars().all(plain) {
+        name.to_owned()
+    } else if !name.contains(['"', '$', '`', '\\', '!', '%']) {
+        format!("\"{name}\"")
+    } else {
+        format!("'{}'", name.replace('\'', "'\\''"))
+    };
+    // A name that starts with a dash is not an option.
+    if name.starts_with('-') {
+        format!("-- {quoted}")
+    } else {
+        quoted
+    }
+}
+
+/// A token this machine has stopped using but could not delete on its server, and what
+/// the user is told about it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Leftover {
+    /// The server that still accepts the token.
+    pub url: String,
+    /// The last app version that server reported, if it was ever recorded.
+    pub version: Option<String>,
+    /// Why the token could not be deleted.
+    pub reason: String,
+    pub commands: TokenCommands,
+}
+
+/// `why` without the opening that names the server at `url`, for a message that has
+/// already named it.
+#[must_use]
+pub fn reason(why: &str, url: &str) -> String {
+    why.strip_prefix(&format!("Cannot reach the server at {url}: "))
+        .unwrap_or(why)
+        .to_owned()
 }
 
 /// `https://host:port` from what the user typed (`HOST`, `HOST:PORT`, or a URL): the

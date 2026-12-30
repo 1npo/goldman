@@ -68,6 +68,7 @@ Money is `{"amount": "-12.34", "currency": "USD"}`: exact decimal text, never a 
 | Endpoint | Answer |
 |---|---|
 | `GET /about` | `{"app_version", "api_version", "device"}` |
+| `DELETE /devices/self` | Ends the token that sent the request and no other (`DeviceStore::revoke_token`, by its hash, so a newer token of the same name stays), answers `{"device"}`, and sends `clients_changed`. It is how a client [disconnects](../../GLOSSARY.md#server-and-clients); a token already gone gets 401 before it gets here. |
 | `GET /server` | The machine and files: `{"hostname", "os", "arch", "pid", "started_at", "time_zone", "address", "data_dir", "log_file", "database": {"path", "bytes"}}`. |
 | `GET /clients` | `{"clients": [{"device", "address", "program", "version", "platform", "connected_since", "connected_since_known", "first_seen", "last_seen", "requests"}], "devices": [{"name", "created_at"}]}`: who has called since the server started, connected ones first (`connected_since` is null for the others; `connected_since_known` says whether it is the client's word or only when its stream opened), and every device with a token. |
 | `GET /status` | `{"last_sync": [{"item_id", "institution", "status", "last_synced_at"}], "attention": [Item], "review_count", "webhooks"}`. `webhooks` is the webhook loop's state: `{"state": "off"}`, `"starting"`, `{"state": "running", "since"}`, `{"state": "retrying", "message", "failures", "since"}` (`since` is the first failure), or `{"state": "stopped", "message", "since"}`. |

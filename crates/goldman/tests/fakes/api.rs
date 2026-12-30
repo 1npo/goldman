@@ -98,6 +98,8 @@ pub struct Api {
     service: TowerToHyperService<axum::Router>,
     runtime: Arc<Runtime>,
     pub token: String,
+    /// Who holds a token; `token` is the device `test`'s.
+    pub devices: DeviceStore,
     pub db: Arc<MemoryDb>,
     pub clock: Arc<FixedClock>,
     pub events: Bus,
@@ -201,7 +203,7 @@ impl Api {
             facts: Arc::default(),
         };
         let app = router(AppState {
-            devices,
+            devices: devices.clone(),
             db: db.clone(),
             maintenance: maintenance.clone(),
             clock: clock.clone(),
@@ -215,6 +217,7 @@ impl Api {
             service: TowerToHyperService::new(app),
             runtime,
             token,
+            devices,
             db,
             clock,
             events,

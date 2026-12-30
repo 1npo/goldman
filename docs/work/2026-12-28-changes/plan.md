@@ -1275,6 +1275,96 @@ Shared by every session, Branches.
 
 ### Results
 
+Done 2026-12-29: all six steps, slices 8 and 9, nothing cut (the narrow layout is done).
+
+**Checks**, on the code as committed: `ci-check.sh` passed (unit 1343, integration 488).
+`windows-check.sh clippy` passed, and `test` passed under Wine (guard 3, integration 470,
+unit 1338).
+
+**Built**
+
+- `DELETE /api/v2/devices/self` ends the sending token only (`DeviceStore::revoke_token`).
+  `Client::delete_own_token` counts 2xx and 401 as deleted and nothing else.
+- Bridge `disconnect(local_only)`; `state` adds `saved_url`; `connect` revokes the previous token
+  (`cli::retire`, shared with `goldman connect`); `Fs::remove`; `config::client` `saved`,
+  `remove_token`.
+- `ui/js/disconnect.js` (both paths and the old-token warning), `ui/js/copy.js`, `form()` options
+  `cancel: "label"|false`, `preferCancel`, `confirmWord`, `holdOpen`. Palette command
+  `server.disconnect`, no default key.
+- System, Connect and the connection banner: FR-011, FR-012, FR-015, items 02, 06, 07, 88, 89.
+
+**Decisions** (the user was not asked; the ones marked * are not named in design.md's text)
+
+- \* `state.server` also carries `version` and `commands` (the token commands for this device), so
+  the dialogs need no second call. \* `connect` answers `old_token` when the old one couldn't be
+  deleted.
+- The device name and server version are in `client-about.json` beside the token. \* It is tied to
+  the token by its SHA-256, so it is never read for another one. Recorded on connect, on each
+  `/about`, and on each event-stream `hello`.
+- The server is checked with `GET /about`, 30 s timeout; a "Checking the server…" toast shows
+  after 0.4 s. A failure at the revoke, after both confirmations, opens the same refusal dialog.
+- \* A call refused with 401 is made once more if the saved token has changed, because
+  `goldman connect` now deletes the token a running app holds.
+- \* The event and log followers end at the next line once unwanted (`EventStream::only_while`), so
+  a quiet server's stream is dropped within a keep-alive.
+- "Token not accepted" (401) shows the reachable dialogs and succeeds.
+- Command names a shell would split or read are quoted.
+- Item 06 uses the blue notice box.
+- System's Schedule names now wrap: at the shared column width "Refresh at the banks, then sync"
+  overlapped the next column. `.alert-box strong` (session 1) now styles only the title.
+
+**Fixed on the way:** after connecting, the sidebar could stay on "Connecting" with the server
+live: the page set that state after the follower had already said "live". It now asks
+(`connection`).
+
+**Changed tests:** `follows_a_new_connection` expected every request to carry the new token; the
+replaced one is now sent once, to be deleted. `MemFs::remove` is renamed `delete` (the trait has
+`remove` now).
+
+**Not checked**
+
+- Windows only under Wine; the app's screens not on Windows or WebView2.
+- The "Not copied" toast, the "Checking the server…" toast, and the log follower's early end were
+  not provoked.
+- The old-token warning was not seen on screen for a connection saved without a name, nor was a
+  disconnect whose local delete fails; tests cover both.
+- Known edge: a server reinstalled at the same address can't be reached with the old
+  certificate pin, so connecting to it warns, and the revoke command names a device that may
+  now be the new one.
+- Not changed, seen while here: System's Client card doesn't redraw when the connection state
+  changes while it is open, so it can say **Live** under the "Disconnected from the server"
+  banner until the page is opened again. On Connect, "On this network" is blank while connected
+  until **Search again** is pressed.
+
+**For session 9**
+
+- A `state` stub for replicas needs `saved_url`, and `server.version` and `server.commands`
+  (`{list, revoke, add}`, `list` null when the name is known).
+- Connect in the harness browses the real LAN. To keep it away, run the whole harness in a
+  network of its own:
+  `unshare --map-current-user --keep-caps --net sh -c 'ip link set lo up; scripts/ui-harness.sh start; while [ -f /tmp/goldman-harness-$(id -u)-<checkout>/sway.pid ]; do sleep 2; done'`,
+  in the background. `shot`, `keys` and `click` work from outside; `restart-app`, `theme` and
+  `cli` must run inside (`nsenter --preserve-credentials -U -n -t $(cat <dir>/sway.pid)`).
+  The token step of Connect shows the machine's hostname: don't screenshot it as is.
+- Failure states: unreachable, `kill -9 "$(cat <dir>/server.pid)"`; rejected token,
+  `goldman server token revoke harness-app` through the harness's `server-cli`; other refusal,
+  overwrite `<dir>/server/.local/share/goldman/devices.json` with junk; old-token warning, a
+  second `goldman server` with its own `HOME` and port, then stop the first and connect to it.
+- The theme can't be changed while a dialog is open.
+
+**To approve** (in `~/goldman-ui-examples/0.39.0/`; `*` is `day`, `dusk`, `night`, `narrow`
+unless listed):
+
+- `s4-disconnect-{1,2}-*`: the two confirmations.
+- `s4-refused-{1,2}-*`: the refusal and **Disconnect anyway**; also
+  `s4-refused-server-error-day.png` (a server-side failure's reason).
+- `s4-old-token-*`: the **Change servers** warning. `goldman connect` prints the same words.
+- `s4-system-*` and `s4-system-disconnected-*`; wide and narrow tables in
+  `s4-system-{jobs-day,jobs-narrow,clients-narrow,schedule-narrow}.png`.
+- `s4-banner-{day,dusk}.png`; `s4-connect-{notice-day,notice-night,narrow,certificate-day}.png`.
+- Wording not given by the plan: "Checking the server…", "<what> copied", "Not copied",
+  "Disconnect from the server…" (palette).
+
 ## Session 5: Budgets and text pages
 
 Branch: `feat/budgets-text`
@@ -1559,13 +1649,20 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 1. Shared pieces | Done 2026-12-29, on `feat/0.39.0` |
 | 2. Transactions | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 3. Rules underneath | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 4. System and Disconnect | In progress, `feat/system-disconnect` |
+| 4. System and Disconnect | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 5. Budgets and text pages | In progress, `feat/budgets-text` |
+| 8. Re-categorize | In progress, `feat/recategorize` |
 
 ## Deviations
 
-None.
+Built beyond what design.md names, not yet approved by the user; show these at Review:
+
+- Session 4: the bridge's `state.server` also returns `version` and `commands`, and `connect`
+  returns `old_token`.
+- Session 4: a new file, `client-about.json`, holds the device name and server version, tied to
+  the token by its SHA-256.
+- Session 4: a call refused with 401 is retried once if the saved token has changed.
 
 ## Next phase
 

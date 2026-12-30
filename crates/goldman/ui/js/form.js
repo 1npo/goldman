@@ -15,14 +15,26 @@ let count = 0;
  * message is a red "Error" box directly under the title, above the fields and outside
  * the part that scrolls; without it, it follows the fields. A form with no inputs
  * (a confirm, or one whose body only shows data) focuses its submit button, so Enter
- * submits. `init(dialog, showError)` wires up the fields: `showError(message)` shows a
- * failed request of theirs where a failed save shows, and `showError(null)` takes it
- * away. `check()`, run before `save`, returns false to keep the dialog open without a
- * message, for a form that says what is wrong beside its fields. Resolves with what
- * `save` returned, or null when cancelled.
+ * submits. Resolves with what `save` returned, or null when cancelled.
+ *
+ * `init(dialog, showError)` wires up the fields: `showError(message)` shows a failed
+ * request of theirs where a failed save shows, and `showError(null)` takes it away.
+ * `check()`, run before `save`, returns false to keep the dialog open without a message,
+ * for a form that says what is wrong beside its fields.
+ *
+ * `cancel` is false for no cancel button, or its label. With `preferCancel` it is the main
+ * choice: last, filled, and focused. With `confirmWord` an input follows the fields and
+ * the submit button is off until that word is typed in it. With `holdOpen` the dialog
+ * can't be closed while `save` runs, for a change that happens whether or not it is seen.
  */
-export function form({ title, description = "", fields, submit = "Save", cancel = true, danger = false, errorFirst = false, save, init = () => {}, check = () => true }) {
+export function form({ title, description = "", fields, submit = "Save", cancel = true, preferCancel = false, confirmWord = "", holdOpen = false, danger = false, errorFirst = false, save, init = () => {}, check = () => true }) {
   const id = `form-${++count}`;
+  const cancelButton = cancel ? html`<button type="button" class="btn" ${preferCancel ? "" : raw('data-variant="outline"')} data-cancel>${cancel === true ? "Cancel" : cancel}</button>` : "";
+  const submitButton = html`<button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>`;
+  const confirmField = confirmWord ? html`<div role="group" class="field confirm-field">
+    <label for="${id}-confirm"><span>Type <code>${confirmWord}</code> to confirm</span></label>
+    <input class="input mono" id="${id}-confirm" name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>` : "";
   const dialog = element(html`<dialog class="dialog form-dialog" aria-labelledby="${id}-title">
     <div>
       <header>
@@ -32,11 +44,11 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       </header>
       <form id="${id}" class="form-fields" novalidate>
         ${fields}
+        ${confirmField}
         ${errorFirst ? "" : html`<div class="form-error" role="alert" hidden></div>`}
       </form>
       <footer>
-        ${cancel ? html`<button type="button" class="btn" data-variant="outline" data-cancel>Cancel</button>` : ""}
-        <button type="submit" class="btn" ${danger ? raw('data-variant="destructive"') : ""} form="${id}">${submit}</button>
+        ${preferCancel ? [submitButton, cancelButton] : [cancelButton, submitButton]}
       </footer>
       <button type="button" class="btn dialog-close" data-variant="ghost" data-size="icon-sm" data-cancel aria-label="Close">${raw(icon("x"))}</button>
     </div>
@@ -51,6 +63,13 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
     else error.textContent = message;
   };
   const button = $("button[type=submit]", dialog);
+  const confirmInput = confirmWord ? $(`#${id}-confirm`, dialog) : null;
+  const unconfirmed = () => Boolean(confirmInput) && confirmInput.value.trim() !== confirmWord;
+  button.disabled = unconfirmed();
+  confirmInput?.addEventListener("input", () => {
+    button.disabled = unconfirmed();
+  });
+  let saving = false;
   // A confirm with no fields: no empty band, and Enter confirms.
   const empty = !formElement.querySelector(":scope > :not(.form-error)");
   formElement.toggleAttribute("data-empty", empty);
@@ -62,12 +81,22 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       dialog.remove();
       resolve(result);
     });
-    for (const close of dialog.querySelectorAll("[data-cancel]")) {
+    const closers = dialog.querySelectorAll("[data-cancel]");
+    for (const close of closers) {
       close.addEventListener("click", () => dialog.close());
     }
+    dialog.addEventListener("cancel", (e) => {
+      if (holdOpen && saving) e.preventDefault(); // Escape
+    });
+    const busy = (on) => {
+      saving = on;
+      button.disabled = on || unconfirmed();
+      if (holdOpen) for (const close of closers) close.disabled = on;
+    };
     formElement.addEventListener("submit", async (event) => {
       event.preventDefault();
-      button.disabled = true;
+      if (saving || unconfirmed()) return;
+      busy(true);
       error.hidden = true;
       try {
         if (!(await check())) return;
@@ -76,13 +105,13 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       } catch (e) {
         showError(messageOf(e));
       } finally {
-        button.disabled = false;
+        busy(false);
       }
     });
     dialog.showModal();
     const first = dialog.querySelector("input:not([type=hidden]), select, textarea");
     if (!first) {
-      button.focus();
+      (preferCancel ? $("footer [data-cancel]", dialog) : button).focus();
       return;
     }
     first.focus();

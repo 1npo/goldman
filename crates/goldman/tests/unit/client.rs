@@ -2,9 +2,13 @@
 //! the event stream.
 
 use std::io::Cursor;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use goldman::Error;
-use goldman::client::{CALL_TIMEOUT, Client, EventStream, Method, ServerEvent};
+use goldman::client::{
+    CALL_TIMEOUT, Client, EventStream, Method, QUICK_TIMEOUT, ServerEvent, TokenCommands, reason,
+};
 use serde_json::{Value, json};
 
 use crate::fakes::remote::{Answer, ScriptedTransport};
@@ -329,6 +333,19 @@ mod events {
     }
 
     #[test]
+    fn a_stream_nobody_wants_ends_at_the_next_line_even_a_keep_alive() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let lines = Arc::clone(&asked);
+        // The first three lines are one event; the next is a keep-alive.
+        let mut events = stream("event: hello\ndata: {}\n\n:\n\nevent: job_finished\ndata: {}\n\n")
+            .only_while(move || lines.fetch_add(1, Ordering::SeqCst) < 3);
+
+        assert_eq!(events.next().unwrap().unwrap(), event("hello", "{}"));
+        assert!(events.next().is_none());
+        assert_eq!(asked.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
     fn the_client_opens_the_stream_without_a_timeout() {
         let transport = ScriptedTransport::default();
         transport.answer(Answer::json(200, "event: hello\ndata: {}\n\n"));
@@ -343,5 +360,142 @@ mod events {
             (sent.path.as_str(), sent.timeout),
             ("/events?connected_for=90", None)
         );
+    }
+}
+
+mod delete_own_token {
+    use super::*;
+
+    fn answering(answer: Answer) -> (goldman::Result<()>, ScriptedTransport) {
+        let transport = ScriptedTransport::default();
+        transport.answer(answer);
+        (client(&transport).delete_own_token(), transport)
+    }
+
+    #[test]
+    fn asks_the_server_to_delete_it_and_does_not_wait_long() {
+        let (done, transport) = answering(Answer::json(200, r#"{"device": "laptop"}"#));
+
+        done.unwrap();
+
+        let sent = &transport.sent()[0];
+        assert_eq!(
+            (sent.method, sent.path.as_str(), sent.timeout),
+            (Method::Delete, "/devices/self", Some(QUICK_TIMEOUT))
+        );
+    }
+
+    #[test]
+    fn a_token_the_server_does_not_accept_counts_as_deleted() {
+        let (done, _) = answering(Answer::json(
+            401,
+            r#"{"error": {"code": "unauthorized", "message": "A valid device token is required"}}"#,
+        ));
+
+        done.unwrap();
+    }
+
+    #[test]
+    fn any_other_refusal_is_an_error() {
+        for status in [403, 404, 500, 503] {
+            let (done, _) = answering(Answer::json(status, "{}"));
+
+            let error = done.unwrap_err();
+
+            assert!(
+                matches!(error, Error::Api { status: s, .. } if s == status),
+                "{status}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_from_another_api_version_is_not_taken_for_deleted() {
+        let (done, _) = answering(Answer::versions(401, "{}", "0.38.0", "1"));
+
+        assert_eq!(
+            done.unwrap_err().to_string(),
+            "The server speaks API v1 and this client speaks API v2: upgrade goldman on the server"
+        );
+    }
+
+    #[test]
+    fn no_answer_is_an_error() {
+        let transport = ScriptedTransport::default();
+        transport.fail("Cannot reach the server at https://a:1: cannot connect");
+
+        let error = client(&transport).delete_own_token().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "Cannot reach the server at https://a:1: cannot connect"
+        );
+    }
+}
+
+mod token_commands {
+    use super::*;
+
+    #[test]
+    fn a_known_device_is_named_in_them() {
+        assert_eq!(
+            TokenCommands::for_device(Some("portal")),
+            TokenCommands {
+                list: None,
+                revoke: "goldman server token revoke portal".to_owned(),
+                add: "goldman server token add portal".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_unknown_one_is_found_with_the_list() {
+        assert_eq!(
+            TokenCommands::for_device(None),
+            TokenCommands {
+                list: Some("goldman server token list".to_owned()),
+                revoke: "goldman server token revoke NAME".to_owned(),
+                add: "goldman server token add NAME".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_name_a_shell_would_split_or_read_is_quoted() {
+        for (name, argument) in [
+            ("Sam's laptop", r#""Sam's laptop""#),
+            ("desk;rm", r#""desk;rm""#),
+            ("a $HOME b", "'a $HOME b'"),
+            (r#"the "den" one's"#, r#"'the "den" one'\''s'"#),
+            ("-x", "-- -x"),
+        ] {
+            assert_eq!(
+                TokenCommands::for_device(Some(name)).revoke,
+                format!("goldman server token revoke {argument}"),
+                "{name}"
+            );
+        }
+    }
+}
+
+mod reason {
+    use super::*;
+
+    #[test]
+    fn leaves_out_the_server_it_was_said_about() {
+        assert_eq!(
+            reason(
+                "Cannot reach the server at https://a:1: cannot connect",
+                "https://a:1"
+            ),
+            "cannot connect"
+        );
+    }
+
+    #[test]
+    fn keeps_any_other_message_whole() {
+        let why = "The server could not handle the request";
+
+        assert_eq!(reason(why, "https://a:1"), why);
     }
 }

@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "browse",
     "probe",
     "connect",
+    "disconnect",
     "call",
     "set_theme",
     "set_auto_hours",

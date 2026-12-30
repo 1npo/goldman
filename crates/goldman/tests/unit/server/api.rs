@@ -139,6 +139,49 @@ fn a_write_from_a_client_of_api_1_is_not_found_and_changes_nothing() {
     assert_eq!(names(&api.get("/categories").1), Vec::<&str>::new());
 }
 
+// --- Devices -------------------------------------------------------------------------
+
+#[test]
+fn deleting_devices_self_revokes_the_token_that_asked_and_no_other() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+
+    let (status, _, body) = api.send("DELETE", "/devices/self", &api.token, None);
+
+    assert_eq!(
+        (status, serde_json::from_slice::<Value>(&body).unwrap()),
+        (200, json!({"device": "test"}))
+    );
+    assert_eq!(api.get_with_token("/about", &api.token).status, 401);
+    assert_eq!(api.get_with_token("/about", &phone).status, 200);
+    assert_eq!(api.devices.list().unwrap().len(), 1);
+}
+
+#[test]
+fn a_revoked_token_cannot_delete_anything() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+    api.send("DELETE", "/devices/self", &phone, None);
+    let again = api.devices.add("phone").unwrap();
+
+    let (status, _, _) = api.send("DELETE", "/devices/self", &phone, None);
+
+    assert_eq!(status, 401);
+    assert_eq!(api.get_with_token("/about", &again).status, 200);
+}
+
+#[test]
+fn other_clients_hear_that_a_device_lost_its_token() {
+    let api = Api::start();
+    let phone = api.devices.add("phone").unwrap();
+    let mut events = api.events();
+    events.next();
+
+    api.send("DELETE", "/devices/self", &phone, None);
+
+    assert_eq!(events.next().0, "clients_changed");
+}
+
 // --- Events --------------------------------------------------------------------------
 
 #[test]
