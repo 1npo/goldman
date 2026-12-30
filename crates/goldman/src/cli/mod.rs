@@ -477,6 +477,7 @@ enum RulesCommand {
         field: String,
         /// Text to match, ignoring case; for amount, a range MIN..MAX (either may be left
         /// out).
+        #[arg(allow_hyphen_values = true)]
         pattern: String,
         /// Transaction category name.
         category: String,
@@ -487,10 +488,10 @@ enum RulesCommand {
         #[arg(long, default_value_t = crate::domain::classify::DEFAULT_RULE_PRIORITY)]
         priority: i64,
         /// Only spend of at least this (joined to the first condition).
-        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount)]
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, allow_hyphen_values = true)]
         min: Option<Money>,
         /// Only spend of at most this (joined to the first condition).
-        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount)]
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, allow_hyphen_values = true)]
         max: Option<Money>,
         #[command(flatten)]
         more: conditions::More,
@@ -528,13 +529,13 @@ enum RulesCommand {
         #[arg(long, group = "change")]
         priority: Option<i64>,
         /// Only spend of at least this.
-        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_min")]
+        #[arg(long = "min", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_min", allow_hyphen_values = true)]
         min: Option<Money>,
         /// Drop the minimum.
         #[arg(long, group = "change")]
         no_min: bool,
         /// Only spend of at most this.
-        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_max")]
+        #[arg(long = "max", value_name = "AMOUNT", value_parser = parse_amount, group = "change", conflicts_with = "no_max", allow_hyphen_values = true)]
         max: Option<Money>,
         /// Drop the maximum.
         #[arg(long, group = "change")]

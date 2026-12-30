@@ -506,6 +506,30 @@ mod rules {
     }
 
     #[test]
+    fn an_amount_below_zero_needs_no_separator() {
+        let (machine, _) = groceries();
+
+        let ranged = machine.run(&["rules", "add", "amount", "-100..-50", "Groceries"]);
+        let joined = machine.run(&[
+            "rules",
+            "add",
+            "name",
+            "x",
+            "Groceries",
+            "--min",
+            "-80",
+            "--max",
+            "-20",
+        ]);
+
+        assert_eq!(
+            ok(&ranged),
+            "Added rule 1: amount between -$100.00..-$50.00 -> Groceries\n"
+        );
+        assert!(ok(&joined).starts_with("Added rule 2: "));
+    }
+
+    #[test]
     fn conditions_that_make_no_sense_are_refused() {
         let (machine, _) = groceries();
         for (args, code, says) in [

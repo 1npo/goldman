@@ -60,6 +60,8 @@ server_env() {
     unset PASSWORD_STORE_KEY PASSWORD_STORE_GPG_OPTS GPG_AGENT_INFO
     unset PLAID_CLIENT_ID PLAID_SECRET SMTP_PASSWORD TYPESAFE_API_KEY GCP_HOME_KEY
     unset GOOGLE_APPLICATION_CREDENTIALS GOOGLE_CLOUD_PROJECT
+    # These beat the config file: the caller's would be its database and token store.
+    unset GOLDMAN_DATABASE GOLDMAN_TOKEN_ENTRY PLAID_ENV
 }
 
 start_sway() {

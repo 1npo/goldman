@@ -442,8 +442,10 @@ pub struct ClassifySummary {
     pub rule: usize,
     pub jev: usize,
     pub queued: usize,
-    /// Left alone: no rule matched and no classifier is configured.
+    /// Left alone: no rule matched and no classifier was there to ask.
     pub unclassified: usize,
+    /// The method asked for no classifier, so none was missing.
+    pub rules_only: bool,
 }
 
 impl ClassifySummary {
@@ -465,7 +467,12 @@ impl fmt::Display for ClassifySummary {
             self.queued
         )?;
         if self.unclassified > 0 {
-            write!(f, ", {} left for lack of a classifier", self.unclassified)?;
+            let why = if self.rules_only {
+                "with no matching rule"
+            } else {
+                "for lack of a classifier"
+            };
+            write!(f, ", {} left {why}", self.unclassified)?;
         }
         Ok(())
     }
@@ -793,6 +800,7 @@ fn classify_watched<D: Database>(
     watch(&progress);
     let mut summary = ClassifySummary {
         unclassified: todo.len() - decided.len(),
+        rules_only: !method.asks_the_classifier(),
         ..ClassifySummary::default()
     };
     let mut tx = db.begin()?;

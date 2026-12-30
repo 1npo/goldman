@@ -822,7 +822,7 @@ backend_cases! {
         );
         let summary =
             classify_transactions(&db, &["t1", "t2", "t3"], Some(&fake), &clock(), &[]).unwrap();
-        assert_eq!(summary, ClassifySummary { rule: 1, jev: 1, queued: 1, unclassified: 0 });
+        assert_eq!(summary, ClassifySummary { rule: 1, jev: 1, queued: 1, ..ClassifySummary::default() });
         assert_eq!(summary.to_string(), "Classified 3: 1 rule, 1 decision model, 1 queued for review");
         assert_eq!(fake.asked(), ["Blue Bottle", "Mystery"]);
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(groceries));
@@ -833,7 +833,7 @@ backend_cases! {
     fn without_a_classifier_only_rules_apply(db) {
         seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
         let summary = classify_transactions(&db, &["t1", "t2", "t3"], None, &clock(), &[]).unwrap();
-        assert_eq!(summary, ClassifySummary { rule: 1, jev: 0, queued: 0, unclassified: 2 });
+        assert_eq!(summary, ClassifySummary { rule: 1, unclassified: 2, ..ClassifySummary::default() });
         assert_eq!(
             summary.to_string(),
             "Classified 1: 1 rule, 0 decision model, 0 queued for review, 2 left for lack of a classifier"
@@ -1104,6 +1104,7 @@ backend_cases! {
             (3, 1, 0, 0, 2)
         );
         assert_eq!((done.examined, done.changed, done.summary.rule, done.summary.jev), (3, 1, 1, 0));
+        assert!(done.summary.to_string().ends_with(", 2 left with no matching rule"), "{}", done.summary);
         assert!(fake.asked().is_empty());
         assert_eq!(current(&db, "t2").unwrap().source, ClassificationSource::Jev);
         assert_eq!(current(&db, "t3"), None);

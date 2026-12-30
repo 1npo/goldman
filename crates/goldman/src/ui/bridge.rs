@@ -403,7 +403,7 @@ impl Bridge {
         config::client::save_connection(self.fs.as_ref(), &config, url, fingerprint, token)?;
         self.forget_client();
         self.record(&config, token, &about.device, &about.app_version);
-        let old_token = retire(self.remote.as_ref(), previous, token);
+        let old_token = retire(self.remote.as_ref(), previous, url, fingerprint, token);
         Ok(Connected { about, old_token })
     }
 

@@ -73,35 +73,43 @@ pub(super) fn run(ctx: &mut Ctx<'_, '_>, url: Option<&str>) -> Result<()> {
     if let Some(notice) = client.take_notice() {
         let _ = writeln!(ctx.console.stderr, "{notice}");
     }
-    if let Some(left) = retire(ctx.system.remote, previous, &token) {
+    if let Some(left) = retire(ctx.system.remote, previous, &url, &fingerprint, &token) {
         let _ = write!(ctx.console.stderr, "{}", warning(&left));
     }
     Ok(())
 }
 
 /// Deletes the token `previous` holds, once `token` has replaced it, on the server that
-/// issued it. Answers what to tell the user when that failed. The same token entered again
-/// is kept.
+/// issued it. That is at `url`, the new address, when its certificate (`fingerprint`) is
+/// the same: the server moved. Answers what to tell the user when that failed. The same
+/// token entered again is kept.
 pub(crate) fn retire(
     remote: &dyn Remote,
     previous: Option<Saved>,
+    url: &str,
+    fingerprint: &str,
     token: &str,
 ) -> Option<Leftover> {
     let previous = previous?;
+    let at = if previous.fingerprint.eq_ignore_ascii_case(fingerprint) {
+        url.to_owned()
+    } else {
+        previous.url
+    };
     let deleted = previous.token.and_then(|old| {
         if old == token {
             return Ok(());
         }
-        let transport = remote.transport(&previous.url, &previous.fingerprint)?;
+        let transport = remote.transport(&at, &previous.fingerprint)?;
         Client::new(transport, old).delete_own_token()
     });
     let why = deleted.err()?.to_string();
     let identity = previous.identity.as_ref();
     Some(Leftover {
-        reason: reason(&why, &previous.url),
+        reason: reason(&why, &at),
         version: identity.map(|i| i.version.clone()),
         commands: TokenCommands::for_device(identity.map(|i| i.device.as_str())),
-        url: previous.url,
+        url: at,
     })
 }
 

@@ -313,8 +313,7 @@ pub struct Category {
     pub id: i64,
     pub name: String,
     pub counts_toward_spend: bool,
-    /// Its budget is a target to reach, not a limit: going past it is good. False from
-    /// a server that doesn't say.
+    /// Its budget is a target to reach, not a limit: going past it is good.
     #[serde(default)]
     pub is_contribution: bool,
     pub archived_at: Option<Timestamp>,

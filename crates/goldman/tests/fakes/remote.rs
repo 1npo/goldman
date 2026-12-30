@@ -157,9 +157,22 @@ pub const FINGERPRINT: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12a
 /// The URL of a second server, for a machine that moves between two.
 pub const OTHER_URL: &str = "https://other.test:24443";
 
+/// The fingerprint of the certificate of the server at [`OTHER_URL`].
+pub const OTHER_FINGERPRINT: &str =
+    "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34";
+
+/// The fingerprint of the server at `url`.
+fn fingerprint_of(url: &str) -> &'static str {
+    if url == OTHER_URL {
+        OTHER_FINGERPRINT
+    } else {
+        FINGERPRINT
+    }
+}
+
 /// One server, at [`URL`] with a certificate whose fingerprint is [`FINGERPRINT`], and
 /// whatever `found` lists on the LAN. [`RouterRemote::add_other`] puts a second one, with
-/// the same fingerprint, at [`OTHER_URL`].
+/// [`OTHER_FINGERPRINT`], at [`OTHER_URL`].
 pub struct RouterRemote {
     pub api: Arc<Api>,
     other: Mutex<Option<Arc<Api>>>,
@@ -211,7 +224,7 @@ impl Remote for RouterRemote {
         };
         Ok(Box::new(RouterTransport {
             api,
-            pinned: pin == FINGERPRINT,
+            pinned: pin == fingerprint_of(url),
             sent: self.sent.clone(),
         }))
     }
@@ -219,7 +232,7 @@ impl Remote for RouterRemote {
     fn probe(&self, url: &str) -> goldman::Result<String> {
         self.probed.lock().unwrap().push(url.to_owned());
         if self.at(url).is_some() {
-            Ok(FINGERPRINT.to_owned())
+            Ok(fingerprint_of(url).to_owned())
         } else {
             Err(unreachable(url))
         }

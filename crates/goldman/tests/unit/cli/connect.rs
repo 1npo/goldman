@@ -5,7 +5,7 @@ use goldman::mdns::Found;
 
 use super::Machine;
 use crate::fakes::api::Api;
-use crate::fakes::remote::{FINGERPRINT, OTHER_URL, URL};
+use crate::fakes::remote::{FINGERPRINT, OTHER_FINGERPRINT, OTHER_URL, URL};
 
 /// What the user types: trust the server, then the token.
 fn answers(machine: &Machine) -> String {
@@ -302,13 +302,26 @@ mod the_old_token {
     }
 
     /// Points the saved connection at a server that is not there, keeping the token.
-    fn move_to_a_gone_server(machine: &Machine) {
+    /// `fingerprint` is that server's.
+    fn saved_at_a_gone_address(machine: &Machine, fingerprint: &str) {
         machine.fs.put(
             Machine::config_file(),
             &format!(
-                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{FINGERPRINT}\"\n"
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{fingerprint}\"\n"
             ),
         );
+    }
+
+    #[test]
+    fn of_a_server_that_moved_is_deleted_at_its_new_address() {
+        let machine = Machine::connected();
+        saved_at_a_gone_address(&machine, FINGERPRINT);
+        let new = machine.api().devices.add("new").unwrap();
+
+        let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));
+
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        assert!(!accepts(machine.api(), &machine.api().token));
     }
 
     #[test]
@@ -348,7 +361,7 @@ mod the_old_token {
         let machine = Machine::new();
         machine.run_with_input(&["connect", URL], &answers(&machine));
         // The server it named is no longer there.
-        move_to_a_gone_server(&machine);
+        saved_at_a_gone_address(&machine, OTHER_FINGERPRINT);
         let new = machine.api().devices.add("new").unwrap();
 
         let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));
@@ -377,7 +390,7 @@ mod the_old_token {
     #[test]
     fn saved_without_a_name_is_looked_up_with_the_list() {
         let machine = Machine::connected();
-        move_to_a_gone_server(&machine);
+        saved_at_a_gone_address(&machine, OTHER_FINGERPRINT);
         let new = machine.api().devices.add("new").unwrap();
 
         let run = machine.run_with_input(&["connect", URL], &format!("y\n{new}\n"));

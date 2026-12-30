@@ -14,7 +14,8 @@ use serde_json::json;
 use crate::fakes::MemFs;
 use crate::fakes::api::Api;
 use crate::fakes::remote::{
-    Answer, FINGERPRINT, OTHER_URL, RouterRemote, ScriptedRemote, ScriptedTransport, URL,
+    Answer, FINGERPRINT, OTHER_FINGERPRINT, OTHER_URL, RouterRemote, ScriptedRemote,
+    ScriptedTransport, URL,
 };
 
 fn root() -> PathBuf {
@@ -321,7 +322,7 @@ mod connecting_elsewhere {
 
         let connected = setup
             .bridge
-            .connect(OTHER_URL, FINGERPRINT, &token)
+            .connect(OTHER_URL, OTHER_FINGERPRINT, &token)
             .unwrap();
 
         assert_eq!(connected.old_token, None);
@@ -359,11 +360,28 @@ mod connecting_elsewhere {
 
         setup
             .bridge
-            .connect(OTHER_URL, FINGERPRINT, "wrong")
+            .connect(OTHER_URL, OTHER_FINGERPRINT, "wrong")
             .unwrap_err();
 
         assert_eq!(deletions(&setup), 0);
         assert!(accepts(&setup.remote.api, &setup.remote.api.token));
+    }
+
+    #[test]
+    fn a_server_that_moved_has_the_old_token_deleted_at_its_new_address() {
+        let setup = Setup::connected();
+        setup.fs.put(
+            config_file(),
+            &format!(
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{FINGERPRINT}\"\n"
+            ),
+        );
+        let new = setup.remote.api.devices.add("new").unwrap();
+
+        let connected = setup.bridge.connect(URL, FINGERPRINT, &new).unwrap();
+
+        assert_eq!(connected.old_token, None);
+        assert!(!accepts(&setup.remote.api, &setup.remote.api.token));
     }
 
     #[test]
@@ -373,7 +391,7 @@ mod connecting_elsewhere {
         setup.fs.put(
             config_file(),
             &format!(
-                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{FINGERPRINT}\"\n"
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{OTHER_FINGERPRINT}\"\n"
             ),
         );
 
@@ -400,7 +418,7 @@ mod connecting_elsewhere {
         setup.fs.put(
             config_file(),
             &format!(
-                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{FINGERPRINT}\"\n"
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{OTHER_FINGERPRINT}\"\n"
             ),
         );
 
@@ -521,7 +539,7 @@ mod disconnecting {
         setup.fs.put(
             config_file(),
             &format!(
-                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{FINGERPRINT}\"\n"
+                "[client]\nurl = \"https://gone.test:24443\"\nfingerprint = \"{OTHER_FINGERPRINT}\"\n"
             ),
         );
 

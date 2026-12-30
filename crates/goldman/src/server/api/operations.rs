@@ -145,8 +145,8 @@ impl SelectedBody {
     }
 }
 
-/// `classify` over chosen transactions. A route of its own, so that a server without
-/// it answers 404 instead of redoing everything.
+/// `classify` over chosen transactions, a route of its own: a body without `ids` can't
+/// redo everything.
 pub(super) async fn classify_selected<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<SelectedBody>,
@@ -177,8 +177,7 @@ pub(super) async fn classify_progress<D: Store>(
     Ok(Json(json!(ops.reclassify_progress())))
 }
 
-/// What `classify` would do with the same body. A route of its own, so that a server
-/// without it answers 404 instead of running.
+/// What `classify` would do with the same body, without running it.
 pub(super) async fn preview_classify<D: Store>(
     State(state): State<AppState<D>>,
     Body(b): Body<ClassifyBody>,
