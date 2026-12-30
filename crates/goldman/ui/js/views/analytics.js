@@ -28,7 +28,7 @@ const PACE = {
   ok: ["ok", "On pace", "secondary"],
   watch: ["near", "A little ahead", "outline"],
   ahead: ["over", "Ahead of pace", "destructive"],
-  over: ["over", "Over the cap", "destructive"],
+  over: ["over", "Over budget", "destructive"],
 };
 
 const BUCKETS = {
@@ -191,7 +191,7 @@ export default {
       <section class="card table-card span-2">
         <header class="card-head"><h3>Budgets against the calendar</h3>
           <p class="muted">${gone === null
-            ? "How much of each cap the period used."
+            ? "How much of each budget the period used."
             : "The line is how much of the period is gone: a bar past it is spending faster than time passes."}</p></header>
         ${i.pace.length ? html`<div id="pace"></div>` : html`<p class="card-empty muted">No ${shown.kind}ly budgets. Add one in Budgets.</p>`}
       </section>
@@ -205,7 +205,7 @@ export default {
       columns: [
         { key: "category", label: "Category", sort: (l) => l.status.category.name, cell: (l) => html`<span class="strong">${l.status.category.name}</span>` },
         { key: "spent", label: "Spent", align: "end", sort: (l) => amountOf(l.status.spent), cell: (l) => money(l.status.spent) },
-        { key: "cap", label: "Cap", align: "end", sort: (l) => amountOf(l.status.budget.cap), cell: (l) => money(l.status.budget.cap) },
+        { key: "cap", label: "Budget", align: "end", sort: (l) => amountOf(l.status.budget.cap), cell: (l) => money(l.status.budget.cap) },
         {
           key: "fraction", label: "Used", sort: (l) => l.status.fraction, className: "bar-cell",
           cell: (l) => html`<div class="bar-with-value">
