@@ -631,7 +631,7 @@ These options show what would happen and change nothing:
 
 ## The desktop app
 
-How to use `goldman ui`.
+How to use `goldman ui`. [Screenshots](user-guide/screenshots.md) show each page.
 
 ### Open it
 
