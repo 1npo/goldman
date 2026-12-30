@@ -44,6 +44,12 @@ Unless it is bound to a loopback address, the server advertises itself with mult
 
 TLS is 1.3 only, with no client certificates. `goldman server token add NAME` prints a token (64 hex digits, 256 random bits) once; clients send it as `Authorization: Bearer <token>`. `token list` and `token revoke NAME` manage them. `SIGTERM` or Ctrl-C stops the server after in-flight requests finish (10 s at most).
 
+### What clients share with the server
+
+Defined in: [`protocol.rs`](../../../crates/goldman/src/protocol.rs)
+
+What both sides of the HTTP API have to know, outside the server so that clients don't import it: the header names, the default port, the `User-Agent` wording, and the Link answers the desktop app reads by type (`LinkedView`, `LinkResult`).
+
 ### HTTP API
 
 Defined in: [`server/api/`](../../../crates/goldman/src/server/api/mod.rs)
@@ -166,7 +172,7 @@ Defined in: [`server/schedule.rs`](../../../crates/goldman/src/server/schedule.r
 
 ### Server log
 
-Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`server/runtime.rs`](../../../crates/goldman/src/server/runtime.rs)
+Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`logging/book.rs`](../../../crates/goldman/src/logging/book.rs) (the log book)
 
 `logging::Capture` copies every event the stderr subscriber lets through (`--log-level`; `INFO` by default for `goldman server`), redacted, into the `LogBook` that `logging::keep_in` installs. `goldman server` keeps it in `logs/server.jsonl` in the data directory (`FileLog`: one JSON object per line, mode 0600, rotated to `server.1.jsonl` at 4 MiB). `GET /logs` reads it. `GET /logs/stream` follows it: a `start` event with the newest `limit` entries, then `lines` events with new ones, each `{"entries": [...], "missed": 0}`. `LogBook::follow` starts a follower between two entries, so none is lost or repeated. New entries are collected every 100 ms and sent as one event, so a busy log costs ten events a second at most; a follower more than 2048 entries behind skips some, and `missed` counts them. After 5 s without entries an empty `lines` goes out, which is how a client that left is noticed. The token is checked before each `lines`; a stream whose token no longer works ends instead of sending it. What a client asks for must be in the log too, or following it shows nothing: `sync_now` logs its start, each Item, and its end, as a scheduled sync does. Sending must not write log lines, or a followed log would feed itself. This stream doesn't count its client as connected.
 
@@ -244,8 +250,7 @@ TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warni
 ## Dependencies
 
 - [domain](domain.md), [storage](storage.md), [services](services.md), [sync](sync.md), [config](config.md), [system](system.md)
-- `mdns`, `logging`, `secrets`, `error`
-- `doctor.rs` reads `server::runtime`, so the two depend on each other
+- `mdns`, `logging`, `secrets`, `error`, `protocol`, `doctor.rs`
 - `axum`, `tokio`, `tokio-rustls`, `rcgen`
 
 ## Testing
@@ -256,4 +261,4 @@ TLS 1.3 only. The webhook loop's failures reach clients through `X-Goldman-Warni
 
 ### Required scenarios
 
-The behaviors above. `tests/unit/server/api.rs` calls each endpoint in-process; `tests/integration/api.rs` and `server.rs` cover TLS, tokens, and the event stream. `Services` is generic over the database, and every outside effect (token store, secrets, mail, Pub/Sub, Plaid, the database backup, sleeping) is a `Backend` method, so `tests/unit/server/services.rs` runs on `MemoryDb` and a fake backend with no disk or network. The loop is tested in `tests/unit/server/listener.rs` with a fake source and handler (bursts, debounce, max wait, backoff, extensions, leases, failures, status webhooks, idle sync, stopping), parsing and actions in `tests/unit/domain/webhooks.rs`, the handler in `tests/unit/server/services.rs`, the Pub/Sub client in `tests/unit/services/pubsub.rs`, a webhook at a running server through to the `job_finished` event in `tests/integration/webhook.rs`, and one opt-in pull from the real subscription in `tests/sandbox.rs` (`pubsub_reaches_the_subscription`; needs `GCP_HOME_KEY`, acks nothing).
+The behaviors above. `tests/unit/server/api.rs` calls each endpoint in-process; `tests/integration/listener.rs` covers the webhook loop's real sleep; `tests/integration/api.rs` and `server.rs` cover TLS, tokens, and the event stream. `Services` is generic over the database, and every outside effect (token store, secrets, mail, Pub/Sub, Plaid, the database backup, sleeping) is a `Backend` method, so `tests/unit/server/services.rs` runs on `MemoryDb` and a fake backend with no disk or network. The loop is tested in `tests/unit/server/listener.rs` with a fake source and handler (bursts, debounce, max wait, backoff, extensions, leases, failures, status webhooks, idle sync, stopping), parsing and actions in `tests/unit/domain/webhooks.rs`, the handler in `tests/unit/server/services.rs`, the Pub/Sub client in `tests/unit/services/pubsub.rs`, a webhook at a running server through to the `job_finished` event in `tests/integration/webhook.rs`, and one opt-in pull from the real subscription in `tests/sandbox.rs` (`pubsub_reaches_the_subscription`; needs `GCP_HOME_KEY`, acks nothing).

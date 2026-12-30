@@ -86,7 +86,7 @@ pub fn set_budget(
         )));
     }
     if cap.cents() <= 0 {
-        return Err(Error::Budget("A budget cap must be positive".to_owned()));
+        return Err(Error::Budget("A budget must be positive".to_owned()));
     }
     tx.insert_budget(&Budget {
         id: 0,

@@ -79,4 +79,4 @@ These traits are the seams; the fakes are in `tests/fakes/`.
 
 ### Required scenarios
 
-`tests/integration/` exercises the real implementations (`system.rs`, `http.rs`, `tokens.rs`).
+`tests/integration/` exercises the real implementations (`system.rs`, `http.rs`, `tokens.rs`); `tests/unit/logging.rs` covers the log book.

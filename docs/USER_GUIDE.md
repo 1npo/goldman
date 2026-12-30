@@ -916,7 +916,7 @@ These work only in their view:
 |---|---|---|
 | [, ] | Budgets: previous, next month | `budgets.period.previous`, `budgets.period.next` |
 | . | Budgets: this month | `budgets.period.current` |
-| E | Budgets: edit the cap | `budgets.edit-cap` |
+| E | Budgets: edit the budget | `budgets.edit-cap` |
 | A | Budgets: add a budget | `budgets.add` |
 | T | Budgets: show the category's transactions | `budgets.show-transactions` |
 | / | Transactions: search | `transactions.search` |
@@ -1979,7 +1979,7 @@ See [`goldman doctor`](#goldman-doctor) for the checks.
 
 The server's `backup` job runs every day at 03:30. It copies the database of the server's Plaid environment with SQLite's online backup, which is safe while goldman runs, and keeps the newest 14 copies in `backups/` beside the database. It needs no secrets. `goldman db backup` does the same for both databases at once.
 
-Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies. If the copy can't be written, the database is left as it was and the server doesn't start. To go back to the version you had, stop the server, put that copy in place of `goldman.db` (delete `goldman.db-wal` and `goldman.db-shm` if they are there), and install the old version: anything newer than the copy is lost.
+Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies. If the copy can't be written, or any step of the upgrade fails, the database is left as it was and the server doesn't start, so you can fix the cause and start it again. To go back to the version you had, stop the server, put that copy in place of `goldman.db` (delete `goldman.db-wal` and `goldman.db-shm` if they are there), and install the old version: anything newer than the copy is lost.
 
 To keep a copy off the server, download one from a client:
 
@@ -2731,7 +2731,7 @@ The budget version in effect today for each category.
 goldman budget history CATEGORY [--json]
 ```
 
-Every version, oldest first. An ended budget shows `ended` as its cap.
+Every version, oldest first. An ended budget shows `ended` as its amount.
 
 ### `goldman budget status`
 

@@ -740,7 +740,7 @@ backend_cases! {
         for cents in [0, -100] {
             let err = tx.insert_budget(&budget(c.id, Some(cents), day(2026, 11, 1))).unwrap_err();
             assert!(matches!(&err, Error::Invalid(m)
-                if m == "A budget cap must be positive (use None to end it)"));
+                if m == "A budget must be positive (use None to end it)"));
         }
         let err = tx
             .insert_budget(&Budget {

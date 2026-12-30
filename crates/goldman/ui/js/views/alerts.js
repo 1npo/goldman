@@ -10,7 +10,7 @@ import { fullDate, percent, when } from "../format.js";
 function describe(a) {
   if (a.key.kind === "budget_threshold") {
     const category = a.category_name ?? "A budget";
-    const reached = a.key.threshold === null ? "reached a threshold" : `reached ${percent(a.key.threshold)} of its cap`;
+    const reached = a.key.threshold === null ? "reached a threshold" : `reached ${percent(a.key.threshold)} of its budget`;
     return html`<span class="strong">${category}</span> ${reached}${a.key.period_start ? html` <span class="muted">in the period from ${fullDate(a.key.period_start)}</span>` : ""}`;
   }
   return html`<span class="strong">Large charge</span> ${a.subject ?? ""}${a.category_name ? html` <span class="muted">in ${a.category_name}</span>` : ""}`;

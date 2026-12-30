@@ -204,7 +204,7 @@ The main seams are traits. A new implementation provides the whole trait and pas
 | Seam | Defined in | A new piece must | Why |
 |---|---|---|---|
 | Storage: `Database`, `Tx` | [`storage/tx.rs`](../crates/goldman/src/storage/tx.rs) | meet every method's documented contract | the shared cases run on every backend ([add one](#add-a-storage-backend)) |
-| Decision model: `Classifier` | [`domain/classify.rs`](../crates/goldman/src/domain/classify.rs) | answer with a transaction category, or fail | a failure queues the transaction for review instead of stopping a sync |
+| Decision model: `Classifier` | [`domain/classify.rs`](../crates/goldman/src/domain/classify.rs) | answer with a transaction category, or fail | a failure leaves the transaction needing a category instead of stopping a sync |
 | Mail: `Notifier` | [`domain/notify.rs`](../crates/goldman/src/domain/notify.rs) | deliver one `Notification`, and report failure as `NotifierError` | the send-once protocol retries from that failure |
 | API transport: `Transport` | [`client/mod.rs`](../crates/goldman/src/client/mod.rs) | send one request and return the answer | tests hand requests to the router in-process |
 | Operating system: `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, `SmtpClient` | [`system/mod.rs`](../crates/goldman/src/system/mod.rs) | behave as the real one, including its errors | unit tests touch no disk or network |
@@ -346,7 +346,7 @@ Add a struct with a `key` (and `covers`, if it stands for other keys), a variant
 2. In [`ui/js/main.js`](../crates/goldman/ui/js/main.js): import it, add it to `VIEWS` and to a group in `NAV`, add `"view.<name>"` to `COMMANDS`, and to `NEEDS_SERVER` if it needs the server. Its icon comes from `ui/js/icons.js` (only if it is a new one).
 3. In [`ui/keys.rs`](../crates/goldman/src/ui/keys.rs), add a `global("view.<name>", ...)` entry to `COMMANDS`, and an `in_view("<name>", ...)` entry for each command of the view.
 4. For each API call the page makes that isn't allowed yet, add it to `ALLOWED` in [`ui/bridge.rs`](../crates/goldman/src/ui/bridge.rs). Without it the call fails as `refused`.
-5. Test the keys in `tests/unit/ui/keys.rs` and the allowed calls in `tests/unit/ui/bridge.rs`. The JavaScript has no tests: build, then look at the view in the [harness](#run-the-desktop-app-in-a-headless-harness). Run `scripts/capped.sh scripts/ci-check.sh`.
+5. Test the keys in `tests/unit/ui/keys.rs` and the allowed calls in `tests/unit/ui/bridge.rs`. Put the view's sums and formatting in functions that `tests/js/` can test ([Testing](#testing)); for the view itself, build, then look at it in the [harness](#run-the-desktop-app-in-a-headless-harness). Run `scripts/capped.sh scripts/ci-check.sh`.
 6. Describe the view in the [user guide](USER_GUIDE.md).
 
 Forgetting step 3 breaks silently: the view shows in the sidebar, but no key or palette entry opens it.

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The System page says "Needs a category" where it said "Uncategorized", and a budget category's menu says "set a budget" where it said "set a cap".
+- The System page says "Needs a category" where it said "Uncategorized", and a budget category's menu says "set a budget" where it said "set a cap". The alerts view, the keyboard shortcut list and two error messages say "budget" instead of "cap" too.
 - On the command line, budget tables head the amount `BUDGET` instead of `CAP`, and categorizing reports `Categorized N: … need a category` instead of `Classified N: … queued for review`.
 - Release notes name the code that every part shares, such as settings, when it changes.
 

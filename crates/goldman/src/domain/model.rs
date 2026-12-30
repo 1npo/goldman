@@ -397,7 +397,7 @@ impl Budget {
     pub fn validate(&self) -> Result<()> {
         if self.cap.is_some_and(|c| c.cents() <= 0) {
             return Err(Error::Invalid(
-                "A budget cap must be positive (use None to end it)".to_owned(),
+                "A budget must be positive (use None to end it)".to_owned(),
             ));
         }
         if let Some(ts) = &self.thresholds
