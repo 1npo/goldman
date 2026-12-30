@@ -463,10 +463,6 @@ mod real_gpg {
 
     use super::*;
 
-    fn gpg_installed() -> bool {
-        Command::new("gpg").arg("--version").output().is_ok()
-    }
-
     struct Keyring {
         dir: TempDir,
     }
@@ -508,11 +504,8 @@ mod real_gpg {
     }
 
     #[test]
+    #[ignore = "needs gpg; run with -- --ignored"]
     fn an_entry_round_trips_through_a_real_store() {
-        if !gpg_installed() {
-            eprintln!("skipped: gpg is not installed");
-            return;
-        }
         // gpg inherits the process environment, so point it at the keyring with
         // --homedir rather than GNUPGHOME.
         let keyring = Keyring::new();

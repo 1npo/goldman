@@ -10,9 +10,7 @@ import { getPref, setPref } from "../prefs.js";
 import { Table } from "../table.js";
 import { chart, clearCharts, dayNumber } from "../chart.js";
 import { ChartZoom } from "../zoom.js";
-import { amountOf, cents, day, dayOf, dayText, money, when } from "../format.js";
-
-const centsOf = (m) => Math.round(Number(m.amount) * 100);
+import { amountOf, cents, centsOf, day, dayOf, dayText, money, when } from "../format.js";
 
 /** The day `months` before `text`; the month's last day when it has no such day. */
 function monthsBefore(text, months) {

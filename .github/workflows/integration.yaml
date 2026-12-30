@@ -10,8 +10,8 @@ jobs:
   relay:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --directory relay
       - run: uv run --locked --directory relay ruff check .
       - run: uv run --locked --directory relay ruff format --check .
@@ -28,7 +28,7 @@ jobs:
       TZ: UTC
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       # The desktop app (feature `ui`, on by default) needs WebKitGTK and xdo on Linux;
@@ -44,9 +44,19 @@ jobs:
       - name: Release script tests
         if: runner.os == 'Linux'
         run: scripts/test-release.sh
+      - uses: actions/setup-node@v7
+        if: runner.os == 'Linux'
+        with:
+          node-version: 24
+      - name: JavaScript tests
+        if: runner.os == 'Linux'
+        run: node --test crates/goldman/tests/js/*.test.mjs
       - name: Unit tests
         run: cargo test --locked --test guard --test unit
       - name: Integration tests
         run: cargo test --locked --test integration
+      - name: Integration tests that need gpg and a network (ignored elsewhere)
+        if: runner.os == 'Linux'
+        run: cargo test --locked --test integration -- --ignored
       - name: Golden, sandbox (ignored), and library tests
         run: cargo test --locked --test golden --test sandbox --lib --bins

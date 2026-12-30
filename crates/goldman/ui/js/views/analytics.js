@@ -9,7 +9,7 @@ import { icon } from "../icons.js";
 import { Table } from "../table.js";
 import { chart, clearCharts, sparkline } from "../chart.js";
 import {
-  addDays, amountOf, cents, change, day, money, monthShort, percent, periodName,
+  addDays, amountOf, cents, centsOf, change, day, money, monthShort, percent, periodName,
 } from "../format.js";
 import {
   bindPeriodHead, elapsed, nextKind, periodHead, periodQuery, showPeriod, shown, stepPeriod,
@@ -45,9 +45,6 @@ const CADENCE = {
 const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-/** Money as whole cents, for sums and differences of the server's amounts. */
-const centsOf = (m) => Math.round(Number(m.amount) * 100);
 
 /** The first and last day of a period, as Transactions filters take them. */
 const daysOf = (p) => ({ since: p.start, until: addDays(p.end, -1) });

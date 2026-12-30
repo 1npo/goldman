@@ -10,7 +10,7 @@ import { icon } from "./icons.js";
 import { form } from "./form.js";
 import { choose } from "./picker.js";
 import { compactTable, statTiles } from "./results.js";
-import { day, money } from "./format.js";
+import { day, money, typedCents } from "./format.js";
 import { countTiles, DEFAULT_PRIORITY, FIELDS, OPS, whenList } from "./rules.js";
 
 /** How many of the newest matches are listed. */
@@ -31,14 +31,6 @@ function toCondition(row) {
   if (row.field !== "amount") return { field: row.field, op: row.op, value: row.value };
   const min = row.min.trim(), max = row.max.trim();
   return { field: "amount", op: "between", ...(min ? { min } : {}), ...(max ? { max } : {}) };
-}
-
-/** A typed amount as a number, read as the server does (`Money::parse`); null when it isn't one. */
-function amountValue(text) {
-  const found = text.trim().match(/^([+-])?\$?(-)?((?:\d{1,3}(?:,\d{3})+|\d*)(?:\.\d{1,2})?)$/);
-  if (!found || !found[3] || (found[1] && found[2])) return null;
-  const n = Number(found[3].replaceAll(",", ""));
-  return found[1] === "-" || found[2] ? -n : n;
 }
 
 /** The picker's items for transaction categories, grouped by budget category, found by description too. */
@@ -98,7 +90,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
     }
     const min = row.min.trim(), max = row.max.trim();
     if (!min && !max) return required ? "From or to required" : "";
-    const [low, high] = [min, max].map((text) => (text ? amountValue(text) : undefined));
+    const [low, high] = [min, max].map((text) => (text ? typedCents(text) : undefined));
     if (low === null || high === null) return "Not a number";
     return low > high ? "From is above to" : "";
   };
@@ -280,7 +272,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
     const amount = value("rule-test-amount");
     const account = $("#rule-test-account", dialog).closest("[hidden]") ? "" : $("#rule-test-account", dialog).value;
     const plaid = value("rule-test-plaid");
-    const badAmount = Boolean(amount) && amountValue(amount) === null;
+    const badAmount = Boolean(amount) && typedCents(amount) === null;
     say($("#rule-test-amount-error", dialog), badAmount ? "Not a number" : "", $("#rule-test-amount", dialog));
     const anything = text || amount || account || plaid;
     say($("#rule-test-text-error", dialog), anything && !text ? "Required" : "", $("#rule-test-text", dialog));

@@ -400,7 +400,8 @@ impl Events {
                 })
                 .expect("the stream to end within 10 seconds");
             let Some(chunk) = chunk else { break };
-            self.text.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+            self.text
+                .push_str(&String::from_utf8_lossy(&chunk.unwrap()));
         }
         assert!(!self.text.contains("event:"), "{}", self.text);
     }

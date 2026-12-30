@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the GitHub Release notes for VERSION: the components that changed since the
-# previous release (server, client, CLI, UI, relay), whether the API version moved,
+# previous release (server, client, CLI, UI, relay, code they share), whether the API version moved,
 # and the commits. The previous release is the newest published GitHub Release below
 # VERSION, so a tag left by a failed release doesn't count. The release workflow runs
 # it; it works locally too, on HEAD and with the tags fetched.
@@ -29,11 +29,12 @@ declare -A paths=(
     [Client]="$src/client $src/mdns.rs"
     [CLI]="$src/cli crates/goldman/templates/link"
     [UI]="crates/goldman/ui $src/ui crates/goldman/tauri.conf.json crates/goldman/capabilities crates/goldman/icons deploy/goldman.desktop"
-    [Relay]="relay crates/goldman-relay"
+    [Relay]="relay"
+    [Shared]="$src/config $src/system $src/secrets.rs $src/logging.rs $src/lib.rs $src/error.rs $src/main.rs"
 )
 
 changed=()
-for component in Server Client CLI UI Relay; do
+for component in Server Client CLI UI Relay Shared; do
     # shellcheck disable=SC2086 # the path lists split on spaces on purpose
     if [ -n "$(git diff --name-only "${previous:-$(git hash-object -t tree /dev/null)}" HEAD -- ${paths[$component]})" ]; then
         changed+=("$component")
