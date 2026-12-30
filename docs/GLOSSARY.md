@@ -111,6 +111,10 @@ _Avoid_: reclassify (except as the command `goldman reclassify`), run the pipeli
 The state of a transaction that has no transaction category yet.
 _Avoid_: uncategorized, unclassified, needs review, queued for review
 
+**Unclassified**:
+The name under which money that needs a category is totaled and filtered, in reports, database views, and `--category`.
+_Avoid_: unclassified as a description of a transaction (it needs a category)
+
 **Review queue**:
 The transactions that need a category, taken one at a time.
 _Avoid_: backlog, inbox

@@ -823,7 +823,7 @@ backend_cases! {
         let summary =
             classify_transactions(&db, &["t1", "t2", "t3"], Some(&fake), &clock(), &[]).unwrap();
         assert_eq!(summary, ClassifySummary { rule: 1, jev: 1, queued: 1, ..ClassifySummary::default() });
-        assert_eq!(summary.to_string(), "Classified 3: 1 rule, 1 decision model, 1 queued for review");
+        assert_eq!(summary.to_string(), "Categorized 3: 1 rule, 1 decision model, 1 need a category");
         assert_eq!(fake.asked(), ["Blue Bottle", "Mystery"]);
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(groceries));
         assert_eq!(current(&db, "t2").unwrap().transaction_category_id, Some(dining));
@@ -836,7 +836,7 @@ backend_cases! {
         assert_eq!(summary, ClassifySummary { rule: 1, unclassified: 2, ..ClassifySummary::default() });
         assert_eq!(
             summary.to_string(),
-            "Classified 1: 1 rule, 0 decision model, 0 queued for review, 2 left for lack of a classifier"
+            "Categorized 1: 1 rule, 0 decision model, 0 need a category, 2 left for lack of a classifier"
         );
         assert_eq!(current(&db, "t2"), None);
     }

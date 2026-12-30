@@ -545,7 +545,7 @@ This tutorial sets a budget and previews a report on a throwaway server in one f
    ```
 
    ```text
-   CATEGORY       CAP  SPENT  REMAINING  USED
+   CATEGORY    BUDGET  SPENT  REMAINING  USED
    groceries  $600.00  $0.00    $600.00    0%
    ```
 
@@ -1345,11 +1345,11 @@ goldman budget set groceries 600 --period month --now
 goldman budget set groceries 650 --period month --effective 2026-12-01
 # groceries: $650.00 per month, from 2026-12-01
 goldman budget history groceries
-# EFFECTIVE       CAP  PERIOD
+# EFFECTIVE    BUDGET  PERIOD
 # 2026-11-01  $600.00  month
 # 2026-12-01  $650.00  month
 goldman budget list
-# CATEGORY       CAP  PERIOD  EFFECTIVE
+# CATEGORY    BUDGET  PERIOD  EFFECTIVE
 # groceries  $600.00  month   2026-11-01
 ```
 
@@ -1359,7 +1359,7 @@ goldman budget list
 
 ```sh
 goldman budget status
-# CATEGORY       CAP  SPENT  REMAINING  USED
+# CATEGORY    BUDGET  SPENT  REMAINING  USED
 # groceries  $600.00  $0.00    $600.00    0%
 ```
 
@@ -1393,7 +1393,7 @@ Every new transaction gets a transaction category, and through it a budget categ
 ```sh
 goldman sync
 # First Platypus Bank: +48 ~0 -0
-# Classified 48: 40 rule, 5 decision model, 3 queued for review
+# Categorized 48: 40 rule, 5 decision model, 3 need a category
 ```
 
 You need budget categories (`goldman budget init`) and transaction categories under them (`goldman txn-category add`) first. For rules from Plaid's own categories, `goldman rules init` needs transaction categories named like the default budget categories, which `goldman budget init --with-txn-categories` makes.
@@ -1514,7 +1514,7 @@ After you add rules, apply them to what is already stored:
 
 ```sh
 goldman reclassify
-# Classified 3: 3 rule, 0 decision model, 0 queued for review
+# Categorized 3: 3 rule, 0 decision model, 0 need a category
 ```
 
 `reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves alone manual choices, and categories inherited from a pending transaction or from a refund's purchase. If the model fails on a transaction that has a category, the category stays. These flags narrow what it does:
@@ -2552,7 +2552,7 @@ With none stored it prints `No accounts. Run goldman sync.`
 goldman sync [--item ITEM_ID] [--refresh]
 ```
 
-Asks the server to download new, changed, and removed transactions for every Item of its Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Classified N: ...` when it did (see [Categorizing transactions](#categorizing-transactions)), then sends any due alerts and prints `Sent N alerts:` with their subjects (see [Alerts](#alerts)). See [Syncing transactions](#syncing-transactions).
+Asks the server to download new, changed, and removed transactions for every Item of its Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Categorized N: ...` when it did (see [Categorizing transactions](#categorizing-transactions)), then sends any due alerts and prints `Sent N alerts:` with their subjects (see [Alerts](#alerts)). See [Syncing transactions](#syncing-transactions).
 
 | Option | Description |
 |---|---|
@@ -2680,7 +2680,7 @@ goldman reclassify [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--method both|mode
                    [--source rule|model] [--dry-run]
 ```
 
-Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine and what it would not change. Exits 2 for a bad date or method, and 1 for an end date before the start date.
+Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Categorized N: ...` line as `sync`, or with `--dry-run` what it would examine and what it would not change. Exits 2 for a bad date or method, and 1 for an end date before the start date.
 
 ### `goldman budget init`
 
@@ -2739,7 +2739,7 @@ Every version, oldest first. An ended budget shows `ended` as its cap.
 goldman budget status [--period week|month|quarter|year] [--date YYYY-MM-DD] [--json]
 ```
 
-Cap, spent, remaining, and share used for each budget of that period kind. With `--json`: `category`, `cap_cents`, `spent_cents`, `remaining_cents`, and `fraction`.
+Budget, spent, remaining, and share used for each budget of that period kind. With `--json`: `category`, `cap_cents`, `spent_cents`, `remaining_cents`, and `fraction`.
 
 ### `goldman report`
 

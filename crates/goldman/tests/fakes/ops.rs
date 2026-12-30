@@ -59,7 +59,7 @@ impl Default for ScriptedOps {
                 ..RedoPreview::default()
             }),
             reclassified: Mutex::new(Reclassified {
-                summary: "Classified 0: 0 rule, 0 decision model, 0 queued for review".to_owned(),
+                summary: "Categorized 0: 0 rule, 0 decision model, 0 need a category".to_owned(),
                 alerts: Some(AlertReport::default()),
                 examined: 0,
                 changed: 0,

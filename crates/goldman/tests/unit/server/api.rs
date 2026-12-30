@@ -2325,7 +2325,7 @@ impl goldman::server::services::Operations for FakeOps {
             named(&which)
         ))?;
         Ok(goldman::server::services::Reclassified {
-            summary: "Classified 0".to_owned(),
+            summary: "Categorized 0".to_owned(),
             alerts: None,
             examined: 0,
             changed: 0,
@@ -2479,7 +2479,7 @@ fn classify_passes_the_date_and_source_on() {
         &json!({"since": "2026-11-01", "source": "jev"}),
     );
 
-    assert_eq!((status, &body["summary"]), (200, &json!("Classified 0")));
+    assert_eq!((status, &body["summary"]), (200, &json!("Categorized 0")));
     assert_eq!(
         ops.calls.lock().unwrap()[0],
         "reclassify Some(2026-11-01)..None Some(Jev) Both"

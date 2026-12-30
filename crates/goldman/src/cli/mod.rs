@@ -332,7 +332,7 @@ enum BudgetCommand {
     Set {
         /// Category name.
         category: String,
-        /// Cap per period, e.g. 600 or 49.99.
+        /// Amount per period, e.g. 600 or 49.99.
         #[arg(value_parser = parse_amount)]
         amount: Money,
         /// Budget period.

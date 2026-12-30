@@ -57,7 +57,7 @@ Set budgets and see where you stand:
 ```sh
 goldman budget set groceries 600 --period month --now
 goldman budget status
-# CATEGORY       CAP  SPENT  REMAINING  USED
+# CATEGORY    BUDGET  SPENT  REMAINING  USED
 # groceries  $600.00  $0.00    $600.00    0%
 ```
 

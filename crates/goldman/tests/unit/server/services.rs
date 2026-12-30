@@ -675,7 +675,7 @@ fn reclassifying_with_nothing_to_classify_says_so() {
 
     assert_eq!(
         done.summary,
-        "Classified 0: 0 rule, 0 decision model, 0 queued for review"
+        "Categorized 0: 0 rule, 0 decision model, 0 need a category"
     );
     assert_eq!(done.alerts, Some(AlertReport::default()));
 }

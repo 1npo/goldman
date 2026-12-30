@@ -127,7 +127,7 @@ pub(super) fn budget_list(ctx: &mut Ctx<'_, '_>, as_json: bool) -> Result<()> {
             })
             .collect();
         ctx.print(&table(
-            &["CATEGORY", "CAP", "PERIOD", "EFFECTIVE"],
+            &["CATEGORY", "BUDGET", "PERIOD", "EFFECTIVE"],
             &rows,
             &[1],
         ));
@@ -160,7 +160,7 @@ pub(super) fn budget_history(ctx: &mut Ctx<'_, '_>, category: &str, as_json: boo
                 ]
             })
             .collect();
-        ctx.print(&table(&["EFFECTIVE", "CAP", "PERIOD"], &rows, &[1]));
+        ctx.print(&table(&["EFFECTIVE", "BUDGET", "PERIOD"], &rows, &[1]));
     }
     Ok(())
 }
@@ -212,7 +212,7 @@ pub(super) fn budget_status(
             })
             .collect();
         ctx.print(&table(
-            &["CATEGORY", "CAP", "SPENT", "REMAINING", "USED"],
+            &["CATEGORY", "BUDGET", "SPENT", "REMAINING", "USED"],
             &rows,
             &[1, 2, 3, 4],
         ));
