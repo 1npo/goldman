@@ -1651,8 +1651,9 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 3. Rules underneath | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 4. System and Disconnect | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 5. Budgets and text pages | In progress, `feat/budgets-text` |
+| 5. Budgets and text pages | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 8. Re-categorize | In progress, `feat/recategorize` |
+| 6. Re-linking | In progress, `fix/relink-accounts` |
 
 ## Deviations
 
