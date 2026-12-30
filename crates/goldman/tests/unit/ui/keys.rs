@@ -377,37 +377,40 @@ mod changing_keys {
     #[test]
     fn views_may_share_keys_but_a_global_command_may_not_take_one() {
         let mut map = Keymap::default();
-        assert_eq!(map.keys("budgets.sort"), map.keys("transactions.sort"));
+        assert_eq!(
+            map.keys("budgets.sort.reverse"),
+            map.keys("transactions.sort.reverse")
+        );
         assert_eq!(map.conflicts(), Vec::new());
 
-        map.set("app.refresh", &["S".to_owned()]).unwrap();
+        map.set("app.refresh", &["Shift+S".to_owned()]).unwrap();
 
         assert_eq!(
             map.conflicts(),
             [
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "budgets.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "budgets.sort.reverse"],
                 },
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "transactions.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "transactions.sort.reverse"],
                 },
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "analytics.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "analytics.sort.reverse"],
                 },
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "balances.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "balances.sort.reverse"],
                 },
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "alerts.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "alerts.sort.reverse"],
                 },
                 Conflict {
-                    keys: "S".to_owned(),
-                    commands: ["app.refresh", "institutions.sort"],
+                    keys: "Shift+S".to_owned(),
+                    commands: ["app.refresh", "institutions.sort.reverse"],
                 },
             ]
         );

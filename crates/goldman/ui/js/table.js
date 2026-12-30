@@ -1,7 +1,7 @@
 // A table of rows to sort and walk through: a header click sorts on a column, again
-// to flip it, and a third time to go back to the default order (the server's). The
-// view's "sort by" command lists every order: each sortable column, ascending and
-// descending, and "Default order". Empty values sort last either way.
+// to flip it, and a third time to go back to the default order (the server's). One
+// heading is a Tab stop, Left and Right walk the others, and Enter clicks, so the
+// keyboard sorts the same way. Empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
 // a click selects, and Enter or a double click runs the row's main action.
 //
@@ -24,7 +24,7 @@
 
 import { $, $$, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
-import { checklist, choose } from "./picker.js";
+import { checklist } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
 import { RowWindow } from "./row-window.js";
 
@@ -52,13 +52,15 @@ export class Table {
    * row is selected; select(row) hears the selection move. A `fixed` column stays last
    * and can't be moved or hidden. `className` is added to the <table>. `stickyHeader` keeps the headings in view while the
    * page scrolls, beneath `--table-top`. `multiSelect` adds the checks; check(rows) hears
-   * them change, and rowLabel(row) names a row for its checkbox.
+   * them change, and rowLabel(row) names a row for its checkbox. drawn() runs after each
+   * draw of the table.
    */
   constructor({
     label, columns, key, activate = () => {}, select = () => {}, rowClass = () => "",
     reorderable = false, storageKey = null, stickyHeader = false, className = "",
-    multiSelect = false, check = () => {}, rowLabel = key,
+    multiSelect = false, check = () => {}, rowLabel = key, drawn = () => {},
   }) {
+    this.drawn = drawn;
     this.multiSelect = multiSelect;
     this.onCheck = check;
     this.rowLabel = rowLabel;
@@ -290,23 +292,6 @@ export class Table {
     this.draw();
   }
 
-  /** Asks which order to sort in: each sortable column, either way. */
-  async pickSort() {
-    const orders = [
-      { key: null, descending: false, label: "Default order" },
-      ...this.allColumns.filter((c) => c.sort).flatMap((c) => [false, true].map((descending) => ({
-        key: c.key, descending, label: `${c.label}, ${descending ? "descending" : "ascending"}`,
-      }))),
-    ];
-    const chosen = (o) => o.key === (this.sort?.key ?? null) && o.descending === Boolean(this.sort?.descending);
-    const items = orders.map((o, value) => ({
-      value, label: o.label,
-      detail: chosen(o) ? (o.key === null && this.reversed ? "reversed" : "now") : "",
-    }));
-    const value = await choose({ title: "Sort by", items, current: orders.findIndex(chosen) });
-    if (value !== null) this.sortTo(orders[value].key, orders[value].descending);
-  }
-
   selected() {
     return this.order.find((r) => this.key(r) === this.selectedKey) ?? null;
   }
@@ -352,8 +337,10 @@ export class Table {
     };
     const ariaSort = (c) => (this.sort?.key === c.key ? (this.sort.descending ? "descending" : "ascending") : "none");
     const movable = (c) => this.reorderable && !c.fixed;
-    const shown = this.movable();
-    if (!shown.includes(this.headingKey)) this.headingKey = shown[0];
+    const sortable = this.sortable();
+    if (!sortable.includes(this.headingKey)) this.headingKey = sortable[0];
+    // A heading that has the focus keeps it: Enter on it redraws the table.
+    const focused = root.contains(document.activeElement) && document.activeElement.closest("thead [data-sort]")?.dataset.sort;
     const multi = this.multiSelect;
     const n = this.checked.size;
     render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}" aria-rowcount="${this.order.length + 1}">
@@ -361,13 +348,19 @@ export class Table {
           aria-label="Select all ${this.order.length} loaded rows" ${n && n === this.order.length ? "checked" : ""}></th>` : ""}${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
         ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
-          tabindex="${movable(c) && c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
+          tabindex="${c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
       </th>`)}</tr></thead>
       <tbody data-rows></tbody>
     </table></div>`);
     // Named before the window starts: a windowed table has other bodies around this one.
     const body = $("tbody", root);
-    this.window.start($(".table-container", root), body);
+    const scroller = $(".table-container", root);
+    this.window.start(scroller, body);
+    // WebKit can leave a redrawn table without its scrollbar though it overflows: asking for
+    // one once makes it look again.
+    scroller.style.overflowX = "scroll";
+    void scroller.offsetWidth;
+    scroller.style.overflowX = "";
     // Without its rows the page was short for a moment, and may have scrolled up for it.
     if (view && view.scrollTop !== at) view.scrollTop = at;
     // The row at the top stays where it was, if it is still about there: the room above it
@@ -376,12 +369,15 @@ export class Table {
     const by = moved ? topOf(moved) - readAt : 0;
     if (by && Math.abs(by) < view.clientHeight) view.scrollTop += by;
     for (const button of $$("[data-sort]", root)) {
-      button.addEventListener("click", () => this.sortBy(button.dataset.sort));
+      // A click with the mouse leaves the keys with the rows. From the keyboard (no click
+      // count) the heading keeps them.
+      button.addEventListener("click", (e) => {
+        if (e.detail) button.blur();
+        this.sortBy(button.dataset.sort);
+      });
     }
-    if (this.reorderable) {
-      $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
-      $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
-    }
+    $("thead", root).addEventListener("keydown", (e) => this.headingKeydown(e));
+    if (this.reorderable) $("thead", root).addEventListener("pointerdown", (e) => this.headingPress(e));
     body.addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-key]");
       if (!tr || e.target.closest("button, a, input:not([data-check])")) return;
@@ -416,9 +412,13 @@ export class Table {
     $(".table-container", root).addEventListener("keydown", (e) => {
       if (!e.target.closest("thead")) this.keydown(e);
     });
-    // A redraw drops the focus (the old rows are gone): give it back to the table.
+    // A redraw drops the focus (the old rows are gone): give it back to where it was.
     const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) this.focus();
+    if (!active || active === document.body || !active.isConnected) {
+      if (focused) this.focusHeading(focused);
+      else this.focus();
+    }
+    this.drawn();
   }
 
   keydown(event) {
@@ -470,25 +470,31 @@ export class Table {
     return false;
   }
 
-  /** Left and Right walk the headings; with Alt they move the column. */
+  /** The keys of the columns on screen that sort, in order. */
+  sortable() {
+    return this.columns.filter((c) => c.sort).map((c) => c.key);
+  }
+
+  /** Left and Right walk the headings; with Alt they move the column, in a table that lets them. */
   headingKeydown(event) {
-    const key = event.target.closest("[data-column]")?.dataset.column;
+    const key = event.target.closest("[data-sort]")?.dataset.sort;
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!key || !by || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     if (event.altKey) {
+      if (!this.reorderable) return;
       this.shiftColumn(key, by);
       this.focusHeading(key);
     } else {
-      const shown = this.movable();
-      const next = shown[shown.indexOf(key) + by];
+      const sortable = this.sortable();
+      const next = sortable[sortable.indexOf(key) + by];
       if (next) this.focusHeading(next);
     }
   }
 
   focusHeading(key) {
     this.headingKey = key;
-    for (const b of $$("[data-column] .th-sort", this.root)) {
+    for (const b of $$("thead .th-sort", this.root)) {
       const on = b.dataset.sort === key;
       b.tabIndex = on ? 0 : -1;
       if (on) b.focus({ preventScroll: true });

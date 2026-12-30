@@ -84,11 +84,11 @@ const countTable = (caption, rows) => compactTable({
 function changesView(p, method) {
   const will = [
     ["Moved by a rule", p.rule_changes],
-    ["Unchanged by a rule", p.rule_same],
     ["Asked of the decision model", p.classifier],
-    [method === "rules" ? "Left alone, no matching rule" : "Left alone, no decision model", p.left],
   ].filter(([, count]) => count);
   const wont = [
+    ["Unchanged by a rule", p.rule_same],
+    [method === "rules" ? "Left alone, no matching rule" : "Left alone, no decision model", p.left],
     ["Chosen by hand", p.by_hand],
     ["Inherited", p.inherited],
   ].filter(([, count]) => count);
@@ -414,13 +414,8 @@ export async function recategorize({ ids } = {}) {
 }
 
 /** The toast after a run. */
-function announce({ examined, changed, waiting, failed, alerts, summary }) {
+function announce({ examined, changed, waiting, failed, alerts }) {
   const sent = alerts?.subjects?.length ?? 0;
-  // A server from before the counts sends only its summary line.
-  if (examined === undefined) {
-    toast("success", "Re-categorized", summary);
-    return;
-  }
   const lines = [`${plural(examined, "transaction")} examined.`];
   if (failed) lines.push(`The decision model failed on ${failed.toLocaleString()}; run it again to retry.`);
   if (waiting) lines.push(`${waiting.toLocaleString()} still without a category.`);

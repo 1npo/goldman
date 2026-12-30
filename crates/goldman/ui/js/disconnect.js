@@ -69,7 +69,7 @@ async function ask(app) {
     const go = await form({
       title: "Disconnect",
       fields: html`${alertBox("warning", "This device will be unpaired. Its access token will be deleted here and on the server.",
-        { title: "Destructive action" })}${question(version, url)}`,
+        { title: "Warning" })}${question(version, url)}`,
       submit: "Continue",
       danger: true,
       errorFirst: true,
@@ -77,7 +77,7 @@ async function ask(app) {
     });
     if (!go) return;
     const answer = await form({
-      title: "Confirm destructive action",
+      title: "Confirm disconnect",
       fields: html`<p>Are you sure? You will need to re-pair this device before using this server again.</p>`,
       submit: "Disconnect",
       confirmWord: WORD,
@@ -104,7 +104,7 @@ async function ask(app) {
     title: "Disconnect",
     fields: html`${unable(version, url, reasonOf(refused, url))}
       ${alertBox("warning", "This device will remain paired on the server, but will appear disconnected in this client.",
-        { title: "Destructive action" })}
+        { title: "Warning" })}
       ${question(version, url)}`,
     submit: "Disconnect anyway…",
     cancel: "Close",
@@ -115,7 +115,7 @@ async function ask(app) {
   });
   if (!anyway) return;
   await form({
-    title: "Confirm destructive action",
+    title: "Confirm disconnect",
     fields: html`<p>Are you sure?</p>
       <p>Before you can use this server again, you will need to delete the old device token on the server and create a new one.</p>
       <div class="command-steps">${revoking(commands)}<h3>To issue a new token</h3>${commandBlock(commands.add)}</div>`,

@@ -33,12 +33,11 @@ const nameField = (value = "", { label = true } = {}) => html`<div class="field"
     <p class="field-error" id="name-error" role="alert" hidden></p>
   </div>`;
 
-const hintField = (value = "") => html`${alertBox("notice",
-  "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions.")}
-  <div class="field">
+const hintField = (value = "") => html`<div class="field">
     <label for="hint">Description</label>
     <input class="input" id="hint" name="hint" autocomplete="off" value="${value}">
-  </div>`;
+  </div>
+  ${alertBox("notice", "Description is sent to the decision model. Including it may improve the accuracy of the model's decisions.")}`;
 
 /** A form's `check` for its name: says beside the field that it is missing. */
 function checkName(dialog) {
@@ -239,7 +238,7 @@ export default {
           <h2>${archived ? "Every category is archived" : "No categories yet"}</h2>
           ${archived ? html`<p>Show the archived ones to restore them, or add another.</p>`
             : html`<p>Add one here, or create a starter set with the button or command below.</p>
-              <button type="button" class="btn" id="starting-set">${raw(icon("plus"))} Add the starting set</button>
+              <button type="button" class="btn" id="starter-set">${raw(icon("plus"))} Add the starter set</button>
               <code>goldman budget init --with-txn-categories</code>`}
         </div>`}
     </div>`);
@@ -249,20 +248,20 @@ export default {
     $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
     $("#add", this.root).addEventListener("click", () => this.app.run("categories.add"));
     $("#show-archived", this.root).addEventListener("change", () => this.toggleArchived());
-    $("#starting-set", this.root)?.addEventListener("click", (e) => this.addStartingSet(e.currentTarget));
+    $("#starter-set", this.root)?.addEventListener("click", (e) => this.addStarterSet(e.currentTarget));
   },
 
   /** The default categories, as `goldman budget init --with-txn-categories` makes them. */
-  async addStartingSet(button) {
+  async addStarterSet(button) {
     button.disabled = true;
     try {
       await api("POST", "/categories/init", { with_transaction_categories: true });
-      toast("success", "Added the starting set");
+      toast("success", "Added the starter set");
       suggestRecategorize();
       await this.refresh();
       this.table.focus();
     } catch (e) {
-      toast("error", "The starting set was not added", messageOf(e));
+      toast("error", "The starter set was not added", messageOf(e));
       button.disabled = false;
     }
   },
@@ -415,7 +414,7 @@ export default {
     const old = row.category.name;
     const renamed = await nameForm({
       title: `Rename ${old}`,
-      fields: html`${alertBox("notice", "Applies to all transactions using this category")}${nameField(old)}`,
+      fields: html`${nameField(old)}${alertBox("notice", "Applies to all transactions using this category")}`,
       submit: "Rename",
       save: (values) => api("POST", `${pathOf(row)}/rename`, { old, new: values.name.trim() }),
     });
@@ -461,7 +460,7 @@ export default {
   async archive() {
     const row = this.table.selected();
     const { name } = row.category;
-    let description = html`The <em>${name}</em> category will remain on existing transactions, but it won't be available to new transactions. You can restore it at any time.`;
+    let description = html`The <strong>${name}</strong> category will remain on existing transactions, but it won't be available to new transactions. You can restore it at any time.`;
     let budget = null;
     if (row.isGroup) {
       const members = this.groups.find((g) => g.category.id === row.category.id).members.filter((m) => !m.archived_at);
@@ -474,8 +473,8 @@ export default {
       budget = (await api("GET", `/budgets/history?category=${encodeURIComponent(name)}`)).at(-1);
       if (!budget?.cap) budget = null;
       description = budget
-        ? html`The <em>${name}</em> category will be removed from Budgets, and its budget of ${capText(budget)} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports.`
-        : html`The <em>${name}</em> category will be removed from Budgets. You can restore it at any time. Past spending will remain in reports.`;
+        ? html`The <strong>${name}</strong> category will be removed from Budgets, and its budget of ${capText(budget)} will end now. You can restore the category at any time, but not its budget. Past spending will remain in reports.`
+        : html`The <strong>${name}</strong> category will be removed from Budgets. You can restore it at any time. Past spending will remain in reports.`;
     }
     const archived = await form({
       title: `Archive ${name}?`,

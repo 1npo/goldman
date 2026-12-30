@@ -60,7 +60,7 @@ export default {
     if (s.searching) {
       list = html`<p class="muted searching">${spinner()} Looking for goldman servers on the LAN…</p>`;
     } else if (s.found && !found.length) {
-      list = alertBox("notice", html`No <em>goldman</em> servers found on the LAN`);
+      list = alertBox("notice", html`No <strong>goldman</strong> servers found on the LAN`);
     } else {
       list = html`<ul class="servers">${found.map((f) => html`<li>
         <button type="button" class="server-choice" data-url="${f.url}" data-name="${f.name}">

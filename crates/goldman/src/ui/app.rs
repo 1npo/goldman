@@ -171,8 +171,6 @@ struct LogLines {
     entries: Vec<LogEntry>,
     missed: u64,
     message: Option<String>,
-    /// The HTTP status of a refusal: 404 from a server too old to stream its log.
-    status: Option<u16>,
 }
 
 /// Sends the page `source`'s log (`client` or `server`) as it is written, as `log-lines`
@@ -197,7 +195,6 @@ fn follow_log(
         // Nothing new: only whether to go on.
         let quiet = kind == "lines" && new.is_empty();
         if on && !quiet {
-            let status = error.as_ref().and_then(|e| e.status);
             let _ = handle.emit(
                 "log-lines",
                 LogLines {
@@ -206,7 +203,6 @@ fn follow_log(
                     entries: new.entries,
                     missed: new.missed,
                     message: error.map(|e| e.message),
-                    status,
                 },
             );
         }

@@ -100,14 +100,12 @@ function amountCell(value) {
 }
 
 /**
- * The names `rows` have, each once with how many have it, in order: "Groceries ×2".
- * `nameOf` gives a row's name, or null for none (`none` says what to show then).
+ * The names a charge's purchases have, a line for each, so that the lines of one column go
+ * with those of the next. `nameOf` gives a purchase's name, or null for none (`none` says
+ * what to show then).
  */
 function stacked(rows, nameOf, more, none) {
-  const counts = new Map();
-  for (const r of rows) counts.set(nameOf(r), (counts.get(nameOf(r)) ?? 0) + 1);
-  return html`<div class="stacked">${[...counts].map(([name, n]) => html`<div title="${name ? `${name}${n > 1 ? ` ×${n}` : ""}` : ""}">${name ?? none}${
-    n > 1 ? html` <span class="muted">×${n}</span>` : ""}</div>`)}${
+  return html`<div class="stacked">${rows.map((r) => html`<div title="${nameOf(r) ?? ""}">${nameOf(r) ?? none}</div>`)}${
     more ? html`<div class="muted small">and ${more} more</div>` : ""}</div>`;
 }
 
@@ -140,7 +138,6 @@ export default {
     "transactions.link-refund": (v) => v.onOneRow((row) => v.linkRefund(row)),
     "transactions.unlink": (v) => v.onOneRow((row) => v.unlink(row)),
     "transactions.show-linked": (v) => v.onOneRow((row) => v.showLinked(row)),
-    "transactions.sort": (v) => v.table.pickSort(),
     "transactions.sort.reverse": (v) => v.table.reverse(),
     "transactions.columns": (v) => v.table.pickColumns(),
   },
@@ -152,7 +149,6 @@ export default {
     switch (id) {
       case "transactions.categorize":
         return several || Boolean(row);
-      case "transactions.sort":
       case "transactions.sort.reverse":
         return Boolean(this.table?.selected());
       case "transactions.link":
@@ -314,7 +310,7 @@ export default {
     const r = this.rows?.find((row) => idOf(row) === id);
     if (!r) return null;
     if (r.covers > 0) {
-      if (!r.covered?.length) return null; // an older server
+      if (!r.covered?.length) return null;
       return html`<h3>Covers ${purchases(r.covers)}</h3>
         ${resultTable({
           caption: "The purchases this charge paid for",
@@ -472,17 +468,13 @@ export default {
               <span class="badge filter-count" id="filter-count" hidden></span></button>
             <div class="filter-panel" id="filter-panel" role="dialog" aria-label="Filters" hidden></div>
           </div>
+          <button type="button" class="btn" data-variant="outline" id="columns"
+            title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
+          <button type="button" class="btn" data-variant="outline" id="recategorize"
+            title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
         </div>
         <div class="selection-row">
-          <div class="view-row" id="view-row">
-            <div class="chips" id="chips" aria-label="Active filters" hidden></div>
-            <div class="view-actions">
-              <button type="button" class="btn" data-variant="outline" data-size="sm" id="columns"
-                title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
-              <button type="button" class="btn" data-variant="outline" data-size="sm" id="recategorize"
-                title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
-            </div>
-          </div>
+          <div class="chips" id="chips" aria-label="Active filters" hidden></div>
           <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
         </div>
       </div>
@@ -542,15 +534,13 @@ export default {
   },
 
   /**
-   * "N selected" and what to do with them, while any row is checked. It lies over the row
-   * with Columns, and over the headings if its buttons wrap, so that no row moves when
-   * it appears or changes.
+   * "N selected" and what to do with them, while any row is checked: a line of its own
+   * above the headings, which it pushes down, by more when its buttons wrap.
    */
   drawBulkBar(rows) {
     const bar = $("#bulk-bar", this.root);
     if (!bar) return;
     bar.hidden = !rows.length;
-    $("#view-row", this.root).classList.toggle("covered", rows.length > 0);
     if (!rows.length) {
       render(bar, html``);
       return;

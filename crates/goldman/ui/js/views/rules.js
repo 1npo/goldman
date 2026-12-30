@@ -16,8 +16,12 @@ import { ruleDialog } from "../rule-dialog.js";
 
 const ORIGINS = { user: "You", manual_correction: "Correction" };
 
-/** Who added the rule; `goldman rules init` makes the ones on Plaid's categories. */
-const originOf = (rule) => (isPlaidRule(rule) ? "Plaid categories" : ORIGINS[rule.created_from] ?? rule.created_from);
+/** The priorities `goldman rules init` gives the rules it makes on Plaid's categories. */
+const SEEDED = [900, 1000];
+
+/** Who added the rule. The starting ones are stored like yours: known by shape and priority. */
+const originOf = (rule) => (isPlaidRule(rule) && SEEDED.includes(rule.priority)
+  ? "Plaid categories" : ORIGINS[rule.created_from] ?? rule.created_from);
 
 /** How many previews run at once while the counts load. */
 const AT_ONCE = 4;

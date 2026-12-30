@@ -95,7 +95,7 @@ export async function offerApply(rule, preview, txnCategories) {
     ?? `category ${rule.transaction_category_id}`;
   const go = await form({
     title: "Apply to existing transactions?",
-    fields: html`<p>Matching transactions will move to the <em>${name}</em> category. Transactions you categorized by hand won't change.</p>
+    fields: html`<p>Matching transactions will move to the <strong>${name}</strong> category. Transactions you categorized by hand won't change.</p>
       ${statTiles([{ label: "New category", value: name, wide: true }, ...countTiles(preview)])}`,
     submit: "Apply",
     errorFirst: true,

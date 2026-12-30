@@ -42,7 +42,7 @@ export function keyHints(footer, hints) {
 /** The keys that move about in any list card. */
 export const MOVING = [
   [["↑", "↓"], "move"],
-  [["PageUp", "PageDown"], "page"],
+  [["PgUp", "PgDown"], "page"],
   [["Home", "End"], "first, last"],
 ];
 

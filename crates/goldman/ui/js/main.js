@@ -13,7 +13,7 @@ import { pageWithKeys, stopGlide } from "./glide.js";
 import { KeyEngine, keysMarkup } from "./keys.js";
 import { Palette } from "./palette.js";
 import { recategorize } from "./recategorize.js";
-import { clockTime, reasonOf } from "./format.js";
+import { clockTime } from "./format.js";
 import { getPref, setPref } from "./prefs.js";
 import { syncResultTable } from "./results.js";
 import { followScrolling } from "./scrolling.js";
@@ -255,7 +255,7 @@ async function sync() {
     if (result.classified) notes.push(result.classified);
     if (!result.ok && result.error) notes.push(result.error);
     const results = result.item_results ?? [];
-    // The table when the server sends numbers (older servers send only lines of text).
+    // The table when there are numbers, else the lines of text.
     const body = results.length
       ? html`${syncResultTable(results)}${notes.length ? html`<p class="toast-notes">${notes.join("\n")}</p>` : ""}`
       : [...result.items, ...notes].join("\n") || "Nothing is linked yet.";
@@ -446,10 +446,9 @@ function drawChrome() {
 
   const banners = [];
   if (server && app.connection === "lost") {
-    const why = app.connectionMessage && reasonOf({ message: app.connectionMessage }, server.url);
     banners.push(html`<div class="alert banner" data-variant="destructive" role="alert">
       ${raw(icon("wifi-off"))}<h3>Disconnected from the server</h3>
-      <section>${why ? html`<p>Cannot reach the server at ${server.url}: ${why}</p>` : ""}
+      <section>${app.connectionMessage ? html`<p>${app.connectionMessage}</p>` : ""}
         <p class="retrying">${spinner()} Retrying</p></section></div>`);
   }
   if (attention) {

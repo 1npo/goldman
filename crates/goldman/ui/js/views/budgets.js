@@ -62,7 +62,6 @@ export default {
     "budgets.edit-cap": (v) => v.editCap(v.table.selected()),
     "budgets.add": (v) => v.add(),
     "budgets.show-transactions": (v) => v.showTransactions(v.table.selected()),
-    "budgets.sort": (v) => v.table.pickSort(),
     "budgets.sort.reverse": (v) => v.table.reverse(),
   },
 
@@ -70,7 +69,7 @@ export default {
   can(id) {
     if (!this.period) return false;
     if (id === "budgets.edit-cap" && this.table?.selected()?.category.id === null) return false;
-    if (["budgets.edit-cap", "budgets.show-transactions", "budgets.sort", "budgets.sort.reverse"].includes(id)) {
+    if (["budgets.edit-cap", "budgets.show-transactions", "budgets.sort.reverse"].includes(id)) {
       return Boolean(this.table?.selected());
     }
     return true;

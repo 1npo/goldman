@@ -4,7 +4,7 @@
 // (`open_link`, src/ui/link.rs); main.js hears how it went (`link-finished`).
 
 import { api, invoke } from "../tauri.js";
-import { $, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { Table } from "../table.js";
 import { form } from "../form.js";
@@ -60,12 +60,13 @@ export default {
   needsServer: true,
   /** Item id → status, from /link/status. */
   statuses: new Map(),
+  /** The ids of the Items whose names are shown in full. */
+  expanded: new Set(),
 
   commands: {
     "institutions.link": (v) => v.link(null),
     "institutions.fix": (v) => v.link(v.table.selected()),
     "institutions.remove": (v) => v.remove(v.table.selected()),
-    "institutions.sort": (v) => v.table.pickSort(),
     "institutions.sort.reverse": (v) => v.table.reverse(),
   },
 
@@ -85,8 +86,10 @@ export default {
       className: "institutions-table",
       key: (i) => i.item_id,
       activate: (i) => this.link(i),
+      rowClass: (i) => (this.expanded.has(i.item_id) ? "expanded" : ""),
+      drawn: () => this.markCutNames(),
       columns: [
-        { key: "institution", label: "Institution", className: "institution-name", sort: nameOf, cell: (i) => html`<span class="strong" title="${nameOf(i)}">${nameOf(i)}</span>` },
+        { key: "institution", label: "Institution", className: "institution-name", sort: nameOf, cell: (i) => this.nameCell(i) },
         {
           key: "accounts", label: "Accounts", className: "accounts-cell", sort: (i) => i.accounts.length,
           cell: (i) => (i.accounts.length ? accountsTable(i) : html`<span class="muted">None recorded</span>`),
@@ -113,6 +116,39 @@ export default {
     return this.refresh();
   },
 
+  unmount() {
+    this.sized?.disconnect();
+  },
+
+  nameCell(item) {
+    const name = nameOf(item);
+    return html`<div class="cut-line"><div class="cut-text"><span class="strong" title="${name}">${name}</span></div>
+      <button type="button" class="btn row-expand" data-variant="ghost" data-size="icon-xs" data-expand data-row-stop tabindex="-1"
+        aria-expanded="${String(this.expanded.has(item.item_id))}" aria-label="Show ${name} in full" hidden>${raw(icon("chevron-right"))}</button></div>`;
+  },
+
+  /** A chevron for each name that is cut off, or shown in full by one. */
+  markCutNames() {
+    const lines = $$(".cut-line", this.root);
+    // Measured with every chevron away: one takes room from its name.
+    for (const line of lines) $("[data-expand]", line).hidden = true;
+    const cut = lines.filter((line) => {
+      const name = $(".cut-text > span", line);
+      return line.closest("tr").classList.contains("expanded") || name.scrollWidth > name.clientWidth;
+    });
+    for (const line of cut) $("[data-expand]", line).hidden = false;
+  },
+
+  toggleName(button) {
+    const tr = button.closest("tr[data-key]");
+    const open = !this.expanded.has(tr.dataset.key);
+    if (open) this.expanded.add(tr.dataset.key);
+    else this.expanded.delete(tr.dataset.key);
+    tr.classList.toggle("expanded", open);
+    button.setAttribute("aria-expanded", String(open));
+    this.markCutNames();
+  },
+
   async refresh() {
     const linked = await api("GET", "/link/items");
     this.environment = linked.environment;
@@ -134,7 +170,15 @@ export default {
     if (!linked.items.length) return;
     const container = $("#institutions", this.root);
     this.table.onRowAction(container, (action, item) => (action === "fix" ? this.link(item) : this.remove(item)));
+    container.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-expand]");
+      if (button) this.toggleName(button);
+    });
     this.table.draw(container);
+    // A wider or narrower window cuts other names.
+    this.sized?.disconnect();
+    this.sized = new ResizeObserver(() => this.markCutNames());
+    this.sized.observe(container);
     this.loadStatus(linked.items);
   },
 
@@ -160,7 +204,7 @@ export default {
     if (!item) return;
     const removed = await form({
       title: `Remove ${nameOf(item)}?`,
-      fields: alertBox("warning", html`The Link will be deleted in Plaid and <em>goldman</em> will stop syncing its data until you re-add the institution. Existing transactions will remain.`, { title: "Warning" }),
+      fields: alertBox("warning", html`The Link will be deleted in Plaid and <strong>goldman</strong> will stop syncing its data until you re-add the institution. Existing transactions will remain.`, { title: "Warning" }),
       submit: "Remove",
       errorFirst: true,
       danger: true,

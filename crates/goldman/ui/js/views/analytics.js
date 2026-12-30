@@ -68,13 +68,12 @@ export default {
     "analytics.tab.next": (v) => v.stepTab(1),
     "analytics.tab.previous": (v) => v.stepTab(-1),
     "analytics.show-transactions": (v) => v.showTransactions(),
-    "analytics.sort": (v) => v.active?.pickSort(),
     "analytics.sort.reverse": (v) => v.active?.reverse(),
   },
 
   can(id) {
     if (!this.data) return false;
-    if (["analytics.show-transactions", "analytics.sort", "analytics.sort.reverse"].includes(id)) {
+    if (["analytics.show-transactions", "analytics.sort.reverse"].includes(id)) {
       return Boolean(this.active?.selected());
     }
     return true;

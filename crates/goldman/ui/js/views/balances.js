@@ -2,8 +2,8 @@
 // over time (GET /balances), on a chart that zooms in time and in dollars (zoom.js).
 // The balances are what each sync read from Plaid, not live.
 
-import { api } from "../tauri.js";
-import { $, $$, html, raw, render } from "../dom.js";
+import { api, invoke } from "../tauri.js";
+import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { choose } from "../picker.js";
 import { getPref, setPref } from "../prefs.js";
@@ -54,7 +54,6 @@ export default {
 
   commands: {
     "balances.show-transactions": (v) => v.showTransactions(),
-    "balances.sort": (v) => v.table.pickSort(),
     "balances.sort.reverse": (v) => v.table.reverse(),
     "balances.range": (v) => v.pickRange(),
     "balances.zoom-in": (v) => v.zoom.zoomIn(),
@@ -255,9 +254,15 @@ export default {
           <h2>No accounts yet</h2>
           <p>Link an institution with <code>goldman link</code>.</p>
           <p>Balances will appear after the first sync.</p>
+          <button type="button" class="btn" id="link-new">${raw(icon("plus"))} Link an account</button>
         </div>`}
     </div>`);
-    if (!rows.length) return;
+    if (!rows.length) {
+      // As Institutions' button does (`institutions.link`).
+      $("#link-new", this.root).addEventListener("click", () => invoke("open_link", { itemId: null })
+        .catch((e) => toast("error", "The Link window did not open", messageOf(e))));
+      return;
+    }
     this.table.draw($("#accounts", this.root));
     if (series.length > 1) {
       chart($("#worth-chart", this.root), {

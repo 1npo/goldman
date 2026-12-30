@@ -139,16 +139,6 @@ const SECTIONS = [
 const card = (id, title, body, meta = "") => html`<section class="card about-card" aria-labelledby="system-${id}">
   <header><h3 id="system-${id}">${title}</h3>${meta ? html`<div class="card-meta">${meta}</div>` : ""}</header>${body}</section>`;
 
-/** An API answer, or null from a server too old to have the endpoint. */
-async function ifThere(path) {
-  try {
-    return await api("GET", path);
-  } catch (e) {
-    if (e.status === 404) return null;
-    throw e;
-  }
-}
-
 /** Numbers the log followers, on from those of a page loaded before this one. */
 let follower = Date.now();
 let listening = null;
@@ -230,7 +220,6 @@ export default {
       this.log.limit = MOST_LINES;
       this.followLog();
     } else if ("copyLog" in button.dataset) this.copyLog();
-    else if ("reloadLog" in button.dataset) this.loadLog();
     else if ("latestLog" in button.dataset) this.setFollowing(true);
     else if ("editSchedule" in button.dataset) this.changeSchedule();
     else if (button.dataset.source) this.pickLog(button.dataset.source);
@@ -246,7 +235,7 @@ export default {
         about = await api("GET", "/about");
         latency = performance.now() - start;
         [status, jobs, schedule, server, clients] = await Promise.all([
-          api("GET", "/status"), api("GET", "/jobs"), api("GET", "/schedule"), ifThere("/server"), ifThere("/clients"),
+          api("GET", "/status"), api("GET", "/jobs"), api("GET", "/schedule"), api("GET", "/server"), api("GET", "/clients"),
         ]);
       } catch (e) {
         error = messageOf(e);
@@ -308,7 +297,7 @@ export default {
     ]), button);
   },
 
-  /** `server` is null for a server from before it described itself. */
+  /** `server` is null when the server did not answer. */
   server(status, server) {
     const saved = this.app.state.server;
     const button = saved
@@ -559,8 +548,7 @@ export default {
       <div class="log-lines log-box scrollbar" id="log-lines" tabindex="0" role="log" aria-live="off" aria-label="Log lines">${waiting("Loading the log…")}</div>
       <p class="log-foot muted" id="log-foot"></p>`,
     html`<label class="log-follow"><input class="input" type="checkbox" role="switch" id="log-follow" checked> Follow</label>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reload-log hidden>${raw(icon("refresh-cw"))} Reload</button>`));
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" data-copy-log>Copy</button>`));
     $("#log-follow", this.root).addEventListener("change", (e) => this.setFollowing(e.target.checked));
     const box = $("#log-lines", this.root);
     box.addEventListener("scroll", () => {
@@ -597,20 +585,11 @@ export default {
     const { source, level, limit } = this.log;
     follower++;
     this.lost = null;
-    this.setLive(true);
     this.setFollowing(true);
     invoke("follow_log", { id: follower, source, level, limit }).catch((e) => {
       this.entries = messageOf(e);
       this.drawLines();
     });
-  },
-
-  /** Whether the lines come by themselves: not from a server from before 0.37. */
-  setLive(live) {
-    const toggle = $(".log-follow", this.root), reload = $("[data-reload-log]", this.root);
-    if (toggle) toggle.hidden = !live;
-    if (reload) reload.hidden = live;
-    this.live = live;
   },
 
   /** Whether the newest line stays in sight. Lines come either way. */
@@ -627,12 +606,9 @@ export default {
   },
 
   /** What the app sends of the log (`log-lines`; see app.rs). */
-  hearLog({ id, kind, entries, missed, message, status }) {
+  hearLog({ id, kind, entries, missed, message }) {
     if (id !== follower || this.app.view !== this) return;
-    if (kind === "failed" && status === 404) {
-      this.setLive(false);
-      this.loadLog();
-    } else if (kind === "failed") {
+    if (kind === "failed") {
       this.entries = message;
       this.drawLines();
     } else if (kind === "lost") {
@@ -681,22 +657,6 @@ export default {
     this.drawFoot();
   },
 
-
-  /** The server's log as it is now, from a server that can't send it as it is written. */
-  async loadLog() {
-    const { log, visit } = this;
-    const { source, level, limit } = log;
-    let entries;
-    try {
-      entries = (await api("GET", `/logs?level=${level}&limit=${limit}`)).entries;
-    } catch (e) {
-      entries = messageOf(e);
-    }
-    // Left, or asked for something else, meanwhile.
-    if (visit !== this.visit || this.app.view !== this || source !== log.source || level !== log.level || limit !== log.limit) return;
-    this.entries = entries;
-    this.drawLines();
-  },
 
   /** Whether a line matches the filter. */
   matcher() {
@@ -769,6 +729,5 @@ export default {
   onServerEvent(name) {
     if (!["job_finished", "hello", "clients_changed", "schedule_changed"].includes(name)) return;
     this.refresh().catch(() => {}); // the banner says the server is gone
-    if (!this.live) this.loadLog(); // else its lines come by themselves
   },
 };

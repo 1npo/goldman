@@ -23,7 +23,6 @@ export default {
   needsServer: true,
 
   commands: {
-    "alerts.sort": (v) => v.table.pickSort(),
     "alerts.sort.reverse": (v) => v.table.reverse(),
   },
 

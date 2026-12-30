@@ -44,9 +44,12 @@ export function strokeOf(event) {
   return [...mods, key].join("+");
 }
 
+/** A stroke as it is shown: the page keys take their short names, to save room. */
+const shown = (stroke) => stroke.replace(/Page(Up|Down)$/, "Pg$1");
+
 /** Text for showing keys: the stroke text, each stroke in a <kbd>. */
 export function keysMarkup(keys, escape) {
-  return keys.split(" ").map((stroke) => `<kbd class="kbd">${escape(stroke)}</kbd>`).join(" ");
+  return keys.split(" ").map((stroke) => `<kbd class="kbd">${escape(shown(stroke))}</kbd>`).join(" ");
 }
 
 /** How long the second stroke of a chord may wait. */
