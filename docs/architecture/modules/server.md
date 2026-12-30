@@ -27,7 +27,7 @@ Status: Implemented
 
 ## Interface
 
-`goldman server` (hidden alias `listen`) serves HTTPS on `[server] bind` and `port`, by default `0.0.0.0:24443`. Files are in [`src/server/`](../../../crates/goldman/src/server/mod.rs): `mod.rs` (`RunningServer`, `run`), `api/` (the router, one file per group of endpoints), `devices.rs`, `tls.rs`, `schedule.rs`, `listener.rs`, `services.rs` (the jobs, and `Backend`), `runtime.rs` (job history, log book, schedule control, webhook health), `clients.rs`, `link.rs`; and [`doctor.rs`](../../../crates/goldman/src/doctor.rs).
+`goldman server` (hidden alias `listen`) serves HTTPS on `[server] bind` and `port`, by default `0.0.0.0:24443`. Files are in [`src/server/`](../../../crates/goldman/src/server/mod.rs): `mod.rs` (`RunningServer`, `run`), `api/` (the router, one file per group of endpoints), `devices.rs`, `tls.rs`, `schedule.rs`, `listener.rs`, `services/` (the jobs, `Operations`, and `Backend`), `runtime.rs` (job history, log book, schedule control, webhook health), `clients.rs`, `link.rs`; and [`doctor.rs`](../../../crates/goldman/src/doctor.rs).
 
 ### Files and identity
 
@@ -172,7 +172,7 @@ Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs) and [`server/
 
 ### Secrets at job time
 
-Defined in: [`server/services.rs`](../../../crates/goldman/src/server/services.rs)
+Defined in: [`server/services/`](../../../crates/goldman/src/server/services/mod.rs): `mod.rs` (`Services`, `Backend`, `Settings`), `operations.rs` (the `Operations` trait and its implementation), `types.rs` (what it answers with), `jobs.rs` (running a job, reports, backup), `syncing.rs` (sync, Item status, webhooks), `linking.rs`, `mail.rs` (alerts and email), `reclassify.rs`, and `system.rs` (`SystemBackend`, `LazyPubSub`).
 
 `server::services` holds the work behind the jobs and the API (`Services`), and `Backend` is everything that needs a secret or the network: the Plaid client, the token store, the classifier, the mailer. `SystemBackend` resolves secrets each time it is asked, so the server starts with the password store locked and the jobs retry until it opens. Tests use a fake `Backend` (`tests/unit/server/services.rs`). The jobs are `sync` (sync, classify, check alerts), `refresh` (ask Plaid, wait 2 minutes, sync), the five reports (sent once per period), and `backup` (into `backups/` beside the database, keeping 14).
 
@@ -180,7 +180,7 @@ Defined in: [`server/services.rs`](../../../crates/goldman/src/server/services.r
 
 Defined in: [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs)
 
-`goldman server` runs the webhook loop on a thread of its own (`goldman-webhooks`): `Listener::run` in [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs) calls `step()` until its `StopFlag` is set. Messages come from a `MessageSource`; the server's is `LazyPubSub` ([`server/services.rs`](../../../crates/goldman/src/server/services.rs)) over `services::pubsub::PubSubClient`, which connects on first use, so a locked password store is a transient error the loop retries instead of a server that won't start. Each step:
+`goldman server` runs the webhook loop on a thread of its own (`goldman-webhooks`): `Listener::run` in [`server/listener.rs`](../../../crates/goldman/src/server/listener.rs) calls `step()` until its `StopFlag` is set. Messages come from a `MessageSource`; the server's is `LazyPubSub` ([`server/services/system.rs`](../../../crates/goldman/src/server/services/system.rs)) over `services::pubsub::PubSubClient`, which connects on first use, so a locked password store is a transient error the loop retries instead of a server that won't start. Each step:
 
 1. **Pull** up to `PULL_MAX_MESSAGES` (50), waiting at most `PULL_TIMEOUT` (10 s), less when an Item is due or a deadline needs extending sooner (never under 0.5 s). A transient `SourceError` backs off (5 s, doubling to 60 s); a permanent one ends the loop with an error in the log, while the API and the scheduled jobs go on. Every pull's outcome goes to `runtime::Health` (`pulled`, `pull_failed`), and the loop's end to `Health::set`; clients see it through `X-Goldman-Warning`, `GET /status`, and the doctor's `webhook loop` check.
 2. **Receive** each message: `domain::webhooks::parse_webhook` (the attributes first, the JSON body as a fallback), drop other environments (a message that names none is used), then `action_for`. `Action::SyncItem` (every `TRANSACTIONS` webhook) adds the ack id to the Item's held group (`first_seen`, `last_seen`, `deadline`). `Action::SetItemStatus` (the `ITEM` codes `ERROR` with `ITEM_LOGIN_REQUIRED`, `PENDING_DISCONNECT`, `PENDING_EXPIRATION`, and `LOGIN_REPAIRED`) calls `ListenHandler::set_item_status` at once and acks if it returns true. Everything else (`Action::Ignore`, a message that isn't a Plaid webhook, one that names no Item) is logged and acked at once.
