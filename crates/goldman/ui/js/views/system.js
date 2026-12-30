@@ -59,6 +59,12 @@ const tag = (text, title = "") => html`<span class="tag" title="${title}">${text
 /** A value and what is added to it (tags and chips; the empty ones are left out). */
 const withTags = (value, ...tags) => html`<span class="with-tags"><span class="value">${value}</span>${tags.filter(Boolean)}</span>`;
 
+/** A date and time that a narrow card can show on two lines: "Dec 30," and "12:18 AM". */
+function twoParts(text) {
+  const at = text.lastIndexOf(", ");
+  return at < 0 ? text : html`<span class="when"><span>${text.slice(0, at + 1)}</span> <span>${text.slice(at + 2)}</span></span>`;
+}
+
 /** Whether version `a` is older than `b`. */
 function older(a, b) {
   const [x, y] = [a, b].map((v) => v.split(".").map((n) => parseInt(n, 10) || 0));
@@ -350,13 +356,15 @@ export default {
     };
     const platform = (c) => c.platform ?? NONE;
     // Connected since then, or offline since its last call.
-    const since = (c) => (c.connected_since ? this.connectedAt(c, server) : c.last_seen ? whenShort(c.last_seen) : NONE);
+    const since = (c) => (c.connected_since ? twoParts(this.connectedAt(c, server)) : c.last_seen ? twoParts(whenShort(c.last_seen)) : NONE);
+    // A table laid out as a grid loses its semantics in WebKit: the roles keep them.
     return card("clients", "Connected clients", html`<table class="about-table about-clients" role="table">
       <caption class="sr-only">The clients connected to the server now, then the other devices that may call it</caption>
-      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Device</th><th role="columnheader" scope="col">Program</th><th role="columnheader" scope="col">Platform</th><th role="columnheader" scope="col">Address</th>
-        <th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Since</th><th role="columnheader" scope="col" class="num">Requests</th></tr></thead>
+      <thead role="rowgroup"><tr role="row">
+        ${["Device", "Program", "Platform", "Address", "Status", "Since"].map((name) => html`<th role="columnheader" scope="col">${name}</th>`)}
+        <th role="columnheader" scope="col" class="num">Requests</th></tr></thead>
       <tbody role="rowgroup">${[...connected, ...others].map((c) => html`<tr role="row">
-        <td role="cell" title="${c.device}">${withTags(c.device, own(c) && tag("You", "This device"))}</td>
+        <td role="cell" title="${c.device}">${withTags(html`<span class="device-name">${c.device}</span>`, own(c) && tag("You", "This device"))}</td>
         <td role="cell" class="cut">${program(c)}</td>
         <td role="cell" class="cut">${platform(c)}</td>
         <td role="cell" class="cut mono">${c.address ?? NONE}</td>

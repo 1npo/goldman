@@ -1,5 +1,5 @@
 ---
-Status: Approved
+Status: Done
 Level: Light
 Date: 2026-12-29
 Plan: Not needed, one session
@@ -16,13 +16,28 @@ all the spare width. This replaces the buttons with one **Actions** menu and spr
 
 ## Outcome
 
-Built as designed on `fix/actions-button`: Transactions has one **Actions** menu
+Built on `fix/actions-button`: Transactions has one **Actions** menu
 (`ui/js/views/actions-menu.js`), and Connected clients is a grid whose columns share the spare
 width. The requirements were checked in the UI harness, and `scripts/ci-check.sh` passes.
 
-Departure: `Requests`, being right-aligned, takes no share of the spare width, so the space
-before it matches the others. In the narrow card a very long device name wraps to several lines.
-The ticked box that was not counted did not reproduce.
+Departures:
+
+- `Requests`, being right-aligned, takes no share of the spare width.
+- A long device name is cut with "…" (the whole name is in its tooltip), and in the narrow card
+  the "You" tag, the version and the date and time go on a second line. Cells that wrap by
+  chance leave uneven gaps.
+- With rows checked, closing the menu with Escape puts the focus on the table, not on **Actions**,
+  so a second Escape clears the checks.
+
+Review found the gaps unequal, a 1 px shift on checking every row, and focus lost after a
+shortcut with the menu open; these and smaller findings are fixed. Accepted as they are:
+
+- The menu repeats some of the filter panel's open and close code and CSS.
+- After a click on the menu's padding, an unused key leaves the focus on the table with the menu
+  open.
+
+Not tried: Windows and macOS web views, a screen reader, a shortcut rebound to a modified
+Enter, arrow, Home or End. The ticked box that was not counted did not reproduce.
 
 ## Scope
 
@@ -87,6 +102,7 @@ with sample data. The user guide's Transactions section and the screenshots are 
 | Scope and requirements | 2026-12-29 |
 | Module responsibilities and seams, interfaces, dependencies and data ownership | 2026-12-29 |
 | Understanding check waived | 2026-12-29 |
+| Review fixes, including the cut device names and where Escape puts the focus | 2026-12-30 |
 
 ## Open questions
 

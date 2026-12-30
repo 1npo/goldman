@@ -1367,14 +1367,25 @@ p + .facts {
   background: none;
 }
 
-.about-clients td:first-child, .about-clients td.time { white-space: normal; overflow-wrap: anywhere; }
+/* A column is evenly spaced only while its cells fit on the lines they are given, so
+   nothing wraps by chance: a long device name is cut, and these wrap only as a last
+   resort. */
+.about-clients td.cut { white-space: normal; overflow-wrap: anywhere; }
 
-/* In a narrower card the text is smaller, and on two lines where it must be. */
+.about-clients .device-name {
+  display: block;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrower card the text is smaller, and tags and times go on a second line. */
 @container (max-width: 52rem) {
-  .about-clients { font-size: 0.75rem; }
-  .about-clients th, .about-clients td { white-space: normal; }
-  .about-clients td.mono { overflow-wrap: anywhere; }
-  .about-clients .with-tags { flex-wrap: wrap; row-gap: calc(var(--spacing) * 1); }
+  .about-clients { font-size: 0.75rem; column-gap: calc(var(--spacing) * 2); }
+  .about-clients .device-name { max-width: 6rem; }
+  .about-clients .with-tags { flex-direction: column; row-gap: calc(var(--spacing) * 1); }
+  .about-clients .when > span { display: block; white-space: nowrap; }
 }
 
 .about-checks { table-layout: auto; }
@@ -2675,6 +2686,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .actions-anchor {
   position: relative;
+}
+
+/* Room for the number checked, to five digits, whether or not it shows. */
+.actions-count {
+  display: inline-flex;
+  width: 3.25rem;
 }
 
 .actions-menu {

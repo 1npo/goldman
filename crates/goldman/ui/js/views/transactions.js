@@ -476,7 +476,7 @@ export default {
           <div class="actions-anchor">
             <button type="button" class="btn" data-variant="outline" id="actions" aria-haspopup="menu" aria-expanded="false"
               aria-controls="actions-menu">${raw(icon("ellipsis"))} Actions
-              <span class="badge filter-count actions-count" id="actions-count"></span></button>
+              <span class="actions-count"><span class="badge filter-count" id="actions-count"></span></span></button>
             <div class="actions-menu" id="actions-menu" role="menu" aria-label="Actions" hidden></div>
           </div>
         </div>
@@ -500,6 +500,7 @@ export default {
       menu: $("#actions-menu", this.root),
       button: $("#actions", this.root),
       items: () => this.actionItems(),
+      checked: () => this.table.checked.size > 0,
       restore: () => this.table.focus(),
     });
     const search = $("#search", this.root);
@@ -547,8 +548,7 @@ export default {
     const count = $("#actions-count", this.root);
     if (!count) return;
     const n = this.table.checked.size;
-    // Hidden, not removed, and as wide as the largest count: checking moves nothing.
-    count.style.minWidth = `calc(${String(this.table.order.length).length}ch + 0.6rem)`;
+    // Hidden, not removed, in a slot of fixed width: checking moves nothing.
     count.style.visibility = n ? "visible" : "hidden";
     count.textContent = n || "";
     this.actions.sync();
@@ -557,7 +557,7 @@ export default {
   /** What the Actions menu holds: what can be done with the checked rows, and Re-categorize. */
   actionItems() {
     const item = (id, glyph, label, separate = false) => ({
-      icon: glyph, label, separate, key: this.app.bindings.commands.find((c) => c.id === id)?.keys[0],
+      id, icon: glyph, label, separate, key: this.app.bindings.commands.find((c) => c.id === id)?.keys[0],
       run: () => this.app.run(id),
     });
     const rows = this.table.checkedRows();
@@ -572,7 +572,7 @@ export default {
       isLinked(one) && item("transactions.show-linked", "receipt-text", "Show linked"),
       item("transactions.bulk-recategorize", "refresh-cw", "Re-categorize…", true),
       {
-        icon: "x", label: "Clear selection", key: "Escape",
+        id: "clear", icon: "x", label: "Clear selection", key: "Escape",
         run: () => {
           this.table.clearChecked();
           this.table.focus();

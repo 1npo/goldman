@@ -32,18 +32,22 @@ Built, FR-001 to FR-005. User guide and `docs/images/transactions.png` updated.
   System page.
 - Not tried: Windows and macOS web views, a screen reader.
 
+Review (2026-12-30): findings fixed (design.md, Outcome). Clients checked with a long device
+name at window widths 880, 936, 1140, 1160 and 1400. The even spacing holds only
+while every cell fits its intended lines, so new client cells must not wrap by chance.
+
 ## Next phase
 
-Read first: design.md, this file, the diff `main...fix/actions-button`.
-Goal: review against the design, fix what is approved.
-Current state: branch `fix/actions-button`, committed, not merged or pushed.
+Read first: design.md.
+Goal: release the branch.
+Current state: branch `fix/actions-button`, reviewed, committed, not merged or pushed.
 Verification: `scripts/capped.sh scripts/ci-check.sh`.
-Open issues: the unreproduced ticked box; not blocking.
+Open issues: none blocking.
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (a small UI change to review)
+Model: Sonnet 5.6, Medium (a routine release)
 
 ```text
-/sdlc-review docs/work/2026-12-29-actions-button
+/sdlc-release fix/actions-button
 ```
