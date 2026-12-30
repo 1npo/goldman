@@ -46,8 +46,16 @@ When Plaid can't be asked, answers with any error but an unknown key id, or serv
 `handle_webhook` accepts only `POST` with a body up to 64 KiB, then `Relay.handle` checks the `Plaid-Verification` JWT (`verify`):
 
 1. The unverified header's `alg` is `ES256` and it has a `kid`. Anything else is rejected before any key fetch.
-2. The key for `kid` comes from `KeyCache`, which calls `/webhook_verification_key/get` on first use and again after an hour (to see a newly set `expired_at`). A key whose `expired_at` has passed is rejected. A `kid` Plaid answers `INVALID_WEBHOOK_VERIFICATION_KEY_ID` for is remembered for five minutes, so a repeated forged `kid` doesn't make the relay call Plaid again.
-3. The signature verifies, `iat` is at most five minutes old (and at most a minute in the future), and `request_body_sha256` equals the SHA-256 hex of the raw body, compared with `hmac.compare_digest`. The body is never parsed or re-serialized before this check: Plaid hashes its exact bytes, whitespace included.
+2. The key for `kid` comes from `KeyCache`:
+   - It calls `/webhook_verification_key/get` on first use and again after an hour (to see a newly set `expired_at`).
+   - A key whose `expired_at` has passed is rejected.
+   - A `kid` Plaid answers `INVALID_WEBHOOK_VERIFICATION_KEY_ID` for is remembered for five minutes, so a repeated forged `kid` doesn't make the relay call Plaid again.
+3. All of these must hold:
+   - The signature verifies.
+   - `iat` is at most five minutes old (and at most a minute in the future).
+   - `request_body_sha256` equals the SHA-256 hex of the raw body, compared with `hmac.compare_digest`.
+
+The body is never parsed or re-serialized before the hash check: Plaid hashes its exact bytes, whitespace included.
 
 | Outcome | Status | Logged |
 |---|---|---|

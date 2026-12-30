@@ -86,9 +86,21 @@ A hand-chosen category, manual charge and refund links, and unlinked pairs of a 
 `sync::sync_item` ([`sync.rs`](../../../crates/goldman/src/sync.rs)) for one Item (a `LinkedItem`: an entry of the token store):
 
 1. Read the cursor (a short `Tx`).
-2. Fetch pages with `Plaid::sync_transactions(token, cursor)` until `has_more` is false, with no transaction open. A transient `PlaidError` is retried on the same page, `MAX_ATTEMPTS` (3) tries in all, waiting `BACKOFF` (2 s) then 4 s through the `sleep` the caller passes. On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the whole fetch starts again from the cursor read in step 1, never the last page's, up to `MAX_RESTARTS` (3) restarts; then the sync fails with a transient `Error::Plaid` carrying that code. The sandbox returns this for real while it is still loading history.
+2. Fetch pages with `Plaid::sync_transactions(token, cursor)` until `has_more` is false, with no transaction open.
+   - A transient `PlaidError` is retried on the same page, `MAX_ATTEMPTS` (3) tries in all, waiting `BACKOFF` (2 s) then 4 s through the `sleep` the caller passes.
+   - On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the whole fetch starts again from the cursor read in step 1, never the last page's, up to `MAX_RESTARTS` (3) restarts. Then the sync fails with a transient `Error::Plaid` carrying that code.
+   - The sandbox returns that code for real while it is still loading history.
 3. Read balances with `Plaid::get_accounts(token)` (`/accounts/get`: the bank's last refresh, cheap, never `/accounts/balance/get`), with the same retries and still no transaction open. A failure is logged and the sync goes on without balances, since the transactions are worth keeping.
-4. Apply everything in **one** transaction: ensure the `items` row (a good sync clears `login_required`), upsert the accounts from step 3 and the pages (pages win; `retired_at` is kept), add one `BalanceSnapshot` per live account that reported any balance (every sync, changed or not), apply each page's added, modified, then removed, [retire what the Item replaces or takes over](#taking-over-accounts), store `next_cursor` (skipped when Plaid returns `""`, which it does before an Item has data), commit. If the stored cursor is no longer the one from step 1 (another sync won the race), nothing is applied and the fetch starts again from the new cursor; this counts toward `MAX_RESTARTS`.
+4. Apply everything in **one** transaction:
+   1. Ensure the `items` row (a good sync clears `login_required`).
+   2. Upsert the accounts from step 3 and the pages (pages win; `retired_at` is kept).
+   3. Add one `BalanceSnapshot` per live account that reported any balance (every sync, changed or not).
+   4. Apply each page's added, modified, then removed.
+   5. [Retire what the Item replaces or takes over](#taking-over-accounts).
+   6. Store `next_cursor` (skipped when Plaid returns `""`, which it does before an Item has data).
+   7. Commit.
+
+   If the stored cursor is no longer the one from step 1 (another sync won the race), nothing is applied and the fetch starts again from the new cursor. This counts toward `MAX_RESTARTS`.
 
 Any error before the commit leaves the old cursor, so a re-run is always safe.
 
@@ -97,10 +109,16 @@ Rules inside step 4:
 | Case | What happens |
 |---|---|
 | Sign | `PlaidTransaction.amount` is already goldman's sign: `Money::from_plaid` in `services::plaid` is the only flip. |
-| Added, `pending_transaction_id` set | `lineage_id` = the pending transaction's `lineage_id` if stored, else the pending id itself. The posted one inherits the pending one's current category (`ClassificationSource::Inherited`, same confidence), unless that was "needs review". The pending one is soft-removed if Plaid hasn't removed it. |
+| Added, `pending_transaction_id` set | It takes the pending one's lineage and category ([below](#a-posted-transaction-with-a-pending-one)). |
 | Added or modified, already stored | Fields are replaced; `lineage_id`, `first_seen_at`, and `removed_at` are kept, and classifications are untouched. Counted as modified, unless it was added in the same sync. |
 | Modified, not stored | Stored as new. |
 | Removed | Soft delete (`removed_at`). Ids goldman never stored are ignored and not counted. |
+
+### A posted transaction with a pending one
+
+- Its `lineage_id` is the pending transaction's `lineage_id` if stored, else the pending id itself.
+- It inherits the pending one's current category (`ClassificationSource::Inherited`, same confidence), unless that was "needs review".
+- The pending one is soft-removed if Plaid hasn't removed it.
 
 ### Taking over accounts
 

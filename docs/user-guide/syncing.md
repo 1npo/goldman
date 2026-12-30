@@ -15,7 +15,9 @@ Plaid checks each bank for new transactions about 1 to 4 times a day, so a purch
 
 `goldman sync --refresh` first asks Plaid to check the bank right away (`/transactions/refresh`). That is a separately billed Plaid add-on, so it is refused unless you set `refresh_enabled = true` under `[plaid]` in the server's `config.toml`. The new data arrives a little later; run `goldman sync` again after a minute or two.
 
-With `refresh_enabled = true`, the server's `refresh` job runs at 06:45: it asks Plaid to refresh every Item, waits two minutes, and syncs, so the 07:00 report includes whatever Plaid found. It costs one refresh per Item per day. With `refresh_enabled = false` (the default) the job does nothing. Set `refresh = "off"` in [`[schedule]`](configuration.md#schedule-keys) to turn it off either way.
+With `refresh_enabled = true`, the server's `refresh` job runs at 06:45. It asks Plaid to refresh every Item, waits two minutes, and syncs, so the 07:00 report includes whatever Plaid found. It costs one refresh per Item per day.
+
+With `refresh_enabled = false` (the default) the job does nothing. Set `refresh = "off"` in [`[schedule]`](configuration.md#schedule-keys) to turn it off either way.
 
 ## Subscriptions and repeating charges
 
@@ -30,11 +32,24 @@ goldman recurring
 # 2 charges, about $115.49 a month
 ```
 
-`PER MONTH` is the average spread over a month: a yearly charge counts a twelfth, a weekly one 52/12. A stream with an unknown frequency has no monthly amount and is left out of the total. `--inflows` lists repeating deposits instead, `--all` also shows streams Plaid thinks have stopped, and `--json` prints machine-readable output. Plaid needs about 180 days of history to find a pattern, so a newly linked account shows little at first. goldman asks Plaid each time and stores nothing.
+`PER MONTH` is the average spread over a month: a yearly charge counts a twelfth, a weekly one 52/12. A stream with an unknown frequency has no monthly amount and is left out of the total.
+
+| Flag | Effect |
+|---|---|
+| `--inflows` | Lists repeating deposits instead |
+| `--all` | Also shows streams Plaid thinks have stopped |
+| `--json` | Prints machine-readable output |
+
+Plaid needs about 180 days of history to find a pattern, so a newly linked account shows little at first. goldman asks Plaid each time and stores nothing.
 
 ## Pending and posted transactions
 
-A card purchase usually shows up first as pending, then posts a day or two later, sometimes with a different amount (a tip, a hotel deposit released). Plaid reports the posted transaction as a new one that points to the pending one. goldman keeps them linked: the posted transaction replaces the pending one (which is removed, so the purchase counts once), and any category the pending one had carries over.
+A card purchase usually shows up first as pending, then posts a day or two later, sometimes with a different amount (a tip, a hotel deposit released). Plaid reports the posted transaction as a new one that points to the pending one.
+
+goldman keeps them linked:
+
+- the posted transaction replaces the pending one (which is removed, so the purchase counts once);
+- any category the pending one had carries over.
 
 ## Linking a bank again
 
@@ -66,7 +81,11 @@ An Item linked with **Replace** before goldman 0.39.0 still hides all of the old
 
 ## Balances
 
-Every sync saves each account's balances, read from Plaid's `/accounts/get`. Those are the figures the bank last gave Plaid, usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request. History starts with the first sync, since Plaid gives only the current balance. Query the newest reading with the `v_account_balances` view, and the history with the `balance_snapshots` table (see [Views](querying-your-data.md#views)). Each sync adds one row per account to the history.
+Every sync saves each account's balances, read from Plaid's `/accounts/get`. Those are the figures the bank last gave Plaid, usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request.
+
+History starts with the first sync, since Plaid gives only the current balance. Each sync adds one row per account to the history.
+
+Query the newest reading with the `v_account_balances` view, and the history with the `balance_snapshots` table (see [Views](querying-your-data.md#views)).
 
 ## Sandbox and production data
 

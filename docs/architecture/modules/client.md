@@ -29,14 +29,20 @@ The API client that the CLI and the desktop app use to reach the server.
 
 Defined in: [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs)
 
-- JSON requests (`get`, `post`, `put`, `delete`, `upload`) carry the token, and `events` opens the event stream, an iterator of `ServerEvent` (read by [`client/sse.rs`](../../../crates/goldman/src/client/sse.rs)). `only_while` ends the stream at the next line, keep-alives included, once its caller no longer wants it. An error answer becomes `Error::Api`, and the CLI prints its message as it prints its own errors.
-- Every answer is checked: a server whose `X-Goldman-Api-Version` differs is refused, naming the side to upgrade; a different app version, and any `X-Goldman-Warning`, is a note on stderr after the command (`take_notice`; each note once).
+- JSON requests (`get`, `post`, `put`, `delete`, `upload`) carry the token.
+- `events` opens the event stream, an iterator of `ServerEvent` (read by [`client/sse.rs`](../../../crates/goldman/src/client/sse.rs)). `only_while` ends the stream at the next line, keep-alives included, once its caller no longer wants it.
+- An error answer becomes `Error::Api`, and the CLI prints its message as it prints its own errors.
+- Every answer is checked. A server whose `X-Goldman-Api-Version` differs is refused, naming the side to upgrade.
+- A different app version, and any `X-Goldman-Warning`, is a note on stderr after the command (`take_notice`; each note once).
 
 ### Ending a device token
 
 Defined in: [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs)
 
-`Client::delete_own_token` sends `DELETE /devices/self`, waiting 30 s; a 401 counts as done. `TokenCommands::for_device` words the `goldman server token` commands for the same job on the server (quoting the name for a shell, and adding `token list` when the name isn't known), `Leftover` is a token left on a server, and `reason` drops the server's address from an error that a message has already named.
+- `Client::delete_own_token` sends `DELETE /devices/self`, waiting 30 s; a 401 counts as done.
+- `TokenCommands::for_device` words the `goldman server token` commands for the same job on the server. It quotes the name for a shell, and adds `token list` when the name isn't known.
+- `Leftover` is a token left on a server.
+- `reason` drops the server's address from an error that a message has already named.
 
 ### `Remote` and `retire`
 

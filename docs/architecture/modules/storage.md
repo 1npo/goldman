@@ -80,22 +80,44 @@ Test: `every_rule_matches_the_same_transactions_after_the_upgrade` in [`integrat
 
 ### STORAGE-B007: An existing database is copied before it is upgraded
 
-`storage::open` writes `backups/pre-v<newest version>-<file name>` beside it. The copy is made under the lock that the migrations then run in, so it holds everything up to the upgrade, and only one of several openers makes it. It is written under another name and then renamed, and replaces an earlier copy for the same version. If it can't be made, nothing is migrated. The nightly pruning never matches its name. Tests: the rest of `integration/upgrade.rs`.
+`storage::open` writes `backups/pre-v<newest version>-<file name>` beside it.
+
+- The copy is made under the lock that the migrations then run in, so it holds everything up to the upgrade, and only one of several openers makes it.
+- It is written under another name and then renamed, and replaces an earlier copy for the same version.
+- If it can't be made, nothing is migrated.
+- The nightly pruning never matches its name.
+
+Tests: the rest of `integration/upgrade.rs`.
 
 ## Transactions
 
 Transaction rules (the cases in [`tests/cases/conformance.rs`](../../../crates/goldman/tests/cases/conformance.rs) check them on both backends):
 
 - `commit` takes the `Tx` by value, so a committed transaction can't be used again. Start a new one for the next step: the send-once protocol is claim (commit), send, mark sent (commit), in two transactions ([`domain/notify.rs`](../../../crates/goldman/src/domain/notify.rs)).
-- Transactions are serialized. Every `SqliteTx` is `BEGIN IMMEDIATE` on a connection of its own, read-only ones included, so a second one waits up to `storage::BUSY_TIMEOUT` (5 s) instead of failing with a deadlock, then fails with `Error::Storage("... the database is busy; try again")`. `MemoryDb` holds a lock for the whole transaction. Keep transactions short, and never call Plaid, the decision model, or SMTP inside one.
+- Transactions are serialized:
+  - Every `SqliteTx` is `BEGIN IMMEDIATE` on a connection of its own, read-only ones included. A second one waits up to `storage::BUSY_TIMEOUT` (5 s) instead of failing with a deadlock, then fails with `Error::Storage("... the database is busy; try again")`.
+  - `MemoryDb` holds a lock for the whole transaction.
+  - Keep transactions short, and never call Plaid, the decision model, or SMTP inside one.
 - WAL mode lets outside readers (`sqlite3`, Datasette) read while goldman writes. `POST /db/query` (`storage::query_read_only`) and `GET /db/download` (`storage::snapshot`) open the file read-only, outside any `Tx`.
-- Errors: a missing parent record is `Error::NotFound`, a unique-key clash `Error::Duplicate`, a record that breaks its own rules `Error::Invalid`. `fail` in [`storage/sqlite.rs`](../../../crates/goldman/src/storage/sqlite.rs) translates SQLite's foreign-key and unique-constraint failures, without statement parameters; `MemoryDb` checks the same things itself.
+- Errors:
+  - A missing parent record is `Error::NotFound`, a unique-key clash `Error::Duplicate`, a record that breaks its own rules `Error::Invalid`.
+  - `fail` in [`storage/sqlite.rs`](../../../crates/goldman/src/storage/sqlite.rs) translates SQLite's foreign-key and unique-constraint failures, without statement parameters.
+  - `MemoryDb` checks the same things itself.
 
 `SqliteDb` holds only the path. Each transaction opens its own connection (`storage::connect`: WAL, the busy timeout, `foreign_keys = ON`, `synchronous = NORMAL`) and closes it when it ends, so a `SqliteDb` can be cloned and shared between threads.
 
 ## Backends
 
-Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back. Two backends implement it: `SqliteDb` (`BEGIN IMMEDIATE` on a fresh connection) and `MemoryDb` (a copy of the state under a lock). Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
+Storage is one trait, `storage::Tx`: an atomic transaction with a method per read or write (`upsert_item`, `insert_budget`, `budget_status`, …), each documented with its contract. `Database::begin` starts one; dropping it without `commit` rolls back.
+
+Two backends implement it:
+
+| Backend | A transaction is |
+|---|---|
+| `SqliteDb` | `BEGIN IMMEDIATE` on a fresh connection |
+| `MemoryDb` | A copy of the state under a lock |
+
+Domain operations take `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions (`classify_transactions`).
 
 ## Data and state
 
@@ -107,36 +129,109 @@ Schema (the files in [`crates/goldman/migrations/`](../../../crates/goldman/migr
 |---|---|
 | `items` | `item_id` PK, `status` (`ok`, `login_required`, `pending_disconnect`, `removed`), `source` (migration 006: `plaid`, the default, or `amazon`). No secrets. |
 | `accounts` | `account_id` PK, `item_id` FK, `retired_at`. |
-| `transactions` | `transaction_id` PK, `account_id` FK, `lineage_id`, `amount_cents` (positive = in) and `currency`, `period_date` (authorized date, else date; stored so SQL can filter on it), `removed_at` (soft delete). `Tx::upsert_transaction` keeps `first_seen_at`. |
-| `categories` | The budget categories: `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`. (`description` is a leftover of migration 003; the hint for the decision model now lives on `transaction_categories`.) |
-| `transaction_categories` | (migration 008) `transaction_category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `budget_category_id` FK to `categories` (NOT NULL: spend is counted there), `description` (a hint for the decision model), `archived_at`. |
+| `transactions` | `transaction_id` PK, `account_id` FK, `lineage_id`, `amount_cents` (positive = in) and `currency`, `period_date`, `removed_at` (soft delete). |
+| `categories` | The budget categories: `category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `counts_toward_spend`, `archived_at`. |
+| `transaction_categories` | (migration 008) `transaction_category_id` PK, `name` UNIQUE `COLLATE NOCASE`, `budget_category_id` FK to `categories`, `description`, `archived_at`. |
 | `budgets` | `budget_id` PK, `category_id` FK, `period_kind`, `cap_cents` (NULL ends the budget; otherwise > 0), `currency`, `effective_from`, `thresholds_json`. |
-| `classifications` | `id` PK, `transaction_id` FK, `transaction_category_id` FK to `transaction_categories` (NULL = needs review: the classifier failed), `source` (`rule`, `jev`, `manual`, `inherited`), `confidence`, `rule_id`, `model`, `is_current`; a partial unique index allows one current row per transaction. Migration 009 dropped the suggested category. |
+| `classifications` | `id` PK, `transaction_id` FK, `transaction_category_id` FK to `transaction_categories`, `source` (`rule`, `jev`, `manual`, `inherited`), `confidence`, `rule_id`, `model`, `is_current`. |
 | `rules` | `rule_id` PK, `priority`, `transaction_category_id` FK, `created_from`, `enabled`. Its conditions are in `rule_conditions` (`Tx` reads and writes a `Rule` whole). |
-| `rule_conditions` | (migration 012) (`rule_id`, `group_no`, `position`) PK, `rule_id` FK (deleting the rule deletes them), `field`, `op`, then `value` for a text field, or `min_cents`/`max_cents` (at least one) and `currency` for `amount`. Groups are joined by "or", the conditions in one by "and". |
+| `rule_conditions` | (migration 012) (`rule_id`, `group_no`, `position`) PK, `rule_id` FK (deleting the rule deletes them), `field`, `op`, and the value columns. |
 | `transaction_links` | (migration 006) `detail_id` PK and FK, `settlement_id` FK (indexed), `method` (`auto`, `manual`), `confidence`, `created_at`; a transaction can't link to itself. |
 | `refund_links` | (migration 010) `refund_id` PK and FK, `purchase_id` FK (indexed), `method` (`auto`, `manual`), `created_at`. Hides neither side. Undone automatic links are kept in `transaction_link_rejections`. |
 | `transaction_link_rejections` | (migration 007) (`detail_id`, `settlement_id`) PK, both FKs, `created_at`: pairs the user unlinked, which reconciliation never offers again. |
 | `settings` | (migration 011) `key` PK, `value`: settings every device shares, read with `Tx::setting`. `paydays` is the only key. |
 | `sync_cursors` | `item_id` PK and FK, `cursor`, `last_synced_at`. |
-| `balance_snapshots` | (migration 005) `snapshot_id` PK, `account_id` FK, `taken_at`, `current_cents`, `available_cents`, `limit_cents` (each nullable, as Plaid reports them: on credit and loan accounts `current` is what is owed, positive), `currency`. Insert-only; one row per live account per sync. Index on (`account_id`, `taken_at`). |
+| `balance_snapshots` | (migration 005) `snapshot_id` PK, `account_id` FK, `taken_at`, `current_cents`, `available_cents`, `limit_cents`, `currency`. |
 | `sent_log` | UNIQUE(`kind`, `period_start`, `category_id`, `threshold`, `subject_id`), all `TEXT NOT NULL` with `''` for "not applicable", because SQLite treats NULLs in a unique key as distinct. `status` `claimed`/`sent`. |
+
+More on some tables:
+
+- **`transactions`:**
+  - `period_date` is the authorized date, else date. It is stored so SQL can filter on it.
+  - `Tx::upsert_transaction` keeps `first_seen_at`.
+- **`categories`:** `description` is a leftover of migration 003; the hint for the decision model now lives on `transaction_categories`.
+- **`transaction_categories`:**
+  - `budget_category_id` is NOT NULL: spend is counted there.
+  - `description` is a hint for the decision model.
+- **`classifications`:**
+  - A NULL `transaction_category_id` means needs review: the classifier failed.
+  - A partial unique index allows one current row per transaction.
+  - Migration 009 dropped the suggested category.
+- **`rule_conditions`:**
+  - The value columns are `value` for a text field, or `min_cents`/`max_cents` (at least one) and `currency` for `amount`.
+  - Groups are joined by "or", the conditions in one by "and".
+- **`balance_snapshots`:**
+  - `current_cents`, `available_cents`, and `limit_cents` are each nullable, as Plaid reports them: on credit and loan accounts `current` is what is owed, positive.
+  - Insert-only; one row per live account per sync.
+  - Index on (`account_id`, `taken_at`).
 
 Values: money is `INTEGER` cents; calendar days are `YYYY-MM-DD` text; timestamps are UTC ISO 8601 with microseconds (`storage::ts`), so they compare correctly as text. Timestamps read back are UTC.
 
 ### Values, views, and migrations
 
-SQLite text formats match the Python build's: timestamps are UTC with microseconds and `+00:00` (`storage::ts`), budget thresholds are written as Python's `json.dumps` wrote them (`[0.5, 1.0]`), and sent-log thresholds as Python's `repr(float)` (`domain::python_float`).
+SQLite text formats match the Python build's:
 
-A budget version applies to a whole period when its `effective_from <= period.start`; the latest such version (higher `budget_id` breaks ties) is in effect, whatever its `period_kind`. `Tx::budget_in_effect` returns it, and callers decide what a version of another kind means; `Tx::budget_status` shows only versions whose kind matches the period, for unarchived categories.
+| Value | Written as |
+|---|---|
+| Timestamps | UTC with microseconds and `+00:00` (`storage::ts`) |
+| Budget thresholds | As Python's `json.dumps` wrote them (`[0.5, 1.0]`) |
+| Sent-log thresholds | As Python's `repr(float)` (`domain::python_float`) |
 
-Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](../../user-guide/querying-your-data.md#querying-your-data): `v_transactions`, `v_spend_by_category_month`, `v_budget_status` (current local month, monthly budgets), `v_review_queue`, and (migration 005) `v_account_balances` (the newest snapshot of each live account, with its institution). Migration 006 redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column, and adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column. SQLite views can't take parameters, so `SqliteTx`'s analytics methods (`spend_by_category`, `budget_status`, `monthly_trend`) run parameterized queries over `v_spend` (migration 011) for arbitrary periods. `v_spend` is `v_transactions` as spending counts it: a linked refund has its purchase's day and categories, and in a contribution category interest and dividends count as contributed.
+A budget version applies to a whole period when its `effective_from <= period.start`; the latest such version (higher `budget_id` breaks ties) is in effect, whatever its `period_kind`.
 
-Two levels of category: classifications and rules point at `transaction_categories`; budgets, alerts, reports, and the analytics group by the budget category a transaction category belongs to. The views do the join (`v_transactions.category_id` is the budget category, `transaction_category_id` the finer one), and Rust code uses `domain::categories::budget_categories_by_transaction_category`. Migration 008 rebuilt `classifications` and `rules` (renaming `category_id` to `transaction_category_id`, and `suggested_category_id` to `suggested_transaction_category_id`), gave every existing category a transaction category with the same id, name, and description that belongs to itself, and redefined the views, renaming `v_review_queue`'s suggestion columns and adding `v_spend_by_transaction_category_month`. Migration 009 rebuilt `classifications` again without the suggestion, and `v_review_queue` without its suggestion columns.
+- `Tx::budget_in_effect` returns it, and callers decide what a version of another kind means.
+- `Tx::budget_status` shows only versions whose kind matches the period, for unarchived categories.
 
-Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend): removed and superseded transactions are left out, a transaction's category is the budget category of its current classification's transaction category, spend is `-amount_cents` (refunds reduce it), except that money in the Plaid primary category `INCOME` adds to a contribution category instead of reducing it, a linked refund counts under its purchase's day and category, categories with `counts_toward_spend = 0` are left out, and unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`). Aggregates assume one currency (USD).
+Views (`migrations/002_views.sql`) are the contract for outside tools and are documented for users in [Querying your data](../../user-guide/querying-your-data.md#querying-your-data):
 
-Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies the newer ones in order inside one `BEGIN IMMEDIATE` transaction, a savepoint each, after re-reading the version under the lock, so concurrent processes can't apply one twice or see a database between two of them. A database newer than the code is `Error::Storage` ("... Upgrade goldman."). `storage::open`, and so `SqliteDb::open`, migrates on every open; `POST /db/migrate` migrates both environments' databases.
+- `v_transactions`
+- `v_spend_by_category_month`
+- `v_budget_status` (current local month, monthly budgets)
+- `v_review_queue`
+- `v_account_balances` (migration 005): the newest snapshot of each live account, with its institution
+
+Migration 006:
+
+- redefines `v_transactions` (and, since they read it, `v_spend_by_category_month`, `v_budget_status`, `v_review_queue`) to leave out superseded settlements, keeping every existing column;
+- adds `v_transaction_links` and the `v_transactions.linked_settlement_id` column.
+
+SQLite views can't take parameters, so `SqliteTx`'s analytics methods (`spend_by_category`, `budget_status`, `monthly_trend`) run parameterized queries over `v_spend` (migration 011) for arbitrary periods. `v_spend` is `v_transactions` as spending counts it:
+
+- a linked refund has its purchase's day and categories;
+- in a contribution category, interest and dividends count as contributed.
+
+There are two levels of category:
+
+- Classifications and rules point at `transaction_categories`.
+- Budgets, alerts, reports, and the analytics group by the budget category a transaction category belongs to.
+- The views do the join: `v_transactions.category_id` is the budget category, `transaction_category_id` the finer one.
+- Rust code uses `domain::categories::budget_categories_by_transaction_category`.
+
+Migration 008:
+
+- rebuilt `classifications` and `rules`, renaming `category_id` to `transaction_category_id`, and `suggested_category_id` to `suggested_transaction_category_id`;
+- gave every existing category a transaction category with the same id, name, and description that belongs to itself;
+- redefined the views, renaming `v_review_queue`'s suggestion columns and adding `v_spend_by_transaction_category_month`.
+
+Migration 009 rebuilt `classifications` again without the suggestion, and `v_review_queue` without its suggestion columns.
+
+Analytics rules (the contract above the analytics methods in `tx.rs`, shared by every backend):
+
+- Removed and superseded transactions are left out.
+- A transaction's category is the budget category of its current classification's transaction category.
+- Spend is `-amount_cents` (refunds reduce it), except that money in the Plaid primary category `INCOME` adds to a contribution category instead of reducing it.
+- A linked refund counts under its purchase's day and category.
+- Categories with `counts_toward_spend = 0` are left out.
+- Unclassified transactions count under `category_id: None` and the name `unclassified` (`domain::UNCLASSIFIED`).
+- Aggregates assume one currency (USD).
+
+Migrations: `storage::migrate` compares `PRAGMA user_version` with `MIGRATIONS` (the numbered files in `migrations/`, embedded in the binary) and applies the newer ones.
+
+- They apply in order inside one `BEGIN IMMEDIATE` transaction, a savepoint each.
+- The version is re-read under the lock first, so concurrent processes can't apply one twice or see a database between two of them.
+- A database newer than the code is `Error::Storage` ("... Upgrade goldman.").
+- `storage::open`, and so `SqliteDb::open`, migrates on every open.
+- `POST /db/migrate` migrates both environments' databases.
 
 ## Failure, security, and observability
 

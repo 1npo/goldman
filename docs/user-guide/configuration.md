@@ -26,7 +26,13 @@ For each setting, the first match wins:
 
 Paths in the config file may start with `~`. Relative paths are relative to the config file's directory. Relative paths in environment variables are relative to the current directory.
 
-goldman checks the whole file when it starts. Unknown keys, wrong types, and out-of-range values are errors, and goldman lists every problem at once (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)). `[schedule]` is checked when the server starts. A key that is no longer used (`plaid.redirect_uri`) is accepted with a warning. The server reads the file only when it starts: restart it after a change.
+goldman checks the whole file when it starts:
+
+- Unknown keys, wrong types, and out-of-range values are errors, and goldman lists every problem at once (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)).
+- `[schedule]` is checked when the server starts.
+- A key that is no longer used (`plaid.redirect_uri`) is accepted with a warning.
+
+The server reads the file only when it starts: restart it after a change.
 
 ### Files
 
@@ -246,7 +252,12 @@ gcp-home-key = "pass:gcp/home-key.json"
 
 The server resolves a secret each time a job or request needs it, so it starts with the password store locked. While the store is locked, scheduled jobs and the webhook loop try again later, and commands that need a secret fail with ``Cannot read the pass entry <entry>. If the password store is locked, run `encamp secrets unlock` and try again.``
 
-Secret values never go in `config.toml`. goldman refuses to start if the file has a key that looks like a secret outside `[secrets]` (any key containing `secret`, `password`, `passwd`, `apikey`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_file` or `_entry`), or a `[secrets]` value that doesn't start with `pass:`. The error does not repeat the value.
+Secret values never go in `config.toml`. goldman refuses to start if the file has either of these:
+
+- A key that looks like a secret outside `[secrets]`: any key containing `secret`, `password`, `passwd`, `apikey`, `api_key`, `token`, `private_key`, or `credential`, unless it ends in `_file` or `_entry`.
+- A `[secrets]` value that doesn't start with `pass:`.
+
+The error does not repeat the value.
 
 goldman never prints or logs a secret's value. Any secret goldman has loaded is replaced by `***` in its log output.
 

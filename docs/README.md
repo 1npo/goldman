@@ -11,7 +11,8 @@ docs/                                           # Project documentation
 │   ├── gcp-infrastructure.md                   # The relay's Google Cloud resources
 │   ├── llm-prompts.md                          # Prompts for common tasks
 │   ├── making-changes.md                       # A recipe per common change
-│   └── testing.md                              # Sandbox, golden, relay and release tests
+│   ├── testing.md                              # Sandbox, golden, relay and release tests
+│   └── ui-harness.md                           # Driving the desktop app headless
 ├── architecture/                               # Modules and how they relate
 │   ├── overview.md                             # Architecture overview
 │   └── modules/                                # One doc per architectural module

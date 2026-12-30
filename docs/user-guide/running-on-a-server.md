@@ -41,7 +41,16 @@ Part of the [goldman user guide](../USER_GUIDE.md).
 
 The unit starts at boot (with linger on) and restarts 30 seconds after a failure, waiting longer after each failure in a row, up to 15 minutes. On stop it finishes the sync in progress and hands held webhooks back, which can take up to a minute.
 
-The unit lets goldman write only to `~/.local/share/goldman` (the database, certificate, device tokens, job history, and log), `~/.config/goldman` (`config.toml`, which `goldman schedule set` edits), `~/.password-store/goldman` (the token entry), and the runtime directory (the token lock). If your database, `token_entry`, or password store live elsewhere, add them with `ReadWritePaths=` in a drop-in.
+The unit lets goldman write only to these places:
+
+| Path | Holds |
+|---|---|
+| `~/.local/share/goldman` | The database, certificate, device tokens, job history, and log |
+| `~/.config/goldman` | `config.toml`, which `goldman schedule set` edits |
+| `~/.password-store/goldman` | The token entry |
+| The runtime directory | The token lock |
+
+If your database, `token_entry`, or password store live elsewhere, add them with `ReadWritePaths=` in a drop-in.
 
 `goldman link` is interactive, so run it yourself, on a client. The server sees a new Item at its next sync; nothing needs restarting.
 
@@ -80,7 +89,9 @@ The server runs these jobs itself. Set the times with [`goldman schedule`](#see-
 | `report-annual` | 1 Jan, 07:20 | Sends last year's report. |
 | `backup` | every day, 03:30 | Backs up the server's active database (see [Back up the database](#back-up-the-database)). |
 
-Times are in the server's `timezone`. The server runs one job at a time. A run missed while the server was down is **not** made up: the job next runs at its next scheduled time. To send a report the server missed, run it by hand, for example `goldman report daily --period-of 2026-11-21`. Reports are sent once per period, so a report sent by hand is never sent again by the schedule.
+Times are in the server's `timezone`. The server runs one job at a time.
+
+A run missed while the server was down is **not** made up: the job next runs at its next scheduled time. To send a report the server missed, run it by hand, for example `goldman report daily --period-of 2026-11-21`. Reports are sent once per period, so a report sent by hand is never sent again by the schedule.
 
 A job that fails in a way that may pass (a locked password store, a token store that can't be read, Plaid briefly down) is tried again after 1 minute, then 2, 4, and so on up to every 30 minutes, until its next scheduled time.
 
@@ -168,7 +179,18 @@ See [`goldman doctor`](reference.md#goldman-doctor) for the checks.
 
 The server's `backup` job runs every day at 03:30. It copies the database of the server's Plaid environment with SQLite's online backup, which is safe while goldman runs, and keeps the newest 14 copies in `backups/` beside the database. It needs no secrets. `goldman db backup` does the same for both databases at once.
 
-Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies. If the copy can't be written, or any step of the upgrade fails, the database is left as it was and the server doesn't start, so you can fix the cause and start it again. To go back to the version you had, stop the server, put that copy in place of `goldman.db` (delete `goldman.db-wal` and `goldman.db-shm` if they are there), and install the old version: anything newer than the copy is lost.
+Before a new version of goldman changes how the database is laid out, it first copies the database to `backups/pre-vN-goldman.db`, where N is the new schema version (`pre-v12-goldman.db`). The nightly job never deletes these copies.
+
+If the copy can't be written, or any step of the upgrade fails, the database is left as it was and the server doesn't start, so you can fix the cause and start it again.
+
+To go back to the version you had:
+
+1. Stop the server.
+2. Put that copy in place of `goldman.db`.
+3. Delete `goldman.db-wal` and `goldman.db-shm` if they are there.
+4. Install the old version.
+
+Anything newer than the copy is lost.
 
 To keep a copy off the server, download one from a client:
 
@@ -176,7 +198,9 @@ To keep a copy off the server, download one from a client:
 goldman db backup --download ~/goldman-copy.db
 ```
 
-The access tokens are not in the database; they live in the `pass` entry `goldman/token.json`, which your password-store backup covers. The device tokens (`devices.json`) and the server's certificate are in the data directory; if you lose them, add new device tokens and run `goldman connect` on every client again. The server doesn't start with only one of `server-cert.pem` and `server-key.pem`: delete the other, and it makes a new pair.
+- **Access tokens** are not in the database. They live in the `pass` entry `goldman/token.json`, which your password-store backup covers.
+- **Device tokens and the certificate:** `devices.json` and the server's certificate are in the data directory. If you lose them, add new device tokens and run `goldman connect` on every client again.
+- **Half a certificate:** the server doesn't start with only one of `server-cert.pem` and `server-key.pem`. Delete the other, and it makes a new pair.
 
 `backups/` and the copies in it are readable by you only. A `backups/` folder that an earlier version made keeps its permissions; on Linux, run `chmod 700` on the `backups/` folder beside your database. With the database in its default place:
 

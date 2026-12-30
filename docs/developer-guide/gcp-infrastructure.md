@@ -91,9 +91,79 @@ The buildpack installs the relay's dependencies from `relay/uv.lock` with uv (no
 
 ## Day-to-day operations
 
-- **Redeploy the relay** after changing `relay/`: run the `gcloud run deploy` command again. Env vars and secrets stay as they were unless the flags change them.
-- **Logs:** `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="goldman-relay"' --project goldman-1npo --limit 20 --format='value(timestamp,textPayload)'`. Rejections log their reason (`rejected webhook: body hash mismatch`); webhooks it couldn't check, which Plaid retries, log `could not check webhook: ...`.
-- **Switch the relay to production** (one relay serves one Plaid environment): `(user)` add the production secret as a new version (`pass show plaid/secret | head -n1 | tr -d '\n' | gcloud secrets versions add goldman-plaid-secret --data-file=- --project goldman-1npo`), then `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-env-vars PLAID_ENV=production`, and `PLAID_ENV=production goldman items set-webhook --all`. Sandbox Items' webhooks then fail verification (401) until a second, sandbox relay is deployed.
-- **Rotate the Plaid secret:** add a new version as above; the next new relay instance reads `latest`. Force it with `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-labels rotated=$(date +%s)`. Then disable the old version (`gcloud secrets versions disable <n> --secret goldman-plaid-secret --project goldman-1npo`).
-- **Rotate the home key:** `(user)` create a new key into `pass` as in the setup, restart `goldman-server`, then delete the old one: `gcloud iam service-accounts keys list --iam-account=goldman-home@goldman-1npo.iam.gserviceaccount.com --managed-by=user` and `gcloud iam service-accounts keys delete <key-id> --iam-account=...`.
-- **Inspect dead letters:** `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo` (add `--auto-ack` to discard them).
+### Redeploy the relay
+
+After changing `relay/`, run the `gcloud run deploy` command again. Env vars and secrets stay as they were unless the flags change them.
+
+### Logs
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="goldman-relay"' \
+  --project goldman-1npo --limit 20 --format='value(timestamp,textPayload)'
+```
+
+- Rejections log their reason (`rejected webhook: body hash mismatch`).
+- Webhooks it couldn't check, which Plaid retries, log `could not check webhook: ...`.
+
+### Switch the relay to production
+
+One relay serves one Plaid environment.
+
+1. **(user)** Add the production secret as a new version:
+
+   ```sh
+   pass show plaid/secret | head -n1 | tr -d '\n' |
+     gcloud secrets versions add goldman-plaid-secret --data-file=- --project goldman-1npo
+   ```
+
+2. Set the relay's environment:
+
+   ```sh
+   gcloud run services update goldman-relay --region us-east1 --project goldman-1npo \
+     --update-env-vars PLAID_ENV=production
+   ```
+
+3. Set the webhook on the production Items:
+
+   ```sh
+   PLAID_ENV=production goldman items set-webhook --all
+   ```
+
+Sandbox Items' webhooks then fail verification (401) until a second, sandbox relay is deployed.
+
+### Rotate the Plaid secret
+
+1. Add a new version as above. The next new relay instance reads `latest`.
+2. Force a new instance:
+
+   ```sh
+   gcloud run services update goldman-relay --region us-east1 --project goldman-1npo \
+     --update-labels rotated=$(date +%s)
+   ```
+
+3. Disable the old version:
+
+   ```sh
+   gcloud secrets versions disable <n> --secret goldman-plaid-secret --project goldman-1npo
+   ```
+
+### Rotate the home key
+
+1. **(user)** Create a new key into `pass`, as in the setup.
+2. Restart `goldman-server`.
+3. Find the old key and delete it:
+
+   ```sh
+   gcloud iam service-accounts keys list \
+     --iam-account=goldman-home@goldman-1npo.iam.gserviceaccount.com --managed-by=user
+   gcloud iam service-accounts keys delete <key-id> \
+     --iam-account=goldman-home@goldman-1npo.iam.gserviceaccount.com
+   ```
+
+### Inspect dead letters
+
+```sh
+gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo
+```
+
+Add `--auto-ack` to discard them.

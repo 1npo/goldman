@@ -82,17 +82,47 @@ Test: `an_empty_or_timed_out_pull_is_no_messages` in `unit/services/pubsub.rs`.
 
 ### Decision model
 
-TypeSafe limits requests and tokens per second for each organization, and returns 429 (or 529 when overloaded) ([models](https://docs.typesafe.ai/models.md), [errors](https://docs.typesafe.ai/api/errors.md)). `JevClient` starts requests at least 15 ms apart (`REQUEST_SPACING`: 4,000 a minute, under 5,000,000 tokens while a request averages under 1,250), and adapts when refused: a throttled request pauses all of them for `retry-after-ms`/`retry-after` or a jittered exponential backoff (at most 10 s), then requests are spaced out (250 ms, doubling to 4 s, shrinking with each success). Throttled requests are retried 6 times within 2 minutes; other transient failures twice within 30 s.
+TypeSafe limits requests and tokens per second for each organization, and returns 429 (or 529 when overloaded) ([models](https://docs.typesafe.ai/models.md), [errors](https://docs.typesafe.ai/api/errors.md)). `JevClient` paces itself and adapts when refused:
+
+- **Spacing:** it starts requests at least 15 ms apart (`REQUEST_SPACING`: 4,000 a minute, under 5,000,000 tokens while a request averages under 1,250).
+- **After a throttled request:** all requests pause for `retry-after-ms`/`retry-after` or a jittered exponential backoff (at most 10 s). Then requests are spaced out (250 ms, doubling to 4 s, shrinking with each success).
+- **Retries:** throttled requests are retried 6 times within 2 minutes, other transient failures twice within 30 s.
 
 ### Email
 
-[`services/email.rs`](../../../crates/goldman/src/services/email.rs): `render_report(&report)` fills `templates/email/report.html.j2` (extends `base.html.j2`, inline CSS) and `report.txt.j2`, embedded in the binary, with minijinja (strict undefined values, HTML escaping for `.html.j2` as the Python build escaped), and returns a `Notification` whose `key` is a `SentLogKey` of kind `report-<name>` and the period's start. `SmtpNotifier` (built by `Backend::notifier` with `SMTP_PASSWORD`) sends `text/plain` plus `text/html` through the `SmtpClient` seam (lettre): STARTTLS unless `email.starttls` is off, trusting only `email.ca_file` when it is set, a login, and a 30 second timeout. A failure becomes `NotifierError`, with secrets redacted. A config missing `host`, `username`, `from`, or `to` can't build one ("Email is not configured: ..."), and the server then treats mail as not configured.
+**Rendering** ([`services/email.rs`](../../../crates/goldman/src/services/email.rs)):
+
+- `render_report(&report)` fills `templates/email/report.html.j2` (extends `base.html.j2`, inline CSS) and `report.txt.j2`, embedded in the binary.
+- It uses minijinja: strict undefined values, and HTML escaping for `.html.j2` as the Python build escaped.
+- It returns a `Notification` whose `key` is a `SentLogKey` of kind `report-<name>` and the period's start.
+
+**Sending:** `SmtpNotifier` (built by `Backend::notifier` with `SMTP_PASSWORD`) sends `text/plain` plus `text/html` through the `SmtpClient` seam (lettre), with:
+
+- STARTTLS unless `email.starttls` is off;
+- trust in only `email.ca_file`, when it is set;
+- a login;
+- a 30 second timeout.
+
+A failure becomes `NotifierError`, with secrets redacted. A config missing `host`, `username`, `from`, or `to` can't build one ("Email is not configured: ..."), and the server then treats mail as not configured.
 
 ### Amazon export
 
-The server reads an uploaded export with `services::amazon::read_export_from` ([`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)): it opens the zip in memory and never extracts it, finds each CSV by name (also inside a folder), strips the byte-order mark from the headers, and refuses a file that lacks a needed column (`Error::ExportFormat`). It returns an `OrderExport` with the kept lines and refunds, rows read, and skip counts by reason.
+The server reads an uploaded export with `services::amazon::read_export_from` ([`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)):
 
-`Digital Content Orders.csv` is optional (older exports lack it). `digital_lines` writes one `OrderLine` per `Digital Order Item ID`, summing `Transaction Amount` over its rows (Amazon writes a price row and a tax row), dated by `Order Date`, with no card and `raw["Digital"] = "yes"`. Free items and items whose `Order Status` isn't `Success` (ignoring case) are skipped and counted. Digital lines go through `ClaimSource::Amazon` unchanged: no card makes the claim `unique_only`, so it links only to a single candidate.
+1. Opens the zip in memory and never extracts it.
+2. Finds each CSV by name (also inside a folder).
+3. Strips the byte-order mark from the headers.
+4. Refuses a file that lacks a needed column (`Error::ExportFormat`).
+5. Returns an `OrderExport` with the kept lines and refunds, rows read, and skip counts by reason.
+
+`Digital Content Orders.csv` is optional (older exports lack it). `digital_lines` writes one `OrderLine` per `Digital Order Item ID`:
+
+- **Amount:** `Transaction Amount` summed over its rows (Amazon writes a price row and a tax row).
+- **Date:** `Order Date`.
+- **Card:** none.
+- **Marker:** `raw["Digital"] = "yes"`.
+- **Skipped:** free items and items whose `Order Status` isn't `Success` (ignoring case), which are counted.
+- **Reconciling:** digital lines go through `ClaimSource::Amazon` unchanged. No card makes the claim `unique_only`, so it links only to a single candidate.
 
 ## Data and state
 

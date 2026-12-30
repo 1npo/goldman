@@ -23,7 +23,9 @@ Status: Implemented
 
 ## Interface
 
-`goldman ui` (and bare `goldman` with a display: `DISPLAY` or `WAYLAND_DISPLAY`, always on Windows) calls `Host::open_ui`, which runs `ui::run`: one Tauri v2 window (WebKitGTK on Linux, WebView2 on Windows) over the frontend in `crates/goldman/ui/`, embedded at build time by `tauri::generate_context!`. The `ui` Cargo feature pulls in `tauri` and `tauri-build`; without it (`--no-default-features`, the headless release) the `ui` module isn't built and `goldman ui` says so.
+`goldman ui` (and bare `goldman` with a display: `DISPLAY` or `WAYLAND_DISPLAY`, always on Windows) calls `Host::open_ui`, which runs `ui::run`: one Tauri v2 window (WebKitGTK on Linux, WebView2 on Windows) over the frontend in `crates/goldman/ui/`, embedded at build time by `tauri::generate_context!`.
+
+The `ui` Cargo feature pulls in `tauri` and `tauri-build`. Without it (`--no-default-features`, the headless release) the `ui` module isn't built and `goldman ui` says so.
 
 Files: `bridge.rs` (what the webview may ask, testable without a window), `keys.rs`, `link.rs` (the Link window's session), `session.rs` (how long the app has been connected), `app.rs` (Tauri: commands, windows, event stream), `console.rs` (Windows).
 
@@ -35,18 +37,56 @@ The page calls Tauri commands; each is run on a blocking thread so a slow server
 
 | Command | Bridge method | Does |
 |---|---|---|
-| `state` | `state` | The saved server (when there is a token too), with its version and the token commands for this device; `saved_url`, the address even without a token; the theme, the versions, the config file. |
-| `browse`, `probe`, `connect` | same | Connect: mDNS, the certificate's fingerprint, then the token checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`). `connect` then deletes the previous token on its server (`client::retire`) and answers `old_token` when it couldn't. |
-| `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here; any failure of the first but a 401 changes nothing. With `local_only` it only deletes it here. The page can't call `DELETE /devices/self` itself. Then the event follower starts again and finds no connection; the log follower is the page's to stop. |
+| `state` | `state` | The saved server, the theme, the versions, and the config file ([below](#state)). |
+| `browse`, `probe`, `connect` | same | [Connect](#connect) to a server and save the connection. |
+| `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here ([below](#disconnect)). |
 | `details` | `details` | System: this app's machine, process, and files. |
-| `follow_log` | (in `app.rs`) | System's Logs card: sends the page `source`'s log (`server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`) as `log-lines` events, from a thread that ends when the page follows another log or leaves. `id` numbers the follower, and the page drops events with an older one. `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`. |
-| `call` | `call(method, path, body)` | One API call with the pinned client and the token, if `(method, path)` is in `bridge::ALLOWED` (`{}` matches one id segment; the query is free). Answers `{data, notice}`, `notice` being what `Client::take_notice` says (a version difference, `X-Goldman-Warning`). The token never reaches the page. |
+| `follow_log` | (in `app.rs`) | System's Logs card: streams a log to the page ([below](#follow_log)). |
+| `call` | `call(method, path, body)` | One allowed API call with the pinned client and the token ([below](#call)). |
 | `set_theme` | `set_theme` | `[client] theme`, edited line by line (`config::client::save_theme`). |
 | `set_auto_hours` | `set_auto_hours` | The hours at which the `auto` theme changes to day, dusk, and night, saved in the client config. |
 | `open_repository` | (in `app.rs`) | About's link: opens the package's `repository` in the system's browser. It takes no address. |
 | `keybindings`, `bind`, `reset_keys` | same | The keymap, and changes saved to `keybindings.toml`. |
 | `connection`, `ready`, `quit`, `log` | (in `app.rs`) | The event stream's state; show the window once the page has its theme (it starts hidden, shown after 4 s anyway); quit; JavaScript errors into the log. |
 | `open_link` | `LinkFlow::open` | `{itemId?}`: a link token (`POST /link/token`; with an Item, update mode), then the Link window. One at a time. |
+
+#### `state`
+
+It answers:
+
+- the saved server (when there is a token too), with its version and the token commands for this device;
+- `saved_url`, the address even without a token;
+- the theme, the versions, and the config file.
+
+#### Connect
+
+Connecting goes in this order:
+
+1. Discovery by mDNS.
+2. The certificate's fingerprint.
+3. The token is checked with `GET /about` and saved (`config::client::save_connection`, shared with `goldman connect`).
+
+`connect` then deletes the previous token on its server (`client::retire`) and answers `old_token` when it couldn't.
+
+#### `disconnect`
+
+- Any failure to delete the token on the server, except a 401, changes nothing.
+- With `local_only` it only deletes the token here.
+- The page can't call `DELETE /devices/self` itself.
+- Then the event follower starts again and finds no connection. The log follower is the page's to stop.
+
+#### `follow_log`
+
+- It sends the page `source`'s log as `log-lines` events. `source` is `server`, or `client`: this app's own, the newest 2000 lines in memory, `RecentLog`.
+- The events come from a thread that ends when the page follows another log or leaves.
+- `id` numbers the follower, and the page drops events with an older one.
+- `kind` is `start`, `lines`, `lost` (tried again after 1 s, up to 30 s), or `failed`.
+
+#### `call`
+
+- The call is made only if `(method, path)` is in `bridge::ALLOWED`. `{}` matches one id segment, and the query is free.
+- It answers `{data, notice}`, `notice` being what `Client::take_notice` says (a version difference, `X-Goldman-Warning`).
+- The token never reaches the page.
 
 **Commands per window.** `build.rs` lists every command (`AppManifest::commands`), so none is allowed by default; Tauri generates `allow-<command>` permissions (into `permissions/autogenerated/`, ignored by git) and each window's capability grants its own. A command added to `app.rs` must be added to `build.rs` and to a capability, or the page's `invoke` is refused.
 
@@ -56,7 +96,12 @@ Errors reach the page as `UiError {kind, message, status, code}`: `not_connected
 
 Defined in: [`ui/keys.rs`](../../../crates/goldman/src/ui/keys.rs)
 
-`COMMANDS` lists every command the UI offers (id, title, scope, default keys); the palette and the settings screen list them in that order. `ui/js/main.js` maps the global ids to what they do; a view's commands are in the view's `commands`, and its `can(id)` says whether one applies now (to the selected row, say). A command whose scope is a view only works there, and only commands whose scopes overlap can conflict: the same keys, or one the first stroke of the other's chord. `parse_keys` writes keys one way (modifiers `Ctrl+Alt+Shift+Meta` in that order, letters in capitals, Shift implied by other characters, named keys such as `ArrowUp`), and `ui/js/keys.js` (`strokeOf`) writes key presses the same way, so the two compare as text. `Keymap::parse` reads `keybindings.toml` (quoted dotted names or tables), keeps what it can use, and reports the rest as warnings.
+- **The list:** `COMMANDS` lists every command the UI offers (id, title, scope, default keys). The palette and the settings screen list them in that order.
+- **Handlers:** `ui/js/main.js` maps the global ids to what they do. A view's commands are in the view's `commands`, and its `can(id)` says whether one applies now (to the selected row, say).
+- **Scopes:** a command whose scope is a view only works there.
+- **Conflicts:** only commands whose scopes overlap can conflict: the same keys, or one the first stroke of the other's chord.
+- **Writing keys:** `parse_keys` writes keys one way (modifiers `Ctrl+Alt+Shift+Meta` in that order, letters in capitals, Shift implied by other characters, named keys such as `ArrowUp`). `ui/js/keys.js` (`strokeOf`) writes key presses the same way, so the two compare as text.
+- **The file:** `Keymap::parse` reads `keybindings.toml` (quoted dotted names or tables), keeps what it can use, and reports the rest as warnings.
 
 ## Behavior and guarantees
 
@@ -92,68 +137,206 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 
 ### Window and security
 
-**The main window never touches the network.** Two policies apply to `index.html`, and a load must pass both: the Content Security Policy in `tauri.conf.json`, which is loosened for the Link window (below), and a `<meta>` policy in `index.html` that allows only the app's own files and Tauri's IPC (`connect-src ipc: http://ipc.localhost`), no inline script or style, and no frames. Tauri's `freezePrototype` is off, because Plaid's script assigns to built-in prototypes; `index.html` loads `js/freeze.js` (`Object.freeze(Object.prototype)`) first instead. A refused load is logged (`securitypolicyviolation`, in `js/tauri.js`). The main window may open no other window (`on_new_window` denies). Commands go to `ui::bridge::Bridge`.
+**The main window never touches the network.** Two policies apply to `index.html`, and a load must pass both:
 
-**The title bar** is the page's own: the main window has `.decorations(false)`, `js/titlebar.js` draws minimize, maximize, and close (in Windows' or Linux's style), the elements marked `data-tauri-drag-region` in `index.html` drag the window, and `capabilities/main.json` grants the `core:window:*` permissions these need. `js/glide.js` slides the scroll for Page Up and Page Down.
+| Policy | Notes |
+|---|---|
+| The Content Security Policy in `tauri.conf.json` | Loosened for the [Link window](#link-window) |
+| A `<meta>` policy in `index.html` | Allows only the app's own files and Tauri's IPC (`connect-src ipc: http://ipc.localhost`), no inline script or style, and no frames |
+
+- Tauri's `freezePrototype` is off, because Plaid's script assigns to built-in prototypes. `index.html` loads `js/freeze.js` (`Object.freeze(Object.prototype)`) first instead.
+- A refused load is logged (`securitypolicyviolation`, in `js/tauri.js`).
+- The main window may open no other window (`on_new_window` denies).
+- Commands go to `ui::bridge::Bridge`.
+
+**The title bar** is the page's own:
+
+- The main window has `.decorations(false)`.
+- `js/titlebar.js` draws minimize, maximize, and close (in Windows' or Linux's style).
+- The elements marked `data-tauri-drag-region` in `index.html` drag the window.
+- `capabilities/main.json` grants the `core:window:*` permissions these need.
+
+`js/glide.js` slides the scroll for Page Up and Page Down.
 
 ### Link window
 
-**The Link window** (`link.html`, `js/link.js`, `ui::link::LinkFlow`) runs Plaid's script, which must come from Plaid's CDN (`https://cdn.plaid.com/link/v2/stable/link-initialize.js`), so it is a window apart from the one that holds the app. Its capability (`capabilities/link.json`) allows only `link_start`, `link_succeeded`, `link_choose`, `link_exited`, and `log`; it can't `call` the API. The global CSP allows that script, Plaid's frame (`frame-src https://cdn.plaid.com`), its API origins, and inline styles, which Plaid's script needs. Plaid opens an OAuth bank's login with `window.open`; `on_new_window` makes that an `oauth-N` window with no capability. The flow, all in Rust so the link token, the public token, and the Link metadata never pass through the main window:
+**The Link window** (`link.html`, `js/link.js`, `ui::link::LinkFlow`) runs Plaid's script, which must come from Plaid's CDN (`https://cdn.plaid.com/link/v2/stable/link-initialize.js`), so it is a window apart from the one that holds the app.
 
-1. `link_start` gives the page the token and the theme; the page loads Plaid's script and opens Link.
-2. Plaid's `onSuccess` calls `link_succeeded(publicToken, metadata)`. In update mode that is `POST /link/update-done`. Otherwise `POST /link/duplicates`: with none, `POST /link/exchange`; with some, the page asks (`Step::Ask`), and `link_choose` replaces them (`exchange` with `replaces`), fixes the old Item instead (a new update-mode token, `Step::Reopen`), or cancels.
+- Its capability (`capabilities/link.json`) allows only `link_start`, `link_succeeded`, `link_choose`, `link_exited`, and `log`. It can't `call` the API.
+- The global CSP allows that script, Plaid's frame (`frame-src https://cdn.plaid.com`), its API origins, and inline styles, which Plaid's script needs.
+- Plaid opens an OAuth bank's login with `window.open`. `on_new_window` makes that an `oauth-N` window with no capability.
+
+The flow is all in Rust, so the link token, the public token, and the Link metadata never pass through the main window:
+
+1. `link_start` gives the page the token and the theme. The page loads Plaid's script and opens Link.
+2. Plaid's `onSuccess` calls `link_succeeded(publicToken, metadata)`.
+   - In update mode that is `POST /link/update-done`.
+   - Otherwise it is `POST /link/duplicates`.
+   - With no duplicates, `POST /link/exchange`.
+   - With some, the page asks (`Step::Ask`), and `link_choose` replaces them (`exchange` with `replaces`), fixes the old Item instead (a new update-mode token, `Step::Reopen`), or cancels.
 3. `onExit` calls `link_exited(error?)`. Closing the window cancels too.
 
-Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Institutions and the status. `bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
+Each ends with `link-finished {kind, message, warnings}` to the main window, which toasts it and reloads Institutions and the status.
+
+`bridge::ALLOWED` holds only `GET /link/items`, `GET /link/status`, and `DELETE /link/items/{}` of the `/link` endpoints, so the main window can list and remove Items but not link them. `tests/unit/ui/link.rs` drives `LinkFlow` against the real router and a fake Plaid.
 
 ### Live updates
 
-`app::follow` runs a thread (`goldman-events`) that opens `GET /events` and emits `server-event {name}` for each event and `connection {state}` (`live` on `hello`, `lost` when the stream fails, retried after 1 s doubling to 30 s, `none` without a connection). A new connection or a disconnect bumps a generation counter, and the old follower ends its stream at the next line, keep-alives included. `follow` records `connecting` before the new thread starts, and the page reads the state with `connection` rather than assume it, so a stream that is live at once isn't shown as connecting. On each `hello` the bridge asks `GET /about` (`learn`), which records this device's name and the server's version. The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
+`app::follow` runs a thread (`goldman-events`) that opens `GET /events`. It emits `server-event {name}` for each event, and `connection {state}`:
+
+| `state` | When |
+|---|---|
+| `live` | On `hello` |
+| `lost` | The stream fails; retried after 1 s, doubling to 30 s |
+| `none` | Without a connection |
+
+- A new connection or a disconnect bumps a generation counter, and the old follower ends its stream at the next line, keep-alives included.
+- `follow` records `connecting` before the new thread starts, and the page reads the state with `connection` rather than assume it, so a stream that is live at once isn't shown as connecting.
+- On each `hello` the bridge asks `GET /about` (`learn`), which records this device's name and the server's version.
+- The page reloads the view on screen (once per burst of events, after 250 ms) and the sidebar's counts (`GET /status`).
 
 ### Frontend shell
 
-The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app, options)`, and optionally `refresh()` (called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`), `focus()`, `unmount()`, `connectionChanged()` (called when the event stream's state changes, after the sidebar and banners are redrawn; System redraws its Client card), `commands` (id → `(view) => …`), and `can(id)`. Views keep their state between visits (the Transactions filters, the Analytics tab); the period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`); `app.go("transactions", {filters})` opens Transactions with filters.
+The frontend is plain HTML, CSS, and ES modules, no build step.
+
+| File | Holds |
+|---|---|
+| `index.html` | The shell: sidebar, top bar, palette dialog, toaster |
+| `js/main.js` | The app state, the router, the commands, and the banners |
+| `js/views/` | The views |
+
+Each view has `mount(root, app, options)`, and optionally:
+
+- `refresh()`: called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`;
+- `focus()` and `unmount()`;
+- `connectionChanged()`: called when the event stream's state changes, after the sidebar and banners are redrawn (System redraws its Client card);
+- `commands` (id → `(view) => …`) and `can(id)`.
+
+State:
+
+- Views keep their state between visits (the Transactions filters, the Analytics tab).
+- The period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`).
+- `app.go("transactions", {filters})` opens Transactions with filters.
 
 ### Shared frontend pieces
 
 - `js/overview.js` (`overview`: the Budgets view's Overview card; `sums` is its arithmetic, in cents)
-- `js/table.js` (`Table`: sorting by column (a heading click cycles; from the keyboard Tab reaches one heading, Left and Right move along them, and Enter sorts; `drawn` is called after each draw), one selected row moved by the arrow keys, Enter for the row's main action; with `reorderable` and a `storageKey` its columns can be moved and hidden (a column marked `hiddenByDefault` starts hidden), saved through `js/prefs.js`, and with `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls; with `multiSelect` a checkbox leads each row and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected` (Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape; `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change and a live region says "N selected"); Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`)
+- `js/table.js` (`Table`):
+  - Sorting by column: a heading click cycles; from the keyboard Tab reaches one heading, Left and Right move along them, and Enter sorts. `drawn` is called after each draw.
+  - One selected row moved by the arrow keys, Enter for the row's main action.
+  - With `reorderable` and a `storageKey` its columns can be moved and hidden (a column marked `hiddenByDefault` starts hidden), saved through `js/prefs.js`.
+  - With `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls.
+  - With `multiSelect` a checkbox leads each row, and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected`.
+  - Keys for checking: Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape.
+  - `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change, and a live region says "N selected".
+  - Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`.
 - `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
 - `js/transition.js` (`fadeOut` and `fadeIn`: the fade between pages, see [Assets and transitions](#assets-and-transitions))
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
-- `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows: only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it; so look rows up in `table.order`, never in the DOM, and expect a row's element to come and go; rows with the longest texts stay in the table without height so that the columns keep their widths)
-- `js/results.js` (`resultTable`: compact read-only tables; `compactTable`: the same, only as wide as its content, centered, with tight rows; a table may give a row a class and a tooltip with `row`; `statTiles`: values side by side in tiles, or a `wide` one across them; `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers)
+- `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows):
+  - Only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it.
+  - So look rows up in `table.order`, never in the DOM, and expect a row's element to come and go.
+  - Rows with the longest texts stay in the table without height so that the columns keep their widths.
+- `js/results.js`:
+  - `resultTable`: compact read-only tables.
+  - `compactTable`: the same, only as wide as its content, centered, with tight rows.
+  - A table may give a row a class and a tooltip with `row`.
+  - `statTiles`: values side by side in tiles, or a `wide` one across them.
+  - `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers.
 - `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter)
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
-- `js/about.js` (`showAbout`: the About dialog, in the palette's frame; its facts are the bridge state's, the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`; its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`)
-- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it: after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for; a dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button; `cancel` takes a label, or `false` for none; `confirmWord` adds an input and keeps submit off until the word is typed; `holdOpen` keeps the dialog open while `save` runs; `check`, run before `save`, keeps the dialog open for a form that says what is wrong beside its fields; a `save` that returns `keepOpen(value)` leaves the dialog open, finished, and closing it resolves with `value`; `init` gets the dialog, `showError` for the failed requests of its own, and `setReady`, which keeps submit off while it is false)
+- `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
+  - Its facts are the bridge state's, the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`.
+  - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
+- `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
+  - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
+  - A dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button.
+  - `cancel` takes a label, or `false` for none.
+  - `confirmWord` adds an input and keeps submit off until the word is typed.
+  - `holdOpen` keeps the dialog open while `save` runs.
+  - `check`, run before `save`, keeps the dialog open for a form that says what is wrong beside its fields.
+  - A `save` that returns `keepOpen(value)` leaves the dialog open, finished, and closing it resolves with `value`.
+  - `init` gets the dialog, `showError` for the failed requests of its own, and `setReady`, which keeps submit off while it is false.
 - `js/disconnect.js` (`disconnect`: checks the server with `GET /about`, then the confirmations, or the refusal and **Disconnect anyway**; `leftoverDialog`: the old token that `connect` couldn't delete)
 - `js/copy.js` (`copyText`, which toasts success or failure; `copyButton`, `commandBlock`, and the `onCopyClick` handler for them)
 - `js/alert.js` (`alertBox`: a red, yellow, or blue box for an error, a warning, or a notice, with an optional short title)
-- `js/rule-dialog.js` (`ruleDialog`: the add-or-edit rule dialog, which builds a rule's `when` as cards of conditions, checks a regex and tests a sample through `POST /rules/test` and previews the draft through `POST /rules/preview` as the user types; what is wrong with a field shows beside it, a failed request as the dialog's error; the Rules view and Transactions' **Create rule…** share it)
+- `js/rule-dialog.js` (`ruleDialog`: the add-or-edit rule dialog, which the Rules view and Transactions' **Create rule…** share):
+  - It builds a rule's `when` as cards of conditions.
+  - As the user types, it checks a regex and tests a sample through `POST /rules/test` and previews the draft through `POST /rules/preview`.
+  - What is wrong with a field shows beside it, a failed request as the dialog's error.
 - `js/rules.js` (how a rule reads: `whenText`, `whenList`, `previewText`, `countTiles`, `isPlaidRule`; `offerApply` and `applyRule` run a saved rule over existing transactions; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`; it also holds `POST /categories/init`, for the empty Categories page)
-- `js/chart.js` (`chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change; `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored; `zoom` takes a `ChartZoom` from `js/zoom.js`, which holds the window of days and dollars shown and the wheel, drag, and arrow-key handling, and which Balances keeps between visits; `clearCharts` destroys them, with their tooltips, before a redraw or when the view unmounts; `sparkline`: inline SVG). Analytics has several tables per tab; the one that last had the focus is the one its row commands act on. The server works out every figure the views show (`/analytics` and `/balances` carry the derived ones too), so the JavaScript only adds cents for totals and never rounds money
+- `js/chart.js`:
+  - `chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change.
+  - `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored.
+  - `zoom` takes a `ChartZoom` from `js/zoom.js`, which holds the window of days and dollars shown and the wheel, drag, and arrow-key handling, and which Balances keeps between visits.
+  - `clearCharts` destroys them, with their tooltips, before a redraw or when the view unmounts.
+  - `sparkline`: inline SVG.
+
+Analytics has several tables per tab; the one that last had the focus is the one its row commands act on.
+
+The server works out every figure the views show (`/analytics` and `/balances` carry the derived ones too), so the JavaScript only adds cents for totals and never rounds money.
 
 ### Rendering rules
 
-`js/dom.js`'s `html` tagged template escapes every interpolated value; markup passes through only as `raw(...)` (icons, fragments built with `html`). The CSP refuses `style` attributes, so markup gives sizes as `data-width` and `data-left` (percentages), which `render` sets through the DOM. Never change an inherited custom property on `<body>` or a page while something moves: it restyles every element under it (250 to 500 ms with 500 transactions). Set it on the element that uses it, or set the plain property. Styles are Basecoat's Nova components (`.btn`, `.card`, `.table`, `.alert`, `.badge`, `.kbd`, the sidebar, the command dialog, toasts) plus `app.css`; colours use Basecoat's tokens.
+- **Escaping:** `js/dom.js`'s `html` tagged template escapes every interpolated value. Markup passes through only as `raw(...)` (icons, fragments built with `html`).
+- **No `style` attributes:** the CSP refuses them, so markup gives sizes as `data-width` and `data-left` (percentages), which `render` sets through the DOM.
+- **Inherited custom properties:** never change one on `<body>` or a page while something moves, because it restyles every element under it (250 to 500 ms with 500 transactions). Set it on the element that uses it, or set the plain property.
+- **Styles:** Basecoat's Nova components (`.btn`, `.card`, `.table`, `.alert`, `.badge`, `.kbd`, the sidebar, the command dialog, toasts) plus `app.css`. Colours use Basecoat's tokens.
 
 ### Themes
 
-The three themes are classes on `<html>`, exactly one of `day`, `dusk`, `night` (a class, not a `data-` attribute, because Basecoat's chart helper redraws only when `class` changes). `ui/themes.css` holds the palettes (`:root` is day, `html.night` the former dark values, `html.dusk` new), loaded after Basecoat and before `app.css`, and `js/theme.js` applies them: the *choice* (`day|dusk|night|auto|system`, saved) gives the *theme* through the pure `themeFor`, and `auto` re-checks the clock on a timer (`nextBoundary`) and on `visibilitychange`. Dusk and night also get `html.dark`, which stays only as Basecoat's flag for its own dark component rules (the vendored CSS keys on it and is never edited); goldman's own CSS never names a theme class, only tokens (`--sticky-shadow`, `--link-hue`, `--gold`, …). To add a token, define it in all three palettes; to add a theme, add a class block that sets every token, a name in `THEMES`/`APPLIED`, and a label in the picker and Settings. The guard tests in `tests/guard.rs` (`every_theme_sets_every_token`, `no_rule_outside_the_palettes_names_a_theme`) fail when a palette lacks a token Basecoat's dark or light set has, or `app.css` names a theme. The picker is in the sidebar footer (`themePicker` in `main.js`), the auto hours in Settings; `app.setTheme` saves the choice and redraws both.
+The three themes are classes on `<html>`, exactly one of `day`, `dusk`, `night`. It is a class, not a `data-` attribute, because Basecoat's chart helper redraws only when `class` changes.
+
+| File | Holds |
+|---|---|
+| `ui/themes.css` | The palettes (`:root` is day, `html.night` the former dark values, `html.dusk` new), loaded after Basecoat and before `app.css` |
+| `js/theme.js` | What applies them |
+
+- The *choice* (`day|dusk|night|auto|system`, saved) gives the *theme* through the pure `themeFor`.
+- `auto` re-checks the clock on a timer (`nextBoundary`) and on `visibilitychange`.
+- Dusk and night also get `html.dark`, which stays only as Basecoat's flag for its own dark component rules (the vendored CSS keys on it and is never edited).
+- goldman's own CSS never names a theme class, only tokens (`--sticky-shadow`, `--link-hue`, `--gold`, …).
+- The picker is in the sidebar footer (`themePicker` in `main.js`), the auto hours in Settings. `app.setTheme` saves the choice and redraws both.
+
+Adding to the themes:
+
+- **A token:** define it in all three palettes.
+- **A theme:** add a class block that sets every token, a name in `THEMES`/`APPLIED`, and a label in the picker and Settings.
+
+The guard tests in `tests/guard.rs` (`every_theme_sets_every_token`, `no_rule_outside_the_palettes_names_a_theme`) fail when a palette lacks a token Basecoat's dark or light set has, or `app.css` names a theme.
 
 ### Assets and transitions
 
-Vendored files are pinned with their hashes in `ui/vendor/README.md`. The icon is `icons/icon.svg` (a bank in a ring, on a white disc for dark panels), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design). `ui/icon.svg` is the same without the disc; the app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
+- Vendored files are pinned with their hashes in `ui/vendor/README.md`.
+- The icon is `icons/icon.svg` (a bank in a ring, on a white disc for dark panels), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
+- `ui/icon.svg` is the same without the disc. The app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
 
-`app.go` fades the old page out (40 ms), mounts the new one, and fades it in (80 ms) with `js/transition.js`: the two are never on screen together. Only the opacity of `#view` is animated. A page that takes more than 200 ms (`LOADER_AFTER`) shows the loader first and fades in once mounted. With reduced motion, or a window that isn't visible, nothing fades. Don't use the View Transitions API for it: it fades two pictures over each other, and WebKitGTK flashes when it swaps them. A new scrolling element goes in the scrollbar rule near the top of `app.css` (a rule for every element would slow the sidebar's slide).
+`app.go` fades the old page out (40 ms), mounts the new one, and fades it in (80 ms) with `js/transition.js`: the two are never on screen together.
+
+- Only the opacity of `#view` is animated.
+- A page that takes more than 200 ms (`LOADER_AFTER`) shows the loader first and fades in once mounted.
+- With reduced motion, or a window that isn't visible, nothing fades.
+- Don't use the View Transitions API for it: it fades two pictures over each other, and WebKitGTK flashes when it swaps them.
+
+A new scrolling element goes in the scrollbar rule near the top of `app.css` (a rule for every element would slow the sidebar's slide).
 
 ### Data and pages
 
-The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once. On System, what is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence; an error gets a row of its own. Transactions asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`. Its arrangement of columns is saved under `table.transactions.v2`: a new default order needs a new name, or saved arrangements keep the old one. Its narrow layouts ask the width of `#view`, not of the results: a size container can't grow with what it holds, and a table wider than the window (hidden columns shown, long names) must widen the page so that `#view` scrolls sideways under the bar.
+The bridge calls `Client::answer`, which gives each answer its own notices, as pages make several calls at once.
+
+**System:**
+
+- What is added to a value is a tag or a chip from `withTags(value, ...tags)`: a data point, not a sentence.
+- An error gets a row of its own.
+
+**Transactions:**
+
+- It asks for the newest 100, then for all (`loadRest`), as `GET /transactions` answers only 500 without a `limit`.
+- Its arrangement of columns is saved under `table.transactions.v2`: a new default order needs a new name, or saved arrangements keep the old one.
+- Its narrow layouts ask the width of `#view`, not of the results: a size container can't grow with what it holds, and a table wider than the window (hidden columns shown, long names) must widen the page so that `#view` scrolls sideways under the bar.
 
 ## Data and state
 
@@ -176,4 +359,10 @@ The device token never reaches the page. A refused load and JavaScript errors go
 
 ### Required scenarios
 
-`tests/unit/ui/` covers the bridge over `RouterRemote` and `MemFs` (state, connect, the allow-list, API errors, the event stream, theme and keybinding files) and `keys` (writing keys, the defaults, the file, conflicts, keys shared between views); `tests/unit/cli/ui.rs` covers `goldman ui` and bare `goldman`. The window itself (Tauri, the JavaScript) has no automated tests in CI; check it by hand on Linux and Windows.
+| Tests | Cover |
+|---|---|
+| `tests/unit/ui/`, the bridge over `RouterRemote` and `MemFs` | State, connect, the allow-list, API errors, the event stream, theme and keybinding files |
+| `tests/unit/ui/`, `keys` | Writing keys, the defaults, the file, conflicts, keys shared between views |
+| `tests/unit/cli/ui.rs` | `goldman ui` and bare `goldman` |
+
+The window itself (Tauri, the JavaScript) has no automated tests in CI. Check it by hand on Linux and Windows.

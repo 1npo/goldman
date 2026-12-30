@@ -24,7 +24,11 @@ Every test pins its environment: it builds an `Env`, uses a temporary home, and 
 
 ## Databases from the Python build
 
-`tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN (1 to 9), with rows seeded at version 1. `tests/integration/storage.rs` loads each one, migrates it, and requires the schema and every row to equal the v9 dump, so a database from any Python release opens. A test also fails if a file in `migrations/` is missing from `MIGRATIONS` in `src/storage/mod.rs`.
+`tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN (1 to 9), with rows seeded at version 1.
+
+`tests/integration/storage.rs` loads each one, migrates it, and requires the schema and every row to equal the v9 dump, so a database from any Python release opens.
+
+A test also fails if a file in `migrations/` is missing from `MIGRATIONS` in `src/storage/mod.rs`.
 
 ## Golden tests
 
@@ -41,7 +45,20 @@ A schema change needs the fixtures to follow: load `goldman.sql` into a database
 
 ## Plaid fixtures
 
-`tests/fixtures/plaid/sandbox_sync_initial_*.json` are real sandbox pages (25 transactions each), with account ids, transaction ids, and cursors replaced by `acct-N`, `txn-N`, and `cursor-N`, and `request_id` by `req-fixture`. `sync_pending_page.json` and `sync_mixed_page.json` are hand-written: a pending purchase, then the same purchase posted at a different amount (with the pending one removed), a modified pending coffee, and a deposit.
+`tests/fixtures/plaid/sandbox_sync_initial_*.json` are real sandbox pages (25 transactions each), with these values replaced:
+
+| Real value | Replaced by |
+|---|---|
+| account ids | `acct-N` |
+| transaction ids | `txn-N` |
+| cursors | `cursor-N` |
+| `request_id` | `req-fixture` |
+
+`sync_pending_page.json` and `sync_mixed_page.json` are hand-written. They hold:
+
+- a pending purchase, then the same purchase posted at a different amount (with the pending one removed);
+- a modified pending coffee;
+- a deposit.
 
 ## Relay tests
 
@@ -53,8 +70,32 @@ uv run --directory relay pytest -q
 
 ## Release script tests
 
-`scripts/test-release.sh` runs `version-is-new.sh`, `publish-release.sh`, and `release-notes.sh` against a throwaway git repository and remote, with stand-ins for `gh` and `curl` that play GitHub, so nothing reaches the network. It needs `git` and `python3` on Linux. CI and `ci-check.sh` run it. What it can't show is how the real GitHub treats the workflow's token; only a release does.
+`scripts/test-release.sh` runs `version-is-new.sh`, `publish-release.sh`, and `release-notes.sh` against a throwaway git repository and remote. Stand-ins for `gh` and `curl` play GitHub, so nothing reaches the network.
+
+- **It needs** `git` and `python3` on Linux.
+- **CI and `ci-check.sh`** run it.
+- **It can't show** how the real GitHub treats the workflow's token; only a release does.
 
 ## Speed checks
 
-`cargo build && scripts/ui-speed.sh` (about 40 s) opens Transactions with over 2000 rows in the harness, in a window of 1127×1233 (`SPEED_WIDTH`, `SPEED_HEIGHT`), and checks that changing pages never shows two at once, that every transaction loads and the older ones arrive without moving the page, and times the sidebar's slide, the command palette, and scrolling; then it opens System, draws it again at four places, checks that the section's and the card's titles stay at the top, and sends its log 2000 lines. It fails when one is over its limit in `ui/js/speed-check.js`, which the app loads only when `GOLDMAN_UI_SPEED_CHECK` is set, or when scrolling moves the rows or the columns, or a refresh moves System. Run it after a change to the shell, to `Table`, to Transactions, or to System. It needs a display stack and a GPU (`HARNESS_RENDERER=pixman` does without), so CI doesn't run it.
+Run `cargo build && scripts/ui-speed.sh` (about 40 s). It opens Transactions with over 2000 rows in the harness, in a window of 1127×1233 (`SPEED_WIDTH`, `SPEED_HEIGHT`).
+
+On Transactions it:
+
+- checks that changing pages never shows two at once;
+- checks that every transaction loads, and that the older ones arrive without moving the page;
+- times the sidebar's slide, the command palette, and scrolling.
+
+Then it opens System and:
+
+- draws it again at four places;
+- checks that the section's and the card's titles stay at the top;
+- sends its log 2000 lines.
+
+It fails when:
+
+- a measurement is over its limit in `ui/js/speed-check.js`, which the app loads only when `GOLDMAN_UI_SPEED_CHECK` is set;
+- scrolling moves the rows or the columns;
+- a refresh moves System.
+
+Run it after a change to the shell, to `Table`, to Transactions, or to System. It needs a display stack and a GPU (`HARNESS_RENDERER=pixman` does without), so CI doesn't run it.

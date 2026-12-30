@@ -63,12 +63,17 @@ With no command, goldman opens the [desktop app](../USER_GUIDE.md#open-it) where
 |---|---|---|
 | `-V`, `--version` | | Print `goldman <version> (api v<N>)`, such as `goldman X.Y.Z (api v2)`, and exit. |
 | `--config PATH` | `$GOLDMAN_CONFIG`, else `~/.config/goldman/config.toml` | Config file to read. A missing file means all defaults. |
-| `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. Logs go to stderr; the server also keeps its own for [`goldman logs`](#goldman-logs). Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own. |
+| `--log-level LEVEL` | `INFO` for `goldman server`, `WARNING` for every other command (or `$GOLDMAN_LOG_LEVEL`) | One of `debug`, `info`, `warning`, `error`, any case. |
 | `-h`, `--help` | | Show usage and the list of commands, then exit. |
 
 `--config` and `--log-level` go before or after the command: `goldman --config ./test.toml config show`.
 
-Every command except `server`, `connect`, and `config show` (and `db shell` on the server machine) needs a [connection to a server](server-and-clients.md#connect-a-client); without one it exits 1 with `error: This machine is not connected to a goldman server. Run goldman connect.`
+Logs:
+
+- They go to stderr. The server also keeps its own for [`goldman logs`](#goldman-logs).
+- Lines start with a timestamp, except under systemd (when `JOURNAL_STREAM` is set), where the journal adds its own.
+
+Every command except `server`, `ui`, `connect`, and `config show` (and `db shell` on the server machine) needs a [connection to a server](server-and-clients.md#connect-a-client); without one it exits 1 with `error: This machine is not connected to a goldman server. Run goldman connect.`
 
 Exit codes: `0` success, `1` a goldman error (printed to stderr as `error: ...`), `2` a usage error such as an unknown option.
 
@@ -78,7 +83,19 @@ Exit codes: `0` success, `1` a goldman error (printed to stderr as `error: ...`)
 goldman server
 ```
 
-Runs the server until stopped with Ctrl-C or SIGTERM (then exits 0): the HTTPS API on `[server] bind` and `port` (default `0.0.0.0:24443`), the [scheduled jobs](running-on-a-server.md#schedules), and the [webhook loop](real-time-updates.md#real-time-updates). Prints the address and the certificate's SHA-256 fingerprint when it starts. Makes the certificate on first start. Announces itself on the LAN with multicast DNS unless bound to a loopback address; if that fails, it logs a warning and carries on. See [Set up the server](server-and-clients.md#set-up-the-server). `goldman listen` is the same command.
+Runs the server until stopped with Ctrl-C or SIGTERM (then exits 0). It runs:
+
+- the HTTPS API on `[server] bind` and `port` (default `0.0.0.0:24443`);
+- the [scheduled jobs](running-on-a-server.md#schedules);
+- the [webhook loop](real-time-updates.md#real-time-updates).
+
+At start:
+
+- It makes the certificate on first start.
+- It prints the address and the certificate's SHA-256 fingerprint.
+- It announces itself on the LAN with multicast DNS unless bound to a loopback address. If that fails, it logs a warning and carries on.
+
+See [Set up the server](server-and-clients.md#set-up-the-server). `goldman listen` is the same command.
 
 On stop it lets requests in flight finish, finishes a sync in progress, and hands held webhooks back to the queue.
 
@@ -122,9 +139,23 @@ Run on the server. Ends `DEVICE`'s token at once, even while the server runs, an
 goldman connect [URL]
 ```
 
-Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`, then asks for the device token (masked on a terminal; Tab shows it) and checks it with the server. On success it writes `[client] url` and `fingerprint` to `config.toml`, the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).` Then it deletes the token this machine had before on the server that issued it, if it differs; if it can't, it says so on stderr, with the command that revokes it, and still exits 0. See [Connect a client](server-and-clients.md#connect-a-client) and [Switch servers or replace the token](server-and-clients.md#switch-servers-or-replace-the-token).
+Connects this machine to a server. `URL` is `https://HOST:PORT`, `HOST:PORT`, or `HOST`; the port defaults to 24443.
 
-Exits 1 when no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`), you don't trust it (`Not connected.`), no token is given, the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`), or `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
+1. Without `URL`, it looks for servers on the LAN for about 3 seconds, and asks which when it finds several.
+2. It shows the server certificate's SHA-256 fingerprint and asks `Trust this server? [y/N]`.
+3. It asks for the device token (masked on a terminal; Tab shows it) and checks it with the server.
+4. On success it writes `[client] url` and `fingerprint` to `config.toml` and the token to `client-token` (owner-only), and prints `Connected to URL as 'DEVICE' (server goldman X.Y.Z, API v2).`
+5. Then it deletes the token this machine had before on the server that issued it, if it differs. If it can't, it says so on stderr, with the command that revokes it, and still exits 0.
+
+See [Connect a client](server-and-clients.md#connect-a-client) and [Switch servers or replace the token](server-and-clients.md#switch-servers-or-replace-the-token).
+
+Exits 1 when:
+
+- no server answers (`No goldman server answered on the LAN. Give its URL: goldman connect https://HOST:24443`);
+- you don't trust it (`Not connected.`);
+- no token is given;
+- the server refuses the token (`The server refused the token. Make one with goldman server token add DEVICE on the server.`);
+- `[client]` in `config.toml` is written in a way goldman can't edit (dotted keys or an inline table; set `url` and `fingerprint` by hand then).
 
 ## `goldman ui`
 
@@ -136,9 +167,25 @@ Opens the [desktop app](../USER_GUIDE.md#the-desktop-app) and returns when its w
 
 ## `goldman config show`
 
-Prints the effective configuration as TOML. Without `[client] url`, that is this machine's file: the file found (or not), then every setting after defaults and overrides, with unset values as comments (`# host is unset`), then `[secrets]` if set, and one comment per secret saying where it comes from (`*** (env VAR)`, `pass entry ENTRY (env VAR unset)`, or `unset (env VAR)`). Secret values are never shown. `[server]`, `[client]`, and `[schedule]` are not printed.
+Prints the effective configuration as TOML. What it prints depends on whether this machine is connected.
 
-When connected, it prints `# Server: URL`, the server's configuration as above (as the server read it when it started), then `# Client: PATH`, this machine's `[client]` table, and `# device token: *** (PATH)` or `missing`. See [Checking your configuration](configuration.md#checking-your-configuration).
+Without `[client] url`, it is this machine's file:
+
+- the file found (or not);
+- every setting after defaults and overrides, with unset values as comments (`# host is unset`);
+- `[secrets]`, if set;
+- one comment per secret saying where it comes from: `*** (env VAR)`, `pass entry ENTRY (env VAR unset)`, or `unset (env VAR)`.
+
+Secret values are never shown. `[server]`, `[client]`, and `[schedule]` are not printed.
+
+When connected, it prints, in this order:
+
+1. `# Server: URL`;
+2. the server's configuration as above (as the server read it when it started);
+3. `# Client: PATH`, then this machine's `[client]` table;
+4. `# device token: *** (PATH)` or `missing`.
+
+See [Checking your configuration](configuration.md#checking-your-configuration).
 
 ## `goldman link`
 
@@ -217,14 +264,28 @@ With none stored it prints `No accounts. Run goldman sync.`
 goldman sync [--item ITEM_ID] [--refresh]
 ```
 
-Asks the server to download new, changed, and removed transactions for every Item of its Plaid environment and prints `<institution>: +added ~changed -removed` per Item, then categorizes the new and changed transactions and prints `Categorized N: ...` when it did (see [Categorizing transactions](../USER_GUIDE.md#categorizing-transactions)), then sends any due alerts and prints `Sent N alerts:` with their subjects (see [Alerts](alerts.md#alerts)). See [Syncing transactions](../USER_GUIDE.md#syncing-transactions).
+Asks the server to sync every Item of its Plaid environment:
+
+1. It downloads new, changed, and removed transactions and prints `<institution>: +added ~changed -removed` per Item.
+2. It categorizes the new and changed transactions and prints `Categorized N: ...` when it did (see [Categorizing transactions](../USER_GUIDE.md#categorizing-transactions)).
+3. It sends any due alerts and prints `Sent N alerts:` with their subjects (see [Alerts](alerts.md#alerts)).
+
+See [Syncing transactions](../USER_GUIDE.md#syncing-transactions).
 
 | Option | Description |
 |---|---|
 | `--item ITEM_ID` | Sync only this Item. Exits 1 if it isn't linked in this environment. |
 | `--refresh` | Ask Plaid to check the banks first. Exits 1 unless `plaid.refresh_enabled` is true. |
 
-With nothing linked it prints `No linked Items for the sandbox environment; run goldman link to add one.` and exits 0. Exits 1 if any Item failed (after trying every Item), if the server's Plaid secrets are unset or its password store is locked, or if sending an alert failed. Alerts that can't be sent because email isn't configured print a warning but don't change the exit status.
+With nothing linked it prints `No linked Items for the sandbox environment; run goldman link to add one.` and exits 0.
+
+Exits 1:
+
+- if any Item failed (after trying every Item);
+- if the server's Plaid secrets are unset or its password store is locked;
+- if sending an alert failed.
+
+Alerts that can't be sent because email isn't configured print a warning but don't change the exit status.
 
 ## `goldman transactions`
 
@@ -240,7 +301,17 @@ Lists stored transactions, newest first: date, account, amount (purchases negati
 goldman recurring [--inflows] [--all] [--json]
 ```
 
-Asks Plaid, through the server, for the repeating charges (or, with `--inflows`, deposits) on every linked account and prints one row per stream: name, account, how often, average amount, average per month, last date, and predicted next date, then a count and a monthly total. See [Subscriptions and repeating charges](syncing.md#subscriptions-and-repeating-charges). `--all` includes inactive streams. `--json` prints a list of objects with the same fields (amounts as decimal strings). Prints `No repeating charges` (or `deposits`) when there are none. An Item that Plaid rejects is reported on stderr and the rest still print; the exit code is then 1.
+Asks Plaid, through the server, for the repeating charges (or, with `--inflows`, deposits) on every linked account. See [Subscriptions and repeating charges](syncing.md#subscriptions-and-repeating-charges).
+
+It prints one row per stream, then a count and a monthly total. Each row shows the name, account, how often, average amount, average per month, last date, and predicted next date.
+
+| Option | Description |
+|---|---|
+| `--inflows` | Repeating deposits instead of charges. |
+| `--all` | Include inactive streams. |
+| `--json` | Print a list of objects with the same fields (amounts as decimal strings). |
+
+Prints `No repeating charges` (or `deposits`) when there are none. An Item that Plaid rejects is reported on stderr and the rest still print; the exit code is then 1.
 
 ## `goldman reconcile`
 
@@ -250,7 +321,19 @@ goldman reconcile link LINE-ID CHARGE-ID
 goldman reconcile unlink LINE-ID
 ```
 
-Links order lines and PayPal payments to the card or bank charges that paid for them so each purchase counts once. See [How Amazon and PayPal purchases are reconciled](amazon-and-paypal.md#how-amazon-and-paypal-purchases-are-reconciled). Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.83), 5 ambiguous, 16 order shipments without a charge, 5 Amazon-looking charges without an order`. `--dry-run` writes nothing, `--since` ignores order shipments before that day, and `--verbose` lists the ambiguous and unmatched rows with their ids. `link` and `unlink` work by hand (`unlink` of an automatic link is remembered, so it stays unlinked); `goldman link` is already Plaid linking, hence the `reconcile` prefix.
+Links order lines and PayPal payments to the card or bank charges that paid for them so each purchase counts once. See [How Amazon and PayPal purchases are reconciled](amazon-and-paypal.md#how-amazon-and-paypal-purchases-are-reconciled).
+
+Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.83), 5 ambiguous, 16 order shipments without a charge, 5 Amazon-looking charges without an order`.
+
+| Option or subcommand | Effect |
+|---|---|
+| `--dry-run` | Writes nothing. |
+| `--since YYYY-MM-DD` | Ignores order shipments before that day. |
+| `--verbose` | Lists the ambiguous and unmatched rows with their ids. |
+| `link LINE-ID CHARGE-ID` | Links by hand. |
+| `unlink LINE-ID` | Unlinks by hand. Unlinking an automatic link is remembered, so it stays unlinked. |
+
+`link` and `unlink` are under `reconcile` because `goldman link` is already Plaid linking.
 
 ## `goldman import amazon`
 
@@ -285,7 +368,24 @@ goldman rules delete ID
 goldman rules test TEXT [--amount AMOUNT] [--account NAME] [--pfc PLAID_CATEGORY]
 ```
 
-Manage classification rules; see [Rules](categorizing.md#rules). CATEGORY is a transaction category. `init` creates a rule per Plaid category that maps to an existing default transaction category (idempotent). `list` shows rules in the order they are tried, without disabled ones unless `--all`. `add` takes FIELD `merchant`, `name`, `plaid_pfc`, `account`, or `amount`, and KIND `contains`, `not-contains`, `exact`, `not-exact`, or `regex`; `amount` takes only `between`, with PATTERN `MIN..MAX`. `--kind` defaults to `exact` (`between` for `amount`) and `--priority` to 100. `--and` and `--or` apply in the order given. `edit` changes only the settings given (at least one); `--when` replaces every condition and doesn't go with the flags that change one, and `--no-min` and `--no-max` drop a limit. `apply` gives the transactions the rule matches now its category, except those you categorized by hand and those a rule tried earlier decides, lists what moved, and refuses a disabled rule. `delete` removes a rule; transactions it categorized keep their category. Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount, condition, or option value.
+Manage classification rules; see [Rules](categorizing.md#rules). CATEGORY is a transaction category.
+
+- **`init`** creates a rule per Plaid category that maps to an existing default transaction category (idempotent).
+- **`list`** shows rules in the order they are tried, without disabled ones unless `--all`.
+- **`add`** adds a rule:
+  - FIELD is `merchant`, `name`, `plaid_pfc`, `account`, or `amount`.
+  - KIND is `contains`, `not-contains`, `exact`, `not-exact`, or `regex`. `amount` takes only `between`, with PATTERN `MIN..MAX`.
+  - `--kind` defaults to `exact` (`between` for `amount`) and `--priority` to 100.
+  - `--and` and `--or` apply in the order given.
+- **`edit`** changes only the settings given (at least one):
+  - `--when` replaces every condition and doesn't go with the flags that change one.
+  - `--no-min` and `--no-max` drop a limit.
+- **`apply`** gives the transactions the rule matches now its category and lists what moved:
+  - It leaves those you categorized by hand and those a rule tried earlier decides.
+  - It refuses a disabled rule.
+- **`delete`** removes a rule; transactions it categorized keep their category.
+
+Exits 1 for an unknown category, rule, or an invalid rule (such as a regex that doesn't compile), and 2 for a bad amount, condition, or option value.
 
 `test` shows the rule that would decide a transaction whose merchant and description are TEXT. When the answer depends on something you didn't give, it names the options to add and lists every rule that could decide, in the order they are tried:
 
@@ -328,7 +428,18 @@ goldman txn-category archive NAME
 goldman txn-category restore NAME
 ```
 
-Manage transaction categories; see [Two levels](categorizing.md#two-levels-transaction-categories-and-budget-categories). `list` shows each with its budget category and description (`--all` adds archived ones). `add` puts a new one under an existing budget category. `assign` moves one to another budget category, with its past transactions, and sends any alert that made due. `describe` sets the hint the decision model reads (empty clears it). `archive` stops new transactions going to it and is refused while a rule uses it. `restore` undoes that, and is refused while its budget category is archived. Names are unique ignoring case. Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
+Manage transaction categories; see [Two levels](categorizing.md#two-levels-transaction-categories-and-budget-categories). Names are unique ignoring case.
+
+| Subcommand | Effect |
+|---|---|
+| `list` | Shows each with its budget category and description. `--all` adds archived ones. |
+| `add` | Puts a new one under an existing budget category. |
+| `assign` | Moves one to another budget category, with its past transactions, and sends any alert that made due. |
+| `describe` | Sets the hint the decision model reads (empty clears it). |
+| `archive` | Stops new transactions going to it. Refused while a rule uses it. |
+| `restore` | Undoes `archive`. Refused while its budget category is archived. |
+
+Exits 1 for an unknown or duplicate name, or an unknown or archived budget category.
 
 ## `goldman review`
 
@@ -445,7 +556,13 @@ Sends every alert that is due and not sent yet, and prints `Sent N alerts:` with
 goldman alerts list [--since YYYY-MM-DD]
 ```
 
-Lists the alerts goldman has recorded, oldest first: when, status (`sent`, or `claimed` while being sent), kind, category, threshold, period start, and the charge. A budget email that covered several thresholds shows one row per threshold. `--since` keeps alerts from that day on. Times are in this machine's configured time zone. Prints `No alerts` when there are none; exits 2 for a bad date.
+Lists the alerts goldman has recorded, oldest first. Each row shows the time, status (`sent`, or `claimed` while being sent), kind, category, threshold, period start, and the charge.
+
+- A budget email that covered several thresholds shows one row per threshold.
+- `--since` keeps alerts from that day on.
+- Times are in this machine's configured time zone.
+
+Prints `No alerts` when there are none; exits 2 for a bad date.
 
 ## `goldman alerts test`
 
@@ -534,7 +651,13 @@ goldman schedule set KEY VALUE
 goldman schedule reset KEY
 ```
 
-With no subcommand, prints each [schedule key](configuration.md#schedule-keys), its value (marked `(default)` when not set), and when its job next runs (`off` for none). `set` changes a key on the server, which saves it in its `config.toml` and uses it at once; `reset` removes the key so the default applies. Both print the key's new value and next run. Exits 1 for an unknown key or a bad value, changing nothing. See [See and change the schedule](running-on-a-server.md#see-and-change-the-schedule).
+| Command | Effect |
+|---|---|
+| `schedule` | Prints each [schedule key](configuration.md#schedule-keys), its value (marked `(default)` when not set), and when its job next runs (`off` for none). |
+| `schedule set KEY VALUE` | Changes a key on the server, which saves it in its `config.toml` and uses it at once. |
+| `schedule reset KEY` | Removes the key so the default applies. |
+
+`set` and `reset` print the key's new value and next run. Exits 1 for an unknown key or a bad value, changing nothing. See [See and change the schedule](running-on-a-server.md#see-and-change-the-schedule).
 
 ## `goldman db migrate`
 
@@ -542,7 +665,12 @@ With no subcommand, prints each [schedule key](configuration.md#schedule-keys), 
 goldman db migrate
 ```
 
-Has the server create the production and sandbox databases (and their directory, mode `700`) if they don't exist and apply any schema updates, after copying an existing database to `backups/pre-vN-<name>.db` beside it (see [Back up the database](running-on-a-server.md#back-up-the-database)). Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)).
+Has the server:
+
+- create the production and sandbox databases (and their directory, mode `700`) if they don't exist;
+- apply any schema updates, after copying an existing database to `backups/pre-vN-<name>.db` beside it (see [Back up the database](running-on-a-server.md#back-up-the-database)).
+
+Prints one line per database: `Migrated <path> to version N (<environment>)`, or `<path> is up to date (version N, <environment>)`. Safe to run any time. Exits 1 if the database is from a newer goldman (see [Troubleshooting](../USER_GUIDE.md#troubleshooting)).
 
 ## `goldman db backup`
 
@@ -550,7 +678,12 @@ Has the server create the production and sandbox databases (and their directory,
 goldman db backup [--to DIR] [--keep N] [--download FILE]
 ```
 
-Has the server copy each existing database (production and sandbox) to `<name>-YYYYMMDD-HHMMSS.db` in `DIR` (default `backups/` beside the database, mode `700`; the copies are mode `600`), then delete all but the newest `N` copies of each (default 14). Prints `Backed up <database> to <copy>` per database and `Deleted old backup <copy>` for each one removed. Only files with that exact name pattern are ever deleted. Safe while goldman is running. Exits 1 if there is no database to back up.
+Has the server:
+
+1. copy each existing database (production and sandbox) to `<name>-YYYYMMDD-HHMMSS.db` in `DIR` (default `backups/` beside the database, mode `700`; the copies are mode `600`);
+2. then delete all but the newest `N` copies of each (default 14). Only files with that exact name pattern are ever deleted.
+
+Prints `Backed up <database> to <copy>` per database and `Deleted old backup <copy>` for each one removed. Safe while goldman is running. Exits 1 if there is no database to back up.
 
 | Option | Description |
 |---|---|
