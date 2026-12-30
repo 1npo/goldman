@@ -2644,14 +2644,23 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions keeps Search, Filter, Columns, and Re-categorize on one row at any width. */
-.transactions-page .toolbar {
-  flex-wrap: nowrap;
+/* Transactions keeps Search, Filter, Columns, and Re-categorize on one row at any width: the
+   search gives way. */
+.transactions-page .search {
+  flex-basis: 10rem;
+  min-width: 0;
 }
 
-.transactions-page .search {
-  flex-basis: 0;
-  min-width: 0;
+/* The buttons for checked rows: in that row if all fit, else on the next. */
+.checked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.checked-actions[hidden] {
+  display: none;
 }
 
 /* The filter panel hangs from the row's right end: from under its own button it would run
@@ -2662,35 +2671,6 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .transactions-page .filter-anchor {
   position: static;
-}
-
-/* Under them, the filters in use and what to do with the checked rows; no room is kept for
-   either, so the headings move down when one appears. */
-.selection-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.selection-row:not(:has(> :not([hidden]))) {
-  display: none;
-}
-
-.bulk-bar {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent);
-  border-radius: var(--radius);
-  background: linear-gradient(var(--gold-soft), var(--gold-soft)), var(--background);
-}
-
-.bulk-bar[hidden] {
-  display: none;
 }
 
 /* The re-categorize dialog. */

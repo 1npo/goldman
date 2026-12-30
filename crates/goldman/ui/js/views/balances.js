@@ -252,9 +252,9 @@ export default {
         </section>`
         : html`<div class="empty-state">
           <h2>No accounts yet</h2>
-          <p>Link an institution with <code>goldman link</code>.</p>
           <p>Balances will appear after the first sync.</p>
           <button type="button" class="btn" id="link-new">${raw(icon("plus"))} Link an account</button>
+          <p>Link an institution with <code>goldman link</code>.</p>
         </div>`}
     </div>`);
     if (!rows.length) {

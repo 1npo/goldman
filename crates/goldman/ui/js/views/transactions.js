@@ -217,7 +217,7 @@ export default {
       // A double click means its own row; Enter, like E, the checked ones first.
       activate: (row, { pointed = false } = {}) => this.categorize(pointed ? row : undefined),
       multiSelect: true,
-      check: (rows) => this.drawBulkBar(rows),
+      check: (rows) => this.drawCheckedActions(rows),
       rowLabel: (r) => titleOf(r.transaction),
       rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : "",
         this.expanded.has(idOf(r)) ? "expanded" : ""].join(" "),
@@ -472,11 +472,9 @@ export default {
             title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
           <button type="button" class="btn" data-variant="outline" id="recategorize"
             title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
+          <div class="checked-actions" id="checked-actions" role="group" aria-label="Selected transactions" hidden></div>
         </div>
-        <div class="selection-row">
-          <div class="chips" id="chips" aria-label="Active filters" hidden></div>
-          <div class="bulk-bar" id="bulk-bar" role="group" aria-label="Selected transactions" hidden></div>
-        </div>
+        <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
       <div id="txn-results"></div>
     </div>`);
@@ -492,7 +490,9 @@ export default {
     });
 
     $("#columns", this.root).addEventListener("click", () => this.table.pickColumns());
-    $("#recategorize", this.root).addEventListener("click", () => this.app.run("classify.reclassify"));
+    // One button: over the checked rows while there are any, else by date.
+    $("#recategorize", this.root).addEventListener("click", () =>
+      this.app.run(this.table.checked.size ? "transactions.bulk-recategorize" : "classify.reclassify"));
     const search = $("#search", this.root);
     let timer = null;
     search.addEventListener("input", () => {
@@ -534,34 +534,37 @@ export default {
   },
 
   /**
-   * "N selected" and what to do with them, while any row is checked: a line of its own
-   * above the headings, which it pushes down, by more when its buttons wrap.
+   * While any row is checked, the toolbar also shows "N selected" and what can be done with
+   * those rows, and Re-categorize covers just them. When they don't fit beside the others
+   * they take a line below, which pushes the headings down.
    */
-  drawBulkBar(rows) {
-    const bar = $("#bulk-bar", this.root);
-    if (!bar) return;
-    bar.hidden = !rows.length;
+  drawCheckedActions(rows) {
+    const actions = $("#checked-actions", this.root);
+    if (!actions) return;
+    actions.hidden = !rows.length;
+    $("#recategorize", this.root).title = rows.length
+      ? `Run rules and the decision model again on the selected rows${this.app.keyHint("transactions.bulk-recategorize")}`
+      : `Run rules and the decision model again${this.app.keyHint("classify.reclassify")}`;
     if (!rows.length) {
-      render(bar, html``);
+      render(actions, html``);
       return;
     }
     const one = rows.length === 1 ? rows[0] : null;
     const all = this.table.order.length;
-    const button = (id, glyph, label, tip, variant = "outline") => html`<button type="button" class="btn"
-      data-variant="${variant}" data-size="sm" data-bulk="${id}" title="${tip}${this.app.keyHint(id)}">${raw(icon(glyph))} ${label}</button>`;
-    render(bar, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
-      ${button("transactions.bulk-category", "tag", "Set category…", "Set the category", "default")}
-      ${button("transactions.bulk-recategorize", "refresh-cw", "Re-categorize…", "Run rules and the decision model again")}
+    const button = (id, glyph, label, tip) => html`<button type="button" class="btn"
+      data-variant="outline" data-bulk="${id}" title="${tip}${this.app.keyHint(id)}">${raw(icon(glyph))} ${label}</button>`;
+    render(actions, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
+      ${button("transactions.bulk-category", "tag", "Set category…", "Set the category")}
       ${this.ruleSource() ? button("transactions.make-rule", "list-checks", "Create rule…", "Make a rule for transactions like these") : ""}
       ${one?.is_detail ? button("transactions.link", "link", "Link to charge…", "Link to the charge that paid for it") : ""}
       ${canRefund(one) ? button("transactions.link-refund", "undo-2", "Link to refunded purchase…", "Link to the purchase it refunds") : ""}
       ${isLinked(one) ? html`${button("transactions.unlink", "unlink", one.covers > 0 ? "Unlink its purchases" : "Unlink", "Undo the link")}
         ${button("transactions.show-linked", "receipt-text", "Show linked", "Show what it is linked with")}` : ""}
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
-    for (const b of $$("[data-bulk]", bar)) {
+      <button type="button" class="btn" data-variant="ghost" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
+    for (const b of $$("[data-bulk]", actions)) {
       b.addEventListener("click", () => this.app.run(b.dataset.bulk));
     }
-    $("#bulk-clear", bar).addEventListener("click", () => {
+    $("#bulk-clear", actions).addEventListener("click", () => {
       this.table.clearChecked();
       this.table.focus();
     });
@@ -601,7 +604,7 @@ export default {
       }
       this.table.draw($("#txn-table", results));
       // A checked row's buttons follow what it is now.
-      this.drawBulkBar(this.table.checkedRows());
+      this.drawCheckedActions(this.table.checkedRows());
       render($("#more", results), this.whole === f
         ? html`${count.toLocaleString()} ${count === 1 ? "transaction" : "transactions"}`
         : waiting("Loading older transactions…"));
