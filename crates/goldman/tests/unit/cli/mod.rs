@@ -141,6 +141,7 @@ mod not_connected {
     const MESSAGE: &str =
         "error: This machine is not connected to a goldman server. Run goldman connect.\n";
 
+    /// CLI-B001.
     #[test]
     fn a_command_without_a_server_says_to_connect() {
         let run = Machine::new().run(&["accounts"]);
@@ -149,6 +150,7 @@ mod not_connected {
         assert_eq!(run.stderr, MESSAGE);
     }
 
+    /// CLI-B001.
     #[test]
     fn a_missing_token_file_means_not_connected() {
         let machine = Machine::connected();

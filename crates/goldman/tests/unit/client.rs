@@ -162,6 +162,7 @@ mod errors {
 mod versions {
     use super::*;
 
+    /// CLIENT-B002.
     #[test]
     fn a_server_of_a_newer_api_is_refused_and_this_machine_should_upgrade() {
         let transport = ScriptedTransport::default();
@@ -175,6 +176,7 @@ mod versions {
         );
     }
 
+    /// CLIENT-B002.
     #[test]
     fn a_server_of_an_older_api_is_refused_and_should_upgrade() {
         let transport = ScriptedTransport::default();
@@ -188,6 +190,7 @@ mod versions {
         );
     }
 
+    /// CLIENT-B002.
     #[test]
     fn the_api_version_is_checked_on_error_answers_too() {
         let transport = ScriptedTransport::default();
@@ -206,6 +209,7 @@ mod versions {
         );
     }
 
+    /// CLIENT-B002.
     #[test]
     fn an_answer_without_an_api_version_is_refused() {
         let transport = ScriptedTransport::default();
@@ -219,6 +223,7 @@ mod versions {
         );
     }
 
+    /// CLIENT-B003.
     #[test]
     fn another_app_version_is_noted_once() {
         let transport = ScriptedTransport::default();
@@ -363,6 +368,7 @@ mod events {
     }
 }
 
+/// CLIENT-B004.
 mod delete_own_token {
     use super::*;
 

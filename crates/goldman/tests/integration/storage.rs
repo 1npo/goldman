@@ -164,6 +164,7 @@ fn opening_again_is_a_no_op() {
     assert_eq!(versions, (LATEST, LATEST));
 }
 
+/// STORAGE-B005.
 #[test]
 fn every_python_version_migrates_to_what_python_migrates_it_to() {
     let dir = tempfile::tempdir().unwrap();
@@ -193,6 +194,7 @@ fn every_python_version_migrates_to_what_python_migrates_it_to() {
     }
 }
 
+/// STORAGE-B005.
 #[test]
 fn a_python_database_gains_contributions_and_refund_links_and_keeps_its_spending() {
     let dir = tempfile::tempdir().unwrap();
@@ -245,6 +247,7 @@ fn a_python_database_gains_contributions_and_refund_links_and_keeps_its_spending
         .unwrap();
 }
 
+/// STORAGE-B004.
 #[test]
 fn a_database_newer_than_the_code_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -289,6 +292,7 @@ fn only_newer_migrations_are_applied() {
     assert_eq!(user_version(&conn), 2);
 }
 
+/// STORAGE-B003.
 #[test]
 fn a_failing_migration_undoes_those_before_it_too() {
     let mut conn = Connection::open_in_memory().unwrap();
@@ -338,6 +342,7 @@ fn connections_use_wal_and_the_python_pragmas() {
     assert_eq!(pragma("synchronous"), 1);
 }
 
+/// STORAGE-B002.
 #[test]
 fn a_writer_waits_for_another_writer_instead_of_failing() {
     let dir = tempfile::tempdir().unwrap();
@@ -375,6 +380,8 @@ fn an_unopenable_path_is_refused_naming_it() {
 
 /// Every kind of row the Python build wrote reads back through the storage
 /// interface, and what Rust writes is stored in the same text formats.
+///
+/// STORAGE-B005.
 #[test]
 fn rows_written_by_python_read_back_and_rust_writes_the_same_formats() {
     use goldman::domain::{Money, PeriodKind, SentStatus};

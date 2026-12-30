@@ -298,6 +298,7 @@ fn steps(l: &mut Listener<'_, FakeSource<'_>, FakeHandler<'_>>, n: usize) {
     }
 }
 
+/// SERVER-B004.
 #[test]
 fn a_burst_for_one_item_syncs_once_and_acks_all_after() {
     rig!(clock, source, handler, sleeps, sleep);
@@ -417,6 +418,7 @@ fn two_items_sync_independently() {
     assert_eq!(source.acked(), [one_id, two_id]);
 }
 
+/// SERVER-B004.
 #[test]
 fn a_failed_sync_acks_nothing_and_retries_later() {
     rig!(clock, source, handler, sleeps, sleep);
@@ -880,6 +882,7 @@ fn an_idle_sync_without_readable_items_waits_another_period() {
     assert!(handler.synced().is_empty());
 }
 
+/// SERVER-B005.
 #[test]
 fn stopping_while_waiting_leaves_messages_unacked_and_hands_them_back() {
     rig!(clock, source, handler, sleeps, sleep);
@@ -898,6 +901,7 @@ fn stopping_while_waiting_leaves_messages_unacked_and_hands_them_back() {
     assert_eq!(source.released(), [id]);
 }
 
+/// SERVER-B005.
 #[test]
 fn stopping_during_a_sync_finishes_it_and_starts_no_other() {
     rig!(clock, source, handler, sleeps, sleep);

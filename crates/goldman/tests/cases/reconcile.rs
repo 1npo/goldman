@@ -660,6 +660,7 @@ backend_cases! {
 
     // --- Counting once ------------------------------------------------------------
 
+    /// DOMAIN-B003.
     fn a_purchase_counts_once_and_unlinking_restores_the_double_count(db) {
         amazon_db(&db, &[Line { total: "25.00", ..Line::default() }.txn()]);
         charge(&db, "c1", "25.00", ship());
@@ -871,6 +872,7 @@ backend_cases! {
 
     // --- Rejections ----------------------------------------------------------------
 
+    /// DOMAIN-B004.
     fn a_rejected_pair_is_not_offered_again(db) {
         paypal_db(&db);
         paypal_payment(&db, "p1", paypal_day());

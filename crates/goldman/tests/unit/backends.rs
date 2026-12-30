@@ -3,8 +3,9 @@
 
 /// Defines each case as a test, binding `$db` to a fresh in-memory database.
 macro_rules! backend_cases {
-    ($(fn $name:ident($db:ident) $body:block)*) => {
+    ($($(#[$attr:meta])* fn $name:ident($db:ident) $body:block)*) => {
         $(
+            $(#[$attr])*
             #[test]
             fn $name() {
                 let $db = goldman::storage::MemoryDb::new();

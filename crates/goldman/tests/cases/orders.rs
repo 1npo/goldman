@@ -167,6 +167,7 @@ backend_cases! {
         assert_eq!(other.name, "Amazon refund");
     }
 
+    /// DOMAIN-B007.
     fn importing_again_changes_nothing(db) {
         apply(&db, &[line("B000TEST01")], &[refund()], 0);
         let first = stored(&db);

@@ -26,6 +26,7 @@ mod set_server {
         );
     }
 
+    /// CONFIG-B004.
     #[test]
     fn a_file_without_one_keeps_everything_and_gains_it_at_the_end() {
         let text = "# my settings\ntimezone = \"UTC\"\n\n[email]\nhost = \"mail\" # bridge\n";
@@ -37,6 +38,7 @@ mod set_server {
         );
     }
 
+    /// CONFIG-B004.
     #[test]
     fn an_existing_table_has_its_keys_replaced_and_keeps_the_rest() {
         let text = "[client] # this machine\ntheme = \"dark\"\nurl = \"https://old:1\"\n\
@@ -134,6 +136,7 @@ mod themes {
         );
     }
 
+    /// CONFIG-B004.
     #[test]
     fn saving_the_hours_leaves_the_theme_the_comments_and_other_keys_alone() {
         let text = "# mine\n[client] # here\ntheme = \"auto\"\nurl = \"https://h:1\"\n\n\

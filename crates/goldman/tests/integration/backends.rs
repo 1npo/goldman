@@ -4,8 +4,9 @@
 
 /// Defines each case as a test, binding `$db` to a fresh SQLite database.
 macro_rules! backend_cases {
-    ($(fn $name:ident($db:ident) $body:block)*) => {
+    ($($(#[$attr:meta])* fn $name:ident($db:ident) $body:block)*) => {
         $(
+            $(#[$attr])*
             #[test]
             fn $name() {
                 let dir = tempfile::tempdir().unwrap();

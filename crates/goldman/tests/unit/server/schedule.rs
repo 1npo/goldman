@@ -172,6 +172,7 @@ fn a_job_runs_once_when_its_time_passes() {
     assert_eq!(history.list().len(), 1);
 }
 
+/// SERVER-B006.
 #[test]
 fn a_retryable_failure_is_tried_again_with_backoff_until_it_works() {
     let mut scheduler = Scheduler::new(only_backup(), TimeZone::UTC, ts("2026-12-12T03:00:00Z"));
@@ -222,6 +223,7 @@ fn a_retryable_failure_is_tried_again_with_backoff_until_it_works() {
     );
 }
 
+/// SERVER-B006.
 #[test]
 fn the_next_regular_run_replaces_a_pending_retry() {
     let mut scheduler = Scheduler::new(only_backup(), TimeZone::UTC, ts("2026-12-12T03:00:00Z"));

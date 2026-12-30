@@ -263,6 +263,7 @@ mod balances {
             assert!(snapshots(&db, "acct-empty").is_empty());
         }
 
+        /// SYNC-B005.
         fn a_balance_failure_does_not_fail_the_sync(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.set_accounts(FAKE_ACCESS_TOKEN, vec![checking_with_balances()]);
@@ -275,6 +276,7 @@ mod balances {
             assert!(snapshots(&db, "acct-1").is_empty());
         }
 
+        /// SYNC-B005.
         fn a_transient_balance_failure_is_retried_three_times(db) {
             let (plaid, clock, sleeps) = (FakePlaid::default(), clock(), Sleeps::default());
             plaid.set_accounts(FAKE_ACCESS_TOKEN, vec![checking_with_balances()]);
@@ -354,6 +356,7 @@ mod sync_item {
             assert_eq!(cursor(&db).as_deref(), Some("c1+"));
         }
 
+        /// SYNC-B002.
         fn a_mutation_restarts_from_the_first_cursor_not_the_last_page(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             let mutation = PlaidError::new("changed").with_code(MUTATION_DURING_PAGINATION);
@@ -372,6 +375,7 @@ mod sync_item {
             assert_eq!(cursor(&db).as_deref(), Some("c2"));
         }
 
+        /// SYNC-B002.
         fn too_many_mutations_give_up_and_store_nothing(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.script_sync(FAKE_ACCESS_TOKEN, None, [Ok(with(page(), |p| {
@@ -391,6 +395,7 @@ mod sync_item {
             assert_eq!(cursor(&db), None);
         }
 
+        /// SYNC-B003.
         fn a_transient_error_is_retried_with_backoff(db) {
             let (plaid, clock, sleeps) = (FakePlaid::default(), clock(), Sleeps::default());
             let busy = PlaidError::new("rate limited").with_code("RATE_LIMIT_EXCEEDED").transient();
@@ -406,6 +411,7 @@ mod sync_item {
             assert_eq!(sleeps.waits(), [2, 4]);
         }
 
+        /// SYNC-B003.
         fn a_transient_error_three_times_fails_and_stores_nothing(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             let busy = PlaidError::new("rate limited").with_code("RATE_LIMIT_EXCEEDED").transient();
@@ -418,6 +424,7 @@ mod sync_item {
             assert!(db.begin().unwrap().item("item-1").unwrap().is_none());
         }
 
+        /// SYNC-B001.
         fn an_error_on_a_later_page_stores_nothing(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             plaid.script_sync(FAKE_ACCESS_TOKEN, None, [Ok(with(page(), |p| {
@@ -605,6 +612,7 @@ mod pending_to_posted {
             assert_eq!(stored(&db, "txn-q").unwrap().lineage_id, "txn-never-seen");
         }
 
+        /// SYNC-B004.
         fn the_posted_inherits_the_pending_category_and_confidence(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             seed(&db, &plaid, &clock, vec![pending("txn-p")]);
@@ -631,6 +639,7 @@ mod pending_to_posted {
             assert_eq!(inherited.created_at, now() + SignedDuration::from_mins(5));
         }
 
+        /// SYNC-B004.
         fn a_pending_waiting_for_review_passes_on_nothing(db) {
             let (plaid, clock) = (FakePlaid::default(), clock());
             seed(&db, &plaid, &clock, vec![pending("txn-p")]);
@@ -925,6 +934,7 @@ fn retired(db: &impl Database, account_id: &str) -> bool {
         .is_some()
 }
 
+/// SYNC-B006.
 mod taking_over {
     use super::*;
 
@@ -1161,6 +1171,7 @@ fn one_copy(db: &impl Database, set: impl FnOnce()) {
     takes_over(db, vec![on("acct-1", "new", OCT)]);
 }
 
+/// SYNC-B007.
 mod carrying_over {
     use super::*;
 
@@ -1272,6 +1283,21 @@ mod carrying_over {
             for id in ["later", "dearer", "named"] {
                 assert_eq!(chosen(&db, id), None, "{id}");
             }
+        }
+
+        fn an_entry_without_resumes_moves_nothing(db) {
+            let dining = category(&db, "dining");
+            had(&db, vec![on("acct-old", "old", OCT)]);
+            choose(&db, "old", &dining);
+            let item = LinkedItem {
+                replaces: vec!["item-old".to_owned()],
+                ..linked()
+            };
+
+            sync_page(&db, &item, &["acct-1"], vec![on("acct-1", "new", OCT)], &clock());
+
+            assert!(hidden(&db, "old"));
+            assert_eq!(chosen(&db, "new"), None);
         }
 
         fn a_charge_linked_by_hand_moves(db) {

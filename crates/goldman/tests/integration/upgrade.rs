@@ -308,6 +308,7 @@ fn an_existing_database_is_copied_before_it_is_upgraded() {
     }
 }
 
+/// STORAGE-B007.
 #[test]
 fn a_new_or_current_database_is_not_copied() {
     let dir = tempfile::tempdir().unwrap();

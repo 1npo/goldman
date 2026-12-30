@@ -529,6 +529,7 @@ backend_cases! {
         assert_eq!(tx.link_rejections().unwrap(), [pair("d1", "s"), pair("d2", "s2")]);
     }
 
+    /// DOMAIN-B004.
     fn a_manual_link_of_the_pair_clears_the_rejection_and_an_auto_one_does_not(db) {
         let mut tx = db.begin().unwrap();
         seed_linkable(&mut tx);
@@ -1152,6 +1153,7 @@ backend_cases! {
         assert!(db.begin().unwrap().item("item-1").unwrap().is_some());
     }
 
+    /// STORAGE-B001.
     fn dropping_without_commit_rolls_back(db) {
         {
             let mut tx = db.begin().unwrap();

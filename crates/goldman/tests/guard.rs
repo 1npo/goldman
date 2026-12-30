@@ -124,6 +124,7 @@ fn properties(css: &str, opening: &str) -> BTreeSet<String> {
     panic!("the rule `{opening}` is never closed");
 }
 
+/// UI-B005.
 #[test]
 fn every_theme_sets_every_token() {
     let basecoat = ui_file("vendor/basecoat/basecoat-nova.cdn.min.css");
@@ -155,6 +156,7 @@ fn every_theme_sets_every_token() {
     }
 }
 
+/// UI-B005.
 #[test]
 fn no_rule_outside_the_palettes_names_a_theme() {
     let css = without_comments(&ui_file("app.css"));

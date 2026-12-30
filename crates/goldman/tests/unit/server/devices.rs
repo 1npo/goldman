@@ -74,6 +74,7 @@ mod add {
         assert_ne!(first, second);
     }
 
+    /// SERVER-B002.
     #[test]
     fn the_token_is_never_stored_only_its_hash() {
         let rig = rig();

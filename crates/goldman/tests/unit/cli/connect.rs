@@ -287,6 +287,7 @@ mod on_the_lan {
     }
 }
 
+/// CLI-B002.
 mod the_old_token {
     use super::*;
 
@@ -353,6 +354,20 @@ mod the_old_token {
         let run = machine.run_with_input(&["connect", URL], "y\nwrong\n");
 
         assert_eq!(run.code, 1);
+        assert!(accepts(machine.api(), &machine.api().token));
+    }
+
+    #[test]
+    fn stays_when_the_new_one_cannot_be_saved() {
+        let machine = Machine::connected();
+        let (_other, token) = elsewhere(&machine);
+        machine
+            .fs
+            .fail_writes_with(std::io::ErrorKind::PermissionDenied);
+
+        let run = machine.run_with_input(&["connect", OTHER_URL], &format!("y\n{token}\n"));
+
+        assert_eq!(run.code, 1, "{}", run.stderr);
         assert!(accepts(machine.api(), &machine.api().token));
     }
 

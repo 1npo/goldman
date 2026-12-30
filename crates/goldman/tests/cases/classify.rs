@@ -585,6 +585,7 @@ fn the_classifiers_answer_is_kept_however_unsure() {
     );
 }
 
+/// DOMAIN-B002.
 #[test]
 fn a_classifier_error_queues_for_review() {
     let c = decide(&[], Some(&FakeClassifier::failing())).unwrap();
@@ -903,6 +904,7 @@ backend_cases! {
         assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Inherited);
     }
 
+    /// DOMAIN-B001.
     fn a_manual_classification_sticks_even_when_redoing_everything(db) {
         let (groceries, dining) = seed(&db, &["Blue Bottle"]);
         let mut tx = db.begin().unwrap();
@@ -922,6 +924,7 @@ backend_cases! {
         assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Manual);
     }
 
+    /// DOMAIN-B015.
     fn a_redo_lists_what_moved_and_a_preview_changes_nothing(db) {
         let (groceries, dining) = seed(&db, &["Blue Bottle", "Trader Joe's", "Mystery"]);
         let fake = FakeClassifier::answering(dining, 0.8);
@@ -969,6 +972,7 @@ backend_cases! {
         assert_eq!(current(&db, "t2").unwrap().transaction_category_id, Some(groceries));
     }
 
+    /// DOMAIN-B002.
     fn a_classifier_failure_does_not_take_a_category_away(db) {
         let (_, dining) = seed(&db, &["Blue Bottle"]);
         let fake = FakeClassifier::answering(dining, 0.8);
@@ -1001,6 +1005,7 @@ backend_cases! {
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
     }
 
+    /// DOMAIN-B014.
     fn a_range_covers_both_of_its_ends_and_nothing_outside_them(db) {
         let (_, dining) = seed(&db, &["Before", "First", "Last", "After"]);
         for (id, posted) in [("t1", 9), ("t2", 10), ("t3", 12), ("t4", 13)] {
@@ -1028,6 +1033,7 @@ backend_cases! {
         assert_eq!((current(&db, "t1"), current(&db, "t4")), (None, None));
     }
 
+    /// DOMAIN-B014.
     fn a_range_with_an_end_left_out_is_open_on_that_side(db) {
         seed(&db, &["One", "Two", "Three"]);
         for (id, posted) in [("t1", 9), ("t2", 10), ("t3", 11)] {
@@ -1042,6 +1048,7 @@ backend_cases! {
         );
     }
 
+    /// DOMAIN-B014.
     fn a_range_goes_by_the_authorized_day_and_else_the_posted_one(db) {
         seed(&db, &["Authorized inside", "Posted inside", "Authorized outside"]);
         dated(&db, "t1", 15, Some(10));
@@ -1053,6 +1060,7 @@ backend_cases! {
         assert_eq!(ids, ["t1", "t2"]);
     }
 
+    /// DOMAIN-B014.
     fn a_range_that_ends_before_it_starts_is_refused(db) {
         let (_, dining) = seed(&db, &["Blue Bottle"]);
         let fake = FakeClassifier::answering(dining, 0.8);
@@ -1080,6 +1088,7 @@ backend_cases! {
         assert_eq!(current(&db, "t1"), None);
     }
 
+    /// DOMAIN-B014.
     fn rules_only_leaves_what_no_rule_matches_alone(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
         choose(&db, "t1", dining, ClassificationSource::Jev);
@@ -1110,6 +1119,7 @@ backend_cases! {
         assert_eq!(current(&db, "t3"), None);
     }
 
+    /// DOMAIN-B014.
     fn the_model_alone_is_asked_about_every_one_and_no_rule_is_tried(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle"]);
         choose(&db, "t1", groceries, ClassificationSource::Rule);
@@ -1139,6 +1149,7 @@ backend_cases! {
         assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Jev);
     }
 
+    /// DOMAIN-B015.
     fn the_model_alone_without_a_model_leaves_everything(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle"]);
         choose(&db, "t1", dining, ClassificationSource::Rule);
@@ -1154,6 +1165,7 @@ backend_cases! {
         assert_ne!(dining, groceries);
     }
 
+    /// DOMAIN-B015.
     fn a_preview_counts_the_hand_chosen_and_inherited_it_leaves(db) {
         let (groceries, _) = seed(&db, &["Hand", "Inherited", "By rule", "Gone", "Old hand"]);
         choose(&db, "t1", groceries, ClassificationSource::Manual);
@@ -1316,6 +1328,7 @@ backend_cases! {
         assert!(matches!(err, Error::NotFound(_)), "{err:?}");
     }
 
+    /// DOMAIN-B012.
     fn init_rules_seeds_existing_categories_once(db) {
         let mut tx = db.begin().unwrap();
         seed_category(&mut tx, "groceries");
@@ -1343,7 +1356,7 @@ backend_cases! {
         assert!(again.is_empty());
     }
 
-    // DOMAIN-B012.
+    /// DOMAIN-B012.
     fn init_rules_makes_again_a_rule_that_was_given_other_conditions(db) {
         let mut tx = db.begin().unwrap();
         seed_category(&mut tx, "dining");
@@ -1412,6 +1425,7 @@ backend_cases! {
         assert!(matches!(&err, Error::NotFound(m) if m == "No transaction nope"));
     }
 
+    /// DOMAIN-B001.
     fn a_bulk_change_then_redoing_everything_leaves_the_manual_choices_alone(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
         classify_transactions(&db, &["t1"], None, &clock(), &[]).unwrap();
@@ -1549,6 +1563,7 @@ mod meanwhile {
     use super::*;
 
     backend_cases! {
+        /// DOMAIN-B001.
         fn a_manual_classification_made_meanwhile_is_not_overwritten(db) {
             let (groceries, _) = seed(&db, &["Blue Bottle"]);
             let classifier = CorrectsMeanwhile { db: &db, category: groceries };
@@ -1621,7 +1636,7 @@ backend_cases! {
         assert_eq!(verdict(&tx, &sample("water"), None), ("-".to_owned(), vec![]));
     }
 
-    // DOMAIN-B013.
+    /// DOMAIN-B013.
     fn a_sample_depends_only_on_the_unknown_fields_that_could_change_the_answer(db) {
         let mut tx = db.begin().unwrap();
         let account = Condition::text(RuleField::Account, TextOp::Contains, "checking");
@@ -1642,7 +1657,7 @@ backend_cases! {
         assert_eq!(verdict(&tx, &sample("water"), None), ("c4 -".to_owned(), vec!["plaid_pfc"]));
     }
 
-    // DOMAIN-B013.
+    /// DOMAIN-B013.
     fn an_or_that_already_holds_makes_unknown_conditions_moot(db) {
         let mut tx = db.begin().unwrap();
         seed_rules(&mut tx, &[any_of(&[
@@ -1653,7 +1668,7 @@ backend_cases! {
         assert_eq!(verdict(&tx, &sample("tea"), None), ("c1 -".to_owned(), vec!["amount"]));
     }
 
-    // DOMAIN-B013.
+    /// DOMAIN-B013.
     fn a_not_condition_on_an_unknown_field_is_unknown_too(db) {
         let mut tx = db.begin().unwrap();
         seed_rules(&mut tx, &[
@@ -1717,7 +1732,7 @@ backend_cases! {
         assert_eq!(verdict(&tx, &sample("coffee"), None).0, "c3");
     }
 
-    // DOMAIN-B013: with every field given, a sample is judged as that transaction is.
+    /// DOMAIN-B013: with every field given, a sample is judged as that transaction is.
     fn a_complete_sample_agrees_with_classifying(db) {
         let mut tx = db.begin().unwrap();
         let conditions = [

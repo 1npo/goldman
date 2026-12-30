@@ -100,6 +100,7 @@ fn the_pinned_certificate_is_trusted_whatever_its_name() {
     assert_eq!(client.take_notice(), None);
 }
 
+/// CLIENT-B001.
 #[test]
 fn another_certificate_is_refused_before_anything_is_sent() {
     let server = Running::start();

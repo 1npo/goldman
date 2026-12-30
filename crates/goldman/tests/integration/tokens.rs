@@ -109,6 +109,7 @@ impl Fixture {
 mod locking {
     use super::*;
 
+    /// SYSTEM-B002.
     #[cfg(unix)]
     #[test]
     fn the_lock_file_and_its_directory_are_private() {
@@ -295,6 +296,7 @@ mod pass_backend {
         );
     }
 
+    /// SYSTEM-B002.
     #[cfg(unix)]
     #[test]
     fn the_written_entry_is_private() {

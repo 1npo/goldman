@@ -47,6 +47,7 @@ fn a_sync_with_no_linked_items_is_done() {
     );
 }
 
+/// SERVER-B006.
 #[test]
 fn a_locked_password_store_makes_a_job_retry() {
     let s = setup(false);
@@ -60,6 +61,7 @@ fn a_locked_password_store_makes_a_job_retry() {
     );
 }
 
+/// SERVER-B006.
 #[test]
 fn an_unreadable_token_store_makes_a_job_retry() {
     let s = setup(false);
@@ -68,6 +70,7 @@ fn an_unreadable_token_store_makes_a_job_retry() {
     assert!(matches!(s.services.run_job(Job::Sync), JobResult::Retry(_)));
 }
 
+/// SERVER-B006.
 #[test]
 fn a_transient_plaid_failure_retries_and_a_permanent_one_fails() {
     let s = setup(false);
@@ -244,6 +247,7 @@ fn a_status_webhook_is_emailed_then_stored() {
     assert_eq!(s.rig.sent.sent().len(), 1);
 }
 
+/// SERVER-B007.
 #[test]
 fn a_repeated_status_is_not_emailed_again() {
     let s = setup(false);

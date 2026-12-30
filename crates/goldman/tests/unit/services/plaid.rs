@@ -877,6 +877,7 @@ mod errors {
         );
     }
 
+    /// SERVICES-B001.
     #[test]
     fn the_message_never_contains_the_access_token() {
         let server = failing(

@@ -70,6 +70,8 @@ NO_KEY = {
 
 
 class TestVerify:
+    """RELAY-B001."""
+
     def test_valid_token_passes(self):
         key = SigningKey()
 
@@ -250,6 +252,7 @@ class TestKeyCacheGet:
         assert fetcher.requests == [KID, KID]
 
     def test_key_expired_in_the_past_raises(self):
+        """RELAY-B001."""
         cache = cache_for(SigningKey(expired_at=int(NOW) - 1))
 
         with pytest.raises(VerificationError, match='key expired'):
@@ -423,6 +426,7 @@ class TestAttributesOf:
 
 class TestRelayHandle:
     def test_valid_webhook_is_published_raw_with_attributes(self):
+        """RELAY-B001."""
         key = SigningKey()
         publisher = FakePublisher()
         relay = Relay(cache_for(key), publisher, FakeClock())
@@ -433,6 +437,7 @@ class TestRelayHandle:
         assert publisher.messages == [(BODY, attributes_of(json.loads(BODY)))]
 
     def test_missing_header_returns_401(self):
+        """RELAY-B001."""
         publisher = FakePublisher()
         relay = Relay(cache_for(SigningKey()), publisher, FakeClock())
 
@@ -442,6 +447,7 @@ class TestRelayHandle:
         assert publisher.messages == []
 
     def test_invalid_token_returns_401_and_logs_reason_only(self, caplog):
+        """RELAY-B001."""
         key = SigningKey()
         publisher = FakePublisher()
         relay = Relay(cache_for(key), publisher, FakeClock(NOW + 600))
@@ -455,6 +461,7 @@ class TestRelayHandle:
         assert 'item-test-1' not in caplog.text
 
     def test_unknown_key_id_returns_401_and_is_remembered(self, caplog):
+        """RELAY-B001."""
         plaid = FakePlaid(UNKNOWN_KEY)
         publisher = FakePublisher()
         relay = relay_asking(plaid, publisher)
@@ -469,6 +476,7 @@ class TestRelayHandle:
 
     @pytest.mark.parametrize('answer', NO_KEY.values(), ids=NO_KEY.keys())
     def test_no_usable_key_returns_503_and_asks_again(self, answer, caplog):
+        """RELAY-B003."""
         plaid = FakePlaid(answer)
         publisher = FakePublisher()
         relay = relay_asking(plaid, publisher)
@@ -492,6 +500,7 @@ class TestRelayHandle:
         assert status == 400
 
     def test_publish_failure_returns_500(self, caplog):
+        """RELAY-B002."""
         key = SigningKey()
         relay = Relay(cache_for(key), FakePublisher(TimeoutError()), FakeClock())
 

@@ -258,6 +258,7 @@ mod connecting {
         assert!(setup.bridge.state().unwrap().server.is_some());
     }
 
+    /// UI-B003.
     #[test]
     fn a_refused_token_saves_nothing() {
         let setup = Setup::new();
@@ -449,6 +450,7 @@ mod connecting_elsewhere {
     }
 }
 
+/// UI-B006.
 mod disconnecting {
     use super::*;
 
@@ -611,6 +613,7 @@ mod disconnecting {
     }
 }
 
+/// UI-B007.
 mod a_token_replaced_from_outside {
     use super::*;
 
@@ -679,6 +682,7 @@ mod calling_the_api {
         );
     }
 
+    /// UI-B001.
     #[test]
     fn makes_only_the_calls_the_ui_needs() {
         let setup = Setup::connected();
@@ -748,6 +752,7 @@ mod calling_the_api {
     }
 }
 
+/// UI-B001.
 mod the_allow_list {
     use super::*;
 
@@ -827,6 +832,7 @@ mod the_allow_list {
         assert!(!allowed(Method::Get, "/rules/12"));
     }
 
+    /// UI-B002.
     #[test]
     fn lists_and_removes_banks_but_links_only_through_the_link_flow() {
         assert!(allowed(Method::Get, "/link/items"));
@@ -946,6 +952,7 @@ mod settings {
         assert!(!setup.fs.text(keys_file()).unwrap().contains("app.quit"));
     }
 
+    /// UI-B004.
     #[test]
     fn a_bad_binding_is_refused_and_nothing_is_written() {
         let setup = Setup::new();

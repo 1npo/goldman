@@ -223,6 +223,7 @@ fn secrets_compare_by_value() {
     );
 }
 
+/// CONFIG-B005 and SYSTEM-B003.
 #[test]
 fn redact_replaces_every_secret_that_was_created() {
     let _a = Secret::new("redact-me-abc".to_owned());
@@ -234,9 +235,19 @@ fn redact_replaces_every_secret_that_was_created() {
     assert_eq!(redact("nothing to hide"), "nothing to hide");
 }
 
+/// CONFIG-B005.
 #[test]
 fn short_values_are_not_redacted() {
     let _short = Secret::new("abc".to_owned());
 
     assert_eq!(redact("abc abc"), "abc abc");
+}
+
+/// CONFIG-B005.
+#[test]
+fn six_characters_is_the_shortest_value_redacted() {
+    let _five = Secret::new("zq5zq".to_owned());
+    let _six = Secret::new("zq6zq6".to_owned());
+
+    assert_eq!(redact("zq5zq zq6zq6"), "zq5zq ***");
 }

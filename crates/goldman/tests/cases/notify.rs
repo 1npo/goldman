@@ -71,6 +71,7 @@ backend_cases! {
         assert_eq!(status(&db, &key()), Some(SentStatus::Sent));
     }
 
+    /// DOMAIN-B005.
     fn second_send_is_skipped(db) {
         let notifier = FakeNotifier::default();
         send_once(&db, &notifier, &notification(vec![]), &clock()).unwrap();
@@ -79,12 +80,14 @@ backend_cases! {
         assert_eq!(notifier.sent().len(), 1);
     }
 
+    /// DOMAIN-B005.
     fn failed_send_leaves_the_key_claimed(db) {
         let result = send_once(&db, &FakeNotifier::failing("bridge down"), &notification(vec![]), &clock());
         assert_eq!(notifier_error(result), "bridge down");
         assert_eq!(status(&db, &key()), Some(SentStatus::Claimed));
     }
 
+    /// DOMAIN-B005.
     fn fresh_claim_is_left_alone(db) {
         claim(&db, &key());
         let clock = clock();
@@ -95,6 +98,7 @@ backend_cases! {
         assert!(notifier.sent().is_empty());
     }
 
+    /// DOMAIN-B005.
     fn a_claim_never_marked_sent_is_retried_after_the_ttl(db) {
         claim(&db, &key());
         let clock = clock();
@@ -106,6 +110,7 @@ backend_cases! {
         assert_eq!(status(&db, &key()), Some(SentStatus::Sent));
     }
 
+    /// DOMAIN-B005.
     fn a_failed_send_succeeds_once_its_claim_is_stale(db) {
         let clock = clock();
         let failed = send_once(&db, &FakeNotifier::failing("down"), &notification(vec![]), &clock);

@@ -195,6 +195,7 @@ fn no_categories_is_an_error_without_calling_jev() {
     assert!(server.received().is_empty());
 }
 
+/// SERVICES-B003.
 #[test]
 fn a_rejected_key_is_blamed_without_echoing_it_and_not_retried() {
     for status in [401, 403] {
