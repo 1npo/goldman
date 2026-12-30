@@ -1813,7 +1813,8 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 5. Budgets and text pages | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 8. Re-categorize | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 6. Re-linking | In progress, `fix/relink-accounts` |
+| 6. Re-linking | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
+| 9. Screens and docs | In progress, `feat/0.39.0` |
 
 ## Deviations
 
@@ -1830,6 +1831,10 @@ Built beyond what design.md names, not yet approved by the user; show these at R
 - Session 8: the server's decision model error reads "Request to decision model failed: …" and
   "HTTP 500: …", in the app, the CLI and the logs.
 - Session 5: the Budgets table leaves out the usage bar at 880 px, to fit the Transactions column.
+- Session 6: FR-037 says an account with more than one match is left alone; retired predecessors
+  count with the single unretired match, so that linking a bank again twice counts nothing twice.
+- Session 6: `storage::Tx::link_rejections()`, `LinkedItem.resumes` and `server::link::takeovers`
+  are new, for plan step 4.
 
 ## Next phase
 
