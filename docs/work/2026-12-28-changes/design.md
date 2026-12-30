@@ -22,6 +22,8 @@ Verified on the final code: `ci-check.sh` passed (1958 Rust tests, 4 sandbox tes
 tests). `windows-check.sh clippy` and `test` passed after the last build session that changed
 platform code; the review changed none. The changed screens were seen in the UI harness with sample
 data, and the images in `docs/images/` retaken.
+The HTML replicas in `~/goldman-screens/` (FR-032) were not remade: they show the screens from before
+the Review.
 
 Not verified: the app on Windows, linking a bank again against Plaid, connecting to a server that
 moved between two real machines, and a successful answer from a real decision model.
