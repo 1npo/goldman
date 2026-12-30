@@ -187,6 +187,12 @@ enum Command {
         /// From this day on.
         #[arg(long, value_name = "YYYY-MM-DD")]
         since: Option<Date>,
+        /// Up to and including this day.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        until: Option<Date>,
+        /// What to decide by.
+        #[arg(long, value_enum, default_value = "both")]
+        method: MethodArg,
         /// Only redo classifications from this source.
         #[arg(long, value_enum)]
         source: Option<RedoSourceArg>,
@@ -422,6 +428,16 @@ fn parse_thresholds(text: &str) -> std::result::Result<Thresholds, String> {
             crate::error::quote(text)
         )),
     }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MethodArg {
+    /// Rules first, then the decision model for what they leave.
+    Both,
+    /// The decision model about every one; no rule is tried.
+    Model,
+    /// Rules only; what none matches is left alone.
+    Rules,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1115,9 +1131,14 @@ fn dispatch(command: &Command, ctx: &mut Ctx<'_, '_>) -> Result<()> {
         },
         Command::Reclassify {
             since,
+            until,
+            method,
             source,
             dry_run,
-        } => write::reclassify(ctx, *since, *source, *dry_run),
+        } => {
+            let range = (*since, *until);
+            write::reclassify(ctx, range, *method, *source, *dry_run)
+        }
         Command::Reconcile(args) => match &args.command {
             None => write::reconcile(ctx, args.dry_run, args.since, args.verbose),
             Some(ReconcileCommand::Link {

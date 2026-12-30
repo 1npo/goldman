@@ -2279,10 +2279,14 @@ impl goldman::server::services::Operations for FakeOps {
     }
     fn reclassify(
         &self,
-        which: goldman::server::services::Redo,
+        which: goldman::domain::classify::Redo,
         source: Option<goldman::server::services::RedoSource>,
+        method: goldman::domain::classify::Method,
     ) -> goldman::Result<goldman::server::services::Reclassified> {
-        self.note(format!("reclassify {} {source:?}", named(&which)))?;
+        self.note(format!(
+            "reclassify {} {source:?} {method:?}",
+            named(&which)
+        ))?;
         Ok(goldman::server::services::Reclassified {
             summary: "Classified 0".to_owned(),
             alerts: None,
@@ -2293,21 +2297,28 @@ impl goldman::server::services::Operations for FakeOps {
             moves: Vec::new(),
         })
     }
-    fn reclassify_progress(&self) -> Option<goldman::domain::classify::RedoProgress> {
-        Some(goldman::domain::classify::RedoProgress {
+    fn reclassify_progress(&self) -> goldman::server::services::RedoState {
+        let counts = |done| goldman::domain::classify::RedoProgress {
             total: 9,
-            done: 4,
+            done,
             ..Default::default()
-        })
+        };
+        goldman::server::services::RedoState {
+            progress: Some(counts(4)),
+            last: Some(counts(9)),
+        }
     }
     fn preview_reclassify(
         &self,
-        which: goldman::server::services::Redo,
+        which: goldman::domain::classify::Redo,
         source: Option<goldman::server::services::RedoSource>,
+        method: goldman::domain::classify::Method,
     ) -> goldman::Result<goldman::domain::classify::RedoPreview> {
-        self.note(format!("preview {} {source:?}", named(&which)))?;
+        self.note(format!("preview {} {source:?} {method:?}", named(&which)))?;
         Ok(goldman::domain::classify::RedoPreview {
             examined: 3,
+            by_hand: 2,
+            inherited: 1,
             ..Default::default()
         })
     }
@@ -2408,10 +2419,12 @@ impl goldman::server::services::Operations for FakeOps {
     }
 }
 
-fn named(which: &goldman::server::services::Redo) -> String {
+fn named(which: &goldman::domain::classify::Redo) -> String {
     match which {
-        goldman::server::services::Redo::Since(since) => format!("{since:?}"),
-        goldman::server::services::Redo::Ids(ids) => ids.join(","),
+        goldman::domain::classify::Redo::Between { since, until } => {
+            format!("{since:?}..{until:?}")
+        }
+        goldman::domain::classify::Redo::Ids(ids) => ids.join(","),
     }
 }
 
@@ -2432,8 +2445,34 @@ fn classify_passes_the_date_and_source_on() {
     assert_eq!((status, &body["summary"]), (200, &json!("Classified 0")));
     assert_eq!(
         ops.calls.lock().unwrap()[0],
-        "reclassify Some(2026-11-01) Some(Jev)"
+        "reclassify Some(2026-11-01)..None Some(Jev) Both"
     );
+}
+
+#[test]
+fn classify_and_its_preview_take_an_end_date_and_a_method() {
+    let (api, ops) = with_ops();
+    let body = json!({"since": "2026-11-01", "until": "2026-11-30", "method": "rules"});
+
+    assert_eq!(api.post("/classify", &body).0, 200);
+    assert_eq!(api.post("/classify/preview", &body).0, 200);
+
+    let asked = "Some(2026-11-01)..Some(2026-11-30) None Rules";
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        [format!("reclassify {asked}"), format!("preview {asked}")]
+    );
+}
+
+#[test]
+fn classify_refuses_an_unknown_method() {
+    let (api, ops) = with_ops();
+
+    let (status, body) = api.post("/classify", &json!({"method": "neither"}));
+
+    assert_eq!(status, 400);
+    assert_eq!(body["error"]["code"], "bad_request");
+    assert!(ops.calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -2442,7 +2481,10 @@ fn classify_without_a_body_redoes_everything() {
 
     assert_eq!(api.post("/classify", &json!({})).0, 200);
 
-    assert_eq!(ops.calls.lock().unwrap()[0], "reclassify None None");
+    assert_eq!(
+        ops.calls.lock().unwrap()[0],
+        "reclassify None..None None Both"
+    );
 }
 
 #[test]
@@ -2457,6 +2499,7 @@ fn classify_progress_says_how_far_the_run_has_got() {
         (&body["progress"]["done"], &body["progress"]["total"]),
         (&json!(4), &json!(9))
     );
+    assert_eq!(body["last"]["done"], 9);
 }
 
 #[test]
@@ -2469,15 +2512,18 @@ fn classify_selected_redoes_only_the_chosen_ones() {
         200
     );
     assert_eq!(
-        api.post("/classify/selected/preview", &json!({"ids": ["a"]}))
-            .0,
+        api.post(
+            "/classify/selected/preview",
+            &json!({"ids": ["a"], "method": "model"})
+        )
+        .0,
         200
     );
     assert_eq!(api.post("/classify/selected", &json!({"ids": []})).0, 422);
 
     assert_eq!(
         *ops.calls.lock().unwrap(),
-        ["reclassify a,b None", "preview a None"]
+        ["reclassify a,b None Both", "preview a None Model"]
     );
 }
 
@@ -2488,7 +2534,14 @@ fn previewing_classify_runs_nothing() {
     let (status, body) = api.post("/classify/preview", &json!({"source": "rule"}));
 
     assert_eq!((status, &body["examined"]), (200, &json!(3)));
-    assert_eq!(*ops.calls.lock().unwrap(), ["preview None Some(Rule)"]);
+    assert_eq!(
+        (&body["by_hand"], &body["inherited"]),
+        (&json!(2), &json!(1))
+    );
+    assert_eq!(
+        *ops.calls.lock().unwrap(),
+        ["preview None..None Some(Rule) Both"]
+    );
 }
 
 #[test]

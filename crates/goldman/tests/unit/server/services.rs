@@ -7,12 +7,13 @@ use crate::fakes::plaid::*;
 use crate::fakes::services::*;
 use crate::support::*;
 use goldman::config::PlaidEnvironment;
+use goldman::domain::classify::{Method, Redo};
 use goldman::domain::{FixedClock, ItemStatus, Money};
 use goldman::error::{Error, Result};
 use goldman::secrets::SecretName;
 use goldman::server::listener::{ListenHandler, SyncAttempt};
 use goldman::server::schedule::{Job, JobResult, JobRunner, ReportKind};
-use goldman::server::services::{AlertReport, Operations, Redo, ReportOutcome, Services, Settings};
+use goldman::server::services::{AlertReport, Operations, ReportOutcome, Services, Settings};
 use goldman::services::plaid::PlaidError;
 use goldman::services::tokens::TokenEntry;
 use goldman::storage::{Database, Tx};
@@ -670,13 +671,50 @@ fn a_sample_alert_without_email_set_up_is_a_config_error() {
 fn reclassifying_with_nothing_to_classify_says_so() {
     let s = setup(false);
 
-    let done = s.services.reclassify(Redo::Since(None), None).unwrap();
+    let done = s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
 
     assert_eq!(
         done.summary,
         "Classified 0: 0 rule, 0 decision model, 0 queued for review"
     );
     assert_eq!(done.alerts, Some(AlertReport::default()));
+}
+
+const ALL_TIME: Redo = Redo::Between {
+    since: None,
+    until: None,
+};
+
+#[test]
+fn a_finished_reclassify_leaves_its_final_counts() {
+    let s = setup(false);
+    one_page(&s);
+    s.services.run_job(Job::Sync);
+    let before = s.services.reclassify_progress();
+
+    s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
+
+    let after = s.services.reclassify_progress();
+    assert_eq!((before.progress, before.last), (None, None));
+    assert_eq!(after.progress, None);
+    let last = after.last.unwrap();
+    assert_eq!((last.total, last.done), (1, 1));
+}
+
+#[test]
+fn a_refused_reclassify_leaves_no_counts_behind() {
+    let s = setup(false);
+    s.services.reclassify(ALL_TIME, None, Method::Both).unwrap();
+    let backwards = Redo::Between {
+        since: Some("2026-11-02".parse().unwrap()),
+        until: Some("2026-11-01".parse().unwrap()),
+    };
+
+    let refused = s.services.reclassify(backwards, None, Method::Both);
+
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    let after = s.services.reclassify_progress();
+    assert_eq!((after.progress, after.last), (None, None));
 }
 
 #[test]
