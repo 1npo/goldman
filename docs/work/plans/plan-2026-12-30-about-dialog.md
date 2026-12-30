@@ -17,6 +17,13 @@ picked the design from HTML prototypes (sdlc-explore): "Timeline 2" at
 
 ## Outcome
 
+Built as designed, with one addition: windows 40rem tall or shorter get tighter spacing, so the
+panel has room at 880x560. Verified: `scripts/ci-check.sh`; `scripts/windows-check.sh clippy`
+and `test`; the unit test in a checkout with `core.symlinks=false`; the UI harness (panels,
+second press, Esc, version list by mouse and Down, day and night, 880x560). `cargo package`
+builds the packaged crate with both files, then fails its last check because Tauri's build step
+writes `gen/` into the source folder; `main` fails the same way. Not reviewed.
+
 ## Scope
 
 The desktop app's About dialog, one new webview command, and the two files in the crate package.
@@ -76,3 +83,5 @@ The user approved building in the Define session and waived the understanding ch
 for a merge to local `main` without a push; no review was run.
 
 ## Progress
+
+- 2026-12-30: built, documented and committed on the branch. Waiting on the user before the merge: no review was run.
