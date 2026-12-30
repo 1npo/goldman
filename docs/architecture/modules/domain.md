@@ -100,7 +100,7 @@ A pair unlinked by hand is not offered again; a manual link of the pair clears t
 
 ### DOMAIN-B006: A mail failure stops an alert run
 
-The rest are reported as not sent and are found again by the next check. Test: `a_failure_stops_the_run_and_counts_the_rest`.
+The rest are reported as not sent and are found again by a later check. The one whose send failed keeps its claim, so checks within 30 minutes leave it out ([DOMAIN-B005](#domain-b005-a-sent-notification-is-not-sent-again)). Tests: `a_failure_stops_the_run_and_counts_the_rest`, `what_a_mail_failure_left_is_sent_by_a_later_check`.
 
 ### DOMAIN-B007: Re-importing an export changes nothing
 
@@ -240,7 +240,7 @@ Rendering and sending are in [services](services.md#email); [notifications are s
 
 [`domain/alerts.rs`](../../../crates/goldman/src/domain/alerts.rs) decides; `services::email::render_alert` renders (`alert.txt.j2`, `alert.html.j2`); `sync::check_alerts` wires them. The server checks after every sync and after a change that moves spending (`Services::alerts_after`, `Services::alerts_after_change`).
 
-- **Stateless evaluation.** `evaluate_alerts`, given the `[alerts]` settings and `week_start`, returns every alert that applies to committed data, sent or not. `unsent` drops those whose key is sent or claimed within `CLAIM_TTL`. `send_alerts` calls `send_once` for each and stops at the first `Error::Notifier` (an `AlertRun` of what was and wasn't sent), since the mail server is then probably down; other errors are returned. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
+- **Stateless evaluation.** `evaluate_alerts`, given the `[alerts]` settings and `week_start`, returns every alert that applies to committed data, sent or not. `unsent` drops those whose key is sent or claimed within `CLAIM_TTL`. `send_alerts` calls `send_once` for each and stops at the first `Error::Notifier` (an `AlertRun` of what was and wasn't sent), since the mail server is then probably down; other errors are returned. Because evaluation reads the current state, anything not sent is found again by a later check (once its claim, if it has one, has expired): no queue, no retry bookkeeping.
 - **Keys** (`sent_log` columns `kind, period_start, category_id, threshold, subject_id`):
 
   | Alert | Key | Covers |

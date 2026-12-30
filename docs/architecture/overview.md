@@ -12,7 +12,7 @@ The modules of goldman and how they relate. The layers, inputs, and external sys
 ```mermaid
 flowchart TD
     cli --> client
-    cli <--> ui
+    cli --> ui
     ui --> client
     cli --> server
     client -. HTTPS .-> server
@@ -25,15 +25,15 @@ flowchart TD
     services --> domain
     server --> storage
     sync --> storage
-    ui --> server
     cli --> domain
     cli --> storage
     cli --> services
     cli --> mdns
     ui --> mdns
+    client --> mdns
     server --> mdns
     cli --> doctor
-    server <--> doctor
+    server --> doctor
     relay -. Pub/Sub .-> server
 ```
 
@@ -51,7 +51,7 @@ flowchart TD
 | system | Operating system seams and logging | Implemented | [system](modules/system.md) |
 | relay | Webhook relay (Python) | Implemented | [relay](modules/relay.md) |
 
-The diagram leaves out `config`, `system`, `secrets`, `error`, and `logging`, which most modules use. Smaller files are covered by a module doc: `secrets.rs` in config, `logging.rs` in system, `mdns.rs` in client, `doctor.rs` in server. `error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc; only a few tests name theirs yet.
+The diagram leaves out `config`, `system`, `secrets`, `error`, `logging`, and `protocol`, which most modules use. Smaller files are covered by a module doc: `secrets.rs` in config, `logging` in system, `mdns.rs` in client, `doctor.rs` and `protocol.rs` (what the server and its clients both know) in server. `error.rs` is the one `Error` enum. Behavior IDs such as `DOMAIN-B001` are listed in each module doc, and the tests that cover them name them.
 
 ## Dependencies
 
@@ -59,20 +59,21 @@ What each module imports from the others, apart from `error`, which most of them
 
 | Module | Depends on |
 |---|---|
-| cli | client, config, domain, system, server, storage, services, ui, doctor, logging, mdns |
-| ui | client, config, system, server, cli, logging, mdns |
-| server | domain, storage, services, sync, config, system, secrets, doctor, logging, mdns |
-| client | server |
+| cli | client, config, domain, system, server, storage, services, ui, doctor, logging, mdns, protocol |
+| ui | client, config, system, logging, mdns, protocol |
+| server | domain, storage, services, sync, config, system, secrets, doctor, logging, mdns, protocol |
+| client | config, mdns, protocol |
 | mdns | none |
+| protocol | none |
 | sync | domain, storage, services, secrets |
 | domain | storage |
 | storage | domain |
 | services | domain, config, system, secrets |
 | config | domain, system, secrets |
-| secrets | config, services |
-| system | none |
-| logging | config, secrets, server |
-| doctor | domain, secrets, server |
+| secrets | config, system |
+| system | domain |
+| logging | config, secrets |
+| doctor | domain, secrets |
 | error | domain, services |
 | relay | no goldman code; Plaid and Pub/Sub |
 
@@ -82,12 +83,6 @@ These point against the [layers](../DEVELOPER_GUIDE.md#layers). They are recorde
 
 | From | To | What it imports |
 |---|---|---|
-| client | server | header names, `DEFAULT_PORT`, the `User-Agent` wording (`server::clients::agent`) |
-| ui | cli | `Remote`, `NetworkRemote`, `retire` |
-| ui | server | `hostname`, log book types, Link result types |
-| logging | server | `runtime::LogBook`, `LogEntry` |
-| doctor | server | `runtime::WebhookState` (server calls doctor, so they form a cycle) |
-| secrets | services | `gpg` (services uses `secrets`, so they form a cycle) |
 | error | domain, services | their error types |
 
 ## Data ownership

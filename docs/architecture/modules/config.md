@@ -79,7 +79,7 @@ The list of secret values to redact is process-wide.
 
 - [system](system.md) (`Fs`), `error`
 - [domain](domain.md) (`Money`)
-- `secrets` depends on [services](services.md) (`gpg`), and `config` and `secrets` depend on each other
+- `secrets` depends on [system](system.md) (`gpg`), and `config` and `secrets` depend on each other
 
 ## Testing
 
