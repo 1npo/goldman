@@ -290,7 +290,7 @@ fn only_newer_migrations_are_applied() {
 }
 
 #[test]
-fn a_failing_migration_rolls_back_and_keeps_the_version() {
+fn a_failing_migration_undoes_those_before_it_too() {
     let mut conn = Connection::open_in_memory().unwrap();
     let migrations = [
         Migration {
@@ -308,15 +308,15 @@ fn a_failing_migration_rolls_back_and_keeps_the_version() {
     let err = storage::migrate(&mut conn, &migrations).unwrap_err();
 
     assert!(err.to_string().contains("002_b.sql"), "{err}");
-    assert_eq!(user_version(&conn), 1);
-    let b_exists: bool = conn
+    assert_eq!(user_version(&conn), 0);
+    let tables: u32 = conn
         .query_row(
-            "SELECT count(*) FROM sqlite_schema WHERE name = 'b'",
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'table'",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert!(!b_exists);
+    assert_eq!(tables, 0);
 }
 
 #[test]

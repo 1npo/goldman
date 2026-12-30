@@ -339,6 +339,28 @@ fn nothing_is_migrated_when_the_copy_cannot_be_made() {
     );
 }
 
+/// STORAGE-B003 and STORAGE-B007.
+#[test]
+fn a_retry_after_the_last_of_two_migrations_failed_keeps_a_copy_of_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = old_database(dir.path(), OLD - 1);
+    // A table of the name migration 012 creates.
+    storage::connect(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE rule_conditions (x)")
+        .unwrap();
+
+    let first = storage::open(&path).unwrap_err().to_string();
+    let second = storage::open(&path).unwrap_err().to_string();
+
+    assert!(first.contains("012_"), "{first}");
+    assert!(second.contains("012_"), "{second}");
+    assert_eq!(
+        (version(&path), version(&copy_of(&path))),
+        (OLD - 1, OLD - 1)
+    );
+}
+
 /// STORAGE-B007.
 #[test]
 fn a_retry_replaces_the_copy_and_what_a_dead_process_left() {
