@@ -71,7 +71,7 @@ These point against the [layers](../DEVELOPER_GUIDE.md#layers). They are recorde
 | From | To | What it imports |
 |---|---|---|
 | client | server | header names, `DEFAULT_PORT`, the `User-Agent` wording (`server::clients::agent`) |
-| ui | cli | `Remote`, `NetworkRemote` |
+| ui | cli | `Remote`, `NetworkRemote`, `retire` |
 | ui | server | `hostname`, log book types, Link result types |
 | logging | server | `runtime::LogBook`, `LogEntry` |
 | doctor | server | `runtime::WebhookState` (server calls doctor, so they form a cycle) |
@@ -86,6 +86,7 @@ These point against the [layers](../DEVELOPER_GUIDE.md#layers). They are recorde
 | Plaid access tokens (`pass` entry) | services (`tokens`) |
 | `config.toml` | config; the server edits `[schedule]`, clients edit `[client]` |
 | `client-token` | config |
+| `client-about.json` | config |
 | `keybindings.toml` | ui |
 | Server certificate and key, `devices.json`, `jobs.json`, `logs/server.jsonl` | server |
 | Plaid's webhook verification keys (cache) | relay |

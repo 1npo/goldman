@@ -55,7 +55,7 @@ Each account the Item takes over is retired and hidden from the new account's ea
 
 ### SYNC-B007: What the user set on a hidden transaction is not left behind
 
-A hand-chosen category, manual charge and refund links, and unlinked pairs move to the copy when there is exactly one, a choice on the copy wins, and no link stays on a hidden row. Tests: `carrying_over` in `cases/sync.rs`.
+A hand-chosen category, manual charge and refund links, and unlinked pairs of a transaction a takeover hides move to its copy when there is exactly one, a choice on the copy wins, and no link stays on a row a takeover hid. A token entry without `resumes` moves nothing ([Taking over accounts](#taking-over-accounts)). Tests: `carrying_over` in `cases/sync.rs`.
 
 ## How it works
 

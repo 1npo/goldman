@@ -68,7 +68,6 @@ Money is `{"amount": "-12.34", "currency": "USD"}`: exact decimal text, never a 
 | Endpoint | Answer |
 |---|---|
 | `GET /about` | `{"app_version", "api_version", "device"}` |
-| `DELETE /devices/self` | Ends the token that sent the request and no other (`DeviceStore::revoke_token`, by its hash, so a newer token of the same name stays), answers `{"device"}`, and sends `clients_changed`. It is how a client [disconnects](../../GLOSSARY.md#server-and-clients); a token already gone gets 401 before it gets here. |
 | `GET /server` | The machine and files: `{"hostname", "os", "arch", "pid", "started_at", "time_zone", "address", "data_dir", "log_file", "database": {"path", "bytes"}}`. |
 | `GET /clients` | `{"clients": [{"device", "address", "program", "version", "platform", "connected_since", "connected_since_known", "first_seen", "last_seen", "requests"}], "devices": [{"name", "created_at"}]}`: who has called since the server started, connected ones first (`connected_since` is null for the others; `connected_since_known` says whether it is the client's word or only when its stream opened), and every device with a token. |
 | `GET /status` | `{"last_sync": [{"item_id", "institution", "status", "last_synced_at"}], "attention": [Item], "review_count", "webhooks"}`. `webhooks` is the webhook loop's state: `{"state": "off"}`, `"starting"`, `{"state": "running", "since"}`, `{"state": "retrying", "message", "failures", "since"}` (`since` is the first failure), or `{"state": "stopped", "message", "since"}`. |
@@ -107,6 +106,7 @@ JSON bodies; each answers with the record it made or changed unless noted.
 
 | Endpoint | Body |
 |---|---|
+| `DELETE /devices/self` | none; ends the token that sent the request and no other (`DeviceStore::revoke_token`, by its hash, so a newer token of the same name stays), answers `{"device"}`, and sends `clients_changed`. It is how a client [disconnects](../../GLOSSARY.md#server-and-clients); a token already gone gets 401 before it gets here. |
 | `PUT /budgets` | `{"category", "kind", "cap", "effective"?, "thresholds"?}`. `effective` is `"next"` (the default: the next period), `"now"`, or a day. |
 | `POST /budgets/end` | `{"category", "effective"?}` |
 | `POST /categories` | `{"name", "counts_toward_spend"?, "with_transaction_category"?}` |
@@ -150,7 +150,7 @@ Linked Items come from the token store; no answer holds an access token. `GET /l
 
 ### Events
 
-`GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`, `job_finished`, `schedule_changed`, `clients_changed` (another client opened or closed its event stream). A client counts as connected while its stream is open (`Clients` in `server/clients.rs`, in memory, at most 100); its program, version, and platform come from its `User-Agent`, `goldman/VERSION (app; linux x86_64)` (clients from before 0.36 send only the version, and are the app if they ever opened a stream). `?connected_for=SECONDS` says how long the client has been connected over earlier streams, so that `connected_since` survives a restart of the server; `ui::session::Session` keeps it, through breaks of up to 5 minutes. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. `job_finished` is sent when a scheduled job, a requested sync, or a webhook-driven sync finishes.
+`GET /events` is a Server-Sent Events stream. It starts with `hello`, then sends one event per change, with the type as the SSE event name and `{"type": "..."}` as the data: `budget_changed`, `categories_changed`, `rules_changed`, `categorized`, `link_changed`, `job_finished`, `schedule_changed`, `clients_changed` (another client opened or closed its event stream, or a device disconnected). A client counts as connected while its stream is open (`Clients` in `server/clients.rs`, in memory, at most 100); its program, version, and platform come from its `User-Agent`, `goldman/VERSION (app; linux x86_64)` (clients from before 0.36 send only the version, and are the app if they ever opened a stream). `?connected_for=SECONDS` says how long the client has been connected over earlier streams, so that `connected_since` survives a restart of the server; `ui::session::Session` keeps it, through breaks of up to 5 minutes. The events carry no data; a client refetches what it shows. A client that falls more than 64 events behind skips ahead, and a stream sends a keep-alive comment while idle. `job_finished` is sent when a scheduled job, a requested sync, or a webhook-driven sync finishes.
 
 ### Scheduler
 

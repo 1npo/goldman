@@ -315,7 +315,7 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rule_conditions.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did for `rules`).
 2. In `domain/matching.rs`, give `Subject` the text to match, from a transaction and from a `Sample` (`None` when the sample lacks it), and read it in `Check::holds`. Pass anything a transaction doesn't hold through `rule_matches` (as `account_name` is).
 3. If a sample can carry it, add it to `Sample`, to `TestBody` in `server/api/manage.rs`, and to `goldman rules test`.
-4. Add it to `FIELDS` and `TEXT_FIELDS` in `cli/conditions.rs`, and to the user guide's [Rules](USER_GUIDE.md#rules).
+4. Add it to `FIELDS` and `TEXT_FIELDS` in `cli/conditions.rs`, to `FIELDS` in `ui/js/rules.js` (and, if a sample can carry it, to the sample inputs in `ui/js/rule-dialog.js`), and to the user guide's [Rules](USER_GUIDE.md#rules).
 5. Add cases to `tests/cases/classify.rs`.
 
 ### Add a `Tx` method

@@ -48,7 +48,7 @@ It exits 1 with `This machine is not connected to a goldman server. Run goldman 
 
 ### CLI-B002: Connecting elsewhere leaves no token behind unsaid
 
-The old token is deleted only once the new one is accepted and saved; when it can't be deleted, the command says which server, why, and how to revoke it. Tests: `the_old_token` in [`unit/cli/connect.rs`](../../../crates/goldman/tests/unit/cli/connect.rs).
+The old token is deleted only once the new one is accepted and saved; it is deleted through the new address when the certificate is the same (the server moved), and when it can't be deleted, the command says which server, why, and how to revoke it. Tests: `the_old_token` in [`unit/cli/connect.rs`](../../../crates/goldman/tests/unit/cli/connect.rs).
 
 ## Data and state
 

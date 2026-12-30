@@ -15,6 +15,7 @@ The API client that the CLI and the desktop app use to reach the server.
 - JSON requests with the device token, and the event stream
 - Checking the server's versions on every answer
 - Pinning the server's certificate
+- Ending this device's token on a server, and the wording of the commands that do it there
 
 ### Does not own
 

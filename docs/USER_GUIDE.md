@@ -378,7 +378,7 @@ If it finds several servers, it lists them and asks which. If it finds none, or 
 
 ### Switch servers or replace the token
 
-Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind. Entering the same token again keeps it. If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it. The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
+Once the new connection works, `connect` also deletes the token this machine had before, on the server that issued it, so that no token is left behind. Entering the same token again keeps it. When that server only moved to a new address (its certificate is the same), the old token is deleted through the new one. If the old token can't be deleted (that server is off, say), you are still connected to the new one, and `connect` says why and how to revoke it. The desktop app shows the same in a **Change servers** dialog, with a button that copies the command.
 
 ```text
 Error: Unable to delete the token on the goldman vX.Y.Z server at https://192.168.1.10:24443.
@@ -663,7 +663,7 @@ The app saves the connection where `goldman connect` does, so a machine connecte
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
 
-Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order; The sort list (`S`) names each column that sorts twice, such as **Date, ascending** and **Date, descending**, and **Default order** goes back to the default order at once. `Shift+S` reverses the current order, the default one included. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
+Most views are tables. One row is selected: click it, or move with the arrow keys, Home, and End. **Page Up** and **Page Down** scroll the whole page, on every view. The commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one. Click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order. From the keyboard, Tab to the headings, move along them with ← and →, and press Enter to sort. `Shift+S` reverses the current order, the default one included. Empty values sort last. Where a view has several tables, Tab moves between them, and the commands act on the one last used.
 
 ### The Budgets view
 
@@ -731,7 +731,7 @@ Every transaction, newest first (the newest 100 show at once, and the older ones
 | Transaction Category From (hidden at first) | Who chose the category: **Rule**, **Decision model**, **By hand**, or **Inherited** (from the pending transaction). |
 | Budget Category | The budget category the transaction category belongs to. |
 
-A charge whose purchases were linked to it is struck through and grey: the purchases carry its spending, and the category columns list theirs, one above the other (`groceries ×2` for two alike), with **Transaction Category From** listing each purchase's. The search and the column headings stay in view as you scroll. Category names show in full, wrapping in a narrow window, and the description and account are cut short with an ellipsis (point at it to read all of it). When the columns don't fit, the table scrolls sideways. The small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
+A charge whose purchases were linked to it is struck through and grey: the purchases carry its spending, and the category columns list theirs, one line for each purchase, in the same order in every column (a long name that wraps can push the lines apart). The search and the column headings stay in view as you scroll. Category names show in full, wrapping in a narrow window, and the description and account are cut short with an ellipsis (point at it to read all of it). When the columns don't fit, the table scrolls sideways. The small arrow at the end of a description shows its whole row, wrapped, and any number of rows can be open.
 
 - **Link column**: **Linked** (blue) marks a purchase linked to the charge that paid for it, and **Covers 3** (violet) a charge that paid for three purchases. Point at one, or Tab to it from the selected row, to see the charge or the purchases; click it to show them together. **Refund** marks a refund linked to its purchase, and **Refunded** that purchase.
 - **Search** (`/`): merchant, description, or either category, as you type. Enter, Escape, or the down arrow goes back to the table; Escape also empties the search.
@@ -739,7 +739,7 @@ A charge whose purchases were linked to it is struck through and grey: the purch
 - **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown. Enter or a click shows or hides the active one and the list stays open; **Shift+↑** and **Shift+↓** move it; at least one column stays shown; **Reset to the default columns** puts back the order and what is hidden. You can also drag a heading, or press Alt+Left and Alt+Right on one. The app remembers the arrangement.
 - **Change the category** (`E`, or Enter, or a double click): pick a category (type to filter), then whether to add a rule for transactions like it, as `goldman review` offers: no rule (the first choice), the exact merchant, merchants containing it, or the exact name. A new rule also sorts the transactions still waiting for a category. A choice made by hand is never overwritten. The server sends the budget alerts the change causes.
 - **Select several**: each row starts with a checkbox. Click it, or press Space on the selected row; Ctrl+click checks one more row, Shift+click or Shift with the arrow keys, Home, End, Page Up, or Page Down checks every row from the last one you started at, `Ctrl+A` (or the checkbox in the headings) checks all the rows loaded, and Escape clears. The checks stay through a refresh and a sort; changing the filters or leaving the view clears them.
-- **With rows checked**, a bar takes the place of **Columns** and **Re-categorize…**, with a button for each thing that can be done with them; no row moves. In a narrow window it wraps over the column headings. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
+- **With rows checked**, a bar appears under the search and any filter chips, with a button for each thing that can be done with them, and the table moves down to make room. In a narrow window its buttons take two lines. The keys below act on the checked row when one is checked, and on the highlighted row when none is; a double click always means the row clicked.
 
   | Button | Key | Shown |
   |---|---|---|
@@ -760,7 +760,7 @@ A charge whose purchases were linked to it is struck through and grey: the purch
 - **Link a refund to its purchase** (`Shift+L`): for money that came back, the purchase it is for, from the year before it (the same order, merchant, or amount first). See [Refunds](#refunds).
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
-- **Re-categorize…** (above the table, at the right, while no row is checked): the [re-categorize dialog](#run-the-pipeline-again).
+- **Re-categorize…** (beside the search): the [re-categorize dialog](#run-the-pipeline-again), for transactions by date. The **Re-categorize…** in the bar of checked rows covers only those.
 
 ### The Analytics view
 
@@ -792,6 +792,7 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - The chart doesn't zoom past three days or five dollars, or beyond the readings. A zoom you made by hand lasts while you change theme or visit another view, but not a restart; the range does.
 - The accounts: institution, name and mask, type, **Balance** (what it is worth to you: what you owe on a card or loan is negative, in red), **Available**, **Limit** (cards), and **Updated** (`never` for an account not read yet). Accounts on removed Items are left out, and amounts not in US dollars are left out of the totals.
 - **Transactions** (`T`, or Enter): the selected account's transactions.
+- With no accounts yet, the page has a **Link an account** button, which does what the one on [Institutions](#the-institutions-view) does.
 
 ### The Categories view
 
@@ -803,13 +804,13 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
 - **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. An archived category's transactions stay in it until you re-categorize.
-- When the server has no categories yet, **Add the starting set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
+- When the server has no categories yet, **Add the starter set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
 
 Changes made from the command line show up in the open page.
 
 ### The Rules view
 
-Your [rules](#rules), in the order they are tried: **Priority**, **When** (each condition on its own line, joined by "and" and "or"), **Category** and **Budget Category**, **Added by** (**You**, **Correction**, or **Plaid categories** for a rule on Plaid's own categories), **Matches** (how many transactions it matches now), and **On**, a switch. The narrowest window leaves out **Added by**; the search still finds it.
+Your [rules](#rules), in the order they are tried: **Priority**, **When** (each condition on its own line, joined by "and" and "or"), **Category** and **Budget Category**, **Added by** (**You**, **Correction**, or **Plaid categories** for a rule on one of Plaid's own categories at a priority `goldman rules init` uses, 900 or 1000), **Matches** (how many transactions it matches now), and **On**, a switch. The narrowest window leaves out **Added by**; the search still finds it.
 
 - **Search** (`/`) the text, the category, or who added a rule. **Hide disabled** (`V`) is on at first. **Hide Plaid categories** (`P`) hides the rules whose only conditions are one Plaid category and, if any, an amount, such as those `goldman rules init` makes.
 - **New rule** (`A`) and **Edit** (`E`; Enter lists the row's actions) open the same dialog:
@@ -845,6 +846,7 @@ The institutions the server syncs (its Items, see [Linking accounts](#linking-ac
 
 - **Link an account** (`A`): opens Plaid Link in a window of its own. Pick the institution, sign in, and choose the accounts, as in [Link an account](#link-an-account); when it is done the window closes and the app says what happened. An institution that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on. If the institution is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
 - Each row ends with **Fix login** and **Remove** buttons, which act on that row's institution; the keys act on the selected row.
+- A name too long for its column is cut short; the arrow beside it shows it all.
 - **Fix login** (`F`): Plaid Link for the selected institution, to sign in again or change which accounts it shares.
 - **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](#remove-an-account)). Its transactions stay.
 
@@ -864,7 +866,7 @@ Opened with **System** under **Configuration** in the sidebar, or with G then S.
 | Latest jobs | The last five jobs, or all the server remembers with **Show all**. A sync says which institutions changed and which failed. A job's arrow opens what each institution did, the exact times, and everything the server logged while it ran. A sync where an institution failed starts open. |
 | Schedule | What the server runs by itself, and when each runs next. **Custom** marks what isn't the default. **Change the schedule** sets how often it syncs and when the other jobs run, or turns one off, as `goldman schedule set` does; it takes effect at once. |
 | Health checks | **Run the checks** runs `goldman doctor` on the server. |
-| Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. A server from before 0.37 can't send its log as it is written: there, **Reload** takes the place of Follow. |
+| Logs | The server's log, or this app's (**Client**) since it started, from the level you pick. New lines show as they are written, and **Follow** keeps the newest in sight. Scroll up to read, and Follow turns off: the lines stay where they are, and the foot of the card counts the new ones. Click that count, scroll back to the end, or turn Follow on to go on from the newest. Type in **Filter** to narrow the lines, new ones too; **Copy** copies the lines shown. **Sync** writes a line when it starts, one for each institution, and one when it finishes. If the server goes away, the lines stay until it is back. The server keeps debug lines only when it runs with `--log-level DEBUG`. |
 | Server configuration | The server's effective configuration, without its secrets, as `goldman config show` prints it. |
 
 In the first three cards, the button at the end of a row (versions, web engine, paths, address, and certificate) copies the value alone, and a notice says it was copied.
@@ -948,11 +950,11 @@ These work only in their view:
 | A | Institutions: link an account | `institutions.link` |
 | F | Institutions: fix the login | `institutions.fix` |
 | Delete | Institutions: remove | `institutions.remove` |
-| S, Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: sort by…, reverse the sort | `budgets.sort`, `transactions.sort`, `analytics.sort`, `balances.sort`, `alerts.sort`, `institutions.sort`, and `.reverse` |
+| Shift+S | Budgets, Transactions, Analytics, Balances, Alerts, Institutions: reverse the sort | `budgets.sort.reverse`, `transactions.sort.reverse`, `analytics.sort.reverse`, `balances.sort.reverse`, `alerts.sort.reverse`, `institutions.sort.reverse` |
 
 The palette lists a view's commands while you're in it, and only those that apply to the selected row. Two views may give the same keys to different commands.
 
-The other lists that open in the middle of the window (categories, accounts, charges, rules, sort orders, columns) work like the palette: type to filter, **↑** and **↓**, **PageUp** and **PageDown**, **Home** and **End**, **Enter**, and **ESC** or a click outside to close. The bar at the bottom lists the keys.
+The other lists that open in the middle of the window (categories, accounts, charges, rules, columns) work like the palette: type to filter, **↑** and **↓**, **PageUp** and **PageDown**, **Home** and **End**, **Enter**, and **ESC** or a click outside to close. The bar at the bottom lists the keys.
 
 "G then B" is a chord: press G, let go, then B within 1.5 seconds; the top bar shows `G …` while it waits. In a text field, keys type text; only shortcuts with Ctrl, Alt, or Meta, and the function keys, work there. Escape closes a dialog, or the notices at the corner of the window when no dialog is open.
 
@@ -1534,7 +1536,7 @@ In the desktop app, **Re-categorize…** on the Categories and Transactions page
 | **Which categories to redo** | Everything chosen by a rule or the decision model, only what rules chose, or only what the decision model chose |
 | **Transactions to include** | **All time**, **The last 30 days**, **The last 90 days**, or **Custom**: a **Start date** and an **End date**, both included, where one left empty (**Any**) leaves that side open. Not asked for checked rows. |
 
-Before you run it, **What will change** counts what it would examine, and **What will not change** counts what stays because you chose its category or it was inherited (shown when there is any). **Re-categorize** stays off until those counts are in, and while a date is half typed or the end date is before the start date.
+Before you run it, **What will change** counts the transactions included, those a rule would move, and those the decision model would be asked about. **What will not change** counts those a rule would leave as they are, those left alone for lack of a matching rule or a decision model, and those you chose by hand or that were inherited. A count of zero is left out, except the transactions included. **Re-categorize** stays off until those counts are in, and while a date is half typed or the end date is before the start date.
 
 While it runs, the dialog shows a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, how many the model is being asked about and which has waited longest, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits).
 
@@ -2924,7 +2926,7 @@ Empty environment variables are ignored.
 | `No goldman server answered on the LAN` from `goldman connect` | The server isn't running, is bound to a loopback address, or multicast DNS doesn't cross your network. Give the address: `goldman connect myserver:24443`. |
 | `The server refused the token`, or `device token` fails in `goldman doctor` | The token was revoked or mistyped. On the server, run `goldman server token revoke DEVICE` and `goldman server token add DEVICE`, then `goldman connect` again on the device. |
 | `error: A valid device token is required` | This device's token was revoked. Add a new one on the server and run `goldman connect` again. |
-| `Unable to delete the token on the goldman server at ...`, on connecting elsewhere or disconnecting | The server that issued the old token couldn't be reached or failed. Run the shown `goldman server token revoke` command on that server. See [Disconnect a device](#disconnect-a-device). |
+| `Unable to delete the token on the goldman vX.Y.Z server at ...`, on connecting elsewhere or disconnecting (without the version when this device never reached that server) | The server that issued the old token couldn't be reached or failed. Run the shown `goldman server token revoke` command on that server. See [Disconnect a device](#disconnect-a-device). |
 | A command says `Cannot reach the server at ...`, or `certificate does not match the pinned fingerprint` | Check that `goldman server` is running and that port 24443 is open on the server's firewall. If the server's certificate was replaced (deleted, or the server moved to a new machine), run `goldman connect` again on every client. A server bound to `127.0.0.1` can refuse `localhost`: connect to `127.0.0.1`. |
 | `error: Cannot use the server certificate: ...` when the server starts | `server-cert.pem` or `server-key.pem` is missing, unreadable, or damaged, or the two don't belong together; the message names the file at fault, or both when they don't work together. The server changed neither file. Restore the file from a backup if you have one. Otherwise delete both, start the server, and run `goldman connect` again on every client. |
 | `The server speaks API vN and this client speaks API vM` | The client and server are too far apart in version. Upgrade the side the message names. |

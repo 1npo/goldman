@@ -2,24 +2,6 @@
 
 goldman tracks spending from bank and card accounts and warns when it nears a budget. These are the words the project uses for its own ideas.
 
-## Server and clients
-
-**Device**:
-One machine, or one use of a machine, that the server has issued a token to, under a name such as `laptop`.
-_Avoid_: user, account
-
-**Device token**:
-The secret a client sends with each request. The server keeps only a hash of it, and revoking it ends the client's access.
-_Avoid_: password, API key, session
-
-**Paired**:
-A device is paired with a server while the server holds its token.
-_Avoid_: registered, linked (that is Account linking and Charge link)
-
-**Disconnect**:
-Ending a client's pairing: its token is deleted on the server, then on the device.
-_Avoid_: log out, sign out
-
 ## Accounts and transactions
 
 **Institution**:
@@ -229,11 +211,20 @@ _Avoid_: UI, GUI, desktop client
 The server's certificate and key, made once, which clients recognize by the certificate's fingerprint.
 
 **Device**:
-A named machine allowed to use the server.
+One machine, or one use of a machine, that the server has issued a token to, under a name such as `laptop`.
+_Avoid_: user, account
 
 **Device token**:
-The secret a device shows the server to prove it may use it.
-_Avoid_: API key, token (on its own)
+The secret a client sends with each request. The server keeps only a hash of it, and revoking it ends the client's access.
+_Avoid_: password, API key, session, token (on its own)
+
+**Paired**:
+A device is paired with a server while the server holds its token.
+_Avoid_: registered, linked (that is Account linking and Charge link)
+
+**Disconnect**:
+Ending a client's pairing: its token is deleted on the server, then on the device. **Disconnect anyway** deletes it on the device only, so the device stays paired.
+_Avoid_: log out, sign out
 
 **Access token**:
 The secret Plaid gives for reading one Item. Only the server holds it.
