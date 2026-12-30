@@ -758,7 +758,7 @@ Income is money in under a category named `income`, a paycheck on its [payday](#
 Every linked account with its newest balance, and your net worth. Each sync saves the balances the bank last gave Plaid (usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request).
 
 - **Assets**, **Liabilities** (credit cards and loans), and **Net worth** at the top, with how net worth has changed since the first reading.
-- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The line appears after a second day of syncs. The tile beside it says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
+- **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading. The chart is shown once there are readings from two days. The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
 - **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.
   - Drag to move the chart. Drag along the time axis, or along the dollar axis, to select a span to zoom to; **Escape** cancels a drag.
@@ -777,7 +777,7 @@ Your budget categories, each followed by its transaction categories (see [Two le
 - **Move to another budget category** (`M`): for a transaction category. Budget alerts the move causes are sent by the server.
 - **Archive** or **Restore** (`Delete`). Archiving never deletes: it hides a category and is how you undo a category you added. An archived category is listed after you choose **Show archived** (`V`). A budget category can't be archived while it has transaction categories that aren't archived (the dialog names them: move them first), and archiving one that has a budget ends that budget, which the dialog says first. A transaction category can't be archived while an enabled rule uses it; disable the rule on the [Rules](#the-rules-view) page or with `goldman rules disable`. Restoring a budget category does not bring back the budget its archive ended, and a transaction category can't be restored while its budget category is archived.
 - **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](#run-the-pipeline-again)). After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away. Archiving a category says how many transactions are in it: they stay there until you re-categorize.
-- When the server has no categories yet, the page shows `goldman budget init --with-txn-categories`, which makes a starting set.
+- When the server has no categories yet, **Add the starting set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
 
 Changes made from the command line show up in the open page.
 

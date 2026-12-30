@@ -38,6 +38,7 @@ pub const ALLOWED: &[(Method, &str)] = &[
     (Method::Get, "/accounts"),
     (Method::Get, "/categories"),
     (Method::Post, "/categories"),
+    (Method::Post, "/categories/init"),
     (Method::Post, "/categories/rename"),
     (Method::Post, "/categories/archive"),
     (Method::Post, "/categories/restore"),

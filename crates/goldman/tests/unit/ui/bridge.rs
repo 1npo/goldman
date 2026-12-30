@@ -361,7 +361,7 @@ mod the_allow_list {
     }
 
     #[test]
-    fn manages_categories_but_does_not_create_the_default_ones() {
+    fn manages_categories_and_the_starting_set_but_ends_no_budget() {
         assert!(allowed(Method::Get, "/budgets/current"));
         assert!(allowed(Method::Post, "/categories"));
         for action in ["rename", "archive", "restore"] {
@@ -372,7 +372,8 @@ mod the_allow_list {
             let path = format!("/transaction-categories/{action}");
             assert!(allowed(Method::Post, &path));
         }
-        assert!(!allowed(Method::Post, "/categories/init"));
+        assert!(allowed(Method::Post, "/categories/init"));
+        assert!(!allowed(Method::Get, "/categories/init"));
         assert!(!allowed(Method::Post, "/budgets/end"));
     }
 
