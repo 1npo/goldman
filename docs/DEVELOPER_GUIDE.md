@@ -18,31 +18,11 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
   - [External systems](#external-systems)
   - [Design decisions](#design-decisions)
 - [How to make changes](#how-to-make-changes)
-  - [Add a config key](#add-a-config-key)
-  - [Add a secret](#add-a-secret)
-  - [Add a CLI command](#add-a-cli-command)
-  - [Add an API endpoint](#add-an-api-endpoint)
-  - [Change the database schema](#change-the-database-schema)
-  - [Add a rule field](#add-a-rule-field)
-  - [Add a `Tx` method](#add-a-tx-method)
-  - [Add a storage backend](#add-a-storage-backend)
-  - [Add a report section](#add-a-report-section)
-  - [Add an alert kind](#add-an-alert-kind)
-  - [Add a desktop app view](#add-a-desktop-app-view)
-  - [Add a bridge command](#add-a-bridge-command)
-  - [Add a dependency](#add-a-dependency)
 - [Testing](#testing)
   - [Seams](#seams)
   - [Support code](#support-code)
   - [Adding a test](#adding-a-test)
-  - [Sandbox tests](#sandbox-tests)
-  - [Databases from the Python build](#databases-from-the-python-build)
-  - [Golden tests](#golden-tests)
-  - [Plaid fixtures](#plaid-fixtures)
-  - [Release script tests](#release-script-tests)
-  - [Relay tests](#relay-tests)
   - [What is tested by hand](#what-is-tested-by-hand)
-  - [Speed checks](#speed-checks)
 - [Code conventions](#code-conventions)
 - [Configuration and environment](#configuration-and-environment)
 - [Build, release, and deploy](#build-release-and-deploy)
@@ -50,14 +30,7 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
   - [CI/CD pipelines](#cicd-pipelines)
   - [Artifacts and deployment](#artifacts-and-deployment)
 - [GCP infrastructure](#gcp-infrastructure)
-  - [Set it up](#set-it-up)
-  - [Day-to-day operations](#day-to-day-operations)
 - [Debugging](#debugging)
-  - [Get detailed logs](#get-detailed-logs)
-  - [Run one part alone](#run-one-part-alone)
-  - [Reproduce a production failure](#reproduce-a-production-failure)
-  - [Common failures](#common-failures)
-  - [Diagnostic scripts and tools](#diagnostic-scripts-and-tools)
 - [Gotchas](#gotchas)
 - [LLM prompts](#llm-prompts)
 
@@ -107,7 +80,7 @@ python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(open
 
 To look at the app (and to check a UI change by eye) without touching the desktop session, use `scripts/ui-harness.sh`. `start [sandbox|production]` starts a headless sway of its own, a throwaway `goldman server` over a copy of the fixture database (its own XDG directories, on `HARNESS_PORT`, else the first free port from 18765), a client profile pinned to it, and the debug build of the app (`cargo build` first; `GOLDMAN_BIN` names another binary); `HARNESS_FRESH=1` leaves out the saved connection so the Connect card shows, `HARNESS_SQL=FILE` runs an SQL file over the fixture (more rows, long names; [`scripts/sample-data.sql`](../scripts/sample-data.sql) is a made-up current month with Plaid categories, every way a category is chosen, a PayPal purchase and its card charge, a charge for three Amazon items, a refund, pending and struck-through rows, long category names, and 45 days of balances), `HARNESS_JOBS=FILE` gives the server a job history (a `jobs.json`, the list of runs `GET /jobs` returns; without it the history starts empty), and `HARNESS_WIDTH`, `HARNESS_HEIGHT`, and `HARNESS_RENDERER` (`gles2` for the GPU; `pixman` by default) set the window. Then `shot NAME` (a PNG in the state directory, `$GOLDMAN_HARNESS_DIR`, default `/tmp/goldman-harness-$UID-NAME`, `NAME` being the checkout's directory), `keys` (wtype arguments), `move X Y`, `click`, `drag X1 Y1 X2 Y2`, `scroll N`, `resize W H`, `theme day|dusk|night|auto|system` (`light` and `dark` mean day and night), `cli` and `server-cli` (the CLI as the client or the server), and `stop`. Two worktrees can each run one at the same time: each has its own state directory and Wayland display, and takes a free port. The server's token store is a throwaway GPG key and `pass` store in the state directory, with a made-up token for each linked institution of the database, so Institutions lists them; the server gets none of your Plaid, decision model, SMTP, or Google Cloud secrets, so each one's status reads **Unknown**. To see the app when the decision model fails or is slow, set `HARNESS_MODEL_PROXY=http://127.0.0.1:PORT` to a proxy of your own that answers each request with an error, after any delay you like: the server then gets a made-up model key and sends its requests to that proxy, which must be on this machine. Everything it starts is stopped by PID. Every call targets the headless compositor's Wayland display and IPC socket, never the caller's. The UI is embedded at build time, so rebuild and `stop`/`start` after a frontend change. Pointer input comes from `scripts/vptr.c`, a client of `zwlr_virtual_pointer_v1` (built on first use with `wayland-scanner` and `gcc`; the two interfaces it needs are in `scripts/wlr-virtual-pointer-unstable-v1.xml`). It keeps one virtual pointer for the compositor's lifetime and takes its commands from a FIFO. Keys sent with `wtype` reach the app only once it has seen the virtual keyboard, so the harness pauses before them. The harness's mDNS browse also finds real servers on the LAN: never connect it to one. To keep it off your network, run it in a network namespace of its own, as `scripts/screenshots.sh` does (`unshare --map-current-user --keep-caps --net`, then `ip link set lo up`).
 
-To check the Transactions page's speed there, see [Speed checks](#speed-checks).
+To check the Transactions page's speed there, see [Speed checks](developer-guide/testing.md#speed-checks).
 
 ### Retake the screenshots
 
@@ -203,7 +176,7 @@ The main seams are traits. A new implementation provides the whole trait and pas
 
 | Seam | Defined in | A new piece must | Why |
 |---|---|---|---|
-| Storage: `Database`, `Tx` | [`storage/tx.rs`](../crates/goldman/src/storage/tx.rs) | meet every method's documented contract | the shared cases run on every backend ([add one](#add-a-storage-backend)) |
+| Storage: `Database`, `Tx` | [`storage/tx.rs`](../crates/goldman/src/storage/tx.rs) | meet every method's documented contract | the shared cases run on every backend ([add one](developer-guide/making-changes.md#add-a-storage-backend)) |
 | Decision model: `Classifier` | [`domain/classify.rs`](../crates/goldman/src/domain/classify.rs) | answer with a transaction category, or fail | a failure leaves the transaction needing a category instead of stopping a sync |
 | Mail: `Notifier` | [`domain/notify.rs`](../crates/goldman/src/domain/notify.rs) | deliver one `Notification`, and report failure as `NotifierError` | the send-once protocol retries from that failure |
 | API transport: `Transport` | [`client/mod.rs`](../crates/goldman/src/client/mod.rs) | send one request and return the answer | tests hand requests to the router in-process |
@@ -238,7 +211,7 @@ Where new code goes:
 | Log level | `--log-level`, `GOLDMAN_LOG_LEVEL`; else `INFO` for `goldman server`, `WARNING` otherwise | `logging::init` |
 | Client connection | `[client] url` and `fingerprint` in `config.toml`, `client-token` beside it, and `client-about.json` (the device's name and the server's version for that token), written by `goldman connect` and the app | `client::Client`, `config::client` |
 
-`main.rs` reads the process environment once, into an `Env`, and passes it down. The user guide lists every [key and variable](USER_GUIDE.md#secrets).
+`main.rs` reads the process environment once, into an `Env`, and passes it down. The user guide lists every [key and variable](user-guide/configuration.md#secrets).
 
 ### External systems
 
@@ -271,112 +244,21 @@ Rules that belong to one module are in its doc: [storage](architecture/modules/s
 
 ## How to make changes
 
-### Add a config key
+A recipe for each common change is in [How to make changes](developer-guide/making-changes.md):
 
-1. Add the field to the right struct in [`config/mod.rs`](../crates/goldman/src/config/mod.rs) (`Config`, `PlaidConfig`, `AlertsConfig`, `EmailConfig`, ...).
-2. Read it in its table's function in [`config/load.rs`](../crates/goldman/src/config/load.rs) (`alerts`, `email`, ...) with `t.get(p, "<key>", <default>, <converter>)`. Write a converter beside the others (`int`, `boolean`, `positive_money`, ...) if none fits; its error message completes "`<table>.<key>` ...". A key that no `t.get` reads is already refused as unknown. (`[schedule]` is kept as written and read by `server::schedule::Schedule::from_table`.)
-3. Add it to `render` in [`config/render.rs`](../crates/goldman/src/config/render.rs), so `config show` prints it and the output still loads back.
-4. If the server's jobs need it, carry it in `server::services::Settings` (`Settings::from_config`).
-5. Test in [`tests/unit/config/load.rs`](../crates/goldman/tests/unit/config/load.rs): the default (`a_missing_default_file_gives_defaults`), a loaded value (`a_full_file_is_loaded`), an invalid value (a case in `invalid_values_are_refused_naming_the_key_and_file`), and the rendering (`render_matches_the_python_output_for_defaults`, `rendered_config_loads_back_to_the_same_settings`).
-6. Document it in the user guide: the example `config.toml` and the [Config keys](USER_GUIDE.md#config-keys) table.
-
-### Add a secret
-
-1. Add a variant to `SecretName` in [`secrets.rs`](../crates/goldman/src/secrets.rs), to `SecretName::ALL`, and to `as_str` (its `[secrets]` key, such as `smtp-password`) and `env_var` (its environment variable); add it to `is_multiline` if its pass entry is more than one line. `[secrets]` then accepts the key, and `config show` lists the secret.
-2. Resolve it where it is used with `Secrets::resolve` (the environment variable, then the pass entry `[secrets]` names). In the server that is a method of `SystemBackend` in [`server/services/system.rs`](../crates/goldman/src/server/services/system.rs), which resolves secrets each time it is asked, so a locked password store fails one request or job instead of the start. Pass the `Secret` along and call `expose()` only at the call that needs the value.
-3. Add the row to the user guide's [Secrets](USER_GUIDE.md#secrets) table.
-
-### Add a CLI command
-
-1. Add a variant to `Command`, or to a subcommand enum such as `BudgetCommand`, in [`cli/args.rs`](../crates/goldman/src/cli/args.rs) with clap's derive attributes, and its arm in [`cli/dispatch.rs`](../crates/goldman/src/cli/dispatch.rs). Put the work in the file of its group (`read.rs`, `write.rs`, `review.rs`, `link.rs`, `admin.rs`, `connect.rs`).
-2. Every command but `server` is a client: if it reads or writes the server's data, add an API endpoint (next recipe) and call it with `ctx.call(|c| c.get(...))` (or `post`, `put`, `delete`, `upload`). Print with `ctx.print` and `ctx.eprint`; return an `Error` to print `error: <message>` and exit 1.
-3. Test in [`tests/unit/cli/`](../crates/goldman/tests/unit/cli) with `Machine` (`Machine::connected()`, or `connected_with(ops)` for commands that need Plaid or mail, with `ScriptedOps` from `tests/fakes/ops.rs`). It runs `cli::run_with` over `MemFs`, `FakeHost`, and `RouterRemote`, the real router over `MemoryDb`, so the arguments, output, exit code, and API calls are tested without a socket.
-4. Document it under [Reference](USER_GUIDE.md#reference) in the user guide.
-
-### Add an API endpoint
-
-1. Write the handler in the file of its group in [`server/api/`](../crates/goldman/src/server/api) as `async fn name<D: Store>(State(state): State<AppState<D>>, ...) -> Result<Json<Value>, ApiError>`. Take a JSON body with `Body<T>` and query parameters with `Params<T>` (both answer 400 when they don't parse). Do the storage work inside `blocking(...)` with one `Tx` from `state.db.begin()`. An `Error` becomes the status and `code` of the error table in [server](architecture/modules/server.md#errors).
-2. Route it under `/api/v2/` in `router` in [`server/api/mod.rs`](../crates/goldman/src/server/api/mod.rs); the token check and the version headers apply to every route.
-3. A write announces itself: `state.events.send(Event::...)`, adding a variant to `Event` in `server/api/events.rs` if none fits.
-4. If it needs a secret or the network, add a method to `Operations` in `server/services/operations.rs`, implement it there on `Services` through the `Backend` (a long body goes in its concern's file), call it from the handler with `ops(&state)?` (as in `server/api/operations.rs`; a server without it answers 503), and add it to `ScriptedOps` in `tests/fakes/ops.rs`.
-5. Test it in [`tests/unit/server/api.rs`](../crates/goldman/tests/unit/server/api.rs) (`Api::start()`, or `Api::start_with(ops)`), and what `Services` does in `tests/unit/server/services.rs` with the fake `Backend`.
-6. Add it to the API tables in [server](architecture/modules/server.md#http-api).
-
-### Change the database schema
-
-1. Add `crates/goldman/migrations/NNN_<what>.sql` with the next number (no gaps; lowercase names) and list it in `MIGRATIONS` in [`storage/mod.rs`](../crates/goldman/src/storage/mod.rs); a test fails if a file is missing from the list. Never edit a migration that has been released: databases already at that version won't rerun it.
-2. To change a view, `DROP VIEW` and `CREATE VIEW` it (and the views that read it, from the bottom up) in the new file, and update the views table in the user guide's [Querying your data](USER_GUIDE.md#querying-your-data).
-3. Update the record in `domain/model.rs`, the contracts of the affected `Tx` methods in `storage/tx.rs`, and both backends: the SQL and the row readers (`to_*`) in `storage/sqlite.rs`, and `storage/memory.rs`.
-4. Add or change cases in `tests/cases/conformance.rs`; they run on both backends.
-5. Update the schema table in [storage](architecture/modules/storage.md#schema).
-6. Make the fixtures follow: raise `LATEST` in `tests/integration/storage.rs`, and the version in the name of the pre-upgrade copy in `tests/integration/upgrade.rs`. If the migration moves data the Python build wrote, put it back in `dump_as_python` (`tests/support/dump.rs`) rather than editing a golden `expected.json`. Don't add a dump to `tests/fixtures/python-db/`; the Python dumps stop at v09. For the golden fixtures, see the note in [Testing](#testing).
-
-### Add a rule field
-
-1. Add the value to `RuleField` (`text_enum!` in `domain/model.rs`) and to the `CHECK` on `rule_conditions.field` through a new migration (SQLite can't alter a `CHECK`: create a new table, copy, drop, rename, as migration 008 did for `rules`).
-2. In `domain/matching.rs`, give `Subject` the text to match, from a transaction and from a `Sample` (`None` when the sample lacks it), and read it in `Check::holds`. Pass anything a transaction doesn't hold through `rule_matches` (as `account_name` is).
-3. If a sample can carry it, add it to `Sample`, to `TestBody` in `server/api/manage.rs`, and to `goldman rules test`.
-4. Add it to `FIELDS` and `TEXT_FIELDS` in `cli/conditions.rs`, to `FIELDS` in `ui/js/rules.js` (and, if a sample can carry it, to the sample inputs in `ui/js/rule-dialog.js`), and to the user guide's [Rules](USER_GUIDE.md#rules).
-5. Add cases to `tests/cases/classify.rs`.
-
-### Add a `Tx` method
-
-1. Declare it on `Tx` in [`storage/tx.rs`](../crates/goldman/src/storage/tx.rs) with its contract as the doc comment (the rules every method follows are in the module docs). A method that other methods can answer can be a default method, like `is_superseded`.
-2. Write the case first, in `backend_cases!` in `tests/cases/conformance.rs`, then implement it in `SqliteTx` (`storage/sqlite.rs`) and `MemoryTx` (`storage/memory.rs`) until it passes in both targets (`unit` runs it on `MemoryDb`, `integration` on a SQLite file).
-
-### Add a storage backend
-
-1. Implement `Database` and `Tx` from `storage/tx.rs`, every method to its contract.
-2. Run the shared cases on it: `backend_cases!` in `tests/unit/backends.rs` and `tests/integration/backends.rs` binds `$db` to one backend per target. Give the new backend a binding, in `integration` if it touches the disk or the network (the guard keeps them out of `unit`). It is done when `tests/cases/` passes unchanged.
-3. The server opens `SqliteDb` in `RunningServer::start` (`server/mod.rs`) and for its `Services` in `cli/serve.rs`, and the database file's operations (`db path`, `db migrate`, `db backup`, `db shell` queries, `db backup --download`) go through `Maintenance` (`SqliteMaintenance` in `server/api/admin.rs`). Outside tools read the SQLite views, so a backend that replaces SQLite must provide the same views (names and columns).
-
-### Add a report section
-
-Add a field to `ReportData`, fill it in `build_report`, pass it to the templates in `render_report`, render it in both templates, update the golden expectations by hand (see [Testing](#testing)), and update the user guide's [Reports](USER_GUIDE.md#reports).
-
-### Add an alert kind
-
-Add a struct with a `key` (and `covers`, if it stands for other keys), a variant of `Alert` with arms in `Alert::key` and `Alert::covers`, evaluate it in `evaluate_alerts`, add its kind to `ALERT_KINDS` (so `GET /alerts` and `alerts list` show it), render it in `render_alert`, and document it in the user guide's [Alerts](USER_GUIDE.md#alerts).
-
-### Add a desktop app view
-
-[`views/alerts.js`](../crates/goldman/ui/js/views/alerts.js) is the smallest real example.
-
-1. Add `ui/js/views/<name>.js`, exporting an object with `id`, `title`, `icon`, `needsServer`, and `mount(root, app, options)`, and, if needed, `refresh()`, `focus()`, `unmount()`, `commands`, and `can(id)`.
-2. In [`ui/js/main.js`](../crates/goldman/ui/js/main.js): import it, add it to `VIEWS` and to a group in `NAV`, add `"view.<name>"` to `COMMANDS`, and to `NEEDS_SERVER` if it needs the server. Its icon comes from `ui/js/icons.js` (only if it is a new one).
-3. In [`ui/keys.rs`](../crates/goldman/src/ui/keys.rs), add a `global("view.<name>", ...)` entry to `COMMANDS`, and an `in_view("<name>", ...)` entry for each command of the view.
-4. For each API call the page makes that isn't allowed yet, add it to `ALLOWED` in [`ui/bridge.rs`](../crates/goldman/src/ui/bridge.rs). Without it the call fails as `refused`.
-5. Test the keys in `tests/unit/ui/keys.rs` and the allowed calls in `tests/unit/ui/bridge.rs`. Put the view's sums and formatting in functions that `tests/js/` can test ([Testing](#testing)); for the view itself, build, then look at it in the [harness](#run-the-desktop-app-in-a-headless-harness). Run `scripts/capped.sh scripts/ci-check.sh`.
-6. Describe the view in the [user guide](USER_GUIDE.md).
-
-Forgetting step 3 breaks silently: the view shows in the sidebar, but no key or palette entry opens it.
-
-### Add a bridge command
-
-You need one only when the page must do something on this machine. To call another API endpoint, add it to `ALLOWED` (step 4 above) instead.
-
-1. Add a method to `Bridge` in [`ui/bridge.rs`](../crates/goldman/src/ui/bridge.rs), so it can be tested without a window.
-2. In [`ui/app.rs`](../crates/goldman/src/ui/app.rs), add a `#[tauri::command]` function that calls it, and list it in `tauri::generate_handler!`.
-3. Add its name to `COMMANDS` in [`build.rs`](../crates/goldman/build.rs).
-4. Add `allow-<command-with-hyphens>` to [`capabilities/main.json`](../crates/goldman/capabilities/main.json), or to `link.json` for the Link window.
-5. Call it from the page with `invoke("<command>", args)` (`ui/js/tauri.js`).
-6. Test the method in `tests/unit/ui/bridge.rs`, add the row to the [command table](architecture/modules/ui.md#commands), and run `scripts/capped.sh scripts/ci-check.sh`.
-
-Without steps 3 and 4 the build succeeds and the page's `invoke` is refused at run time.
-
-### Add a dependency
-
-For the Rust crate:
-
-1. Add it to [`crates/goldman/Cargo.toml`](../crates/goldman/Cargo.toml). The existing entries turn default features off where they can and name the ones used. A crate only the app needs is `optional = true` and listed in the `ui` feature; a platform-specific one goes under its `[target.'cfg(...)'.dependencies]` table.
-2. Build, and commit the updated `Cargo.lock`: CI builds with `--locked`.
-3. Build without the app too: `scripts/capped.sh cargo build --no-default-features`.
-4. Run `scripts/capped.sh scripts/ci-check.sh`, and `scripts/windows-check.sh clippy` if the crate touches the operating system.
-5. Only if it needs a system library: add the package to the `apt-get` lines in both workflows and to [Getting started](#getting-started). The `.deb`'s `Depends` is read from the binary.
-
-For the relay, run `uv add --directory relay <package>` and commit `pyproject.toml` and `uv.lock`; the Cloud Run build installs from the lock file.
-
-For the frontend, there is no package manager: copy the published file into `ui/vendor/`, record its version, source, license, and SHA-256 in [`vendor/README.md`](../crates/goldman/ui/vendor/README.md), and load it from `index.html`. The content security policy refuses anything loaded from the network.
+- [Add a config key](developer-guide/making-changes.md#add-a-config-key)
+- [Add a secret](developer-guide/making-changes.md#add-a-secret)
+- [Add a CLI command](developer-guide/making-changes.md#add-a-cli-command)
+- [Add an API endpoint](developer-guide/making-changes.md#add-an-api-endpoint)
+- [Change the database schema](developer-guide/making-changes.md#change-the-database-schema)
+- [Add a rule field](developer-guide/making-changes.md#add-a-rule-field)
+- [Add a `Tx` method](developer-guide/making-changes.md#add-a-tx-method)
+- [Add a storage backend](developer-guide/making-changes.md#add-a-storage-backend)
+- [Add a report section](developer-guide/making-changes.md#add-a-report-section)
+- [Add an alert kind](developer-guide/making-changes.md#add-an-alert-kind)
+- [Add a desktop app view](developer-guide/making-changes.md#add-a-desktop-app-view)
+- [Add a bridge command](developer-guide/making-changes.md#add-a-bridge-command)
+- [Add a dependency](developer-guide/making-changes.md#add-a-dependency)
 
 ## Testing
 
@@ -393,6 +275,16 @@ Tests are in five targets under `crates/goldman/tests/` (each is one binary; a d
 | `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |
 
 The app's JavaScript has its own tests in `crates/goldman/tests/js/`, run by Node's test runner with no packages to install: `node --test crates/goldman/tests/js/*.test.mjs`. They cover its pure functions (money, dates, escaping, sums). They live outside `ui/`, which is embedded in the app, and each test file imports `support.mjs` first to pin the locale and time zone.
+
+More in [Testing](developer-guide/testing.md):
+
+- [Sandbox tests](developer-guide/testing.md#sandbox-tests)
+- [Databases from the Python build](developer-guide/testing.md#databases-from-the-python-build)
+- [Golden tests](developer-guide/testing.md#golden-tests)
+- [Plaid fixtures](developer-guide/testing.md#plaid-fixtures)
+- [Relay tests](developer-guide/testing.md#relay-tests)
+- [Release script tests](developer-guide/testing.md#release-script-tests)
+- [Speed checks](developer-guide/testing.md#speed-checks)
 
 ### Seams
 
@@ -411,58 +303,9 @@ Shared by the targets; the guard scans `fakes/` and `cases/`, not `harness/`.
 
 If it needs no real disk, socket, process, or database file, it is a unit test: put it in `tests/unit/` under the module that matches `src/`, using the fakes. Otherwise it goes in `tests/integration/`. If you reach for `tempfile` in a unit test, the code under test needs a seam.
 
-### Sandbox tests
-
-The sandbox tests call real services with real credentials from the environment (`PLAID_CLIENT_ID`, `PLAID_SECRET` with the sandbox secret, `TYPESAFE_API_KEY`, `GCP_HOME_KEY`). A test whose variables are unset passes and says it was skipped. The Pub/Sub one acknowledges nothing.
-
-```sh
-cargo test --locked --test sandbox -- --ignored --nocapture
-```
-
-Ask before running them: they use the Plaid sandbox and Jev with real keys.
-
-Every test pins its environment: it builds an `Env`, uses a temporary home, and passes `TZ=UTC` and `LC_ALL=C` to any process it starts.
-
-### Databases from the Python build
-
-`tests/fixtures/python-db/vNN.sql` is a dump of a database the Python migrations built up to version NN (1 to 9), with rows seeded at version 1. `tests/integration/storage.rs` loads each one, migrates it, and requires the schema and every row to equal the v9 dump, so a database from any Python release opens. A test also fails if a file in `migrations/` is missing from `MIGRATIONS` in `src/storage/mod.rs`.
-
-### Golden tests
-
-Four places where goldman must give exactly what the Python build gave. Each compares with an `expected.json` the Python code wrote before the cutover; the scripts that wrote them were removed with the Python code, so the files are frozen. Change one only for a deliberate change in behaviour, by hand, and say why in the commit.
-
-| Test | Fixture | Compares |
-|---|---|---|
-| `golden/domain.rs` | `fixtures/fixture-db/goldman.sql` (built through the Python repositories, rows in every table) | the review queue, budgets, spend, budget status and trend, every report, the insights of four periods, net worth, alerts, and a reconciliation dry run, as of the day in `expected.json` |
-| `golden/sync.rs` | `fixtures/sync-parity/scenario.json`: syncs with Plaid's answers and a fixed time | every table after the syncs, row by row |
-| `golden/email.rs` | `fixtures/email/scenario.json`: reports, alerts, and Item statuses with awkward names | the subject, text, and HTML of each email, byte for byte |
-| `golden/amazon_import.rs` | `fixtures/amazon/*.csv`: an export with the format's quirks | every table after importing it |
-
-A schema change needs the fixtures to follow: load `goldman.sql` into a database, migrate it, and dump it again (with `PRAGMA foreign_keys = OFF` first, since the dump lists rows by table name).
-
-### Plaid fixtures
-
-`tests/fixtures/plaid/sandbox_sync_initial_*.json` are real sandbox pages (25 transactions each), with account ids, transaction ids, and cursors replaced by `acct-N`, `txn-N`, and `cursor-N`, and `request_id` by `req-fixture`. `sync_pending_page.json` and `sync_mixed_page.json` are hand-written: a pending purchase, then the same purchase posted at a different amount (with the pending one removed), a modified pending coffee, and a deposit.
-
-### Relay tests
-
-Tests (`relay/tests/unit/test_main.py`) sign JWTs with a fresh ES256 key pair from `relay/tests/helpers.py` (`SigningKey`) and use `FakeKeyFetcher`, `FakePublisher`, and `FakeClock`; `PlaidKeyFetcher` gets a fake `urlopen` (`FakePlaid`). One test loads `main.py` through `functions_framework.create_app` to cover the entry point. Run them with:
-
-```sh
-uv run --directory relay pytest -q
-```
-
-### Release script tests
-
-`scripts/test-release.sh` runs `version-is-new.sh`, `publish-release.sh`, and `release-notes.sh` against a throwaway git repository and remote, with stand-ins for `gh` and `curl` that play GitHub, so nothing reaches the network. It needs `git` and `python3` on Linux. CI and `ci-check.sh` run it. What it can't show is how the real GitHub treats the workflow's token; only a release does.
-
 ### What is tested by hand
 
 The window itself (Tauri, and the JavaScript that draws it and handles input) has no automated tests; check it on Linux and Windows. No coverage gate is set. Per-module test files are listed in each [module doc](architecture/overview.md#module-map).
-
-### Speed checks
-
-`cargo build && scripts/ui-speed.sh` (about 40 s) opens Transactions with over 2000 rows in the harness, in a window of 1127×1233 (`SPEED_WIDTH`, `SPEED_HEIGHT`), and checks that changing pages never shows two at once, that every transaction loads and the older ones arrive without moving the page, and times the sidebar's slide, the command palette, and scrolling; then it opens System, draws it again at four places, checks that the section's and the card's titles stay at the top, and sends its log 2000 lines. It fails when one is over its limit in `ui/js/speed-check.js`, which the app loads only when `GOLDMAN_UI_SPEED_CHECK` is set, or when scrolling moves the rows or the columns, or a refresh moves System. Run it after a change to the shell, to `Table`, to Transactions, or to System. It needs a display stack and a GPU (`HARNESS_RENDERER=pixman` does without), so CI doesn't run it.
 
 ## Code conventions
 
@@ -487,7 +330,7 @@ scripts/capped.sh cargo clippy -p goldman --all-targets --no-default-features --
 
 ## Configuration and environment
 
-User-facing details (keys, defaults, precedence, secrets) are in the user guide's [Configuration](USER_GUIDE.md#configuration) section. Inspect a configuration with:
+User-facing details (keys, defaults, precedence, secrets) are in the user guide's [Configuration](user-guide/configuration.md#configuration) section. Inspect a configuration with:
 
 ```sh
 cargo run -- config show
@@ -520,7 +363,7 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 | Pipeline | Trigger | What it does |
 |---|---|---|
 | [`release.yaml`](../.github/workflows/release.yaml) (Release) | every push to `main` | Reads the version and asks whether it is released ([`version-is-new.sh`](../scripts/version-is-new.sh)). If not: runs `integration.yaml`, builds and packages for Linux and Windows, writes the notes ([`release-notes.sh`](../scripts/release-notes.sh)), tags and creates the GitHub Release ([`publish-release.sh`](../scripts/publish-release.sh)), then runs `cargo publish`. If it is, it stops there. |
-| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](#release-script-tests), the JavaScript tests, and the ignored integration tests too. `relay` job: ruff and pytest. |
+| [`integration.yaml`](../.github/workflows/integration.yaml) (Integration) | called by `release.yaml`; by hand (Actions, Integration, Run workflow) | `rust` job on `ubuntu-latest` and `windows-latest`: format check, clippy (all features, then headless), and the test targets (sandbox tests are compiled, not run); on Linux, the [release script tests](developer-guide/testing.md#release-script-tests), the JavaScript tests, and the ignored integration tests too. `relay` job: ruff and pytest. |
 
 - So CI runs only for an unreleased version, normally a version bump. Other pushes, documentation included, run nothing but the version check.
 - [`ci-check.sh`](../scripts/ci-check.sh) runs the Linux steps of `integration.yaml` locally. Keep the two in step.
@@ -561,162 +404,24 @@ Until the GitHub Release is published, a failed release needs no second bump: re
   The `.deb`s are built on `ubuntu-latest`, so they need its glibc (2.39) or newer. The desktop entry runs `goldman ui`; its `StartupWMClass` is `goldman`, the window's app id (GTK's program name, since Tauri's `enableGTKAppId` is off). Check a packaging change locally with `cargo deb -p goldman --no-build` after a release build, and `dpkg-deb -f`/`-c` on the result.
 - `goldman.exe` is a console program, because it is the CLI too. Started from Explorer, Windows gives it a console window; `ui::console` (Windows only) frees it when goldman is the only process attached, which closes it. It is goldman's one `unsafe` code, so the workspace lint is `unsafe_code = "deny"` with an `allow` on that function, not `forbid`.
 - Never create tags by hand; CI does.
-- Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](USER_GUIDE.md#running-on-a-server). `deploy/goldman-server.service` is the one systemd user unit: `Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`) so a locked store at boot doesn't log every 30 s; `TimeoutStopSec=2min` lets a sync finish on stop; `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`; write access only to the data and config directories, the token store folder, and the runtime directory (the token lock). Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing it, run `systemd-analyze verify --user deploy/goldman-server.service`.
+- Deployment is manual: install the release on the server machine and restart `goldman-server`; the steps are in the user guide's [Running on a server](user-guide/running-on-a-server.md#running-on-a-server). `deploy/goldman-server.service` is the one systemd user unit: `Type=simple`, `Restart=on-failure` after 30 s, backing off to 15 min (`RestartSteps`, `RestartMaxDelaySec`) so a locked store at boot doesn't log every 30 s; `TimeoutStopSec=2min` lets a sync finish on stop; `PASSWORD_STORE_GPG_OPTS=--pinentry-mode=error`; write access only to the data and config directories, the token store folder, and the runtime directory (the token lock). Its `ExecStart` is `/usr/bin/goldman`, where the `.deb` installs it. After editing it, run `systemd-analyze verify --user deploy/goldman-server.service`.
 
 ## GCP infrastructure
 
-The [webhook relay](architecture/modules/relay.md) and its queue live in the Google Cloud project `goldman-1npo` (display name `goldman`; the ID `goldman` was taken), region `us-east1`. Relay URL: `https://goldman-relay-532034962511.us-east1.run.app`.
+The webhook relay's Google Cloud resources are in [GCP infrastructure](developer-guide/gcp-infrastructure.md): 
 
-| Resource | Settings |
-|---|---|
-| Cloud Run service `goldman-relay` | Function `handle_webhook` from `relay/`, base image `python313`, service account `goldman-relay`, public (`--allow-unauthenticated`), at most 2 instances. Env `PLAID_ENV`, `PUBSUB_TOPIC`; secrets `PLAID_CLIENT_ID`, `PLAID_SECRET`. |
-| Topic `goldman-plaid` | Verified webhooks. |
-| Subscription `goldman-plaid` | Pull, ack deadline 60 s, retention 7 days, dead letters to `goldman-plaid-dlq` after 5 deliveries. `goldman server` pulls it. |
-| Topic and subscription `goldman-plaid-dlq` | Messages that failed 5 deliveries, kept 7 days for inspection. |
-| Secrets `goldman-plaid-client-id`, `goldman-plaid-secret` | Plaid credentials for the relay's key fetch; replicated in `us-east1` only. The secret holds the sandbox or production secret, matching the relay's `PLAID_ENV`. |
-| Service account `goldman-relay` | Publisher on topic `goldman-plaid`; secret accessor on the two secrets. Nothing else. |
-| Service account `goldman-home` | Subscriber on subscription `goldman-plaid`. Nothing else. Its key is in `pass` at `gcp/home-key.json` (`GCP_HOME_KEY` for goldman). |
-| Pub/Sub service agent `service-<number>@gcp-sa-pubsub.iam.gserviceaccount.com` | Publisher on `goldman-plaid-dlq`, subscriber on `goldman-plaid`, so it can move dead letters. |
-
-All bindings are on the resource, not the project. Source deploys also create the Artifact Registry repository `cloud-run-source-deploy` in `us-east1`.
-
-### Set it up
-
-The order matters. Run as an owner of the project; `P`, `N` (project number), and `R` are set in the first block. Steps marked **(user)** enter secrets and are run only by the user.
-
-```sh
-P=goldman-1npo; R=us-east1
-gcloud projects create $P --name=goldman
-# (user) link a billing account: https://console.cloud.google.com/billing/linkedaccount?project=goldman-1npo
-N=$(gcloud projects describe $P --format='value(projectNumber)')
-gcloud services enable run.googleapis.com pubsub.googleapis.com secretmanager.googleapis.com \
-  cloudbuild.googleapis.com artifactregistry.googleapis.com --project $P
-
-gcloud pubsub topics create goldman-plaid goldman-plaid-dlq --project $P
-gcloud pubsub subscriptions create goldman-plaid --topic=goldman-plaid --ack-deadline=60 \
-  --dead-letter-topic=goldman-plaid-dlq --max-delivery-attempts=5 \
-  --message-retention-duration=7d --project $P
-gcloud pubsub subscriptions create goldman-plaid-dlq --topic=goldman-plaid-dlq \
-  --message-retention-duration=7d --project $P
-
-AGENT=serviceAccount:service-$N@gcp-sa-pubsub.iam.gserviceaccount.com
-gcloud pubsub topics add-iam-policy-binding goldman-plaid-dlq --member=$AGENT \
-  --role=roles/pubsub.publisher --project $P
-gcloud pubsub subscriptions add-iam-policy-binding goldman-plaid --member=$AGENT \
-  --role=roles/pubsub.subscriber --project $P
-
-gcloud iam service-accounts create goldman-relay --display-name="goldman webhook relay" --project $P
-gcloud iam service-accounts create goldman-home --display-name="goldman home server (listen)" --project $P
-RELAY=serviceAccount:goldman-relay@$P.iam.gserviceaccount.com
-HOME_SA=serviceAccount:goldman-home@$P.iam.gserviceaccount.com
-gcloud pubsub topics add-iam-policy-binding goldman-plaid --member=$RELAY \
-  --role=roles/pubsub.publisher --project $P
-gcloud pubsub subscriptions add-iam-policy-binding goldman-plaid --member=$HOME_SA \
-  --role=roles/pubsub.subscriber --project $P
-for s in goldman-plaid-client-id goldman-plaid-secret; do
-  gcloud secrets create $s --replication-policy=user-managed --locations=$R --project $P
-  gcloud secrets add-iam-policy-binding $s --member=$RELAY \
-    --role=roles/secretmanager.secretAccessor --project $P
-done
-
-# (user) secret values, straight from pass; nothing is printed
-pass show plaid/client_id | head -n1 | tr -d '\n' |
-  gcloud secrets versions add goldman-plaid-client-id --data-file=- --project $P
-pass show plaid/secret_sandbox | head -n1 | tr -d '\n' |
-  gcloud secrets versions add goldman-plaid-secret --data-file=- --project $P
-
-gcloud run deploy goldman-relay --source relay --function handle_webhook --base-image python313 \
-  --region $R --service-account goldman-relay@$P.iam.gserviceaccount.com \
-  --allow-unauthenticated --max-instances=2 \
-  --set-env-vars PLAID_ENV=sandbox,PUBSUB_TOPIC=projects/$P/topics/goldman-plaid \
-  --set-secrets PLAID_CLIENT_ID=goldman-plaid-client-id:latest,PLAID_SECRET=goldman-plaid-secret:latest \
-  --project $P --quiet
-# Service URL: https://goldman-relay-532034962511.us-east1.run.app
-
-# (user) the home key goes straight into pass; the file lives on tmpfs for a moment
-K="$XDG_RUNTIME_DIR/goldman-home-key.json"
-gcloud iam service-accounts keys create "$K" \
-  --iam-account=goldman-home@$P.iam.gserviceaccount.com --project $P &&
-  pass insert -m gcp/home-key.json < "$K"; rm -f "$K"
-```
-
-Then set `plaid.webhook_url` and run `goldman items set-webhook --all` (user guide [Set up webhooks](USER_GUIDE.md#set-up-webhooks)). Check the result:
-
-```sh
-gcloud pubsub subscriptions describe goldman-plaid --project $P \
-  --format='yaml(ackDeadlineSeconds,deadLetterPolicy,messageRetentionDuration)'
-gcloud run services describe goldman-relay --region $R --project $P \
-  --format='value(spec.template.spec.serviceAccountName,spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'
-# goldman-relay@goldman-1npo.iam.gserviceaccount.com	2
-```
-
-The buildpack installs the relay's dependencies from `relay/uv.lock` with uv (no `requirements.txt`; one would take precedence) and picks Python from `--base-image`. `relay/.gcloudignore` keeps `.venv/` and the tests out of the upload.
-
-### Day-to-day operations
-
-- **Redeploy the relay** after changing `relay/`: run the `gcloud run deploy` command again. Env vars and secrets stay as they were unless the flags change them.
-- **Logs:** `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="goldman-relay"' --project goldman-1npo --limit 20 --format='value(timestamp,textPayload)'`. Rejections log their reason (`rejected webhook: body hash mismatch`); webhooks it couldn't check, which Plaid retries, log `could not check webhook: ...`.
-- **Switch the relay to production** (one relay serves one Plaid environment): `(user)` add the production secret as a new version (`pass show plaid/secret | head -n1 | tr -d '\n' | gcloud secrets versions add goldman-plaid-secret --data-file=- --project goldman-1npo`), then `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-env-vars PLAID_ENV=production`, and `PLAID_ENV=production goldman items set-webhook --all`. Sandbox Items' webhooks then fail verification (401) until a second, sandbox relay is deployed.
-- **Rotate the Plaid secret:** add a new version as above; the next new relay instance reads `latest`. Force it with `gcloud run services update goldman-relay --region us-east1 --project goldman-1npo --update-labels rotated=$(date +%s)`. Then disable the old version (`gcloud secrets versions disable <n> --secret goldman-plaid-secret --project goldman-1npo`).
-- **Rotate the home key:** `(user)` create a new key into `pass` as in the setup, restart `goldman-server`, then delete the old one: `gcloud iam service-accounts keys list --iam-account=goldman-home@goldman-1npo.iam.gserviceaccount.com --managed-by=user` and `gcloud iam service-accounts keys delete <key-id> --iam-account=...`.
-- **Inspect dead letters:** `gcloud pubsub subscriptions pull goldman-plaid-dlq --limit 5 --project goldman-1npo` (add `--auto-ack` to discard them).
+- [Set it up](developer-guide/gcp-infrastructure.md#set-it-up)
+- [Day-to-day operations](developer-guide/gcp-infrastructure.md#day-to-day-operations).
 
 ## Debugging
 
-### Get detailed logs
+Logs, running one part alone and common failures are in [Debugging](developer-guide/debugging.md):
 
-| Log | How |
-|---|---|
-| A command | `goldman --log-level DEBUG <command>` (stderr) |
-| The server, from any client | `goldman logs --limit 200`, or the app's System page |
-| The server, on its machine | `journalctl --user -u goldman-server`, or `logs/server.jsonl` in its data directory |
-| The server, at debug level | start it with `--log-level DEBUG` or `GOLDMAN_LOG_LEVEL=DEBUG`; its log keeps only what that level lets through |
-| Job runs | `goldman jobs` |
-| The app's own | System's Logs card, set to this app (kept in memory, newest 2000 lines) |
-| The relay | [Day-to-day operations](#day-to-day-operations) |
-
-### Run one part alone
-
-- **Server and clients:** [Run it against a test server](#run-it-against-a-test-server).
-- **Desktop app:** [the headless harness](#run-the-desktop-app-in-a-headless-harness).
-- **Relay:** its [tests](#relay-tests). Nothing in the repository runs it locally as a service.
-- **One module:** the unit tests of that module, such as `scripts/capped.sh cargo test --locked --test unit domain::`.
-
-### Reproduce a production failure
-
-1. Copy the server's database: `goldman db backup --download <file>`. It holds real financial data: keep it outside the repository and delete it when you finish.
-2. Set up a [test server](#run-it-against-a-test-server), and put the copy in its data directory as `goldman-sandbox.db` before starting it.
-3. Leave `[email]` out of its `config.toml`, so it can't send reports or alerts.
-4. Give it no Google Cloud credentials (`GCP_HOME_KEY`, a `gcp-home-key` entry in `[secrets]`, or Application Default Credentials). With them it pulls from the real subscription and can acknowledge messages meant for the real server.
-
-For a sync problem, write the failing Plaid answer as a case in `tests/cases/sync.rs` over the fake Plaid, with invented data.
-
-### Common failures
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `This machine is not connected to a goldman server. Run goldman connect.` | no `[client]` settings or token | `goldman connect` |
-| `... presented a certificate that does not match the one this machine trusts.` | the server's certificate changed: it was reinstalled, or `server-cert.pem` and `server-key.pem` were both deleted | restore the server's `server-cert.pem` and `server-key.pem`, or run `goldman connect` on every client |
-| `Cannot use the server certificate: ...` when the server starts | one of the two files is missing, unreadable, or damaged, or they don't match; the message says which | restore it from a backup, or delete both and run `goldman connect` on every client |
-| `The server speaks API v... and this client speaks API v...` | different API versions | upgrade the side the message names |
-| `... the database is busy; try again` | another write held the database for over 5 seconds | run it again; if it persists, look for a long transaction |
-| `... Upgrade goldman.` when opening the database | the database was migrated by a newer goldman | install that version |
-| `Cannot read the pass entry ...` | the password store is locked | unlock it (`encamp secrets unlock`); scheduled jobs retry by themselves |
-| Webhook warning on every command | the webhook loop is failing or stopped | `goldman doctor`, then `goldman logs` |
-| The app's `invoke` is refused | the command isn't in `build.rs` and a capability | [Add a bridge command](#add-a-bridge-command) |
-| The app's API call fails as `refused` | it isn't in `bridge::ALLOWED` | add it |
-| A build or test is killed | it passed the memory cap | size the cap in `.build-mem-max` (see [AGENTS.md](../AGENTS.md)) |
-
-### Diagnostic scripts and tools
-
-| Tool | What it does | Needs |
-|---|---|---|
-| `goldman doctor` | checks config, secrets, the token store, the database, Items, SMTP, Pub/Sub, and the client's connection | a connection, for the server's checks |
-| `goldman db shell` | SQL over the database (read-only from another machine) | `sqlite3`, on the server's machine |
-| `scripts/ui-harness.sh` | drives the app headless, with screenshots | a Linux debug build, sway, wtype, grim, `gcc`, `wayland-scanner`, `python3`, and `gpg` (without it, Institutions is empty) |
-| `scripts/ui-speed.sh` | times the Transactions page | the harness's needs, and a GPU unless `HARNESS_RENDERER=pixman` |
-| `scripts/windows-check.sh` | lints and tests the Windows build | `scripts/windows-check.sh setup` (sudo) |
-| `scripts/ci-watch.sh` | follows the CI run of a commit | `curl`, `python3` |
+- [Get detailed logs](developer-guide/debugging.md#get-detailed-logs)
+- [Run one part alone](developer-guide/debugging.md#run-one-part-alone)
+- [Reproduce a production failure](developer-guide/debugging.md#reproduce-a-production-failure)
+- [Common failures](developer-guide/debugging.md#common-failures)
+- [Diagnostic scripts and tools](developer-guide/debugging.md#diagnostic-scripts-and-tools)
 
 ## Gotchas
 
@@ -741,20 +446,4 @@ For a sync problem, write the failing Plaid answer as a case in `tests/cases/syn
 
 ## LLM prompts
 
-Each prompt assumes the repository root as the working directory.
-
-**Fix a failing test or build**
-
-> Run `scripts/capped.sh scripts/ci-check.sh`. Read `docs/DEVELOPER_GUIDE.md` (Testing, Code conventions). Find the root cause of each failure and fix it without weakening tests or editing golden fixtures. Done means it passes.
-
-**Add a feature**
-
-> Read `docs/DEVELOPER_GUIDE.md` (Architecture, How to make changes), and the module docs in `docs/architecture/modules/` for what you touch. Work test-first: unit tests over the fakes, an integration test only where a real disk, socket, or process is the point. Update `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md`, and `docs/architecture/`. Done means `scripts/capped.sh scripts/ci-check.sh` passes and the docs are updated.
-
-**Review a change**
-
-> Review `git diff main` for correctness, floats used for money, secrets in code or logs, I/O in `domain/`, unit tests that touch the system, and API changes without a matching client change. Report findings with file and line.
-
-**Update docs after a change**
-
-> Read `git diff main`, then update `README.md`, `docs/USER_GUIDE.md`, `docs/DEVELOPER_GUIDE.md`, and `docs/architecture/` wherever behaviour, setup, or structure changed. Every command shown must be run first.
+Copy-pasteable prompts for common tasks are in [LLM prompts](developer-guide/llm-prompts.md).

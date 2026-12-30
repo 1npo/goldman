@@ -6,6 +6,12 @@ docs/                                           # Project documentation
 ├── GLOSSARY.md                                 # Project language
 ├── USER_GUIDE.md                               # For people using goldman
 ├── DEVELOPER_GUIDE.md                          # For people maintaining goldman
+├── developer-guide/                            # Pages of the developer guide
+│   ├── debugging.md                            # Logs and common failures
+│   ├── gcp-infrastructure.md                   # The relay's Google Cloud resources
+│   ├── llm-prompts.md                          # Prompts for common tasks
+│   ├── making-changes.md                       # A recipe per common change
+│   └── testing.md                              # Sandbox, golden, relay and release tests
 ├── architecture/                               # Modules and how they relate
 │   ├── overview.md                             # Architecture overview
 │   └── modules/                                # One doc per architectural module
@@ -26,8 +32,21 @@ docs/                                           # Project documentation
 │   ├── 2026-12-26-changes.md                   # Sidebar
 │   ├── 2026-12-27-animations.md                # Animations
 │   └── 2026-12-28-changes.md                   # Miscellaneous
-├── user-guide/                                 # Pages the user guide links to
-│   └── screenshots.md                          # Screenshot gallery of the desktop app
+├── user-guide/                                 # Pages of the user guide
+│   ├── alerts.md                               # Alerts
+│   ├── amazon-and-paypal.md                    # Amazon orders, and Amazon and PayPal reconciliation
+│   ├── categorizing.md                         # Transaction categories and rules
+│   ├── configuration.md                        # Configuration and secrets
+│   ├── desktop-app.md                          # The desktop app, view by view
+│   ├── linking-accounts.md                     # Fixing and removing linked accounts
+│   ├── querying-your-data.md                   # The database and its views
+│   ├── real-time-updates.md                    # Webhooks
+│   ├── reference.md                            # Every command and environment variable
+│   ├── reports.md                              # Emailed reports
+│   ├── running-on-a-server.md                  # systemd, schedules, backups
+│   ├── screenshots.md                          # Screenshot gallery of the desktop app
+│   ├── server-and-clients.md                   # Setting up a server and connecting devices
+│   └── syncing.md                              # How syncing behaves
 └── work/                                       # For agents
     ├── health-checks/                          # Health check reports
     │   ├── health-check-2026-12-28.md          # Health check: 2026-12-28
