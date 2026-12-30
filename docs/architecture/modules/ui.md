@@ -33,19 +33,20 @@ Files: `bridge.rs` (what the webview may ask, testable without a window), `keys.
 
 Defined in: [`ui/app.rs`](../../../crates/goldman/src/ui/app.rs) (the commands) and [`ui/bridge.rs`](../../../crates/goldman/src/ui/bridge.rs) (what they do)
 
-The page calls Tauri commands; each is run on a blocking thread so a slow server doesn't freeze the window.
+The page calls Tauri commands; those that can wait on the server or a program run on a blocking thread, so a slow one doesn't freeze the window.
 
 | Command | Bridge method | Does |
 |---|---|---|
 | `state` | `state` | The saved server, the theme, the versions, and the config file ([below](#state)). |
 | `browse`, `probe`, `connect` | same | [Connect](#connect) to a server and save the connection. |
 | `disconnect` | `disconnect(local_only)` | Deletes this device's token on the server, then here ([below](#disconnect)). |
-| `details` | `details` | System: this app's machine, process, and files. |
+| `details` | `details` | System and About: this app's machine, web engine, process, and files. |
 | `follow_log` | (in `app.rs`) | System's Logs card: streams a log to the page ([below](#follow_log)). |
 | `call` | `call(method, path, body)` | One allowed API call with the pinned client and the token ([below](#call)). |
 | `set_theme` | `set_theme` | `[client] theme`, edited line by line (`config::client::save_theme`). |
 | `set_auto_hours` | `set_auto_hours` | The hours at which the `auto` theme changes to day, dusk, and night, saved in the client config. |
 | `open_repository` | (in `app.rs`) | About's link: opens the package's `repository` in the system's browser. It takes no address. |
+| `documents` | `documents` (a function, not a `Bridge` method) | About: the text of `LICENSE` and `CHANGELOG.md`, [built in](#ui-b008-about-shows-the-repositorys-own-license-and-changelog). |
 | `keybindings`, `bind`, `reset_keys` | same | The keymap, and changes saved to `keybindings.toml`. |
 | `connection`, `ready`, `quit`, `log` | (in `app.rs`) | The event stream's state; show the window once the page has its theme (it starts hidden, shown after 4 s anyway); quit; JavaScript errors into the log. |
 | `open_link` | `LinkFlow::open` | `{itemId?}`: a link token (`POST /link/token`; with an Item, update mode), then the Link window. One at a time. |
@@ -132,6 +133,10 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 ### UI-B007: A token replaced while the app runs is picked up
 
 `goldman connect` deletes the app's token. A call refused with 401 is made once more if the saved token has changed. Tests: `a_token_replaced_from_outside`.
+
+### UI-B008: About shows the repository's own license and changelog
+
+`build.rs` builds in the crate's `LICENSE` and `CHANGELOG.md`, which are links to the root's, so the published crate has them too. About lists only the dated releases of the changelog, not `[Unreleased]`. Tests: `documents::are_the_repositorys_license_and_changelog` in [`unit/ui/bridge.rs`](../../../crates/goldman/tests/unit/ui/bridge.rs), and `releases` and the repository's changelog in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs).
 
 ## How it works
 
@@ -249,7 +254,8 @@ State:
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
-  - Its facts are the bridge state's, the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`.
+  - Its facts come from the bridge's state (the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`), from `details` (web engine, operating system, architecture), and from `Intl` (locale).
+  - The changelog and the license come from `documents`. It reads the changelog's `## [version] - date` and `###` headings and `-` bullets, and of inline Markdown only code, bold, and links (shown as their text).
   - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
 - `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
   - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
@@ -365,4 +371,4 @@ The device token never reaches the page. A refused load and JavaScript errors go
 | `tests/unit/ui/`, `keys` | Writing keys, the defaults, the file, conflicts, keys shared between views |
 | `tests/unit/cli/ui.rs` | `goldman ui` and bare `goldman` |
 
-The window itself (Tauri, the JavaScript) has no automated tests in CI. Check it by hand on Linux and Windows.
+`tests/js/` covers the page's parsing and wording logic. The window itself has no automated tests in CI. Check it by hand on Linux and Windows.

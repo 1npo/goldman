@@ -64,8 +64,8 @@ code {
    like WebKit's own. The standard properties, which Basecoat sets on some elements, would
    turn the styling off. Name each scroller here: a rule for every element makes WebKit
    restyle all of a long table when the sidebar slides. */
-:is(#view, #nav, .log-box, [data-popover], .table-container, .filter-panel, .redo-moves, [role="listbox"], [role="tablist"],
-  [role="menu"], dialog, dialog form, dialog section, textarea, pre) {
+:is(#view, #nav, .log-box, [data-popover], .table-container, .filter-panel, .redo-moves, .about-notes, .about-license,
+  [role="listbox"], [role="tablist"], [role="menu"], dialog, dialog form, dialog section, textarea, pre) {
   scrollbar-color: auto;
   scrollbar-width: auto;
 
@@ -1773,36 +1773,220 @@ p + .facts {
   margin-left: auto;
 }
 
-/* About: the palette's frame, narrower, with everything centred. */
+/* About: the palette's frame, wider. Its top stays put while the changelog or the license
+   opens below, which takes what height the window has. */
 #about > .command {
-  width: min(22rem, calc(100vw - 2rem));
+  --about-top: clamp(1rem, 8vh, 4.5rem);
+  top: var(--about-top);
+  width: min(46rem, calc(100vw - 2rem));
   max-width: none;
+  max-height: calc(100% - var(--about-top) - 2.5rem);
+}
+
+#about > .command:has(.about-panel:not([hidden])) {
+  height: calc(100% - var(--about-top) - 2.5rem);
 }
 
 .about-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 1.5rem 1rem 1.25rem;
-  overflow-y: auto;
-  text-align: center;
+  min-height: 0;
 }
 
 .about-body:focus-visible {
   outline: none;
 }
 
-.about-body > .logo {
-  width: 4rem;
-  height: 4rem;
+.about-plate {
+  display: grid;
+  flex: none;
+  grid-template-columns: 13rem minmax(0, 1fr);
+}
+
+.about-seal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 1.5rem 1rem;
+  border-right: 1px solid var(--border);
+  background: var(--gold-soft);
+}
+
+.about-seal > .logo {
+  width: 6rem;
+  height: 6rem;
   background: var(--gold);
 }
 
-.about-body > h2 {
+.about-seal > h2 {
+  margin-top: 0.5rem;
   color: var(--gold);
-  font-size: 1.25rem;
+  font-size: 1.5rem;
   font-weight: 600;
+}
+
+.about-seal > p, #about-repository {
+  color: var(--muted-foreground);
+}
+
+.about-seal > p {
+  font-size: 0.8125rem;
+}
+
+#about-repository {
+  height: auto;
+  gap: 0.3rem;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+#about-repository > .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.about-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.875rem;
+  padding: 1.25rem;
+}
+
+.about-spec {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.about-spec th, .about-spec td {
+  padding: 0.4rem 0.75rem;
+  text-align: left;
+  font-weight: 500;
+}
+
+.about-spec tr + tr > * {
+  border-top: 1px solid var(--border);
+}
+
+.about-spec th {
+  width: 9rem;
+  border-right: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
+  color: var(--muted-foreground);
+}
+
+.about-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+#about .about-actions > .btn[aria-expanded="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.about-panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.about-versions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 13rem;
+  padding: 0.5rem;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.about-versions > button {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.625rem;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.about-versions > button:not([aria-selected="true"]):hover {
+  background: var(--muted);
+}
+
+.about-versions > [aria-selected="true"] {
+  background: var(--accent);
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+
+.about-versions b {
+  font-weight: 600;
+}
+
+.about-versions [aria-selected="true"] b {
+  color: var(--gold);
+}
+
+.about-versions time {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.about-notes, .about-license {
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+.about-notes {
+  flex: 1;
+  min-width: 0;
+  padding: 0.875rem 1.25rem;
+}
+
+.about-license {
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+.about-notes h3 {
+  margin: 0.625rem 0 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.about-notes h3:first-child {
+  margin-top: 0;
+}
+
+.about-notes ul {
+  padding-left: 1.125rem;
+  list-style: disc;
+}
+
+.about-notes li + li {
+  margin-top: 0.25rem;
+}
+
+/* A short window: the facts close up, so that there is still room to read below them. */
+@media (max-height: 40rem) {
+  .about-seal { padding-block: 0.75rem; }
+  .about-seal > .logo { width: 4rem; height: 4rem; }
+  .about-main { gap: 0.5rem; padding-block: 0.75rem; }
+  .about-spec th, .about-spec td { padding-block: 0.15rem; }
 }
 
 /* Budgets and Transactions */

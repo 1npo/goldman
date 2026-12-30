@@ -8,7 +8,7 @@ use goldman::client::Remote;
 use goldman::client::{Method, TokenCommands};
 use goldman::config::Env;
 use goldman::mdns::Found;
-use goldman::ui::bridge::{Bridge, Server, UiError, allowed};
+use goldman::ui::bridge::{Bridge, Server, UiError, allowed, documents};
 use serde_json::json;
 
 use crate::fakes::MemFs;
@@ -971,6 +971,22 @@ mod settings {
         assert_eq!(
             setup.bridge.keybindings().unwrap().warnings,
             ["keybindings.toml: no command is called 'no.such'"]
+        );
+    }
+}
+
+/// UI-B008.
+mod documents {
+    use super::*;
+
+    #[test]
+    fn are_the_repositorys_license_and_changelog() {
+        let built_in = documents();
+
+        assert_eq!(built_in.license, include_str!("../../../../../LICENSE"));
+        assert_eq!(
+            built_in.changelog,
+            include_str!("../../../../../CHANGELOG.md")
         );
     }
 }

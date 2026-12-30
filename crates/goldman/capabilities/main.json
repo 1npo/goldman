@@ -30,6 +30,7 @@
     "allow-quit",
     "allow-log",
     "allow-open-link",
-    "allow-open-repository"
+    "allow-open-repository",
+    "allow-documents"
   ]
 }

@@ -1,10 +1,13 @@
+//! Records the commit, and copies in the license and the changelog that About shows.
+//!
 //! With the `ui` feature, Tauri's build step: it reads `tauri.conf.json` and
 //! `capabilities/`, and on Windows embeds the icon and the manifest the `WebView2` runtime needs.
 //!
 //! Every command the app registers is listed here, so that none is allowed by default:
 //! each window's capability grants its own (`allow-<command>`).
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(feature = "ui")]
@@ -28,6 +31,7 @@ const COMMANDS: &[&str] = &[
     "log",
     "open_link",
     "open_repository",
+    "documents",
     "link_start",
     "link_succeeded",
     "link_choose",
@@ -66,9 +70,26 @@ fn build_commit() {
     );
 }
 
+/// `LICENSE` and `CHANGELOG.md`, for About, copied to `OUT_DIR`. In the package they are
+/// files; in the repository they are links to the root's, which a checkout that makes no
+/// symbolic links (Windows, by default) holds as a file naming its target.
+fn documents() {
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    for name in ["LICENSE", "CHANGELOG.md"] {
+        let root = format!("../../{name}");
+        let unmade = fs::read_to_string(name).is_ok_and(|text| text.trim() == root);
+        let source = if unmade { root.as_str() } else { name };
+        println!("cargo::rerun-if-changed={name}");
+        println!("cargo::rerun-if-changed={source}");
+        fs::copy(source, out.join(name))
+            .unwrap_or_else(|e| panic!("cannot copy {source}, which About shows: {e}"));
+    }
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     build_commit();
+    documents();
 
     #[cfg(feature = "ui")]
     tauri_build::try_build(

@@ -215,7 +215,7 @@ pub struct Server {
     pub commands: TokenCommands,
 }
 
-/// This app: the program, the machine, and its files, for the System page.
+/// This app: the program, the machine, and its files, for the System page and About.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Details {
     pub hostname: String,
@@ -252,6 +252,22 @@ pub struct Discovered {
 pub struct Answer {
     pub data: Value,
     pub notice: Option<String>,
+}
+
+/// The license and the changelog that About shows: the repository's own files, built in by
+/// `build.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Documents {
+    pub license: &'static str,
+    pub changelog: &'static str,
+}
+
+#[must_use]
+pub fn documents() -> Documents {
+    Documents {
+        license: include_str!(concat!(env!("OUT_DIR"), "/LICENSE")),
+        changelog: include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.md")),
+    }
 }
 
 /// `GET /about` as `connect` reads it.

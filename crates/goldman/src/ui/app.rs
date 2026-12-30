@@ -28,7 +28,8 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::bridge::{
-    Answer, AutoHoursState, Bridge, Connected, Details, Discovered, Probe, UiError, UiResult,
+    Answer, AutoHoursState, Bridge, Connected, Details, Discovered, Documents, Probe, UiError,
+    UiResult,
 };
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
@@ -108,6 +109,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             log,
             open_link,
             open_repository,
+            documents,
             link_start,
             link_succeeded,
             link_choose,
@@ -397,6 +399,12 @@ fn quit(handle: AppHandle) {
 fn open_repository() -> UiResult<()> {
     crate::system::browser::open(env!("CARGO_PKG_REPOSITORY"))
         .map_err(|e| UiError::from(Error::Client(format!("Cannot open the browser: {e}"))))
+}
+
+/// The license and the changelog, for About.
+#[tauri::command]
+fn documents() -> Documents {
+    super::bridge::documents()
 }
 
 /// A JavaScript error or warning from the page, into the log (stderr).
