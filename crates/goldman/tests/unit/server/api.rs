@@ -1051,6 +1051,17 @@ fn analytics_gives_spend_by_category_the_trend_and_the_insights_for_a_period() {
     assert_eq!(trend[11]["spend"]["amount"], "100.00");
     assert_eq!(body["insights"]["spent"], money("100.00"));
     assert_eq!(body["merchants"].as_array().unwrap().len(), 4);
+    assert!(body["by_category"][0].get("payments").is_none());
+
+    let (_, plan) = api.get("/budgets/plan?date=2026-11-15");
+    let payments: Vec<_> = plan["unbudgeted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].as_str().unwrap(), c["payments"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(payments, [("unclassified", 2), ("Dining", 1)]);
+    assert_eq!(plan["budgets"][0]["payments"], 1);
 }
 
 #[test]
@@ -2647,6 +2658,7 @@ fn the_plan_judges_each_budget_and_a_category_can_become_a_contribution() {
     let (status, body) = api.get("/budgets/plan");
     assert_eq!(status, 200);
     assert_eq!(body["budgets"][0]["standing"], "ok");
+    assert_eq!(body["budgets"][0]["payments"], 0);
     assert_eq!(body["period"]["start"], "2026-11-01");
 
     let (status, body) = api.post(

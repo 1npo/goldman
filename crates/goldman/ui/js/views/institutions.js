@@ -8,6 +8,7 @@ import { $, html, raw, render, messageOf, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { Table } from "../table.js";
 import { form } from "../form.js";
+import { alertBox } from "../alert.js";
 import { fullDate } from "../format.js";
 import { resultTable } from "../results.js";
 
@@ -126,7 +127,7 @@ export default {
         : html`<div class="empty-state">
           ${raw(icon("landmark"))}
           <h2>No ${linked.environment} institutions are linked</h2>
-          <p>Link an institution to have the server sync its transactions and balances.</p>
+          <p>Link an institution first.</p>
         </div>`}
     </div>`);
     $("#link-new", this.root).addEventListener("click", () => this.link(null));
@@ -159,8 +160,7 @@ export default {
     if (!item) return;
     const removed = await form({
       title: `Remove ${nameOf(item)}?`,
-      description: "goldman stops syncing its accounts, and the link is deleted at Plaid. Its transactions stay. This cannot be undone.",
-      fields: html``,
+      fields: alertBox("warning", html`The Link will be deleted in Plaid and <em>goldman</em> will stop syncing its data until you re-add the institution. Existing transactions will remain.`, { title: "Warning" }),
       submit: "Remove",
       errorFirst: true,
       danger: true,

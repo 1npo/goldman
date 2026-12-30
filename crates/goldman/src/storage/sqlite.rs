@@ -1397,11 +1397,16 @@ impl Tx for SqliteTx {
     fn spend_by_category(&self, period: &Period) -> Result<Vec<CategorySpend>> {
         self.all(
             "Reading spend by category",
-            "SELECT category_id, coalesce(category_name, :unclassified) AS name, \
-             sum(spend_cents) AS spend_cents, count(*) AS n \
-             FROM v_spend \
-             WHERE period_date >= :start AND period_date < :end AND counts_toward_spend = 1 \
-             GROUP BY category_id \
+            "SELECT s.category_id, coalesce(s.category_name, :unclassified) AS name, \
+             sum(s.spend_cents) AS spend_cents, count(*) AS n, \
+             count(DISTINCT CASE WHEN t.amount_cents < 0 \
+                 THEN coalesce(l.settlement_id, s.transaction_id) END) AS payments \
+             FROM v_spend AS s \
+             JOIN transactions AS t ON t.transaction_id = s.transaction_id \
+             LEFT JOIN transaction_links AS l ON l.detail_id = s.transaction_id \
+             WHERE s.period_date >= :start AND s.period_date < :end \
+             AND s.counts_toward_spend = 1 \
+             GROUP BY s.category_id \
              ORDER BY spend_cents DESC, name COLLATE NOCASE",
             named_params! {
                 ":start": period.start().to_string(),
@@ -1414,6 +1419,7 @@ impl Tx for SqliteTx {
                     name: col(r, "name")?,
                     spend: Money::usd(col(r, "spend_cents")?),
                     count: col::<i64>(r, "n")?.unsigned_abs(),
+                    payments: col::<i64>(r, "payments")?.unsigned_abs(),
                 })
             },
         )
