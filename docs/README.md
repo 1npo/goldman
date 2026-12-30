@@ -53,7 +53,10 @@ docs/                                           # Project documentation
     ├── 2026-12-28-changes/                     # 010: Plan for the 2026-12-28 changes
     │   ├── design.md                           # What was asked, designed and produced
     │   └── plan.md                             # Plan, notes and progress
-    └── 2026-12-28-health-check-fixes/          # Fixes for health check findings H-01 to H-06
+    ├── 2026-12-28-health-check-fixes/          # Fixes for health check findings H-01 to H-06
+    │   ├── design.md                           # What was asked, designed and produced
+    │   └── plan.md                             # Plan, notes and progress
+    └── 2026-12-29-actions-button/              # Actions button on Transactions and client table spacing
         ├── design.md                           # What was asked, designed and produced
-        └── plan.md                             # Plan, notes and progress
+        └── plan.md                             # Notes and progress
 ```

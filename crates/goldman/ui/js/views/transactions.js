@@ -3,7 +3,7 @@
 // a category (and add a rule, as `goldman review` offers), link a detail (an Amazon or
 // PayPal purchase) to the charge that paid for it, or a refund to its purchase, unlink, and show what a row is linked
 // with. The columns can be rearranged (table.js). Rows can be checked (table.js's
-// multiSelect): what can be done with them shows as buttons above the table, and the keys
+// multiSelect): what can be done with them is in the Actions menu (actions-menu.js), and the keys
 // act on the one checked row, or on the highlighted row when none is checked. A category
 // set on several rows has an undo, and a rule can be made from rows that share a
 // merchant or description (rules.js).
@@ -20,6 +20,7 @@ import { Table } from "../table.js";
 import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money, yearAndDay } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
+import { ActionsMenu } from "./actions-menu.js";
 import { waiting } from "../spinner.js";
 import { offerApply, previewText } from "../rules.js";
 import { ruleDialog } from "../rule-dialog.js";
@@ -200,6 +201,7 @@ export default {
     this.app = app;
     this.rows = null;
     this.panel = null;
+    this.actions = null;
     this.mounted?.abort();
     this.mounted = new AbortController();
     this.whole = null; // the filters whose transactions are all here
@@ -217,7 +219,7 @@ export default {
       // A double click means its own row; Enter, like E, the checked ones first.
       activate: (row, { pointed = false } = {}) => this.categorize(pointed ? row : undefined),
       multiSelect: true,
-      check: (rows) => this.drawCheckedActions(rows),
+      check: () => this.drawActions(),
       rowLabel: (r) => titleOf(r.transaction),
       rowClass: (r) => [r.covers > 0 ? "superseded" : "", r.transaction.pending ? "pending" : "",
         this.expanded.has(idOf(r)) ? "expanded" : ""].join(" "),
@@ -275,6 +277,7 @@ export default {
 
   unmount() {
     this.panel?.close(false);
+    this.actions?.close(false);
     this.mounted.abort();
     this.sized?.disconnect();
   },
@@ -470,9 +473,12 @@ export default {
           </div>
           <button type="button" class="btn" data-variant="outline" id="columns"
             title="Show, hide, and reorder columns${hint("transactions.columns")}">${raw(icon("columns-3"))} Columns</button>
-          <button type="button" class="btn" data-variant="outline" id="recategorize"
-            title="Run rules and the decision model again${hint("classify.reclassify")}">${raw(icon("refresh-cw"))} Re-categorize…</button>
-          <div class="checked-actions" id="checked-actions" role="group" aria-label="Selected transactions" hidden></div>
+          <div class="actions-anchor">
+            <button type="button" class="btn" data-variant="outline" id="actions" aria-haspopup="menu" aria-expanded="false"
+              aria-controls="actions-menu">${raw(icon("ellipsis"))} Actions
+              <span class="actions-count"><span class="badge filter-count" id="actions-count"></span></span></button>
+            <div class="actions-menu" id="actions-menu" role="menu" aria-label="Actions" hidden></div>
+          </div>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -490,9 +496,13 @@ export default {
     });
 
     $("#columns", this.root).addEventListener("click", () => this.table.pickColumns());
-    // One button: over the checked rows while there are any, else by date.
-    $("#recategorize", this.root).addEventListener("click", () =>
-      this.app.run(this.table.checked.size ? "transactions.bulk-recategorize" : "classify.reclassify"));
+    this.actions = new ActionsMenu({
+      menu: $("#actions-menu", this.root),
+      button: $("#actions", this.root),
+      items: () => this.actionItems(),
+      checked: () => this.table.checked.size > 0,
+      restore: () => this.table.focus(),
+    });
     const search = $("#search", this.root);
     let timer = null;
     search.addEventListener("input", () => {
@@ -533,41 +543,42 @@ export default {
     this.markStuck();
   },
 
-  /**
-   * While any row is checked, the toolbar also shows "N selected" and what can be done with
-   * those rows, and Re-categorize covers just them. When they don't fit beside the others
-   * they take a line below, which pushes the headings down.
-   */
-  drawCheckedActions(rows) {
-    const actions = $("#checked-actions", this.root);
-    if (!actions) return;
-    actions.hidden = !rows.length;
-    $("#recategorize", this.root).title = rows.length
-      ? `Run rules and the decision model again on the selected rows${this.app.keyHint("transactions.bulk-recategorize")}`
-      : `Run rules and the decision model again${this.app.keyHint("classify.reclassify")}`;
-    if (!rows.length) {
-      render(actions, html``);
-      return;
-    }
-    const one = rows.length === 1 ? rows[0] : null;
-    const all = this.table.order.length;
-    const button = (id, glyph, label, tip) => html`<button type="button" class="btn"
-      data-variant="outline" data-bulk="${id}" title="${tip}${this.app.keyHint(id)}">${raw(icon(glyph))} ${label}</button>`;
-    render(actions, html`<span class="bulk-count">${rows.length} selected${rows.length === all && all > 1 ? html` <span class="muted">(all ${all} loaded)</span>` : ""}</span>
-      ${button("transactions.bulk-category", "tag", "Set category…", "Set the category")}
-      ${this.ruleSource() ? button("transactions.make-rule", "list-checks", "Create rule…", "Make a rule for transactions like these") : ""}
-      ${one?.is_detail ? button("transactions.link", "link", "Link to charge…", "Link to the charge that paid for it") : ""}
-      ${canRefund(one) ? button("transactions.link-refund", "undo-2", "Link to refunded purchase…", "Link to the purchase it refunds") : ""}
-      ${isLinked(one) ? html`${button("transactions.unlink", "unlink", one.covers > 0 ? "Unlink its purchases" : "Unlink", "Undo the link")}
-        ${button("transactions.show-linked", "receipt-text", "Show linked", "Show what it is linked with")}` : ""}
-      <button type="button" class="btn" data-variant="ghost" id="bulk-clear" title="Clear the selection (Escape)">Clear</button>`);
-    for (const b of $$("[data-bulk]", actions)) {
-      b.addEventListener("click", () => this.app.run(b.dataset.bulk));
-    }
-    $("#bulk-clear", actions).addEventListener("click", () => {
-      this.table.clearChecked();
-      this.table.focus();
+  /** The number of rows checked, on Actions, and what its menu holds, after either changes. */
+  drawActions() {
+    const count = $("#actions-count", this.root);
+    if (!count) return;
+    const n = this.table.checked.size;
+    // Hidden, not removed, in a slot of fixed width: checking moves nothing.
+    count.style.visibility = n ? "visible" : "hidden";
+    count.textContent = n || "";
+    this.actions.sync();
+  },
+
+  /** What the Actions menu holds: what can be done with the checked rows, and Re-categorize. */
+  actionItems() {
+    const item = (id, glyph, label, separate = false) => ({
+      id, icon: glyph, label, separate, key: this.app.bindings.commands.find((c) => c.id === id)?.keys[0],
+      run: () => this.app.run(id),
     });
+    const rows = this.table.checkedRows();
+    if (!rows.length) return [item("classify.reclassify", "refresh-cw", "Re-categorize…")];
+    const one = rows.length === 1 ? rows[0] : null;
+    return [
+      item("transactions.bulk-category", "tag", "Set category…"),
+      this.ruleSource() && item("transactions.make-rule", "list-checks", "Create rule…"),
+      one?.is_detail && item("transactions.link", "link", "Link to charge…"),
+      canRefund(one) && item("transactions.link-refund", "undo-2", "Link to refunded purchase…"),
+      isLinked(one) && item("transactions.unlink", "unlink", one.covers > 0 ? "Unlink its purchases" : "Unlink"),
+      isLinked(one) && item("transactions.show-linked", "receipt-text", "Show linked"),
+      item("transactions.bulk-recategorize", "refresh-cw", "Re-categorize…", true),
+      {
+        id: "clear", icon: "x", label: "Clear selection", key: "Escape",
+        run: () => {
+          this.table.clearChecked();
+          this.table.focus();
+        },
+      },
+    ].filter(Boolean);
   },
 
   /** A shadow under the bar and the headings once rows pass beneath them. */
@@ -603,8 +614,6 @@ export default {
           <p class="muted small table-end" id="more"></p>`);
       }
       this.table.draw($("#txn-table", results));
-      // A checked row's buttons follow what it is now.
-      this.drawCheckedActions(this.table.checkedRows());
       render($("#more", results), this.whole === f
         ? html`${count.toLocaleString()} ${count === 1 ? "transaction" : "transactions"}`
         : waiting("Loading older transactions…"));
@@ -618,6 +627,8 @@ export default {
       </div>`);
     }
     this.wire();
+    // What can be done with a checked row follows what it is now.
+    this.drawActions();
   },
 
   /** The controls drawn again with the rows. */
