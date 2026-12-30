@@ -310,7 +310,7 @@ pub(super) enum BudgetCommand {
         /// Budget period.
         #[arg(long, value_enum, default_value = "month")]
         period: BudgetPeriod,
-        /// First day the cap applies.
+        /// First day the budget applies.
         #[arg(long, value_name = "YYYY-MM-DD")]
         effective: Option<Date>,
         /// Apply from the start of the current period.
@@ -320,7 +320,7 @@ pub(super) enum BudgetCommand {
         #[arg(long, value_parser = parse_thresholds)]
         thresholds: Option<Thresholds>,
     },
-    /// Show cap, spend, and what's left for each budget in a period.
+    /// Show each budget in a period, what was spent, and what's left.
     Status {
         /// Budget period.
         #[arg(long, value_enum, default_value = "month")]
