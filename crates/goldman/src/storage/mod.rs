@@ -303,8 +303,7 @@ fn migrate_after(
     }
     for m in pending {
         // Returning drops the transaction, which rolls back every migration in it.
-        apply(&tx, m)
-            .map_err(|e| Error::Storage(format!("{}: {}", m.name, message(&e))))?;
+        apply(&tx, m).map_err(|e| Error::Storage(format!("{}: {}", m.name, message(&e))))?;
     }
     tx.commit().map_err(lock_failed)?;
     Ok((before, schema_version(conn)?))
