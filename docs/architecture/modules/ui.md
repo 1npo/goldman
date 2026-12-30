@@ -108,7 +108,7 @@ Each ends with `link-finished {kind, message, warnings}` to the main window, whi
 
 ### Frontend shell
 
-The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app, options)`, and optionally `refresh()` (called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`), `focus()`, `unmount()`, `commands` (id → `(view) => …`), and `can(id)`. Views keep their state between visits (the Transactions filters, the Analytics tab); the period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`); `app.go("transactions", {filters})` opens Transactions with filters.
+The frontend is plain HTML, CSS, and ES modules, no build step. `index.html` is the shell (sidebar, top bar, palette dialog, toaster); `js/main.js` holds the app state, the router, the commands, and the banners; each view in `js/views/` has `mount(root, app, options)`, and optionally `refresh()` (called on Refresh, and after a burst of server events unless the view has `onServerEvent(name)`), `focus()`, `unmount()`, `connectionChanged()` (called when the event stream's state changes, after the sidebar and banners are redrawn; System redraws its Client card), `commands` (id → `(view) => …`), and `can(id)`. Views keep their state between visits (the Transactions filters, the Analytics tab); the period is one for Budgets and Analytics, in `js/period.js` (`shown`, `periodHead`, `bindPeriodHead`, `stepPeriod`); `app.go("transactions", {filters})` opens Transactions with filters.
 
 ### Shared frontend pieces
 
