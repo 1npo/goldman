@@ -122,7 +122,7 @@ To give a transaction its transaction category, by hand, by rule, or by the deci
 _Avoid_: classify, sort, tag
 
 **Re-categorize**:
-To run the rules and the decision model again over transactions, leaving choices made by hand alone.
+To run the rules, the decision model, or both again over transactions, leaving choices made by hand alone.
 _Avoid_: reclassify (except as the command `goldman reclassify`), run the pipeline again
 
 **Needs a category**:

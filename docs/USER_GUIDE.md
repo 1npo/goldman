@@ -1510,18 +1510,35 @@ goldman reclassify
 # Classified 3: 3 rule, 0 decision model, 0 queued for review
 ```
 
-`reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves manual choices and categories inherited from a pending transaction alone. `--source rule|model` limits it (`jev` also means `model`) to one source and `--since YYYY-MM-DD` to recent transactions. If the model fails on a transaction that has a category, the category stays.
+`reclassify` redoes transactions classified by a rule or the decision model, and those waiting in the queue. It leaves alone manual choices, and categories inherited from a pending transaction or from a refund's purchase. If the model fails on a transaction that has a category, the category stays. These flags narrow what it does:
 
-To see what it would do first, add `--dry-run`. The decision model isn't asked, so it can't say where it would put a transaction:
+| Flag | What it does |
+|---|---|
+| `--since YYYY-MM-DD`, `--until YYYY-MM-DD` | Only transactions from and up to these days, both included; either can be left out. A transaction's day is its authorized date, else its posted date. An end before the start is refused. |
+| `--method both\|model\|rules` | `both` (the default) tries your rules and asks the decision model about the rest. `model` asks the decision model about every one and tries no rule. `rules` tries your rules only and leaves alone what none matches. |
+| `--source rule\|model` | Only the categories one of them chose (`jev` also means `model`). |
+
+To see what it would do first, add `--dry-run`. The decision model isn't asked, so it can't say where it would put a transaction. A second line counts what stays because you chose its category or it was inherited, when there is any:
 
 ```sh
 goldman reclassify --dry-run
-# Would examine 29: 1 moved by a rule, 4 unchanged by a rule, 0 to ask the decision model, 24 left alone
+# Would examine 46: 0 moved by a rule, 10 unchanged by a rule, 36 to ask the decision model, 0 left alone
+# Would not change: 14 chosen by hand, 2 inherited
 ```
 
-In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same. Choose which categories to redo (all automatic ones, only rules', only the decision model's) and from when (all time, the last 30 or 90 days, or a date). The dialog says what it would examine before you run it, and afterwards lists the first 20 transactions that moved, with the old and new category.
+In the desktop app, **Re-categorize…** on the Categories and Transactions pages (or in the command palette) does the same, with these choices:
 
-While it runs, the dialog shows the stage (re-categorizing, saving, checking alerts), a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, the transactions it is being asked about, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits). Closing the dialog doesn't stop the run; opening **Re-categorize…** again shows its progress. Only one runs at a time.
+| Field | Choices |
+|---|---|
+| **How to re-categorize** | **Decision model and rules** (the default), **Decision model only**, **Rules only** |
+| **Which categories to redo** | Everything chosen by a rule or the decision model, only what rules chose, or only what the decision model chose |
+| **Transactions to include** | **All time**, **The last 30 days**, **The last 90 days**, or **Custom**: a **Start date** and an **End date**, both included, where one left empty (**Any**) leaves that side open. Not asked for checked rows. |
+
+Before you run it, **What will change** counts what it would examine, and **What will not change** counts what stays because you chose its category or it was inherited (shown when there is any). **Re-categorize** stays off until those counts are in, and while a date is half typed or the end date is before the start date.
+
+While it runs, the dialog shows a progress bar with the count, the time elapsed and roughly what is left, how many a rule or the decision model decided and how many the model failed on, how many the model is being asked about and which has waited longest, and its last error. The model is asked about up to 64 transactions at once, at most 4,000 a minute. If the model's service says to slow down, goldman pauses and says so in the dialog; with Jev, your organization's limits are in the [TypeSafe console](https://console.typesafe.ai/rate-limits).
+
+When it finishes, the dialog stays open with the final counts. After you close it, in the window that started the run, the first 20 transactions that moved are listed with the old and new category. Closing the dialog doesn't stop the run; opening **Re-categorize…** again while it runs shows its progress, then its final counts. Only one runs at a time.
 
 ### What is sent to the decision model
 
@@ -2653,10 +2670,11 @@ Walks the transactions that have no category, oldest first; see [Review what is 
 ### `goldman reclassify`
 
 ```sh
-goldman reclassify [--since YYYY-MM-DD] [--source rule|model] [--dry-run]
+goldman reclassify [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--method both|model|rules]
+                   [--source rule|model] [--dry-run]
 ```
 
-Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine. Exits 2 for a bad date.
+Runs rules and the decision model again; see [Run the pipeline again](#run-the-pipeline-again). Prints the same `Classified N: ...` line as `sync`, or with `--dry-run` what it would examine and what it would not change. Exits 2 for a bad date or method, and 1 for an end date before the start date.
 
 ### `goldman budget init`
 

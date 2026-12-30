@@ -11,6 +11,8 @@
 #                                                     scripts/sample-data.sql is a made-up month)
 #                                                     (HARNESS_PORT: the server's port; else the first free from 18765)
 #                                                     (HARNESS_JOBS=FILE: the server's job history, a jobs.json)
+#                                                     (HARNESS_MODEL_PROXY=http://127.0.0.1:PORT: a decision model
+#                                                     with a made-up key, reached only through that proxy)
 #                                                     (HARNESS_WIDTH, HARNESS_HEIGHT: the window; HARNESS_RENDERER=gles2: the GPU)
 #   scripts/ui-harness.sh shot NAME                  screenshot to $DIR/shots/NAME.png
 #   scripts/ui-harness.sh keys WTYPE_ARGS...          type keys (e.g. -k bracketleft)
@@ -177,6 +179,10 @@ pick_port() {
 
 start_server() {
     alive server && return
+    case "${HARNESS_MODEL_PROXY:-}" in
+        ''|http://127.0.0.1:*) ;;
+        *) echo "harness: HARNESS_MODEL_PROXY must be http://127.0.0.1:PORT" >&2; exit 2 ;;
+    esac
     local environment="$1" port name=goldman-sandbox.db
     port="$(pick_port)"
     server_env
@@ -187,7 +193,16 @@ start_server() {
     seed "$environment"
     [ "$environment" = production ] && name=goldman.db
     seed_tokens "$environment" "$DIR/server/.local/share/goldman/$name"
-    ( exec "$BIN" server > "$DIR/server.log" 2>&1 ) &
+    (
+        # A decision model that can only fail or wait: a made-up key, and every request
+        # sent to a local proxy instead of the model's service.
+        if [ -n "${HARNESS_MODEL_PROXY:-}" ]; then
+            export TYPESAFE_API_KEY=harness-made-up
+            export HTTPS_PROXY="$HARNESS_MODEL_PROXY" https_proxy="$HARNESS_MODEL_PROXY"
+            unset NO_PROXY no_proxy ALL_PROXY all_proxy
+        fi
+        exec "$BIN" server > "$DIR/server.log" 2>&1
+    ) &
     echo $! > "$DIR/server.pid"
     local n=0
     until grep -q 'Certificate fingerprint' "$DIR/server.log" 2>/dev/null; do
@@ -281,5 +296,5 @@ stop)
     ;;
 status)
     for n in sway server app vptr; do if alive $n; then echo "$n: running ($(pid_of $n))"; else echo "$n: stopped"; fi; done ;;
-*) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

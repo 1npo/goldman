@@ -834,7 +834,10 @@ mod reclassify {
             ok(&run),
             "Classified 0: 0 rule, 0 decision model, 0 queued for review\n"
         );
-        assert_eq!(ops.calls(), ["reclassify Some(2026-11-01) Some(Rule)"]);
+        assert_eq!(
+            ops.calls(),
+            ["reclassify Some(2026-11-01)..None Some(Rule) Both"]
+        );
     }
 
     #[test]
@@ -844,7 +847,11 @@ mod reclassify {
 
             ok(&machine.run(&["reclassify", "--source", source]));
 
-            assert_eq!(ops.calls(), ["reclassify None Some(Jev)"], "{source}");
+            assert_eq!(
+                ops.calls(),
+                ["reclassify None..None Some(Jev) Both"],
+                "{source}"
+            );
         }
     }
 
@@ -858,14 +865,67 @@ mod reclassify {
             ok(&run),
             "Would examine 6: 2 moved by a rule, 1 unchanged by a rule, 3 to ask the decision model, 0 left alone\n"
         );
-        assert_eq!(ops.calls(), ["preview None None"]);
+        assert_eq!(ops.calls(), ["preview None..None None Both"]);
     }
 
     #[test]
-    fn a_bad_date_exits_2() {
-        let (machine, _) = with_ops();
+    fn a_dry_run_says_what_it_would_not_change() {
+        let (machine, ops) = with_ops();
+        {
+            let mut preview = ops.redo_preview.lock().unwrap();
+            preview.by_hand = 2;
+            preview.inherited = 1;
+        }
 
-        assert_eq!(machine.run(&["reclassify", "--since", "soon"]).code, 2);
+        let run = machine.run(&["reclassify", "--dry-run"]);
+
+        assert_eq!(
+            ok(&run).lines().nth(1),
+            Some("Would not change: 2 chosen by hand, 1 inherited")
+        );
+    }
+
+    #[test]
+    fn an_end_date_and_a_method_are_passed_on_to_the_run_and_the_dry_run() {
+        for method in ["both", "model", "rules"] {
+            let (machine, ops) = with_ops();
+            let args = [
+                "reclassify",
+                "--since",
+                "2026-11-01",
+                "--until",
+                "2026-11-30",
+                "--method",
+                method,
+            ];
+
+            ok(&machine.run(&args));
+            ok(&machine.run(&[&args[..], &["--dry-run"]].concat()));
+
+            let named = format!("{}{}", &method[..1].to_uppercase(), &method[1..]);
+            let asked = format!("Some(2026-11-01)..Some(2026-11-30) None {named}");
+            assert_eq!(
+                ops.calls(),
+                [format!("reclassify {asked}"), format!("preview {asked}")],
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bad_date_or_method_exits_2() {
+        for args in [
+            ["--since", "soon"],
+            ["--until", "soon"],
+            ["--method", "jev"],
+        ] {
+            let (machine, ops) = with_ops();
+
+            let run = machine.run(&["reclassify", args[0], args[1]]);
+
+            assert_eq!(run.code, 2, "{args:?}");
+            assert!(ops.calls().is_empty());
+        }
     }
 }
 

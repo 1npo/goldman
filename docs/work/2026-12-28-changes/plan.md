@@ -1681,6 +1681,87 @@ Shared by every session, Branches.
 
 ### Results
 
+Built on `feat/recategorize`, all five steps; nothing was cut, the reopened dialog's final
+counts included. The Rust side is covered by tests in `tests/cases/classify.rs` and the server,
+API, CLI and Jev unit tests. There is no JavaScript test runner, so the app side is verified by
+screens in the harness with the made-up month (day, dusk, night, 880 px and 936×961) and
+`node --check`. `scripts/ci-check.sh` passed (cap 5000M). No Windows check: nothing in the Rust
+touches paths, files, locks or processes.
+
+Seen in the harness:
+
+- The dialog: all time; Custom with each date empty, a picked date, a half-typed one and an end
+  before the start; Rules only; checked rows. Each box's counts, and **What will not change**
+  left out when both are 0.
+- A run with a failing decision model: running, complete, the moved list after closing; closed
+  and reopened while running; started from the CLI (no moved list).
+- The counts before two runs matched what they did: Rules only, 46 included, 2 moved and 11
+  unchanged by a rule, then 13 by a rule and 2 moved; both, 1 moved, 12 unchanged and 33 to
+  ask, then 13 by a rule, 33 failed and 1 moved.
+- The server stopped: a failed preview, and "Progress unavailable" during a run.
+- A server with no decision model: "Left alone, no decision model", then a finished run and
+  its moved list.
+
+Not seen on screen: "The run did not finish", a successful model answer (the model was only
+made to fail), and the rate-limit notice. Model only was not screenshotted (tests cover it).
+
+What changed:
+
+- `Redo` moved from `server::services` into `domain::classify` (`Between { since, until }`,
+  `Ids`), with `Method` (`Both`, `Model`, `Rules`), as design.md's Design section says.
+  `redo_transactions` and `preview_redo` take the same `which`, sources and method.
+- `/classify` and `/classify/preview` take `until` and `method`; `/classify/selected` and its
+  preview take `method`; previews add `by_hand` and `inherited`; `GET /classify/progress`
+  answers `{progress, last}`.
+- `goldman reclassify --until --method`; the dry run adds "Would not change".
+- `js/recategorize.js`: the two boxes, Custom dates, the progress and finished views.
+
+Added beyond what design.md names (all inside the app or the repo's tools):
+
+- `Operations::reclassify_progress` answers a new `RedoState { progress, last }`.
+- `form.js`: `keepOpen(value)`, which `save` returns to leave the dialog open, finished; and a
+  third `init` argument, `setReady`, which keeps submit off.
+- `scripts/ui-harness.sh`: `HARNESS_MODEL_PROXY=http://127.0.0.1:PORT` (a made-up model key,
+  and the server's HTTPS goes through your proxy), documented in the developer guide.
+
+Decisions and deviations:
+
+- **The classifier's error text changed** in `services/jev.rs` to match item 23: "Request to
+  decision model failed: network error (…)" and "…: HTTP 500: …" (were "Decision model request
+  failed…" and "(HTTP 500): …"). It shows in the CLI and the logs too.
+- An empty date field says **Any**: WebKitGTK draws today's date in one, which reads as set
+  while it means any day. In a half-typed date the untyped parts still show today's numbers;
+  "Incomplete date" is beside it. Settings' Payday date is the same kind of field and was not
+  changed.
+- A failed run keeps no final counts. A dialog watching it says "The run did not finish".
+- The old message for a server that doesn't report progress is gone (API v2 has it).
+- "Close (keeps running)" became **Close**, as the approved mockup has it.
+- The dry run's "Would not change" line shows only when there is something to count.
+- In the dialog, a row of the preview with a count of 0 is left out.
+- A checked row that is struck through (a charge replaced by its order's lines) is counted in
+  the title but in neither box: a re-categorize never looked at those.
+
+To approve (screenshots in `~/goldman-ui-examples/0.39.0/`):
+
+- `s8-dialog-{day,dusk,night,narrow}`, `s8-custom-{day,dusk,night,narrow}`: the dialog.
+- `s8-how`, `s8-rules-only`, `s8-no-model`, `s8-selected`, `s8-before`, `s8-incomplete-narrow`.
+- `s8-running-{day,dusk,night,narrow}`, `s8-complete-{day,dusk,night,narrow}`.
+- `s8-reopened-running`, `s8-reopened-done`, `s8-reopened-moves`: a reopened run.
+- `s8-preview-error`, `s8-progress-unavailable`.
+- Text the design didn't fix: "Transactions included", "Moved by a rule", "Unchanged by a
+  rule", "Asked of the decision model", "Left alone, no matching rule", "Left alone, no
+  decision model", "Chosen by hand", "Inherited", "Start date", "End date", "Any",
+  "Incomplete date", "Before the start date", "The run did not finish", "Progress
+  unavailable: …", and the CLI's "Would not change: N chosen by hand, N inherited".
+
+For session 9:
+
+- The harness can show a failing model: run it with `HARNESS_MODEL_PROXY` at a small local
+  proxy that answers each request with 502 after a few seconds. This session also ran the
+  harness under `unshare --map-current-user --keep-caps --net`, so nothing could leave.
+- A replica stub needs `GET /classify/progress` as `{progress, last}`, and `by_hand` and
+  `inherited` in the previews.
+
 ## Session 9: Screens and docs
 
 Branch: `feat/0.39.0`
@@ -1731,7 +1812,7 @@ Commit on `feat/0.39.0`. Replicas are outside the repository.
 | 4. System and Disconnect | Done 2026-12-29, merged; `ci-check.sh` and `windows-check.sh` passed on the merge |
 | 7. New rule dialog | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 5. Budgets and text pages | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
-| 8. Re-categorize | In progress, `feat/recategorize` |
+| 8. Re-categorize | Done 2026-12-29, merged; `ci-check.sh` passed on the merge |
 | 6. Re-linking | In progress, `fix/relink-accounts` |
 
 ## Deviations
@@ -1743,6 +1824,12 @@ Built beyond what design.md names, not yet approved by the user; show these at R
 - Session 4: a new file, `client-about.json`, holds the device name and server version, tied to
   the token by its SHA-256.
 - Session 4: a call refused with 401 is retried once if the saved token has changed.
+- Session 8: `Operations::reclassify_progress` returns a new `RedoState {progress, last}`.
+- Session 8: `form.js` gains `keepOpen(value)` and a third `init` argument, `setReady`; the UI
+  harness gains `HARNESS_MODEL_PROXY`.
+- Session 8: the server's decision model error reads "Request to decision model failed: …" and
+  "HTTP 500: …", in the app, the CLI and the logs.
+- Session 5: the Budgets table leaves out the usage bar at 880 px, to fit the Transactions column.
 
 ## Next phase
 

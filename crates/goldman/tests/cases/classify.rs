@@ -10,11 +10,11 @@ use crate::support::*;
 use goldman::Error;
 use goldman::domain::categories::init_categories;
 use goldman::domain::classify::{
-    Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, PfcSeed,
-    PreviewOutcome, RedoStage, Sample, Undo, add_rule, apply_rule, classify, classify_transactions,
-    correct, correct_many, delete_rule, init_rules, preview_redo, preview_rule, redo_transactions,
-    review_queue, rule_for_correction, rule_matches, test_sample, undo_corrections, update_rule,
-    validate_rule,
+    Classifier, ClassifierAnswer, ClassifierError, ClassifySummary, DEFAULT_PFC_SEEDS, Method,
+    PfcSeed, PreviewOutcome, Redo, RedoPreview, RedoStage, Sample, Undo, add_rule, apply_rule,
+    classify, classify_transactions, correct, correct_many, delete_rule, init_rules, preview_redo,
+    preview_rule, redo_transactions, review_queue, rule_for_correction, rule_matches, test_sample,
+    undo_corrections, update_rule, validate_rule,
 };
 use goldman::domain::{
     Account, AllOf, Classification, ClassificationSource, Condition, Conditions, Currency,
@@ -761,6 +761,58 @@ fn current(db: &impl Database, id: &str) -> Option<Classification> {
     db.begin().unwrap().current_classification(id).unwrap()
 }
 
+const AUTOMATIC: [ClassificationSource; 2] =
+    [ClassificationSource::Rule, ClassificationSource::Jev];
+
+fn chosen(ids: &[&str]) -> Redo {
+    Redo::Ids(ids.iter().map(|id| (*id).to_owned()).collect())
+}
+
+fn between(since: Option<i8>, until: Option<i8>) -> Redo {
+    Redo::Between {
+        since: since.map(|d| day(2026, 11, d)),
+        until: until.map(|d| day(2026, 11, d)),
+    }
+}
+
+fn preview_of(
+    db: &impl Database,
+    which: &Redo,
+    method: Method,
+    has_classifier: bool,
+) -> RedoPreview {
+    preview_redo(
+        &db.begin().unwrap(),
+        which,
+        &AUTOMATIC,
+        method,
+        has_classifier,
+        t0(),
+    )
+    .unwrap()
+}
+
+/// Puts a transaction of `seed`'s on a day of November, the one it was authorized on
+/// when `authorized` is given.
+fn dated(db: &impl Database, id: &str, posted: i8, authorized: Option<i8>) {
+    let mut tx = db.begin().unwrap();
+    let was = tx.transaction(id).unwrap().unwrap();
+    tx.upsert_transaction(&Transaction {
+        date: day(2026, 11, posted),
+        authorized_date: authorized.map(|d| day(2026, 11, d)),
+        ..was
+    })
+    .unwrap();
+    tx.commit().unwrap();
+}
+
+fn choose(db: &impl Database, id: &str, category: i64, source: ClassificationSource) {
+    let mut tx = db.begin().unwrap();
+    tx.insert_classification(&Classification::new(id, Some(category), source, t0()))
+        .unwrap();
+    tx.commit().unwrap();
+}
+
 backend_cases! {
     fn rules_then_the_classifier_then_the_queue(db) {
         let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
@@ -883,19 +935,27 @@ backend_cases! {
         ))
         .unwrap();
         tx.commit().unwrap();
-        let ids = ["t1", "t2", "t3"];
-        let all = [ClassificationSource::Rule, ClassificationSource::Jev];
+        let ids = chosen(&["t1", "t2", "t3"]);
 
-        let preview = preview_redo(&db.begin().unwrap(), &ids, &all, true, t0()).unwrap();
+        let preview = preview_of(&db, &ids, Method::Both, true);
         assert_eq!(
             (preview.examined, preview.rule_changes, preview.rule_same, preview.classifier, preview.left),
             (3, 1, 0, 2, 0)
         );
         assert_eq!(current(&db, "t2").unwrap().transaction_category_id, Some(dining));
         assert_eq!(current(&db, "t3"), None);
-        assert_eq!(preview_redo(&db.begin().unwrap(), &ids, &all, false, t0()).unwrap().left, 2);
+        assert_eq!(preview_of(&db, &ids, Method::Both, false).left, 2);
 
-        let done = redo_transactions(&db, &ids, Some(&fake), &clock(), &all, &|_| {}).unwrap();
+        let done = redo_transactions(
+            &db,
+            &ids,
+            Some(&fake),
+            &clock(),
+            &AUTOMATIC,
+            Method::Both,
+            &|_| {},
+        )
+        .unwrap();
         assert_eq!((done.examined, done.changed, done.waiting), (3, 2, 0));
         let moves: Vec<_> = done
             .moves
@@ -917,10 +977,11 @@ backend_cases! {
 
         let done = redo_transactions(
             &db,
-            &["t1"],
+            &chosen(&["t1"]),
             Some(&FakeClassifier::failing()),
             &clock(),
             &[ClassificationSource::Jev],
+            Method::Both,
             &|p| seen.borrow_mut().push(p.clone()),
         )
         .unwrap();
@@ -938,6 +999,187 @@ backend_cases! {
         assert_eq!(seen[1].last_error.as_deref(), Some("Jev is down"));
         assert_eq!((done.examined, done.changed, done.summary.queued), (1, 0, 0));
         assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
+    }
+
+    fn a_range_covers_both_of_its_ends_and_nothing_outside_them(db) {
+        let (_, dining) = seed(&db, &["Before", "First", "Last", "After"]);
+        for (id, posted) in [("t1", 9), ("t2", 10), ("t3", 12), ("t4", 13)] {
+            dated(&db, id, posted, None);
+        }
+        let range = between(Some(10), Some(12));
+
+        let preview = preview_of(&db, &range, Method::Both, true);
+        let fake = FakeClassifier::answering(dining, 0.8);
+        let done = redo_transactions(
+            &db,
+            &range,
+            Some(&fake),
+            &clock(),
+            &AUTOMATIC,
+            Method::Both,
+            &|_| {},
+        )
+        .unwrap();
+
+        assert_eq!((preview.examined, done.examined), (2, 2));
+        let mut asked = fake.asked();
+        asked.sort();
+        assert_eq!(asked, ["First", "Last"]);
+        assert_eq!((current(&db, "t1"), current(&db, "t4")), (None, None));
+    }
+
+    fn a_range_with_an_end_left_out_is_open_on_that_side(db) {
+        seed(&db, &["One", "Two", "Three"]);
+        for (id, posted) in [("t1", 9), ("t2", 10), ("t3", 11)] {
+            dated(&db, id, posted, None);
+        }
+
+        let count = |since, until| preview_of(&db, &between(since, until), Method::Both, true).examined;
+
+        assert_eq!(
+            [count(None, None), count(Some(10), None), count(None, Some(10)), count(Some(10), Some(10))],
+            [3, 2, 2, 1]
+        );
+    }
+
+    fn a_range_goes_by_the_authorized_day_and_else_the_posted_one(db) {
+        seed(&db, &["Authorized inside", "Posted inside", "Authorized outside"]);
+        dated(&db, "t1", 15, Some(10));
+        dated(&db, "t2", 10, None);
+        dated(&db, "t3", 10, Some(8));
+
+        let ids = between(Some(10), Some(10)).ids(&db.begin().unwrap()).unwrap();
+
+        assert_eq!(ids, ["t1", "t2"]);
+    }
+
+    fn a_range_that_ends_before_it_starts_is_refused(db) {
+        let (_, dining) = seed(&db, &["Blue Bottle"]);
+        let fake = FakeClassifier::answering(dining, 0.8);
+        let backwards = between(Some(12), Some(11));
+
+        let previewed =
+            preview_redo(&db.begin().unwrap(), &backwards, &AUTOMATIC, Method::Both, true, t0());
+        let ran = redo_transactions(
+            &db,
+            &backwards,
+            Some(&fake),
+            &clock(),
+            &AUTOMATIC,
+            Method::Both,
+            &|_| {},
+        );
+
+        for refused in [previewed.map(drop), ran.map(drop)] {
+            assert!(
+                matches!(&refused, Err(Error::Invalid(m)) if m == "The end date 2026-11-11 is before the start date 2026-11-12"),
+                "{refused:?}"
+            );
+        }
+        assert!(fake.asked().is_empty());
+        assert_eq!(current(&db, "t1"), None);
+    }
+
+    fn rules_only_leaves_what_no_rule_matches_alone(db) {
+        let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle", "Mystery"]);
+        choose(&db, "t1", dining, ClassificationSource::Jev);
+        choose(&db, "t2", dining, ClassificationSource::Jev);
+        let ids = chosen(&["t1", "t2", "t3"]);
+        let fake = FakeClassifier::answering(groceries, 0.8);
+
+        let preview = preview_of(&db, &ids, Method::Rules, true);
+        let done = redo_transactions(
+            &db,
+            &ids,
+            Some(&fake),
+            &clock(),
+            &AUTOMATIC,
+            Method::Rules,
+            &|_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            (preview.examined, preview.rule_changes, preview.rule_same, preview.classifier, preview.left),
+            (3, 1, 0, 0, 2)
+        );
+        assert_eq!((done.examined, done.changed, done.summary.rule, done.summary.jev), (3, 1, 1, 0));
+        assert!(fake.asked().is_empty());
+        assert_eq!(current(&db, "t2").unwrap().source, ClassificationSource::Jev);
+        assert_eq!(current(&db, "t3"), None);
+    }
+
+    fn the_model_alone_is_asked_about_every_one_and_no_rule_is_tried(db) {
+        let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle"]);
+        choose(&db, "t1", groceries, ClassificationSource::Rule);
+        let ids = chosen(&["t1", "t2"]);
+        let fake = FakeClassifier::answering(dining, 0.8);
+
+        let preview = preview_of(&db, &ids, Method::Model, true);
+        let done = redo_transactions(
+            &db,
+            &ids,
+            Some(&fake),
+            &clock(),
+            &AUTOMATIC,
+            Method::Model,
+            &|_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            (preview.examined, preview.rule_changes, preview.rule_same, preview.classifier, preview.left),
+            (2, 0, 0, 2, 0)
+        );
+        assert_eq!((done.summary.rule, done.summary.jev), (0, 2));
+        let mut asked = fake.asked();
+        asked.sort();
+        assert_eq!(asked, ["Blue Bottle", "Trader Joe's"]);
+        assert_eq!(current(&db, "t1").unwrap().source, ClassificationSource::Jev);
+    }
+
+    fn the_model_alone_without_a_model_leaves_everything(db) {
+        let (groceries, dining) = seed(&db, &["Trader Joe's", "Blue Bottle"]);
+        choose(&db, "t1", dining, ClassificationSource::Rule);
+        let ids = chosen(&["t1", "t2"]);
+
+        let preview = preview_of(&db, &ids, Method::Model, false);
+        let done =
+            redo_transactions(&db, &ids, None, &clock(), &AUTOMATIC, Method::Model, &|_| {}).unwrap();
+
+        assert_eq!((preview.classifier, preview.left), (0, 2));
+        assert_eq!((done.changed, done.summary.total()), (0, 0));
+        assert_eq!(current(&db, "t1").unwrap().transaction_category_id, Some(dining));
+        assert_ne!(dining, groceries);
+    }
+
+    fn a_preview_counts_the_hand_chosen_and_inherited_it_leaves(db) {
+        let (groceries, _) = seed(&db, &["Hand", "Inherited", "By rule", "Gone", "Old hand"]);
+        choose(&db, "t1", groceries, ClassificationSource::Manual);
+        choose(&db, "t2", groceries, ClassificationSource::Inherited);
+        choose(&db, "t3", groceries, ClassificationSource::Rule);
+        choose(&db, "t4", groceries, ClassificationSource::Manual);
+        choose(&db, "t5", groceries, ClassificationSource::Manual);
+        dated(&db, "t5", 1, None);
+        let mut tx = db.begin().unwrap();
+        tx.mark_removed("t4", t0()).unwrap();
+        tx.commit().unwrap();
+
+        let in_range = preview_of(&db, &between(Some(10), None), Method::Both, true);
+        let selected = preview_of(&db, &chosen(&["t1", "t2", "t3", "t4", "t1"]), Method::Both, true);
+        let of_the_model = preview_redo(
+            &db.begin().unwrap(),
+            &between(None, None),
+            &[ClassificationSource::Jev],
+            Method::Rules,
+            true,
+            t0(),
+        )
+        .unwrap();
+
+        assert_eq!((in_range.examined, in_range.by_hand, in_range.inherited), (1, 1, 1));
+        assert_eq!((selected.examined, selected.by_hand, selected.inherited), (1, 1, 1));
+        assert_eq!((of_the_model.examined, of_the_model.by_hand, of_the_model.inherited), (0, 2, 1));
     }
 
     fn a_classifier_that_allows_it_is_asked_several_at_once(db) {

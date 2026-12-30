@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::conditions::{describe, text_op};
 use super::read::query;
-use super::{Ctx, RedoSourceArg};
+use super::{Ctx, MethodArg, RedoSourceArg};
 use crate::client::Client;
 use crate::domain::classify::RedoPreview;
 use crate::domain::{
@@ -630,7 +630,8 @@ pub(super) fn categorize_many(
 
 pub(super) fn reclassify(
     ctx: &mut Ctx<'_, '_>,
-    since: Option<Date>,
+    (since, until): (Option<Date>, Option<Date>),
+    method: MethodArg,
     source: Option<RedoSourceArg>,
     dry_run: bool,
 ) -> Result<()> {
@@ -638,7 +639,17 @@ pub(super) fn reclassify(
         RedoSourceArg::Rule => "rule",
         RedoSourceArg::Jev => "jev",
     });
-    let body = json!({"since": since.map(|d| d.to_string()), "source": source});
+    let method = match method {
+        MethodArg::Both => "both",
+        MethodArg::Model => "model",
+        MethodArg::Rules => "rules",
+    };
+    let body = json!({
+        "since": since.map(|d| d.to_string()),
+        "until": until.map(|d| d.to_string()),
+        "source": source,
+        "method": method,
+    });
     if dry_run {
         let p: RedoPreview = ctx.call(|c| c.post("/classify/preview", &body))?;
         ctx.print(&format!(
@@ -646,6 +657,12 @@ pub(super) fn reclassify(
              {} left alone\n",
             p.examined, p.rule_changes, p.rule_same, p.classifier, p.left
         ));
+        if p.by_hand + p.inherited > 0 {
+            ctx.print(&format!(
+                "Would not change: {} chosen by hand, {} inherited\n",
+                p.by_hand, p.inherited
+            ));
+        }
         return Ok(());
     }
     let done: Reclassified = ctx.call(|c| c.post("/classify", &body))?;
