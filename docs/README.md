@@ -22,13 +22,16 @@ docs/                                           # Project documentation
 │       └── ui.md                               # ui (desktop app)
 ├── health-checks/                              # Health check reports
 │   └── 2026-12-28.md                           # Health check: 2026-12-28
-├── images/                                     # Screenshots
-│   └── budgets.png                             # The Budgets view, for the README
+├── images/                                     # Screenshots, retaken by scripts/screenshots.sh
+│   ├── budgets-day.png, -dusk.png, -night.png  # Budgets in each theme, for the README
+│   └── <page>.png                              # One per page, for the screenshot gallery
 ├── requests/                                   # Written change requests
 │   ├── 2026-11-21-initial-request.md           # goldman: planning prompt
 │   ├── 2026-12-26-changes.md                   # Sidebar
 │   ├── 2026-12-27-animations.md                # Animations
 │   └── 2026-12-28-changes.md                   # Miscellaneous
+├── user-guide/                                 # Pages the user guide links to
+│   └── screenshots.md                          # Screenshot gallery of the desktop app
 └── work/                                       # Plans, one folder per effort
     ├── 2026-11-21-initial-build/               # goldman: implementation plan
     │   └── plan.md                             # Plan and progress

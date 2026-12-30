@@ -2,9 +2,11 @@
 
 A personal finance tool for a home server: it pulls your bank and card transactions through Plaid, sorts them into budget categories, and emails you reports and budget alerts. It runs on Linux and Windows, with a command-line client and a desktop app, for one household.
 
-> Experimental: under active development, as a solo hobby project by Nick OMalley.
+| Day | Dusk | Night |
+| --- | --- | --- |
+| ![The desktop app's Budgets page in the day theme](docs/images/budgets-day.png) | ![The desktop app's Budgets page in the dusk theme](docs/images/budgets-dusk.png) | ![The desktop app's Budgets page in the night theme](docs/images/budgets-night.png) |
 
-![The desktop app's Budgets view, showing sample data for November 2026](docs/images/budgets.png)
+[More screenshots](docs/user-guide/screenshots.md)
 
 ## Usage
 
@@ -95,6 +97,7 @@ For users, in the [user guide](docs/USER_GUIDE.md):
 - [Linking accounts](docs/USER_GUIDE.md#linking-accounts)
 - [Budgets](docs/USER_GUIDE.md#budgets)
 - [The desktop app](docs/USER_GUIDE.md#the-desktop-app)
+- [Screenshots of the desktop app](docs/user-guide/screenshots.md)
 - [Running on a server](docs/USER_GUIDE.md#running-on-a-server)
 - [Command reference](docs/USER_GUIDE.md#reference)
 - [Troubleshooting](docs/USER_GUIDE.md#troubleshooting)
