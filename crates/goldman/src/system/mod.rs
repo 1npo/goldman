@@ -7,6 +7,7 @@
 //! behind them; each method is here because something calls it.
 
 pub mod browser;
+pub mod gpg;
 mod http;
 mod smtp;
 
@@ -17,6 +18,19 @@ use std::time::Duration;
 
 pub use http::{HttpRequest, HttpResponse, HttpTransport, NetworkError, ReqwestTransport, reason};
 pub use smtp::{LettreSmtp, SmtpClient, SmtpSettings, SmtpTls};
+
+/// This machine's name, if it says.
+#[must_use]
+pub fn hostname() -> Option<String> {
+    let from_env = ["HOSTNAME", "COMPUTERNAME"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok());
+    from_env
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+}
 
 /// What a held lock is: dropping it releases the lock.
 pub type LockGuard = Box<dyn Send>;

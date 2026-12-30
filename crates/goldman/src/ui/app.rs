@@ -33,10 +33,10 @@ use super::bridge::{
 use super::keys::Bindings;
 use super::link::{Finished, LinkFlow, Start, Step};
 use super::session::Session;
-use crate::cli::NetworkRemote;
+use crate::client::NetworkRemote;
 use crate::config::{AutoHours, Env, Theme};
 use crate::error::{Error, Result};
-use crate::server::runtime::{LogBook, LogEntry, NewEntries, RecentLog};
+use crate::logging::{LogBook, LogEntry, NewEntries, RecentLog};
 use crate::system::OsFs;
 
 /// The main window's label in `capabilities/main.json`.

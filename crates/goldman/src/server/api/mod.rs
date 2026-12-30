@@ -15,6 +15,7 @@ use super::clients::ClientId;
 use crate::API_VERSION;
 use crate::domain::Clock;
 use crate::error::Error;
+use crate::protocol::{API_VERSION_HEADER, VERSION_HEADER, WARNING_HEADER};
 use crate::storage::Database;
 use jiff::civil::Weekday;
 use std::net::IpAddr;
@@ -33,13 +34,6 @@ mod transactions;
 
 pub use admin::{BackedUp, Maintenance, Migrated, SqliteMaintenance};
 pub use events::{Bus, Event};
-
-/// The app version, sent as `X-Goldman-Version` on every response.
-pub const VERSION_HEADER: &str = "x-goldman-version";
-/// The API version, sent as `X-Goldman-Api-Version` on every response.
-pub const API_VERSION_HEADER: &str = "x-goldman-api-version";
-/// Sent on every response while something on the server needs the user's attention.
-pub const WARNING_HEADER: &str = "x-goldman-warning";
 
 /// A database the API can serve: any [`Database`] that can be shared across threads.
 pub trait Store: Database + Clone + Send + Sync + 'static {}

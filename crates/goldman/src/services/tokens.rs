@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use crate::config::{Env, Paths, PlaidEnvironment};
 use crate::error::{Error, Result};
 use crate::secrets::{Secret, UNLOCK_HINT, redact};
-use crate::services::gpg::{self, Gpg, GpgFailure, SystemGpg};
+use crate::system::gpg::{self, Gpg, GpgFailure, SystemGpg};
 use crate::system::{Fs, LockGuard, Locks, OsFs, OsLocks};
 
 /// The document version this build reads and writes.

@@ -2,6 +2,8 @@
 //! `goldman server` also keeps each line in its log book ([`keep_in`]), which clients
 //! read through the API.
 
+mod book;
+
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -14,7 +16,7 @@ use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::prelude::*;
 
 use crate::config::Env;
-use crate::server::runtime::{LogBook, LogEntry};
+pub use book::{FileLog, LogBook, LogEntry, LogStore, LogTail, NewEntries, RecentLog, severity};
 
 /// Sends log events at `level` and above to stderr. Under systemd (`JOURNAL_STREAM`
 /// set) lines carry no timestamp, because the journal adds its own. Calling it twice

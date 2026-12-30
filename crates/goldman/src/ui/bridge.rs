@@ -15,8 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::keys::{Bindings, Keymap};
-use crate::cli::{Remote, retire};
-use crate::client::{self, Client, EventStream, Leftover, Method, TokenCommands};
+use crate::client::{self, Client, EventStream, Leftover, Method, Remote, TokenCommands, retire};
 use crate::config::client::Identity;
 use crate::config::{self, AutoHours, Config, Env, Theme};
 use crate::error::Error;
@@ -342,7 +341,7 @@ impl Bridge {
             license: env!("CARGO_PKG_LICENSE"),
             api_version: crate::API_VERSION,
             config_file: config.file.display().to_string(),
-            hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
+            hostname: crate::system::hostname().unwrap_or_else(|| "this-machine".to_owned()),
             speed_check: self.env.get("GOLDMAN_UI_SPEED_CHECK").is_some(),
         })
     }
@@ -351,7 +350,7 @@ impl Bridge {
     pub fn details(&self, webview: Option<String>) -> UiResult<Details> {
         let config = self.config()?;
         Ok(Details {
-            hostname: crate::server::hostname().unwrap_or_else(|| "this-machine".to_owned()),
+            hostname: crate::system::hostname().unwrap_or_else(|| "this-machine".to_owned()),
             os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
             pid: std::process::id(),

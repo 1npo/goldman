@@ -1391,7 +1391,8 @@ fn the_doctor_reports_a_mail_login_that_fails() {
 
 mod linked_items {
     use super::*;
-    use goldman::server::services::{ItemState, LinkedAccount};
+    use goldman::protocol::LinkedAccount;
+    use goldman::server::services::ItemState;
     use goldman::services::plaid::ItemInfo;
     use goldman::services::tokens::TokenAccount;
 

@@ -1,7 +1,7 @@
 //! `goldman jobs`, `goldman logs`, and `goldman schedule`: what the server says about
 //! itself.
 
-use goldman::server::runtime::LogEntry;
+use goldman::logging::LogEntry;
 use goldman::server::schedule::{JobRun, RunStatus};
 
 use super::Machine;

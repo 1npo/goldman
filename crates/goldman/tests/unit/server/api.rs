@@ -1841,8 +1841,8 @@ fn jobs_lists_the_newest_runs_first_up_to_the_limit() {
 
 // --- Logs ----------------------------------------------------------------------------
 
-fn log_line(time: &str, level: &str, message: &str) -> goldman::server::runtime::LogEntry {
-    goldman::server::runtime::LogEntry {
+fn log_line(time: &str, level: &str, message: &str) -> goldman::logging::LogEntry {
+    goldman::logging::LogEntry {
         time: time.parse().unwrap(),
         level: level.to_owned(),
         message: message.to_owned(),
@@ -2103,7 +2103,7 @@ fn every_answer_carries_a_warning_while_the_webhook_loop_is_failing() {
         let (_, headers, _) = api.send("GET", "/categories", &api.token, None);
         headers
             .into_iter()
-            .find(|(n, _)| n == goldman::server::WARNING_HEADER)
+            .find(|(n, _)| n == goldman::protocol::WARNING_HEADER)
             .map(|(_, v)| v)
     };
 
@@ -2368,9 +2368,9 @@ impl goldman::server::services::Operations for FakeOps {
         public_token: &str,
         metadata: &Value,
         replaces: &[String],
-    ) -> goldman::Result<goldman::server::services::LinkResult> {
+    ) -> goldman::Result<goldman::protocol::LinkResult> {
         self.note(format!("exchange {public_token} {metadata} {replaces:?}"))?;
-        Ok(goldman::server::services::LinkResult {
+        Ok(goldman::protocol::LinkResult {
             item_id: "item-9".to_owned(),
             institution_name: Some("Bank".to_owned()),
             accounts: vec!["Checking".to_owned()],
@@ -2425,7 +2425,7 @@ impl goldman::server::services::Operations for FakeOps {
     fn link_duplicates(
         &self,
         metadata: &Value,
-    ) -> goldman::Result<Vec<goldman::server::services::LinkedView>> {
+    ) -> goldman::Result<Vec<goldman::protocol::LinkedView>> {
         self.note(format!("duplicates {metadata}"))?;
         Ok(Vec::new())
     }

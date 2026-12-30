@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::config::Env;
 use crate::error::{Error, Result};
-use crate::services::gpg::{self, Gpg, GpgFailure, SystemGpg};
+use crate::system::gpg::{self, Gpg, GpgFailure, SystemGpg};
 
 /// The secrets goldman uses.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

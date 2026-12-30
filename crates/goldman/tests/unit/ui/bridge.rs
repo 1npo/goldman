@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use goldman::cli::Remote;
+use goldman::client::Remote;
 use goldman::client::{Method, TokenCommands};
 use goldman::config::Env;
 use goldman::mdns::Found;

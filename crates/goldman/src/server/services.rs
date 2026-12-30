@@ -35,6 +35,7 @@ use crate::domain::{
     Money, Period, PeriodKind,
 };
 use crate::error::{Error, Result};
+use crate::protocol::{LinkResult, LinkedAccount, LinkedView};
 use crate::secrets::{GpgPass, SecretName, Secrets};
 use crate::services::email::{SmtpNotifier, render_alert, render_item_status, render_report};
 use crate::services::jev::JevClient;
@@ -214,32 +215,6 @@ pub struct LinkedItems {
     pub items: Vec<LinkedView>,
 }
 
-/// A linked Item as clients see it: everything but the access token.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct LinkedView {
-    pub item_id: String,
-    pub environment: String,
-    pub institution_id: Option<String>,
-    pub institution_name: Option<String>,
-    pub accounts: Vec<LinkedAccount>,
-    /// The day it was linked, in the server's time zone.
-    pub linked: Option<Date>,
-}
-
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct LinkedAccount {
-    pub account_id: String,
-    pub name: Option<String>,
-    pub official_name: Option<String>,
-    pub mask: Option<String>,
-    /// Plaid's account `subtype` (`checking`) and `type` (`depository`), as Link
-    /// reported them. Absent in answers from servers before they were sent.
-    #[serde(default)]
-    pub subtype: Option<String>,
-    #[serde(default)]
-    pub kind: Option<String>,
-}
-
 /// An Item's state at Plaid.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct ItemState {
@@ -287,16 +262,6 @@ fn redo_sources(source: Option<RedoSource>) -> &'static [ClassificationSource] {
         Some(RedoSource::Jev) => &[ClassificationSource::Jev],
         None => &[ClassificationSource::Rule, ClassificationSource::Jev],
     }
-}
-
-/// What linking an Item did.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct LinkResult {
-    pub item_id: String,
-    pub institution_name: Option<String>,
-    pub accounts: Vec<String>,
-    /// Things that went wrong after the link was saved.
-    pub warnings: Vec<String>,
 }
 
 /// What pointing webhooks at the relay did.

@@ -18,6 +18,7 @@ mod client;
 mod config;
 mod doctor;
 mod domain;
+mod logging;
 mod secrets;
 mod server;
 mod services;

@@ -29,7 +29,8 @@ use super::output::table;
 use super::write::segment;
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::server::services::{LinkImport, LinkedItems, LinkedView};
+use crate::protocol::LinkedView;
+use crate::server::services::{LinkImport, LinkedItems};
 
 const COOKIE: &str = "goldman_link";
 const KEY_HEADER: &str = "x-goldman-key";

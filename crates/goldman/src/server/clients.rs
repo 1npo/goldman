@@ -177,18 +177,7 @@ impl Clients {
     }
 }
 
-/// The `User-Agent` a goldman client sends: `goldman/0.36.0 (app; linux x86_64)`.
-#[must_use]
-pub fn agent(program: &str) -> String {
-    format!(
-        "goldman/{} ({program}; {} {})",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    )
-}
-
-/// The program, version, and platform in what [`agent`] writes; older clients send only
+/// The program, version, and platform in what [`crate::protocol::agent`] writes; older clients send only
 /// `goldman/VERSION`.
 fn parse_agent(agent: &str) -> (Option<String>, Option<String>, Option<String>) {
     let Some(rest) = agent.strip_prefix("goldman/") else {

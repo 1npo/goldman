@@ -16,24 +16,20 @@ mod review;
 mod server_info;
 mod write;
 
-#[cfg(feature = "ui")]
-pub(crate) use connect::retire;
 pub use link::page_router;
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
-use crate::client::{Client, PinnedTransport, Transport};
+use crate::client::{Client, NetworkRemote, Remote};
 use crate::config::{self, Config, Env, Paths, PlaidEnvironment};
 use jiff::civil::Date;
 
 use crate::domain::{AMOUNT_FIELD, AMOUNT_OP, Account, Condition, Item, Money, PeriodKind};
 use crate::error::{Error, Result};
-use crate::mdns::Found;
 use crate::server::{self, DeviceStore, ServerOptions};
 use crate::system::{Fs, OsFs};
 
@@ -843,38 +839,6 @@ pub struct Console<'a> {
     pub stderr: &'a mut dyn Write,
 }
 
-/// How the CLI reaches the server: in production over TLS and multicast DNS; in unit
-/// tests, the router in-process.
-pub trait Remote {
-    /// A transport to the server at `url` that trusts only the certificate with the
-    /// SHA-256 fingerprint `pin`.
-    fn transport(&self, url: &str, pin: &str) -> Result<Box<dyn Transport>>;
-    /// The SHA-256 fingerprint of the certificate the server at `url` presents.
-    fn probe(&self, url: &str) -> Result<String>;
-    /// The servers that answer on the LAN.
-    fn browse(&self) -> Result<Vec<Found>>;
-}
-
-/// The real network, for the program named (`cli` or `app`).
-pub struct NetworkRemote(pub &'static str);
-
-/// How long `connect` listens for servers on the LAN.
-const BROWSE_WAIT: Duration = Duration::from_secs(3);
-
-impl Remote for NetworkRemote {
-    fn transport(&self, url: &str, pin: &str) -> Result<Box<dyn Transport>> {
-        Ok(Box::new(PinnedTransport::for_program(url, pin, self.0)?))
-    }
-
-    fn probe(&self, url: &str) -> Result<String> {
-        crate::client::probe(url)
-    }
-
-    fn browse(&self) -> Result<Vec<Found>> {
-        crate::mdns::browse(BROWSE_WAIT)
-    }
-}
-
 /// What the CLI does on this machine besides reading and writing files.
 pub trait Host {
     /// Whether `path` is a file here.
@@ -1531,7 +1495,7 @@ fn run_server(config: &Config, env: &Env, data_dir: PathBuf) -> Result<()> {
             ),
         }),
         bind: config.server.bind.unwrap_or(server::DEFAULT_BIND),
-        port: config.server.port.unwrap_or(server::DEFAULT_PORT),
+        port: config.server.port.unwrap_or(crate::protocol::DEFAULT_PORT),
         config_text: Some(config.render(env)),
         schedule_file: Some((std::sync::Arc::new(OsFs), config.file.clone())),
         schedule_table: config.schedule.clone(),

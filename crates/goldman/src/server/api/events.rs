@@ -146,7 +146,7 @@ pub(super) async fn stream<D: Store>(
                 return;
             }
             next = tokio::select! {
-                changed = changes.recv() => match changed {
+                received = changes.recv() => match received {
                     Ok(event) => Some(event),
                     // Fell too far behind: skip ahead, as clients refetch anyway.
                     Err(RecvError::Lagged(_)) => None,

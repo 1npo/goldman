@@ -8,10 +8,10 @@ use std::sync::Mutex;
 
 use goldman::config::{Env, PlaidEnvironment};
 use goldman::secrets::Secret;
-use goldman::services::gpg::{Gpg, GpgFailure};
 use goldman::services::tokens::{
     ENTRY, PassBackend, TokenAccount, TokenBackend, TokenEntry, TokenStore,
 };
+use goldman::system::gpg::{Gpg, GpgFailure};
 use goldman::{Error, Result};
 use jiff::Timestamp;
 use tempfile::TempDir;
@@ -459,7 +459,7 @@ mod pass_backend {
 mod real_gpg {
     use std::process::Command;
 
-    use goldman::services::gpg::SystemGpg;
+    use goldman::system::gpg::SystemGpg;
 
     use super::*;
 

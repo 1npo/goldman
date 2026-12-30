@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use goldman::Error;
-use goldman::cli::Remote;
+use goldman::client::Remote;
 use goldman::client::{Method, Request, Response, Transport};
 use goldman::mdns::Found;
 

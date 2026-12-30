@@ -5,11 +5,11 @@ use std::sync::Mutex;
 
 use goldman::doctor::Check;
 use goldman::domain::classify::{Method, Redo, RedoPreview};
+use goldman::protocol::{LinkResult, LinkedView};
 use goldman::server::schedule::ReportKind;
 use goldman::server::services::{
-    AlertReport, ItemState, LinkImport, LinkResult, LinkedItems, LinkedView, Operations,
-    Reclassified, RecurringReport, RedoSource, RedoState, ReportOutcome, ReportSent, SyncReport,
-    WebhookOutcome,
+    AlertReport, ItemState, LinkImport, LinkedItems, Operations, Reclassified, RecurringReport,
+    RedoSource, RedoState, ReportOutcome, ReportSent, SyncReport, WebhookOutcome,
 };
 use jiff::civil::Date;
 use serde_json::Value;

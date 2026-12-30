@@ -11,7 +11,8 @@ use serde_json::json;
 use super::read::query;
 use super::{Ctx, ScheduleCommand, output};
 use crate::error::Result;
-use crate::server::runtime::{LogEntry, ScheduleEntry};
+use crate::logging::LogEntry;
+use crate::server::runtime::ScheduleEntry;
 use crate::server::schedule::JobRun;
 
 #[derive(Deserialize)]

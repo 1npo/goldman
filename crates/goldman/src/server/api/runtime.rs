@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 use super::{Access, ApiError, AppState, Body, Event, Params, Store, blocking};
-use crate::server::runtime::NewEntries;
+use crate::logging::NewEntries;
 
 /// The newest runs of scheduled jobs, newest first: `{"runs": [JobRun]}`.
 #[derive(Deserialize)]

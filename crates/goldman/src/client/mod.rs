@@ -5,6 +5,7 @@
 //! sends through a [`Transport`]: [`PinnedTransport`] over TLS in production, a fake
 //! that calls the router in-process in unit tests.
 
+mod remote;
 mod sse;
 mod tls;
 
@@ -15,6 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use remote::{NetworkRemote, Remote, retire};
 pub use sse::{EventStream, ServerEvent};
 pub use tls::{PinnedTransport, probe};
 
@@ -282,7 +284,7 @@ fn parse<T: DeserializeOwned>(method: Method, path: &str, response: Response) ->
 }
 
 fn check_api_version(response: &Response) -> Result<()> {
-    let api = response.header(crate::server::API_VERSION_HEADER);
+    let api = response.header(crate::protocol::API_VERSION_HEADER);
     let Some(api) = api.and_then(|v| v.trim().parse::<u32>().ok()) else {
         return Err(Error::Client(
             "The server did not say which API version it speaks; is it a goldman server?"
@@ -307,11 +309,11 @@ fn check_api_version(response: &Response) -> Result<()> {
 fn notes(response: &Response) -> Vec<String> {
     let ours = env!("CARGO_PKG_VERSION");
     let version = response
-        .header(crate::server::VERSION_HEADER)
+        .header(crate::protocol::VERSION_HEADER)
         .filter(|theirs| *theirs != ours)
         .map(|theirs| format!("note: the server runs goldman {theirs} and this client {ours}"));
     let warning = response
-        .header(crate::server::WARNING_HEADER)
+        .header(crate::protocol::WARNING_HEADER)
         .map(|warning| format!("warning: {warning}"));
     version.into_iter().chain(warning).collect()
 }
@@ -402,7 +404,7 @@ pub fn server_url(input: &str) -> Result<String> {
     // `Url` hides an explicit :443, the scheme's default; only add the default
     // goldman port when none was typed.
     if url.port().is_none() && !with_scheme.ends_with(":443") {
-        let _ = url.set_port(Some(crate::server::DEFAULT_PORT));
+        let _ = url.set_port(Some(crate::protocol::DEFAULT_PORT));
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
