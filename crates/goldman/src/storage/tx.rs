@@ -145,6 +145,9 @@ pub trait Tx {
     fn reject_link(&mut self, detail_id: &str, settlement_id: &str, at: Timestamp) -> Result<()>;
     /// Settlements rejected for any of the details.
     fn rejected_for(&self, detail_ids: &[&str]) -> Result<BTreeSet<String>>;
+    /// Every rejected pair, refunds' included, as `(detail or refund, settlement or
+    /// purchase)`, ordered.
+    fn link_rejections(&self) -> Result<Vec<(String, String)>>;
 
     // --- Links from refunds to the purchase they refund ---------------------------
 

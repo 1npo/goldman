@@ -111,6 +111,7 @@ fn linked(item: &Value) -> LinkedItem {
         institution_id: text("institution_id"),
         institution_name: text("institution_name"),
         replaces: serde_json::from_value(item["replaces"].clone()).unwrap(),
+        resumes: None,
     }
 }
 

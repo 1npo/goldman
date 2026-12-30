@@ -5,14 +5,21 @@
 //! open, then applies all pages and the new cursor in **one** transaction. An error
 //! before the commit leaves the old cursor in place, so syncing again is always safe.
 //!
+//! Linking a removed bank again (and Replace): the new Item downloads history that
+//! goldman already has, so each account it takes over is retired and hidden from the
+//! new account's first day on, and what the user set on the hidden rows (a category, a
+//! link, an unlinked pair) moves to their new copies.
+//!
 //! Pending → posted: Plaid reports the posted transaction as new, with
 //! `pending_transaction_id` naming the pending one (which it also removes). The posted
 //! transaction joins the pending one's lineage and inherits its category, and the
 //! pending one is soft-removed if Plaid hasn't removed it already.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 
 use crate::domain::alerts::{Alert, AlertRun, AlertSettings, evaluate_alerts, send_alerts, unsent};
 use crate::domain::classify::{Classifier, ClassifySummary, classify_transactions};
@@ -21,14 +28,14 @@ use crate::domain::reconcile::reconcile_database;
 use crate::domain::refunds::link_refunds_in;
 use crate::domain::{
     Account, BalanceSnapshot, Classification, ClassificationSource, Clock, Item, ItemSource,
-    ItemStatus, SyncCursor, Transaction,
+    ItemStatus, LinkMethod, Money, RefundLink, SyncCursor, Transaction, TransactionLink,
 };
 use crate::error::{Error, Result};
 use crate::secrets::Secret;
 use crate::services::plaid::{
     AccountInfo, MUTATION_DURING_PAGINATION, Plaid, PlaidError, PlaidTransaction, SyncPage,
 };
-use crate::services::tokens::TokenEntry;
+use crate::services::tokens::{Resume, TokenEntry};
 use crate::storage::{Database, TransactionFilter, Tx};
 
 /// Times a sync starts over after the data changed mid-pagination.
@@ -50,6 +57,8 @@ pub struct LinkedItem {
     pub institution_name: Option<String>,
     /// Items this one replaced (a duplicate relink); see [`sync_item`].
     pub replaces: Vec<String>,
+    /// The accounts this one takes over; `None` hides what `replaces` had by Item.
+    pub resumes: Option<Vec<Resume>>,
 }
 
 impl LinkedItem {
@@ -68,6 +77,7 @@ impl From<TokenEntry> for LinkedItem {
             institution_id: entry.institution_id,
             institution_name: entry.institution_name,
             replaces: entry.replaces,
+            resumes: entry.resumes,
         }
     }
 }
@@ -319,28 +329,28 @@ fn remove(tx: &mut impl Tx, transaction_id: &str, now: Timestamp, tally: &mut Ta
     Ok(())
 }
 
+/// The account's transactions that aren't removed.
+fn account_transactions(tx: &impl Tx, account_id: &str) -> Result<Vec<Transaction>> {
+    tx.transactions(&TransactionFilter {
+        account_id: Some(account_id.to_owned()),
+        include_superseded: true,
+        ..TransactionFilter::default()
+    })
+}
+
 /// The Item's transactions that aren't removed, on all its accounts.
 fn item_transactions(tx: &impl Tx, item_id: &str) -> Result<Vec<Transaction>> {
     let mut all = Vec::new();
     for account in tx.accounts(Some(item_id), true)? {
-        all.extend(tx.transactions(&TransactionFilter {
-            account_id: Some(account.account_id),
-            include_superseded: true,
-            ..TransactionFilter::default()
-        })?);
+        all.extend(account_transactions(tx, &account.account_id)?);
     }
     Ok(all)
 }
 
-/// Retires the Items `item` replaced without counting history twice: the new Item
-/// downloads the same history again, so the old Items' transactions dated on or after
-/// the new Item's earliest one are soft-removed. This runs on every sync, because a
-/// later historical update can move that date earlier.
+/// Retires what `item` replaced or takes over without counting history twice. This
+/// runs on every sync, because a later historical update can move the new history's
+/// first day earlier, and then hides more.
 fn retire_replaced(tx: &mut impl Tx, item: &LinkedItem, now: Timestamp) -> Result<()> {
-    let cutoff = item_transactions(tx, &item.item_id)?
-        .iter()
-        .map(|t| t.date)
-        .min();
     for old_id in &item.replaces {
         let Some(old) = tx.item(old_id)? else {
             continue;
@@ -349,9 +359,21 @@ fn retire_replaced(tx: &mut impl Tx, item: &LinkedItem, now: Timestamp) -> Resul
             tx.set_item_status(old_id, ItemStatus::Removed, None, now)?;
         }
         tx.retire_accounts(old_id, now)?;
-        let Some(cutoff) = cutoff else {
-            continue;
-        };
+    }
+    match &item.resumes {
+        Some(resumes) => take_over(tx, resumes, now),
+        None => hide_replaced_items(tx, item, now),
+    }
+}
+
+/// For a link made before goldman recorded which accounts it takes over: the new Item
+/// downloads the same history again, so the replaced Items' transactions dated on or
+/// after its earliest one are soft-removed.
+fn hide_replaced_items(tx: &mut impl Tx, item: &LinkedItem, now: Timestamp) -> Result<()> {
+    let Some(cutoff) = first_day(&item_transactions(tx, &item.item_id)?) else {
+        return Ok(());
+    };
+    for old_id in &item.replaces {
         let overlap: Vec<Transaction> = item_transactions(tx, old_id)?
             .into_iter()
             .filter(|t| t.date >= cutoff)
@@ -365,6 +387,324 @@ fn retire_replaced(tx: &mut impl Tx, item: &LinkedItem, now: Timestamp) -> Resul
                 overlap.len()
             );
         }
+    }
+    Ok(())
+}
+
+fn first_day(transactions: &[Transaction]) -> Option<Date> {
+    transactions.iter().map(|t| t.date).min()
+}
+
+/// Retires each old account `resumes` names and soft-removes its transactions dated on
+/// or after its new account's earliest one, carrying over what the user set on them.
+fn take_over(tx: &mut impl Tx, resumes: &[Resume], now: Timestamp) -> Result<()> {
+    // One new account can take over several old ones (a bank linked again twice).
+    let mut taking: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for resume in resumes {
+        taking
+            .entry(&resume.account_id)
+            .or_default()
+            .push(&resume.takes_over);
+    }
+    let mut hidden = Vec::new();
+    let mut copies = HashMap::new();
+    for (new_id, old_ids) in taking {
+        let new = account_transactions(tx, new_id)?;
+        let cutoff = first_day(&new);
+        let mut overlap = Vec::new();
+        // An account that took itself over would hide all of its own history.
+        for old_id in old_ids.into_iter().filter(|old| *old != new_id) {
+            let Some(old) = tx.account(old_id)? else {
+                continue;
+            };
+            if old.retired_at.is_none() {
+                tx.upsert_account(&Account {
+                    retired_at: Some(now),
+                    ..old
+                })?;
+            }
+            if let Some(cutoff) = cutoff {
+                let old = account_transactions(tx, old_id)?;
+                overlap.extend(old.into_iter().filter(|t| t.date >= cutoff));
+            }
+        }
+        copies.extend(copies_of(&overlap, &new));
+        hidden.extend(overlap);
+    }
+    if hidden.is_empty() {
+        return Ok(());
+    }
+    for t in &hidden {
+        tx.mark_removed(&t.transaction_id, now)?;
+    }
+    tracing::info!(
+        "Hid {} transactions that a new link downloads again",
+        hidden.len()
+    );
+    carry_over(tx, &hidden, &copies, now)
+}
+
+/// What a transaction and its copy share.
+fn likeness(t: &Transaction) -> (Date, Money, &str) {
+    (t.date, t.amount, &t.name)
+}
+
+/// The id of the one transaction with each likeness; `None` for a likeness several share.
+fn lone(transactions: &[Transaction]) -> HashMap<(Date, Money, &str), Option<&str>> {
+    let mut found = HashMap::new();
+    for t in transactions {
+        found
+            .entry(likeness(t))
+            .and_modify(|id| *id = None)
+            .or_insert(Some(t.transaction_id.as_str()));
+    }
+    found
+}
+
+/// Each hidden transaction's copy, by id: the new one with its date, amount, and
+/// description, when there is exactly one of each.
+fn copies_of(hidden: &[Transaction], new: &[Transaction]) -> HashMap<String, String> {
+    let new = lone(new);
+    lone(hidden)
+        .into_iter()
+        .filter_map(|(like, old)| Some((old?.to_owned(), new.get(&like).copied()??.to_owned())))
+        .collect()
+}
+
+/// The rows a sync just hid, and their copies among the new ones.
+struct Hidden<'a> {
+    ids: HashSet<&'a str>,
+    copies: &'a HashMap<String, String>,
+}
+
+impl Hidden<'_> {
+    fn has(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// Where one side of a pair is now: its copy if it was hidden, itself if it is
+    /// still there, else nowhere.
+    fn now_at(&self, tx: &impl Tx, id: &str) -> Result<Option<String>> {
+        if self.has(id) {
+            return Ok(self.copies.get(id).cloned());
+        }
+        Ok(tx
+            .transaction(id)?
+            .filter(|t| t.removed_at.is_none())
+            .map(|t| t.transaction_id))
+    }
+}
+
+/// Moves what the user set on the `hidden` rows to their `copies`, where a choice
+/// already on a copy wins, and leaves no link on a hidden row. Automatic links are
+/// only deleted: reconciling finds them again.
+fn carry_over(
+    tx: &mut impl Tx,
+    hidden: &[Transaction],
+    copies: &HashMap<String, String>,
+    now: Timestamp,
+) -> Result<()> {
+    carry_categories(tx, hidden, copies, now)?;
+    let hidden = Hidden {
+        ids: hidden.iter().map(|t| t.transaction_id.as_str()).collect(),
+        copies,
+    };
+    carry_charge_links(tx, &hidden)?;
+    carry_refund_links(tx, &hidden)?;
+    carry_unlinked_pairs(tx, &hidden, now)
+}
+
+/// The transaction's category, if the user chose it: by hand, or on the pending
+/// transaction it was inherited from.
+fn chosen_by_hand(tx: &impl Tx, t: &Transaction) -> Result<Option<Classification>> {
+    let Some(current) = tx.current_classification(&t.transaction_id)? else {
+        return Ok(None);
+    };
+    match current.source {
+        ClassificationSource::Manual => Ok(Some(current)),
+        ClassificationSource::Inherited => {
+            for earlier in tx.lineage(&t.lineage_id)? {
+                let was = tx.current_classification(&earlier.transaction_id)?;
+                if was.is_some_and(|w| {
+                    w.source == ClassificationSource::Manual
+                        && w.transaction_category_id == current.transaction_category_id
+                }) {
+                    return Ok(Some(current));
+                }
+            }
+            Ok(None)
+        }
+        ClassificationSource::Rule | ClassificationSource::Jev => Ok(None),
+    }
+}
+
+fn carry_categories(
+    tx: &mut impl Tx,
+    hidden: &[Transaction],
+    copies: &HashMap<String, String>,
+    now: Timestamp,
+) -> Result<()> {
+    for old in hidden {
+        let Some(copy) = copies.get(&old.transaction_id) else {
+            continue;
+        };
+        let Some(choice) = chosen_by_hand(tx, old)? else {
+            continue;
+        };
+        let Some(copy) = tx.transaction(copy)? else {
+            continue;
+        };
+        if chosen_by_hand(tx, &copy)?.is_some() {
+            continue;
+        }
+        tx.insert_classification(&Classification {
+            confidence: choice.confidence,
+            ..Classification::new(
+                &copy.transaction_id,
+                choice.transaction_category_id,
+                ClassificationSource::Manual,
+                now,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// Whether the transaction has a charge link the user made, to a charge still there.
+fn linked_by_hand(tx: &impl Tx, detail_id: &str) -> Result<bool> {
+    let Some(link) = tx.link_for_detail(detail_id)? else {
+        return Ok(false);
+    };
+    Ok(link.method == LinkMethod::Manual
+        && tx
+            .transaction(&link.settlement_id)?
+            .is_some_and(|t| t.removed_at.is_none()))
+}
+
+/// Whether the user linked a purchase that is still there to the charge.
+fn explained_by_hand(tx: &impl Tx, settlement_id: &str) -> Result<bool> {
+    for link in tx.links_for_settlement(settlement_id)? {
+        if link.method == LinkMethod::Manual
+            && tx
+                .transaction(&link.detail_id)?
+                .is_some_and(|t| t.removed_at.is_none())
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn carry_charge_links(tx: &mut impl Tx, hidden: &Hidden) -> Result<()> {
+    let mut links: BTreeMap<String, TransactionLink> = BTreeMap::new();
+    for id in &hidden.ids {
+        let found = tx
+            .link_for_detail(id)?
+            .into_iter()
+            .chain(tx.links_for_settlement(id)?);
+        links.extend(found.map(|l| (l.detail_id.clone(), l)));
+    }
+    for detail_id in links.keys() {
+        tx.remove_link(detail_id)?;
+    }
+    // A link of a purchase that stayed comes first: it beats one moved onto the same
+    // purchase. Every move is decided before any is made, so that the choices found
+    // on a copy are the user's own and not ones just moved there.
+    let mut links: Vec<TransactionLink> = links.into_values().collect();
+    links.sort_by_key(|l| hidden.has(&l.detail_id));
+    let mut moved: Vec<TransactionLink> = Vec::new();
+    for link in links {
+        if link.method != LinkMethod::Manual {
+            continue;
+        }
+        let (Some(detail), Some(settlement)) = (
+            hidden.now_at(tx, &link.detail_id)?,
+            hidden.now_at(tx, &link.settlement_id)?,
+        ) else {
+            continue;
+        };
+        if moved.iter().any(|m| m.detail_id == detail)
+            || linked_by_hand(tx, &detail)?
+            || (hidden.has(&link.settlement_id) && explained_by_hand(tx, &settlement)?)
+            || tx.rejected_for(&[&detail])?.contains(&settlement)
+        {
+            continue;
+        }
+        moved.push(TransactionLink {
+            detail_id: detail,
+            settlement_id: settlement,
+            ..link
+        });
+    }
+    for link in &moved {
+        tx.add_link(link)?;
+    }
+    Ok(())
+}
+
+fn carry_refund_links(tx: &mut impl Tx, hidden: &Hidden) -> Result<()> {
+    let (gone, kept): (Vec<RefundLink>, Vec<RefundLink>) = tx
+        .refund_links()?
+        .into_iter()
+        .partition(|l| hidden.has(&l.refund_id) || hidden.has(&l.purchase_id));
+    for link in &gone {
+        tx.remove_refund_link(&link.refund_id)?;
+    }
+    for link in gone {
+        if link.method != LinkMethod::Manual {
+            continue;
+        }
+        let (Some(refund_id), Some(purchase_id)) = (
+            hidden.now_at(tx, &link.refund_id)?,
+            hidden.now_at(tx, &link.purchase_id)?,
+        ) else {
+            continue;
+        };
+        let chosen = kept
+            .iter()
+            .any(|l| l.method == LinkMethod::Manual && l.refund_id == refund_id);
+        if chosen || tx.rejected_for(&[&refund_id])?.contains(&purchase_id) {
+            continue;
+        }
+        tx.add_refund_link(&RefundLink {
+            refund_id,
+            purchase_id,
+            ..link
+        })?;
+    }
+    Ok(())
+}
+
+/// Unlinked pairs, charges' and refunds' alike, stay unlinked between the copies.
+fn carry_unlinked_pairs(tx: &mut impl Tx, hidden: &Hidden, now: Timestamp) -> Result<()> {
+    for (first, second) in tx.link_rejections()? {
+        if !hidden.has(&first) && !hidden.has(&second) {
+            continue;
+        }
+        let (Some(first), Some(second)) = (hidden.now_at(tx, &first)?, hidden.now_at(tx, &second)?)
+        else {
+            continue;
+        };
+        // A link the user made between the copies is the newer choice.
+        if let Some(link) = tx.link_for_detail(&first)?
+            && link.settlement_id == second
+        {
+            if link.method == LinkMethod::Manual {
+                continue;
+            }
+            tx.remove_link(&first)?;
+        }
+        if let Some(link) = tx
+            .refund_links()?
+            .into_iter()
+            .find(|l| l.refund_id == first && l.purchase_id == second)
+        {
+            if link.method == LinkMethod::Manual {
+                continue;
+            }
+            tx.remove_refund_link(&first)?;
+        }
+        tx.reject_link(&first, &second, now)?;
     }
     Ok(())
 }
@@ -402,7 +742,7 @@ fn apply(
             remove(tx, transaction_id, now, &mut tally)?;
         }
     }
-    if !item.replaces.is_empty() {
+    if !item.replaces.is_empty() || item.resumes.is_some() {
         retire_replaced(tx, item, now)?;
     }
     let next_cursor = &pages

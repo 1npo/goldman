@@ -519,6 +519,16 @@ backend_cases! {
         assert!(matches!(err, Error::NotFound(_)), "{err:?}");
     }
 
+    fn every_rejected_pair_is_listed_in_order(db) {
+        let mut tx = db.begin().unwrap();
+        seed_linkable(&mut tx);
+        assert!(tx.link_rejections().unwrap().is_empty());
+        tx.reject_link("d2", "s2", t0()).unwrap();
+        tx.reject_link("d1", "s", t0()).unwrap();
+        let pair = |d: &str, s: &str| (d.to_owned(), s.to_owned());
+        assert_eq!(tx.link_rejections().unwrap(), [pair("d1", "s"), pair("d2", "s2")]);
+    }
+
     fn a_manual_link_of_the_pair_clears_the_rejection_and_an_auto_one_does_not(db) {
         let mut tx = db.begin().unwrap();
         seed_linkable(&mut tx);

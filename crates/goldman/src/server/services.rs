@@ -6,6 +6,7 @@
 //! from starting. Everything outside the database comes through a [`Backend`], so
 //! tests supply fakes.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::api::{Bus, Event};
-use super::link::{USER_ID, metadata_accounts, metadata_institution, token_accounts};
+use super::link::{USER_ID, metadata_accounts, metadata_institution, takeovers, token_accounts};
 use super::listener::{ListenHandler, SyncAttempt};
 use super::schedule::{Job, JobResult, JobRunner, ReportKind};
 use crate::config::{Config, Env, Paths, PlaidEnvironment};
@@ -30,8 +31,8 @@ use crate::domain::recurring::{RecurringStream, monthly_amount, monthly_total, s
 use crate::domain::reports::{build_report, due_report};
 use crate::domain::webhooks::{Action, Webhook};
 use crate::domain::{
-    Budget, Category, ClassificationSource, Clock, Currency, Item, ItemSource, ItemStatus, Money,
-    Period, PeriodKind,
+    Account, Budget, Category, ClassificationSource, Clock, Currency, Item, ItemSource, ItemStatus,
+    Money, Period, PeriodKind,
 };
 use crate::error::{Error, Result};
 use crate::secrets::{GpgPass, SecretName, Secrets};
@@ -782,7 +783,29 @@ impl<B: Backend, D: Database> Services<B, D> {
         }
     }
 
-    /// Removes an Item a new link replaced, at Plaid and from the token store.
+    /// The accounts a link being made may carry on from, each with its institution's
+    /// id: those of the Items it replaces and of Items no longer in the token store.
+    fn gone_accounts(&self, replaces: &[String]) -> Result<Vec<(Option<String>, Account)>> {
+        let held: HashSet<String> = self
+            .backend
+            .all_entries()?
+            .into_iter()
+            .map(|e| e.item_id)
+            .filter(|id| !replaces.contains(id))
+            .collect();
+        let tx = self.db.begin()?;
+        let mut gone = Vec::new();
+        for item in tx.items()? {
+            if item.source != ItemSource::Plaid || held.contains(&item.item_id) {
+                continue;
+            }
+            for account in tx.accounts(Some(&item.item_id), true)? {
+                gone.push((item.institution_id.clone(), account));
+            }
+        }
+        Ok(gone)
+    }
+
     /// Removes an Item at Plaid (one Plaid no longer knows is fine), then from the
     /// token store.
     fn remove_linked(&self, plaid: &B::Plaid, entry: &TokenEntry) -> Result<()> {
@@ -1258,10 +1281,12 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             .iter()
             .map(|id| self.entry_for(id))
             .collect::<Result<Vec<_>>>()?;
+        // Read before Plaid is asked, so that a failure here leaves nothing half done.
+        let gone = self.gone_accounts(replaces)?;
         let (item_id, access_token) = plaid.exchange_public_token(public_token)?;
         let (institution_id, institution_name) = metadata_institution(metadata);
         let now = self.now();
-        let entry = TokenEntry {
+        let mut entry = TokenEntry {
             institution_id,
             institution_name,
             accounts: metadata_accounts(metadata),
@@ -1270,6 +1295,8 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
             replaces: old.iter().map(|e| e.item_id.clone()).collect(),
             ..TokenEntry::new(&item_id, access_token, self.settings.environment)
         };
+        // From what Link reported, so that the first save already says what to hide.
+        take_over(&mut entry, &gone);
         if let Err(e) = self.backend.save_entry(entry.clone()) {
             tracing::error!("Item {item_id} was linked but could not be saved: {e}");
             return Err(Error::TokenStore(format!(
@@ -1279,7 +1306,24 @@ impl<B: Backend, D: Database + Send + Sync> Operations for Services<B, D> {
         }
         tracing::info!("Linked Item {item_id}");
         let mut warnings = Vec::new();
-        let entry = self.enrich(&plaid, entry, &mut warnings);
+        let mut entry = self.enrich(&plaid, entry, &mut warnings);
+        // Again from Plaid's own account list, which is what a sync stores.
+        let recorded = entry.resumes.clone();
+        let unmatched = take_over(&mut entry, &gone);
+        if entry.resumes != recorded
+            && let Err(e) = self.backend.save_entry(entry.clone())
+        {
+            tracing::warn!("Could not save what Item {item_id} takes over: {e}");
+            warnings.push(format!(
+                "Could not save which accounts this link carries on: {e}"
+            ));
+        }
+        if !unmatched.is_empty() {
+            warnings.push(format!(
+                "Not matched to a removed account, so nothing was hidden: {}",
+                unmatched.join(", ")
+            ));
+        }
         for o in &old {
             self.remove_replaced(&plaid, o, &mut warnings);
         }
@@ -1605,6 +1649,29 @@ impl LinkedView {
                 .map(|at| at.to_zoned_datetime(zone.clone()).date()),
         }
     }
+}
+
+/// Records on `entry` the accounts it takes over of `gone` (see [`takeovers`]), and
+/// returns what to call those of its accounts that no single one matches.
+fn take_over(entry: &mut TokenEntry, gone: &[(Option<String>, Account)]) -> Vec<String> {
+    let here: Vec<Account> = gone
+        .iter()
+        .filter(|(institution, _)| institution.is_some() && *institution == entry.institution_id)
+        .map(|(_, account)| account.clone())
+        .collect();
+    let (resumes, unmatched) = takeovers(&entry.accounts, &here);
+    let unmatched = unmatched
+        .into_iter()
+        .map(|a| {
+            let name = a.name.as_deref().unwrap_or(&a.account_id);
+            match &a.mask {
+                Some(mask) => format!("{name} ··{mask}"),
+                None => name.to_owned(),
+            }
+        })
+        .collect();
+    entry.resumes = Some(resumes);
+    unmatched
 }
 
 /// How messages name an Item: the institution, else the id.
