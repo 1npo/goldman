@@ -1309,6 +1309,47 @@ Shared by every session, Branches.
 
 ### Results
 
+Built 2026-12-29 on `feat/budgets-text`: slices 10 and 11, all five steps, nothing cut. No
+Windows check, as nothing touches paths, files, locks or processes.
+
+**Decisions**
+
+- `CategorySpend.payments` is not serialized; `month_plan` writes it on `budgets` and
+  `unbudgeted`, so `GET /analytics`'s `by_category` is unchanged (design.md names only the
+  plan).
+- A "payment" is money going out on a row the category's spending counts. A contribution put
+  away counts; what it earned doesn't.
+- The new column didn't fit at 936 or 880 px (the card hides what overflows it), so long
+  category names now wrap there and the bar is shorter; at 880 px the bar is left out, and the
+  percentage and warning stay (`app.css`, `.budget-categories`).
+- "Give it a name." is now said beside the Name field (the session 1 open point).
+- Item 71's new sentence replaces the count of transactions ("3 transactions are in it") too.
+  `docs/USER_GUIDE.md` still said archiving says how many; corrected.
+- The blue notice sits above the Description field, not under it.
+
+**Not checked:** a zoom between two balance readings (item 29's blank) was not tried.
+
+**For session 9**
+
+- Seen and left as they are, neither from this session: at 936 px the Categories table's **…**
+  column and the Balances accounts table's right columns are off the right edge (Balances
+  scrolls sideways; Categories clips).
+- A Budgets screenshot at 936 px shows the short bar; with the sample data's long category
+  name, that row is tall.
+
+**To approve** (in `~/goldman-ui-examples/0.39.0/`, each in day, dusk, night and narrow unless
+said)
+
+- `s5-budgets-*.png`: the **Transactions** column.
+- `s5-add-budget-category-*.png`: no Name label, and "Give it a name." beside the field.
+- `s5-add-transaction-category-*`, `s5-describe-*`, `s5-rename-*`: the blue notices.
+- `s5-archive-transaction-category-*`, `s5-archive-with-budget-*` (items 71, 72).
+- `s5-empty-categories-*`, `s5-empty-institutions-*`, `s5-empty-balances-*`.
+- `s5-remove-institution-*`: the yellow **Warning**.
+- `s5-balances-*` and `s5-balances-one-reading-*`: no sublines; no chart card with one reading.
+- New wording the design didn't fix: the button **Add the starting set**, its toast "Added
+  the starting set", and the failure toast "The starting set was not added".
+
 ## Session 6: Re-linking
 
 Branch: `fix/relink-accounts`
