@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-11-21
+Request: "../../requests/2026-11-21-initial-request.md"
+---
+
 # goldman: implementation plan
 
 goldman is a personal finance tool for a home Linux server. It links bank and card accounts through Plaid, captures transactions in near-real time (Plaid webhook → Cloud Run relay → Pub/Sub → `goldman listen`), classifies them into budget categories (rules → Jev → review queue), stores them in SQLite, emails reports and budget alerts, and shows everything in a Textual TUI.

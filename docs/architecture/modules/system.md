@@ -22,9 +22,35 @@ The operating system as injected dependencies, so that unit tests can replace it
 
 ## Interface
 
-Traits `Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, and `SmtpClient`, with real implementations, in [`system/`](../../../crates/goldman/src/system/mod.rs) (`http.rs`, `smtp.rs`, `browser.rs`). `Fs::write_private` replaces a file through a temporary file and a rename, and `Fs::remove` deletes one. Logging is [`logging.rs`](../../../crates/goldman/src/logging.rs): `init` sets the level once per process, and `keep_in` sets the log book. Under systemd (`JOURNAL_STREAM` set) lines carry no timestamp.
+### The seam traits
 
-Constructors elsewhere keep real defaults (`new()`) and have a `with_system` or `with_transport` form that takes fakes. To add a seam, see [Testing](../../DEVELOPER_GUIDE.md#seams).
+Defined in: [`system/mod.rs`](../../../crates/goldman/src/system/mod.rs), with `http.rs` and `smtp.rs`
+
+`Fs`, `Locks`, `Random`, `Sleeper`, `HttpTransport`, and `SmtpClient`, each with a real implementation. Constructors elsewhere keep real defaults (`new()`) and have a `with_system` or `with_transport` form that takes fakes. To add a seam, see [Testing](../../DEVELOPER_GUIDE.md#seams).
+
+### Opening a web page
+
+Defined in: [`system/browser.rs`](../../../crates/goldman/src/system/browser.rs)
+
+### Logging
+
+Defined in: [`logging.rs`](../../../crates/goldman/src/logging.rs)
+
+`init` sets the level once per process, and `keep_in` sets the log book. Under systemd (`JOURNAL_STREAM` set) lines carry no timestamp.
+
+## Behavior and guarantees
+
+### SYSTEM-B001: A private file is replaced whole
+
+`Fs::write_private` writes a temporary file and renames it, so a crash leaves the old file or the new one.
+
+### SYSTEM-B002: Private files and folders are the owner's only
+
+On Unix they are mode 0600 and 0700; on Windows they get the default permissions. Test, for the lock file only: `the_lock_file_and_its_directory_are_private` in [`integration/tokens.rs`](../../../crates/goldman/tests/integration/tokens.rs).
+
+### SYSTEM-B003: Log lines are redacted
+
+Every registered secret is replaced before a line is written to stderr or kept in the log book. The redaction is tested in [`unit/secrets.rs`](../../../crates/goldman/tests/unit/secrets.rs) ([CONFIG-B005](config.md#config-b005-registered-secrets-are-redacted)); no test covers the log writer.
 
 ## Data and state
 
@@ -32,7 +58,7 @@ The log book is process-wide.
 
 ## Failure, security, and observability
 
-Private files and folders are readable by the owner only on Unix; on Windows they get the default permissions. Each log line is redacted before it is written or kept.
+See [Behavior and guarantees](#behavior-and-guarantees).
 
 ## Dependencies
 

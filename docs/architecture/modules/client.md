@@ -25,12 +25,30 @@ The API client that the CLI and the desktop app use to reach the server.
 
 ## Interface
 
-Defined in [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs), `tls.rs` (`PinnedTransport`, `probe`), and `sse.rs` (`EventStream`). Finding servers on the LAN is [`mdns.rs`](../../../crates/goldman/src/mdns.rs), which also advertises the server.
+### `Client`
 
-- `client::Client` sends JSON (`get`, `post`, `put`, `delete`, `upload`) with the token, and opens the event stream (`events`, an iterator of `ServerEvent`; `only_while` ends it at the next line, keep-alives included, once its caller no longer wants it). An error answer becomes `Error::Api { status, code, message }`, and the CLI prints the message as it prints its own errors.
-- `Client::delete_own_token` sends `DELETE /devices/self`, waiting `QUICK_TIMEOUT` (30 s); a 401 counts as done. `TokenCommands::for_device` words the `goldman server token` commands for the same job on the server (quoting the name for a shell, and adding `token list` when the name isn't known), `Leftover` is a token left on a server, and `reason` drops the server's address from an error that a message has already named.
+Defined in: [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs)
+
+- JSON requests (`get`, `post`, `put`, `delete`, `upload`) carry the token, and `events` opens the event stream, an iterator of `ServerEvent` (read by [`client/sse.rs`](../../../crates/goldman/src/client/sse.rs)). `only_while` ends the stream at the next line, keep-alives included, once its caller no longer wants it. An error answer becomes `Error::Api`, and the CLI prints its message as it prints its own errors.
 - Every answer is checked: a server whose `X-Goldman-Api-Version` differs is refused, naming the side to upgrade; a different app version, and any `X-Goldman-Warning`, is a note on stderr after the command (`take_notice`; each note once).
-- `client::PinnedTransport` is blocking reqwest over rustls, TLS 1.3 only, with a certificate verifier that accepts exactly the pinned SHA-256 fingerprint (names and issuers are not checked) and still checks the handshake signature. `client::probe(url)` reads the fingerprint without trusting it, for `connect` to show.
+
+### Ending a device token
+
+Defined in: [`client/mod.rs`](../../../crates/goldman/src/client/mod.rs)
+
+`Client::delete_own_token` sends `DELETE /devices/self`, waiting 30 s; a 401 counts as done. `TokenCommands::for_device` words the `goldman server token` commands for the same job on the server (quoting the name for a shell, and adding `token list` when the name isn't known), `Leftover` is a token left on a server, and `reason` drops the server's address from an error that a message has already named.
+
+### `PinnedTransport` and `probe`
+
+Defined in: [`client/tls.rs`](../../../crates/goldman/src/client/tls.rs)
+
+`PinnedTransport` accepts exactly the pinned SHA-256 certificate fingerprint over TLS 1.3 (names and issuers are not checked) and still checks the handshake signature. `probe` reads a server's fingerprint without trusting it, for `connect` to show.
+
+### Finding servers
+
+Defined in: [`mdns.rs`](../../../crates/goldman/src/mdns.rs)
+
+Browses the LAN with multicast DNS, and also advertises the server.
 
 ## Behavior and guarantees
 

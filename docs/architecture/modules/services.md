@@ -22,15 +22,47 @@ The outside world, each part behind a trait that tests fake or a server they sta
 
 ## Interface
 
-| Part | Defined in | What the types don't show |
-|---|---|---|
-| `Plaid`, `PlaidClient` | [`plaid.rs`](../../../crates/goldman/src/services/plaid.rs) | amounts come out in goldman's sign (this is the only flip); every failure is a `PlaidError` that names the call and holds no secret |
-| `TokenStore` | [`tokens.rs`](../../../crates/goldman/src/services/tokens.rs) | one JSON document in the `pass` entry `goldman/token.json`, changed under a file lock. An entry's `resumes` is absent for a link made before it was recorded, which is not the same as empty ([sync](sync.md#taking-over-accounts)) |
-| `Gpg`, `SystemGpg` | [`gpg.rs`](../../../crates/goldman/src/services/gpg.rs) | runs `gpg` without a shell, with a timeout |
-| `JevClient` (a `Classifier`) | [`jev.rs`](../../../crates/goldman/src/services/jev.rs) | paces and retries requests |
-| `SmtpNotifier` (a `Notifier`), `render_report`, `render_alert` | [`email.rs`](../../../crates/goldman/src/services/email.rs) | STARTTLS unless turned off |
-| `read_export_from` | [`amazon.rs`](../../../crates/goldman/src/services/amazon.rs) | never extracts the zip |
-| `MessageSource`, `PubSubClient` | [`pubsub.rs`](../../../crates/goldman/src/services/pubsub.rs) | unary calls only, so the caller decides when to acknowledge |
+### `Plaid` and `PlaidClient`
+
+Defined in: [`services/plaid.rs`](../../../crates/goldman/src/services/plaid.rs)
+
+Amounts come out in goldman's sign (this is the only flip); every failure is a `PlaidError` that names the call and holds no secret.
+
+### `TokenStore`
+
+Defined in: [`services/tokens.rs`](../../../crates/goldman/src/services/tokens.rs)
+
+One JSON document in the `pass` entry `goldman/token.json`, changed under a file lock. An entry's `resumes` is absent for a link made before it was recorded, which is not the same as empty ([sync](sync.md#taking-over-accounts)).
+
+### `Gpg` and `SystemGpg`
+
+Defined in: [`services/gpg.rs`](../../../crates/goldman/src/services/gpg.rs)
+
+Runs `gpg` without a shell, with a timeout.
+
+### `JevClient`
+
+Defined in: [`services/jev.rs`](../../../crates/goldman/src/services/jev.rs)
+
+A `Classifier`; it paces and retries requests ([Decision model](#decision-model)).
+
+### Email
+
+Defined in: [`services/email.rs`](../../../crates/goldman/src/services/email.rs)
+
+Rendering reports and alerts, and `SmtpNotifier`, a `Notifier`: STARTTLS unless turned off ([Email](#email)).
+
+### `read_export_from`
+
+Defined in: [`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)
+
+Reads an Amazon export and never extracts the zip ([Amazon export](#amazon-export)).
+
+### `MessageSource` and `PubSubClient`
+
+Defined in: [`services/pubsub.rs`](../../../crates/goldman/src/services/pubsub.rs)
+
+Unary calls only, so the caller decides when to acknowledge.
 
 Services are blocking, like the `Classifier` and `Notifier` traits; the server calls them on blocking threads. `PubSubClient` holds a one-thread tokio runtime of its own, because `google-cloud-auth` is async.
 

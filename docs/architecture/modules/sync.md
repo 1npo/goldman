@@ -25,7 +25,31 @@ Fetches what Plaid has for each linked Item, stores it, then links, classifies, 
 
 ## Interface
 
-Defined in [`sync.rs`](../../../crates/goldman/src/sync.rs): `sync_item`, `sync_items`, `classify_synced`, and `check_alerts`. Each takes the database, the Plaid client or classifier or notifier, and a clock. Retries wait through a `sleep` the caller passes. It sits outside `domain/` because it calls services.
+Each operation takes the database, the Plaid client or classifier or notifier, and a clock. Retries wait through a `sleep` the caller passes. The module sits outside `domain/` because it calls services. The steps are in [How it works](#how-it-works).
+
+### `sync_item`
+
+Defined in: [`sync.rs`](../../../crates/goldman/src/sync.rs)
+
+Syncs one Item. A failure stores nothing, so it is safe to run again.
+
+### `sync_items`
+
+Defined in: [`sync.rs`](../../../crates/goldman/src/sync.rs)
+
+Syncs each Item in turn and answers an outcome for each. A Plaid error stops only its Item; a storage error stops the run.
+
+### `classify_synced`
+
+Defined in: [`sync.rs`](../../../crates/goldman/src/sync.rs)
+
+Reconciles, links refunds, and classifies what the syncs added or changed. Call it after the syncs have committed.
+
+### `check_alerts`
+
+Defined in: [`sync.rs`](../../../crates/goldman/src/sync.rs)
+
+Sends the alerts that came due. It asks for a notifier only when something is due.
 
 ## Behavior and guarantees
 

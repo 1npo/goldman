@@ -333,7 +333,7 @@ export default {
         ["Plaid environment", status.environment && (ENVIRONMENT[status.environment] ?? status.environment)],
         ["Webhooks", withTags(chip(WEBHOOKS[hooks?.state] ?? ["neutral", hooks?.state ?? "—"]), hooks?.since && tag(`since ${whenShort(hooks.since)}`))],
         ["Webhook error", hooks?.message || null],
-        ["Uncategorized", (review ?? 0).toLocaleString()],
+        ["Needs a category", (review ?? 0).toLocaleString()],
       ]]] : []),
     ]), button);
   },

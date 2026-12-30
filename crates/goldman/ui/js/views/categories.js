@@ -313,7 +313,7 @@ export default {
       !row.isGroup && ["categories.describe", "Edit the description…"],
       !row.isGroup && ["categories.assign", "Move to another budget category…"],
       ["categories.show-transactions", "Show its transactions"],
-      row.isGroup && !archived && ["budget", row.budget ? "Show its budget" : "Go to Budgets to set a cap"],
+      row.isGroup && !archived && ["budget", row.budget ? "Show its budget" : "Go to Budgets to set a budget"],
       row.isGroup && !archived && row.category.counts_toward_spend && ["contribution",
         row.category.is_contribution ? "Make its budget a limit" : "Make its budget a target (contributions)"],
       ["categories.archive", archived ? "Restore" : "Archive…"],

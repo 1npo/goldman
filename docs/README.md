@@ -20,11 +20,7 @@ docs/                                           # Project documentation
 │       ├── sync.md                             # sync
 │       ├── system.md                           # system and logging
 │       └── ui.md                               # ui (desktop app)
-├── health-checks/                              # Health check reports
-│   └── 2026-12-28.md                           # Health check: 2026-12-28
 ├── images/                                     # Screenshots, retaken by scripts/screenshots.sh
-│   ├── budgets-day.png, -dusk.png, -night.png  # Budgets in each theme, for the README
-│   └── <page>.png                              # One per page, for the screenshot gallery
 ├── requests/                                   # Written change requests
 │   ├── 2026-11-21-initial-request.md           # goldman: planning prompt
 │   ├── 2026-12-26-changes.md                   # Sidebar
@@ -32,31 +28,20 @@ docs/                                           # Project documentation
 │   └── 2026-12-28-changes.md                   # Miscellaneous
 ├── user-guide/                                 # Pages the user guide links to
 │   └── screenshots.md                          # Screenshot gallery of the desktop app
-└── work/                                       # Plans, one folder per effort
-    ├── 2026-11-21-initial-build/               # goldman: implementation plan
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-11-29-paypal-amazon-ingest/        # goldman: Amazon ingest and PayPal/Amazon reconciliation
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-06-rust-rewrite/                # goldman: Rust rewrite, client/server split, and Tauri UI
-    │   ├── phase-2-checklist.md                # Behaviors the rewrite had to keep
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-19-qa-0-22/                     # 004: Fixes from the user's QA of goldman 0.22.0
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-20-navigation-bulk-edit-rules/  # 006: Page navigation keys, sidebar hints, bulk edit, rules and re-categorizing in the client, About page
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-20-themes/                      # 005: Day, dusk, and night themes (like OpenBridge), with a sidebar picker
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-26-changes/                     # 007: Plan for the 2026-12-26 changes
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-27-ui-performance-and-system/   # 009: UI performance, the Dot Spinner, and the System page
-    │   └── plan.md                             # Plan and progress
-    ├── 2026-12-28-changes/                     # 010: Plan for the 2026-12-28 changes
-    │   ├── design.md                           # What was asked, designed and produced
-    │   └── plan.md                             # Plan, notes and progress
-    ├── 2026-12-28-health-check-fixes/          # Fixes for health check findings H-01 to H-06
-    │   ├── design.md                           # What was asked, designed and produced
-    │   └── plan.md                             # Plan, notes and progress
-    └── 2026-12-29-actions-button/              # Actions button on Transactions and client table spacing
-        ├── design.md                           # What was asked, designed and produced
-        └── plan.md                             # Notes and progress
+└── work/                                       # For agents
+    ├── health-checks/                          # Health check reports
+    │   ├── health-check-2026-12-28.md          # Health check: 2026-12-28
+    │   └── health-check-2026-12-30.md          # Health check: 2026-12-30
+    └── plans/                                  # One plan file per work effort
+        ├── plan-2026-11-21-initial-build.md    # goldman: implementation plan
+        ├── plan-2026-11-29-paypal-amazon-ingest.md # Amazon ingest and PayPal/Amazon reconciliation
+        ├── plan-2026-12-06-rust-rewrite.md     # Rust rewrite, client/server split, and Tauri UI
+        ├── plan-2026-12-19-qa-0-22.md          # Fixes from the QA of goldman 0.22.0
+        ├── plan-2026-12-20-navigation-bulk-edit-rules.md # Page keys, bulk edit, rules and re-categorizing, About page
+        ├── plan-2026-12-20-themes.md           # Day, dusk, and night themes
+        ├── plan-2026-12-26-changes.md          # The 2026-12-26 changes
+        ├── plan-2026-12-27-ui-performance-and-system.md # UI performance, the Dot Spinner, and the System page
+        ├── plan-2026-12-28-changes.md          # The 2026-12-28 changes, released as 0.39.0
+        ├── plan-2026-12-28-health-check-fixes.md # Fixes for health check findings H-01 to H-06
+        └── plan-2026-12-29-actions-button.md   # Actions button on Transactions and client table spacing
 ```

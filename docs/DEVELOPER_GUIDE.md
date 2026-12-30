@@ -39,6 +39,7 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
   - [Databases from the Python build](#databases-from-the-python-build)
   - [Golden tests](#golden-tests)
   - [Plaid fixtures](#plaid-fixtures)
+  - [Release script tests](#release-script-tests)
   - [Relay tests](#relay-tests)
   - [What is tested by hand](#what-is-tested-by-hand)
   - [Speed checks](#speed-checks)
@@ -64,7 +65,7 @@ What a developer needs to maintain goldman, from clone to release. To use goldma
 
 goldman is a personal finance tool for a home server. It captures transactions through Plaid, classifies them into transaction categories (which roll up into budget categories), stores them in SQLite, and emails reports and alerts. It is one Rust binary, `goldman`, that is the server (`goldman server`: an HTTPS API, the scheduled jobs, and the Plaid webhook loop), the command-line client (every other command), and, with the `ui` feature (on by default), the desktop app (`goldman ui`, Tauri v2). It targets Linux and Windows on x86_64. The webhook relay in `relay/` is a separate Python service on Cloud Run.
 
-goldman was a Python application until 0.20.0. The Rust rewrite kept its commands, outputs, config, database schema, and token store (the compatibility contract in [docs/work/2026-12-06-rust-rewrite/plan.md](work/2026-12-06-rust-rewrite/plan.md)), so a database or `config.toml` from a Python release works unchanged. The plan records the design decisions and their reasons, phase by phase.
+goldman was a Python application until 0.20.0. The Rust rewrite kept its commands, outputs, config, database schema, and token store (the compatibility contract in [docs/work/plans/plan-2026-12-06-rust-rewrite.md](work/plans/plan-2026-12-06-rust-rewrite.md)), so a database or `config.toml` from a Python release works unchanged. The plan records the design decisions and their reasons, phase by phase.
 
 ## Getting started
 
@@ -84,12 +85,12 @@ Debug builds keep line tables only (`[profile.dev]` in [Cargo.toml](../Cargo.tom
 
 ### Run it against a test server
 
-Give the server and the app their own directories, so neither touches your real configuration:
+Give the server and the app their own directories, so neither touches your real configuration. The config also names its own token entry, because the password store doesn't move with those directories, and a made-up subscription, so a machine with Google Cloud credentials doesn't pull (and discard) real webhooks:
 
 ```sh
 export XDG_CONFIG_HOME=/tmp/g/server-cfg XDG_DATA_HOME=/tmp/g/server-data
 mkdir -p $XDG_CONFIG_HOME/goldman
-printf '[plaid]\nenvironment = "sandbox"\n[server]\nbind = "127.0.0.1"\nport = 24999\n' > $XDG_CONFIG_HOME/goldman/config.toml
+printf 'token_entry = "goldman-dev/token.json"\n[plaid]\nenvironment = "sandbox"\n[pubsub]\nsubscription = "goldman-dev-none"\n[server]\nbind = "127.0.0.1"\nport = 24999\n' > $XDG_CONFIG_HOME/goldman/config.toml
 cargo run -- server token add dev       # prints the token
 cargo run -- server &
 XDG_CONFIG_HOME=/tmp/g/client-cfg cargo run -- ui   # connect to https://127.0.0.1:24999
@@ -260,13 +261,12 @@ Constraints:
 
 ### Design decisions
 
-- Behaviour, inputs, and outputs match the Python build that came before (the plan's compatibility contract): the same commands, flags, exit codes, output, config, database, and token store.
+- At cutover, behaviour, inputs, and outputs matched the Python build that came before (the plan's compatibility contract): commands, flags, exit codes, output, config, database, and token store. They have changed since.
 - Nothing reads the process environment or the clock directly. Code takes an `Env` (built once in `main.rs` by `Env::from_process`) and a `Clock`, so tests build both by hand.
 - One error type, `goldman::Error`. Its variants match the Python error kinds, and messages are worded as the Python build worded them (`quote` gives Python's `repr` quoting). The CLI prints `error: <message>` and exits 1; clap usage errors exit 2.
-
 - **The server is the only process with the database and the secrets.** Every other command and the app are its clients.
 
-Rules that belong to one module are in its doc: [storage](architecture/modules/storage.md), [sync](architecture/modules/sync.md), [services](architecture/modules/services.md), [domain](architecture/modules/domain.md), [config](architecture/modules/config.md). The reasons behind the Rust rewrite are in its [plan](work/2026-12-06-rust-rewrite/plan.md).
+Rules that belong to one module are in its doc: [storage](architecture/modules/storage.md), [sync](architecture/modules/sync.md), [services](architecture/modules/services.md), [domain](architecture/modules/domain.md), [config](architecture/modules/config.md). The reasons behind the Rust rewrite are in its [plan](work/plans/plan-2026-12-06-rust-rewrite.md).
 
 ## How to make changes
 
@@ -507,6 +507,8 @@ For development, keep a sandbox config outside the repository (or in an ignored 
 - Before any push of a version that isn't released (the one that carries the bump, and every fix pushed after a failed release):
   1. Run `scripts/capped.sh scripts/ci-check.sh`, and push only if it passes. CI tests nothing until an unreleased version is pushed, and nothing enforces this.
   2. If the changes touch paths, files, locks, processes, or `cfg(unix)`/`cfg(windows)` code, run `scripts/windows-check.sh clippy` and `scripts/windows-check.sh test` (once: `scripts/windows-check.sh setup`, which needs sudo).
+- Each change adds its line under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md). On the release branch, move those lines into a section for the new version and update the links, in the bump commit.
+- After bumping, [retake the screenshots](#retake-the-screenshots): they show the version.
 - After the push, run `scripts/ci-watch.sh`; it exits 0 only if the run succeeded.
 - The API has its own version, `API_VERSION` in `src/lib.rs`. Raise it only for a change that breaks existing clients or servers; clients refuse a server whose API version differs. `goldman --version` prints both (`goldman X.Y.Z (api v2)`).
 

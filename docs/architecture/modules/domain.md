@@ -26,11 +26,55 @@ The rules about money and records: what a transaction, budget, or rule is, and w
 
 ## Interface
 
-Operations take a `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions. The files are in [`src/domain/`](../../../crates/goldman/src/domain/mod.rs): `money.rs`, `period.rs`, `clock.rs`, `model.rs` (records), `categories.rs`, `budgets.rs`, `classify.rs`, `matching.rs` (which transactions a rule's conditions match), `notify.rs`, `alerts.rs`, `reports.rs`, `reconcile.rs`, `refunds.rs`, `recurring.rs`, `orders.rs`, `plan.rs`, `paydays.rs`, `insights.rs` (pace, trends, recurring, anomalies, net worth), `webhooks.rs`, and `pyjson.rs` (`raw_json` as the Python build wrote it).
+Operations take a `&mut impl Tx`, or `&impl Database` when they must call a service between two transactions, so the caller commits unless the operation says otherwise.
 
-Two seams are defined here and implemented in [services](services.md): `Classifier` (the decision model) and `Notifier` (email). A failed send is `Error::Notifier`, so a caller can stop at a mail outage yet still return storage errors.
+### Money, periods, and records
 
-Records with a local id (`Category`, `Budget`, `Rule`, `Classification`, …) carry it in `id`; an `insert_*` method assigns it and ignores the one given, so build new records with `id: 0`. Money is `i64` cents plus a `Currency`: adding or subtracting across currencies panics, and `Money` is `PartialOrd` but not `Ord`.
+Defined in: [`domain/money.rs`](../../../crates/goldman/src/domain/money.rs)
+
+`money.rs`, `period.rs`, `clock.rs`, and `model.rs`. Money is integer cents with a currency; adding or subtracting across currencies panics, and `Money` has no total order. Records with a local id carry it in `id`; inserting assigns it and ignores the one given.
+
+### `Classifier` and `Notifier`
+
+Defined in: [`domain/classify.rs`](../../../crates/goldman/src/domain/classify.rs)
+
+The two seams implemented in [services](services.md): the decision model, and email (`notify.rs`). A failed send is `Error::Notifier`, so a caller can stop at a mail outage yet still return storage errors.
+
+### Categories and budgets
+
+Defined in: [`domain/categories.rs`](../../../crates/goldman/src/domain/categories.rs)
+
+`categories.rs` and `budgets.rs`; `plan.rs`, `paydays.rs`, and `insights.rs` work out what the views show ([Budget plan, paydays, and refunds](#budget-plan-paydays-and-refunds)).
+
+### Classification and rules
+
+Defined in: [`domain/classify.rs`](../../../crates/goldman/src/domain/classify.rs)
+
+Classifying, re-categorizing and its preview, the review queue, and the rule operations, with matching in `matching.rs` ([Classification](#classification)).
+
+### Amazon import
+
+Defined in: [`domain/orders.rs`](../../../crates/goldman/src/domain/orders.rs)
+
+Stores an export in one transaction, then reconciles and classifies it ([Amazon import](#amazon-import)).
+
+### Reconciliation and refunds
+
+Defined in: [`domain/reconcile.rs`](../../../crates/goldman/src/domain/reconcile.rs)
+
+Links detail transactions to the charges that paid for them ([Reconciliation](#reconciliation)), and `refunds.rs` links refunds to purchases.
+
+### Reports, alerts, and sending once
+
+Defined in: [`domain/reports.rs`](../../../crates/goldman/src/domain/reports.rs)
+
+`reports.rs` decides what a report says, `alerts.rs` which alerts apply ([Alerts](#alerts)), and `notify.rs` sends a message once ([Sending once](#sending-once)).
+
+### Webhooks
+
+Defined in: [`domain/webhooks.rs`](../../../crates/goldman/src/domain/webhooks.rs)
+
+Parses a Plaid webhook and says what it asks for.
 
 ## Behavior and guarantees
 
@@ -138,7 +182,7 @@ A merchant condition never matches an Amazon account's transactions by merchant:
 - `looks_like` is a merchant check on the settlement (`amazon` or `amzn`; for PayPal, `paypal` in the merchant or name, or a `payment_meta.payment_processor` of PayPal in `raw_json`), and breaks date ties.
 - Pending, removed, and zero-total details make no claim.
 
-`reconcile(tx, now, since)` writes `auto` links into the `Tx` it is given (the caller commits); `reconcile_database(db, clock, since, dry_run)` runs it in its own transaction and commits unless `dry_run`. Both return a `ReconcileResult` (`linked`, `ambiguous`, `unmatched_claims`, `unmatched_charges`, `dropped_stale`, `stale_manual`) with ids, amounts, and dates only.
+`reconcile` writes `auto` links into the `Tx` it is given (the caller commits); `reconcile_database` runs it in its own transaction and commits unless it is a dry run. Both return a `ReconcileResult`, which holds ids, amounts, and dates only.
 
 | Rule | Value |
 |---|---|
@@ -164,10 +208,10 @@ Where it runs: the end of `goldman import amazon` (`import_orders`), `sync::clas
 
 - A `Rule`'s `when` is `Conditions`: groups joined by "or", each of conditions joined by "and". A `Condition` is `Text` (a `RuleField`, a `TextOp`, a value) or `Amount` (a range on the spend, either end open). `Conditions::simple` gives the parts of a rule that has one text condition, with or without an amount range, which is all a rule was before migration 012. `goldman rules edit`'s flags and `init_rules` use it. As JSON a condition is `{"field", "op", "value"}` or `{"field": "amount", "op": "between", "min"?, "max"?}`, amounts as decimal text in US dollars; an unknown key is refused. No interface can make an amount in another currency, and the JSON doesn't show one's currency.
 - `rule_matches(rule, txn, account_name)`: case-insensitive `contains`/`exact`, their opposites, and `regex` (which may match anywhere) against the field's text (`merchant` falls back to `name`, and on the Amazon account is the name; `plaid_pfc` tries primary and detailed; `account` is the account name). A disabled rule never matches. Amounts are inclusive and don't match across currencies. `validate_rule` refuses a rule with no condition or an empty group, a blank value, a regex that doesn't compile, and an amount range with no end or with ends that disagree (`Error::Rule`), and `add_rule` validates before `Tx::insert_rule`, which doesn't.
-- `test_sample(tx, sample, draft)` answers what the enabled rules, with a draft among them, would make of a `Sample`: its text stands for the merchant and the description, and the amount, account and Plaid category may be missing. The verdict lists every rule that could decide, in order, ending with "no rule" when that is possible. Rules are judged one at a time, so it can list two that exclude each other. A detailed Plaid category given matches its primary too, as it would on a transaction.
+- `test_sample` answers what the enabled rules, with a draft among them, would make of a `Sample`: its text stands for the merchant and the description, and the amount, account and Plaid category may be missing. The verdict lists every rule that could decide, in order, ending with "no rule" when that is possible. Rules are judged one at a time, so it can list two that exclude each other. A detailed Plaid category given matches its primary too, as it would on a transaction.
 - Regexes use the `regex` crate, which lacks the look-around and backreferences Python's `re` allowed. `classify_transactions` compiles each rule once per run and skips, with a warning, a stored rule that doesn't compile, rather than stopping every sync.
-- `classify(txn, account, rules, classifier, categories, now)` (`categories` are every non-archived transaction category) decides one transaction and touches nothing. `rules` must be in `Tx::rules` order (priority, then id). It returns None only when no rule matched and there is no classifier. A rule's classification has confidence 1.0 and its `rule_id`. The classifier's answer is always kept, whatever its confidence. A classifier error gives a queued classification (`transaction_category_id: None`, source `jev`), so a transaction isn't asked about again on every sync.
-- `classify_transactions(db, ids, classifier, clock, redo)` reads in one transaction, calls the classifier with none open, then writes in a second one that re-checks for a `manual` classification made meanwhile. It skips removed transactions, superseded settlements, and ones with a current classification, unless that classification's source is in `redo`. `manual` is never replaced. It returns `ClassifySummary { rule, jev, queued, unclassified, rules_only }`, whose `Display` is the `Classified N: ...` line; it says why `unclassified` were left, which with `rules_only` is that no rule matched.
+- `classify` (given every non-archived transaction category) decides one transaction and touches nothing. `rules` must be in `Tx::rules` order (priority, then id). It returns None only when no rule matched and there is no classifier. A rule's classification has confidence 1.0 and its `rule_id`. The classifier's answer is always kept, whatever its confidence. A classifier error gives a queued classification (`transaction_category_id: None`, source `jev`), so a transaction isn't asked about again on every sync.
+- `classify_transactions` reads in one transaction, calls the classifier with none open, then writes in a second one that re-checks for a `manual` classification made meanwhile. It skips removed transactions, superseded settlements, and ones with a current classification, unless that classification's source is in `redo`. `manual` is never replaced. The `Classified N: ...` line of the `ClassifySummary` it returns says why `unclassified` were left, which with `rules_only` is that no rule matched.
 - After a sync, `classify_synced` classifies `new_transaction_ids` and `modified_transaction_ids` with an empty `redo`, so a modified transaction that already has a classification keeps it; reclassifying is `goldman reclassify` (`redo` of rule, jev, or both), by `Method::Both`, `Model` or `Rules`. Pending-to-posted inheritance stays in `sync.rs` (`inherited`), so the pipeline never asks the decision model about it.
 - `redo_transactions` is `classify_transactions` over what a `Redo` means (`Between { since, until }` or `Ids`), deciding by a `Method`, plus a report of what moved (`Redone`: examined, changed, without a category, and the first `MOVES_LISTED` changes by category name). `preview_redo` counts what it would do by trying the rules only, never the classifier. The preview is a route of its own rather than a flag on `/classify`. When the classifier fails on a transaction that already has a category, `classify_transactions` writes nothing, so a redo can't empty it.
 - A run reports `RedoProgress` through a callback before and after each transaction. `Services` keeps the running one in memory (a second run is refused while it is there), and the final counts of the last one that finished until the next starts; `GET /classify/progress` answers both, and the dialog polls it twice a second. A run that fails leaves no final counts. `POST /classify/selected` and its `/preview` are routes of their own and take `ids` in place of `since` and `until` (at most `BULK_LIMIT`).
@@ -175,14 +219,14 @@ Where it runs: the end of `goldman import amazon` (`import_orders`), `sync::clas
 - The pipeline applies the rules first, then asks the classifier about the rest `Classifier::concurrency` at a time on scoped threads (1 by default, 64 for Jev); only the calling thread writes and reports progress. How `JevClient` handles the service's rate limit is in [services](services.md#decision-model).
 - `Classifier` is a trait; `services::jev::JevClient` is the real one, which `Backend::classifier` builds when `TYPESAFE_API_KEY` resolves. Without it the server classifies by rules only.
 - The review queue is `review_queue(tx)` (current, unsuperseded transactions whose current classification is missing or has no category, oldest first), not the `v_review_queue` view, which exists for outside tools and has the same rows. `categorize` and `review` send `PUT /transactions/{id}/category`, which records `correct` (a `manual` classification with confidence 1.0) and can add a rule, such as `rule_for_correction` (exact merchant, else exact name).
-- `update_rule` validates and replaces a stored rule (keeping `created_from`); `delete_rule` deletes one, and the classifications it made stay with no `rule_id`. `preview_rule(tx, rule, limit)` and `apply_rule(db, id, clock)` share `rule_effect`, which judges every current transaction the rule's conditions match: a manual or inherited choice stays, one already in the rule's category stays, one an earlier enabled rule (by priority, then id) also matches stays, the rest would change. The client's Rules page loads its Matches column from `POST /rules/preview` with `{id}`, four rules at a time.
-- `init_rules(tx, &DEFAULT_PFC_SEEDS)` seeds exact `plaid_pfc` rules (detailed categories at priority 900, primaries at 1000), skipping transaction categories that don't exist (returned as missing) and rules that already exist, disabled ones included (DOMAIN-B012).
+- `update_rule` validates and replaces a stored rule (keeping `created_from`); `delete_rule` deletes one, and the classifications it made stay with no `rule_id`. `preview_rule` and `apply_rule` share `rule_effect`, which judges every current transaction the rule's conditions match: a manual or inherited choice stays, one already in the rule's category stays, one an earlier enabled rule (by priority, then id) also matches stays, the rest would change. The client's Rules page loads its Matches column from `POST /rules/preview` with `{id}`, four rules at a time.
+- `init_rules` seeds the `DEFAULT_PFC_SEEDS` as exact `plaid_pfc` rules (detailed categories at priority 900, primaries at 1000), skipping transaction categories that don't exist (returned as missing) and rules that already exist, disabled ones included (DOMAIN-B012).
 
 Tests: `tests/cases/classify.rs`; the Jev client in `tests/unit/services/jev.rs`.
 
 ### Reports and email
 
-- [`domain/reports.rs`](../../../crates/goldman/src/domain/reports.rs): `build_report(tx, period) -> ReportData` reads through the `Tx` and decides what a report says; it renders nothing. `due_report(kind, today, week_start)` is the period that just ended. Budget lines come from `Tx::budget_status` per calendar month and are summed, so a quarterly report adds up its months' caps (and a daily or weekly one shows the month it ends in, so far). Money in and out are gross sums from transactions, leaving out categories that don't count toward spend (but keeping `income` for money in); `spend` is the net figure, the sum of the category lines, so it can differ from money out when refunds exist.
+- [`domain/reports.rs`](../../../crates/goldman/src/domain/reports.rs): `build_report` reads through the `Tx` and decides what a report says; it renders nothing. `due_report(kind, today, week_start)` is the period that just ended. Budget lines come from `Tx::budget_status` per calendar month and are summed, so a quarterly report adds up its months' caps (and a daily or weekly one shows the month it ends in, so far). Money in and out are gross sums from transactions, leaving out categories that don't count toward spend (but keeping `income` for money in); `spend` is the net figure, the sum of the category lines, so it can differ from money out when refunds exist.
 - Tests: `FakeNotifier` (`tests/support/`) records notifications. `tests/unit/services/email.rs` drives `SmtpNotifier` with fakes and checks the keys; `tests/integration/email.rs` sends to a loopback SMTP server; `tests/golden/email.rs` compares every rendered email with the Python build's, byte for byte; `tests/cases/reports.rs` and `tests/cases/notify.rs` cover the data and the sent log.
 
 Rendering and sending are in [services](services.md#email); [notifications are sent once](#sending-once).
@@ -196,7 +240,7 @@ Rendering and sending are in [services](services.md#email); [notifications are s
 
 [`domain/alerts.rs`](../../../crates/goldman/src/domain/alerts.rs) decides; `services::email::render_alert` renders (`alert.txt.j2`, `alert.html.j2`); `sync::check_alerts` wires them. The server checks after every sync and after a change that moves spending (`Services::alerts_after`, `Services::alerts_after_change`).
 
-- **Stateless evaluation.** `evaluate_alerts(db, today, &AlertSettings)` (`thresholds`, `single_charge_over`, `category_limits` from `[alerts]`, and `week_start`) returns every alert that applies to committed data, sent or not. `unsent(db, alerts, now)` drops those whose key is sent or claimed within `CLAIM_TTL`. `send_alerts(db, notifier, alerts, render, clock)` calls `send_once` for each and stops at the first `Error::Notifier` (`AlertRun { sent, error, not_sent }`), since the mail server is then probably down; other errors are returned. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
+- **Stateless evaluation.** `evaluate_alerts`, given the `[alerts]` settings and `week_start`, returns every alert that applies to committed data, sent or not. `unsent` drops those whose key is sent or claimed within `CLAIM_TTL`. `send_alerts` calls `send_once` for each and stops at the first `Error::Notifier` (an `AlertRun` of what was and wasn't sent), since the mail server is then probably down; other errors are returned. Because evaluation reads the current state, anything not sent is simply found again by the next check: no queue, no retry bookkeeping.
 - **Keys** (`sent_log` columns `kind, period_start, category_id, threshold, subject_id`):
 
   | Alert | Key | Covers |
@@ -205,7 +249,7 @@ Rendering and sending are in [services](services.md#email); [notifications are s
   | `Alert::Charge(ChargeAlert)` | `("single_charge", none, none, none, lineage_id)` | none |
 
   Covering the lower thresholds is what stops a refund-then-spend from re-announcing 50% after 80% went out. The charge key has no limit or category, so reclassifying a charge or changing `single_charge_over` or `alerts.category_limits` never re-alerts it (`limit_for` picks the limit by lowercased category name; `ChargeAlert.limit` records the one that applied), and the posted version of a pending charge shares its lineage key.
-- **Threshold math.** `crossed_thresholds(spent, cap, thresholds)` compares each threshold as the decimal it is written as (`threshold * cap <= spent` in exact integer arithmetic), so 0.7 of $100 is exactly $70. A budget's own thresholds replace `[alerts] thresholds`. Spend and the budget come from `Tx::budget_status(period)` (pending included, refunds subtracted, the version in effect at the period's start), queried for each `PeriodKind` and each period from `recent_periods`.
+- **Threshold math.** `crossed_thresholds` compares each threshold as the decimal it is written as (`threshold * cap <= spent` in exact integer arithmetic), so 0.7 of $100 is exactly $70. A budget's own thresholds replace `[alerts] thresholds`. Spend and the budget come from `Tx::budget_status(period)` (pending included, refunds subtracted, the version in effect at the period's start), queried for each `PeriodKind` and each period from `recent_periods`.
 - **Recent only.** `RECENT_DAYS = 7`: periods overlapping `[today - 7, today]` and charges with `period_date` in that range. This keeps a new Item's two years of history from alerting.
 - **Large charges** (`is_large_charge`): current, same currency as the limit, spend strictly over it, and a category that counts toward spend (no category counts). A lineage alerts once, naming its newest member.
 - **`check_alerts`** asks for the notifier only when something is due, so a server without email still syncs. It returns `AlertCheck::Quiet`, `NotSent { due, why }` (no notifier: email isn't configured), or `Sent(AlertRun)`. The API answers with an `AlertReport` (`subjects`, `not_sent`, `not_configured`, `error`), which the CLI prints with `print_alerts`: `goldman sync` exits 1 for a failed send but only warns when email isn't configured, `alerts check` exits 1 for both, and `categorize`, `review`, `reclassify`, and `txn-category assign` print the alerts their change sent without changing the exit status.

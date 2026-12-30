@@ -1,3 +1,9 @@
+---
+Status: Done
+Date: 2026-12-27
+Request: "UI performance, the Dot Spinner and the System page"
+---
+
 # 009: UI performance, the Dot Spinner, and the System page
 
 Asked for on 2026-12-27, after 0.36.0. Branch `feat/ui-performance-and-system`. Show the

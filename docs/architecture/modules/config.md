@@ -23,7 +23,23 @@ Turns the environment and `config.toml` into settings, finds goldman's files, an
 
 ## Interface
 
-Defined in [`config/`](../../../crates/goldman/src/config/mod.rs) (`env.rs`, `paths.rs`, `load.rs`, `render.rs`, `edit.rs`, `client.rs`) and [`secrets.rs`](../../../crates/goldman/src/secrets.rs). Precedence is in [Inputs](../../DEVELOPER_GUIDE.md#inputs). Keys, defaults, and secrets are in the [user guide](../../USER_GUIDE.md).
+Precedence is in [Inputs](../../DEVELOPER_GUIDE.md#inputs). Keys, defaults, and secrets are in the [user guide](../../USER_GUIDE.md).
+
+### Loading and editing `config.toml`
+
+Defined in: [`config/`](../../../crates/goldman/src/config/mod.rs) (`env.rs`, `paths.rs`, `load.rs`, `render.rs`, `edit.rs`)
+
+Loading reports every error at once. Editing changes one key and keeps the rest of the file.
+
+### The client's connection files
+
+Defined in: [`config/client.rs`](../../../crates/goldman/src/config/client.rs)
+
+### Secrets
+
+Defined in: [`secrets.rs`](../../../crates/goldman/src/secrets.rs)
+
+### Rules for callers
 
 - `[secrets]` may only name pass entries (`plaid-secret = "pass:plaid/secret"`). Any other value there, or any secret-looking key elsewhere, is refused without echoing the value. Only the first line of a pass entry counts, except for `gcp-home-key`, a multi-line JSON key.
 - `config::client` holds the connection: `save_connection` writes `[client]` and `client-token`, `saved` reads all of it, `remove_token` deletes the token and `client-about.json`, and `save_identity`/`load_identity` keep `client-about.json` (mode 0600), the device's name and the server's version as the server last gave them, tied to the token by its SHA-256 so that they are never read for another. The file is only for wording; losing it loses nothing.
