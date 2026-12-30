@@ -1,5 +1,5 @@
 ---
-Status: Approved
+Status: Done
 Level: Light
 Plan: Not needed, one session
 Date: 2026-12-30
@@ -85,7 +85,7 @@ for a merge to local `main` without a push; no review was run.
 ## Progress
 
 - 2026-12-30: built, documented and committed on the branch. Waiting on the user before the merge: no review was run.
-- 2026-12-30: reviewed (spec, standards, architecture, bugs) and fixed. Waiting on the user's acceptance.
+- 2026-12-30: reviewed (spec, standards, architecture, bugs) and fixed. Accepted by the user on 2026-12-30; merged to local `main`, not pushed.
 
 ## Review
 
