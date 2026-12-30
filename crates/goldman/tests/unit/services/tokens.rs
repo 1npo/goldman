@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use goldman::config::PlaidEnvironment;
 use goldman::secrets::Secret;
-use goldman::services::tokens::{ENTRY, TokenAccount, TokenBackend, TokenEntry, TokenStore};
+use goldman::services::tokens::{
+    ENTRY, Resume, TokenAccount, TokenBackend, TokenEntry, TokenStore,
+};
 use goldman::system::Locks;
 use goldman::{Error, Result};
 use jiff::Timestamp;
@@ -262,6 +264,12 @@ mod reading {
             ),
             (
                 json!({"items": {"x": {"access_token": "a", "environment": "sandbox",
+                                       "resumes": [{"account_id": "a-1"}]}}}),
+                "fake entry goldman/token.json: item x resumes must be a list of account_id and \
+                 takes_over",
+            ),
+            (
+                json!({"items": {"x": {"access_token": "a", "environment": "sandbox",
                                        "institution_name": 5}}}),
                 "fake entry goldman/token.json: item x institution_name must be a string",
             ),
@@ -357,6 +365,43 @@ mod writing {
         store.upsert(saved.clone()).unwrap();
 
         assert_eq!(store.load().unwrap(), [saved]);
+    }
+
+    #[test]
+    fn the_accounts_an_entry_takes_over_round_trip_even_when_there_are_none() {
+        let (fx, backend) = (Fixture::new(), MemoryBackend::default());
+        let store = fx.store(&backend);
+        let taking = TokenEntry {
+            resumes: Some(vec![Resume {
+                account_id: "acc-1".to_owned(),
+                takes_over: "acc-old".to_owned(),
+            }]),
+            ..entry("item-1", 0)
+        };
+        let none = TokenEntry {
+            resumes: Some(Vec::new()),
+            ..entry("item-2", 1)
+        };
+
+        store.upsert(taking.clone()).unwrap();
+        store.upsert(none.clone()).unwrap();
+
+        assert_eq!(store.load().unwrap(), [taking, none]);
+        assert_eq!(
+            written(&backend)["items"]["item-1"]["resumes"],
+            json!([{"account_id": "acc-1", "takes_over": "acc-old"}])
+        );
+    }
+
+    #[test]
+    fn an_entry_linked_before_takeovers_were_recorded_stays_without_them() {
+        let (fx, backend) = (Fixture::new(), MemoryBackend::default());
+        let store = fx.store(&backend);
+        store.upsert(entry("item-1", 0)).unwrap();
+
+        store.upsert(entry("item-2", 1)).unwrap();
+
+        assert_eq!(store.load().unwrap()[0].resumes, None);
     }
 
     #[test]

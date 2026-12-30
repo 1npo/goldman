@@ -424,6 +424,10 @@ impl Tx for MemoryTx<'_> {
             .collect())
     }
 
+    fn link_rejections(&self) -> Result<Vec<(String, String)>> {
+        Ok(self.work.rejections.iter().cloned().collect())
+    }
+
     fn add_refund_link(&mut self, link: &RefundLink) -> Result<()> {
         link.validate()?;
         if !self.has_transaction(&link.refund_id) || !self.has_transaction(&link.purchase_id) {

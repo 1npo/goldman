@@ -37,6 +37,10 @@ One bank, card, loan, or investment account, or the account that holds imported 
 Giving goldman access to a login through Plaid, which creates an Item.
 _Avoid_: connecting (that is a client reaching the server)
 
+**Takeover**:
+A newly linked account carrying on from the same account of a removed or replaced Item, so that the history both downloaded counts once.
+_Avoid_: merge, migration
+
 **Transaction**:
 One movement of money into or out of an account, or one imported Amazon order line or refund.
 

@@ -1474,6 +1474,85 @@ Shared by every session, Branches. Don't merge part of the slice.
 
 ### Results
 
+Built 2026-12-29 on `fix/relink-accounts`: slice 12, all four steps, nothing cut. No app change.
+
+**Checks** (portal, 2026-12-29, all on the final code):
+
+- `scripts/ci-check.sh`: all checks passed (guard 3, unit 1398, integration 524, golden 5; the 4
+  sandbox tests are ignored, so only compiled).
+- `scripts/windows-check.sh clippy` and `test`: both exit 0 (test results 3, 506 and 1393 passed,
+  none failed).
+- Link check of `README.md` and the docs: 704 local links, 0 problems.
+
+**Acceptance criteria**
+
+- FR-037: `taking_over` in `cases/sync.rs` (MemoryDb and SQLite), `account_takeovers` in
+  `server/link.rs` tests, the `link_exchange` tests in `server/services.rs`, and the `resumes`
+  round trips in `services/tokens.rs`. No new HTTP test: the request and response shapes of
+  `/link/exchange` are unchanged.
+- FR-038: `carrying_over` in `cases/sync.rs` (both backends). With the carry-over switched off,
+  16 of them fail; with the old whole-Item cutoff in place of per-account takeover, several
+  `taking_over` tests fail too.
+- Deviation from step 1: the tests were not run to fail before the code was written. Switching the
+  logic off, as above, is what shows they test it.
+
+**Built**
+
+- `TokenEntry.resumes` (`Option` of `{account_id, takes_over}` pairs; left out of the document when
+  absent), filled by `link_exchange` from `server/link.rs` `takeovers`; unmatched accounts go in
+  `LinkResult.warnings`.
+- `sync.rs`: per-account retiring and hiding, then in the same transaction the carry-over of
+  hand-chosen categories, manual charge and refund links, and unlinked pairs.
+
+**Added to an interface design.md doesn't name**
+
+- `storage::Tx::link_rejections()`: every rejected pair (both backends, conformance test). The
+  plan's step 4 asks for the query; design.md says storage keeps "the same operations".
+- `LinkedItem.resumes` (in-process, mirrors the token entry), and the public function
+  `server::link::takeovers`.
+- Glossary: **Takeover**.
+
+**Decisions** (the user was not asked; design.md is silent or allows both)
+
+- A retired account that matches comes along with the one unretired match, so a bank linked,
+  removed, and linked again twice counts nothing twice. Read literally, "more than one" would
+  leave the account alone. Left alone: two unretired matches, two matches on one Item, or two new
+  accounts that look the same.
+- Only new accounts are named, and only when the institution has older accounts to take over (a
+  first link names nothing).
+- A carried category is recorded as **By hand**, also one that was **Inherited**: a second re-link
+  would otherwise drop it.
+- A choice "on the copy" that wins is: a hand category; a manual link on the purchase or refund;
+  a manual purchase already on the charge; an unlinked pair.
+- A copy is matched on `date` (not the authorized date), amount, and `name`.
+- An entry without `resumes` behaves exactly as before: nothing moves and no link is deleted.
+- `link_exchange` now reads the token store and database before the exchange, so a failure there
+  creates nothing. The app and `goldman link` already read the store first
+  (`/link/duplicates`).
+
+**Known limits, for Review**
+
+- A renamed account, or one of two alike, is not matched; its history counts twice (the link says
+  which).
+- Accounts added later with **Fix login** take nothing over (design.md: "when a link is made").
+- A copy that arrives only after the sync that hid its original gets nothing; the hidden row keeps
+  its category, and its manual links are gone. This assumes a sync brings every
+  transaction from its earliest date on; not checked against Plaid.
+- An Item linked with Replace before 0.39.0 keeps any links already on hidden rows, so a PayPal
+  purchase there can still count twice.
+- A retired account's older charges are never matched to details imported later (`reconcile` skips
+  retired accounts). Replace did this already; re-linking a removed card now does too.
+
+**Not checked:** no real or sandbox Plaid re-link. The `goldman link` page and the app both
+show `warnings`, but neither was seen with the new one (the harness has no Plaid).
+
+**To approve** (wording the design didn't fix; no screenshots, as the harness can't link)
+
+- "Not matched to a removed account, so nothing was hidden: Plaid Checking ··0000"
+- "Could not save which accounts this link carries on: {reason}"
+
+**For session 9:** `USER_GUIDE.md`, "Linking a bank again", is current. No screen changed.
+
 ## Session 7: New rule dialog
 
 Branch: `feat/rule-dialog`

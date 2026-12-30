@@ -842,6 +842,16 @@ impl Tx for SqliteTx {
         Ok(found)
     }
 
+    fn link_rejections(&self) -> Result<Vec<(String, String)>> {
+        self.all(
+            "Reading link rejections",
+            "SELECT detail_id, settlement_id FROM transaction_link_rejections \
+             ORDER BY detail_id, settlement_id",
+            [],
+            |r| Ok((col(r, "detail_id")?, col(r, "settlement_id")?)),
+        )
+    }
+
     fn add_refund_link(&mut self, link: &RefundLink) -> Result<()> {
         link.validate()?;
         self.run(

@@ -55,7 +55,7 @@ This guide covers installing, setting up, and using goldman. To change goldman i
   - [Subscriptions and repeating charges](#subscriptions-and-repeating-charges)
   - [Pending and posted transactions](#pending-and-posted-transactions)
   - [When an Item needs attention](#when-an-item-needs-attention)
-  - [Relinked accounts](#relinked-accounts)
+  - [Linking a bank again](#linking-a-bank-again)
   - [Balances](#balances)
   - [Sandbox and production data](#sandbox-and-production-data)
 - [Importing Amazon orders](#importing-amazon-orders)
@@ -1053,7 +1053,7 @@ If the institution is already linked with some of the same accounts, the page as
 | Choice | Effect |
 |---|---|
 | **Fix the existing link** (recommended) | Opens the existing Item's login instead. Nothing new is linked. |
-| **Replace it** | Saves the new Item, then removes the old one at Plaid and from the token entry. |
+| **Replace it** | Saves the new Item, then removes the old one at Plaid and from the token entry. The new Item takes over its accounts (see [Linking a bank again](#linking-a-bank-again)). |
 | **Cancel** | Nothing is saved. |
 
 If the server can't write the token entry right after linking (for example, its password store is locked), the page says so and names the Item: `The account was linked at Plaid (Item <item_id>) but the token store could not be written: ... Remove the Item at Plaid and link again.` The Item exists at Plaid and is billed, but goldman never shows or logs its access token, so remove it in the Plaid dashboard, unlock the store (`encamp secrets unlock` on the server), and link the account again.
@@ -1077,7 +1077,7 @@ Click **Remove** on the Item and confirm, or from the command line:
 goldman link remove <ITEM_ID>
 ```
 
-The server asks Plaid to delete the Item (its access token stops working and Plaid stops billing for it), then deletes it from the token entry. If Plaid has already deleted the Item, it just deletes the entry. This cannot be undone; to get the account back, link it again.
+The server asks Plaid to delete the Item (its access token stops working and Plaid stops billing for it), then deletes it from the token entry. If Plaid has already deleted the Item, it just deletes the entry. This cannot be undone; to get the account back, link it again (see [Linking a bank again](#linking-a-bank-again)). The Item's transactions stay.
 
 ### Import Items from the Plaid Quickstart
 
@@ -1102,7 +1102,7 @@ Some banks have you log in on their own site (OAuth). In a desktop browser, Plai
 
 ### Where tokens are stored
 
-The server keeps the access token for every linked Item in one [`pass`](https://www.passwordstore.org/) entry, `goldman/token.json` (`token_entry` in the config), encrypted to your GnuPG key like your other `pass` entries. An access token is a permanent key to read that Item's accounts. The entry is a JSON document that also records each Item's environment, institution, accounts, and link time. goldman only uses the Items whose environment matches `plaid.environment`, so sandbox and production Items share the entry. Clients never see it.
+The server keeps the access token for every linked Item in one [`pass`](https://www.passwordstore.org/) entry, `goldman/token.json` (`token_entry` in the config), encrypted to your GnuPG key like your other `pass` entries. An access token is a permanent key to read that Item's accounts. The entry is a JSON document that also records each Item's environment, institution, accounts, link time, and which older accounts it takes over. goldman only uses the Items whose environment matches `plaid.environment`, so sandbox and production Items share the entry. Clients never see it.
 
 - The server reads it with `gpg --decrypt`, the same way `pass show` does, so the store must be unlocked: run `encamp secrets unlock` on the server once per boot (see the [encamp secrets guide](https://github.com/1npo/encamp/blob/main/docs/guides/secrets.md)). If it is locked, commands that need it stop with ``Cannot read the pass entry goldman/token.json. If the password store is locked, run `encamp secrets unlock` and try again.``, and scheduled jobs try again later.
 - Writes are encrypted to the store's `.gpg-id` recipients (or `PASSWORD_STORE_KEY`) and replace the entry atomically, under a lock in `$XDG_RUNTIME_DIR/goldman/`, so two goldman processes cannot overwrite each other.
@@ -1177,9 +1177,33 @@ The bank wants you to log in again (a changed password, expired consent). goldma
 
 Any other failure prints `<institution>: failed: <reason>` and the rest still sync. `goldman sync` exits 1 if any Item failed.
 
-### Relinked accounts
+### Linking a bank again
 
-If you linked an account again and chose Replace (see [Link an account](#link-an-account)), the new Item downloads the same history again. On its sync, goldman retires the old Item and its accounts, and hides the old Item's transactions from the new Item's earliest transaction date on, so nothing is counted twice. Older history from the old Item stays.
+When you link a bank you removed, or choose **Replace** (see [Link an account](#link-an-account)), the new Item downloads history that goldman already has. So that nothing counts twice, a new account **takes over** an old one with the same institution, type, subtype, mask, and name. On the new Item's syncs:
+
+- The old account is retired, and its transactions dated on or after the new account's earliest one are hidden. Older history stays.
+- What you set on a hidden transaction moves to its new copy:
+  - a category you chose by hand, also one a posted transaction inherited from its pending one;
+  - a charge link or refund link you made;
+  - a pair you unlinked.
+- The copy is the new transaction with the same date, amount, and description, when exactly one hidden and one new transaction on the account share them. What you already set on the copy wins.
+- Other links on hidden transactions are deleted. Automatic links are found again.
+
+Where several transactions share a date, amount, and description, or the bank now reports one differently, nothing moves: categorize or link the new ones again.
+
+With **Replace**, the old Item and all its accounts are retired, matched or not.
+
+When goldman has accounts of removed or replaced links at that institution, a new account that matches none of them, or more than one, is left alone, and the link says so:
+
+```text
+Not matched to a removed account, so nothing was hidden: Plaid Checking ··0000
+```
+
+If it is in fact an account you had before (renamed by the bank, or one of two that look alike), the history both downloaded counts twice.
+
+Accounts you add to an Item with [Fix login](#fix-a-login) take nothing over.
+
+An Item linked with **Replace** before goldman 0.39.0 still hides all of the old Item's transactions from the new Item's earliest date on, and moves nothing.
 
 ### Balances
 

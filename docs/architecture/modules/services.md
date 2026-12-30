@@ -25,7 +25,7 @@ The outside world, each part behind a trait that tests fake or a server they sta
 | Part | Defined in | What the types don't show |
 |---|---|---|
 | `Plaid`, `PlaidClient` | [`plaid.rs`](../../../crates/goldman/src/services/plaid.rs) | amounts come out in goldman's sign (this is the only flip); every failure is a `PlaidError` that names the call and holds no secret |
-| `TokenStore` | [`tokens.rs`](../../../crates/goldman/src/services/tokens.rs) | one JSON document in the `pass` entry `goldman/token.json`, changed under a file lock |
+| `TokenStore` | [`tokens.rs`](../../../crates/goldman/src/services/tokens.rs) | one JSON document in the `pass` entry `goldman/token.json`, changed under a file lock. An entry's `resumes` is absent for a link made before it was recorded, which is not the same as empty ([sync](sync.md#taking-over-accounts)) |
 | `Gpg`, `SystemGpg` | [`gpg.rs`](../../../crates/goldman/src/services/gpg.rs) | runs `gpg` without a shell, with a timeout |
 | `JevClient` (a `Classifier`) | [`jev.rs`](../../../crates/goldman/src/services/jev.rs) | paces and retries requests |
 | `SmtpNotifier` (a `Notifier`), `render_report`, `render_alert` | [`email.rs`](../../../crates/goldman/src/services/email.rs) | STARTTLS unless turned off |

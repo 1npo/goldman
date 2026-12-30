@@ -41,6 +41,16 @@ pub struct TokenAccount {
     pub official_name: Option<String>,
 }
 
+/// An account this Item carries on from a removed or replaced one, so that sync hides
+/// the history they share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Resume {
+    /// This Item's account.
+    pub account_id: String,
+    /// The older account it takes over.
+    pub takes_over: String,
+}
+
 /// One linked Item. `Debug` shows the access token as `Secret(***)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TokenEntry {
@@ -54,6 +64,9 @@ pub struct TokenEntry {
     pub updated_at: Option<Timestamp>,
     /// Items this one replaced (a duplicate relink), whose accounts sync retires.
     pub replaces: Vec<String>,
+    /// The accounts it takes over, recorded when it was linked (empty: none). `None` for
+    /// a link made before goldman recorded them, which hides what it replaced by Item.
+    pub resumes: Option<Vec<Resume>>,
 }
 
 impl TokenEntry {
@@ -70,6 +83,7 @@ impl TokenEntry {
             linked_at: None,
             updated_at: None,
             replaces: Vec::new(),
+            resumes: None,
         }
     }
 }
@@ -276,6 +290,11 @@ fn entry(item_id: &str, data: &Value) -> Result<TokenEntry, Malformed> {
             .ok_or_else(not_ids)?,
         Some(_) => return Err(not_ids()),
     };
+    let resumes = match data.get("resumes") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(pairs)) => Some(pairs.iter().map(resume).collect::<Result<_, _>>()?),
+        Some(_) => return Err(not_resumes()),
+    };
     Ok(TokenEntry {
         item_id: item_id.to_owned(),
         access_token: Secret::new(token),
@@ -286,7 +305,23 @@ fn entry(item_id: &str, data: &Value) -> Result<TokenEntry, Malformed> {
         linked_at: timestamp(data, "linked_at")?,
         updated_at: timestamp(data, "updated_at")?,
         replaces,
+        resumes,
     })
+}
+
+fn not_resumes() -> Malformed {
+    "resumes must be a list of account_id and takes_over".to_owned()
+}
+
+fn resume(data: &Value) -> Result<Resume, Malformed> {
+    let id = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_owned);
+    match (id("account_id"), id("takes_over")) {
+        (Some(account_id), Some(takes_over)) => Ok(Resume {
+            account_id,
+            takes_over,
+        }),
+        _ => Err(not_resumes()),
+    }
 }
 
 fn account(data: &Value) -> Result<TokenAccount, Malformed> {
@@ -345,6 +380,8 @@ struct EntryOut<'a> {
     linked_at: Option<String>,
     updated_at: Option<String>,
     replaces: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resumes: Option<&'a [Resume]>,
 }
 
 #[derive(Serialize)]
@@ -383,6 +420,7 @@ fn dump(entries: &[TokenEntry]) -> String {
                 linked_at: e.linked_at.map(isoformat),
                 updated_at: e.updated_at.map(isoformat),
                 replaces: &e.replaces,
+                resumes: e.resumes.as_deref(),
             };
             let value = serde_json::to_value(out).expect("an entry serializes");
             (e.item_id.clone(), value)
