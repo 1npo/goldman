@@ -543,9 +543,21 @@ The card lists the clients connected now, this device first (**You**). After the
 - the commit the app was built from (`unknown` for a build from a source archive);
 - the web engine, the platform, and the locale.
 
-**Changelog** and **Apache-2.0 License** open the text below, and close it on a second press. The changelog lists the releases up to the one you are running on the left, and shows the notes of the selected one; Up, Down, Home, and End move through the list.
+**Changelog** and **Apache-2.0 License** open the text below, and close it on a second press. The changelog lists the releases up to the one you are running on the left, and shows the notes of the selected one.
 
-**ESC** or a click outside closes the dialog.
+About has keys of its own, listed at its foot. They can't be changed in Settings.
+
+| Key | What it does |
+|---|---|
+| C | Show or hide the changelog |
+| L | Show or hide the license |
+| O | Open the project's page |
+| Up, Down | Previous or next release, or scroll the license |
+| Page Up, Page Down | Scroll the release notes or the license |
+| Home, End | Newest or oldest release, or the top or bottom of the license |
+| ESC | Close the dialog |
+
+A click outside also closes it.
 
 ## Keyboard shortcuts
 

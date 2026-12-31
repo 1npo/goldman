@@ -157,6 +157,10 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 
 The server never gets the zip or the rows left out, and an import that brings no answer can be tried again with the same selection. Tests: [`unit/ui/import.rs`](../../../crates/goldman/tests/unit/ui/import.rs).
 
+### UI-B010: About is worked from the keyboard
+
+C shows or hides the changelog, L the license, and O opens the project's page. While a text is shown, Up, Down, Home, and End move through the releases or scroll the license, and Page Up and Page Down scroll the text. The keys work from anywhere in the dialog, ignore Ctrl, Alt, Meta, and Shift, and are listed at its foot (`aboutHints`). ESC closes it. Test: `aboutHints` in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs); the keys themselves are tested by hand.
+
 ## How it works
 
 ### Window and security
@@ -270,13 +274,14 @@ State:
   - A table may give a row a class and a tooltip with `row`.
   - `statTiles`: values side by side in tiles, or a `wide` one across them.
   - `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers.
-- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter)
+- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
   - Its facts come from the bridge's state (the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`), from `details` (web engine, operating system, architecture), and from `Intl` (locale).
   - The changelog and the license come from `documents`. It reads the changelog's `## [version] - date` and `###` headings and `-` bullets, and of inline Markdown only code, bold, and links (shown as their text).
   - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
+  - Its keys are its own, not commands, so they can't be rebound: [UI-B010](#ui-b010-about-is-worked-from-the-keyboard).
 - `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
   - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
   - A dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button.

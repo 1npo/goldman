@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { engineName, inlineMarkdown, releases } from "../../ui/js/about.js";
+import { aboutHints, engineName, inlineMarkdown, releases } from "../../ui/js/about.js";
 import { markupOf } from "./markup.mjs";
 
 const CHANGELOG = `# Changelog
@@ -95,5 +95,23 @@ describe("inlineMarkdown", () => {
     const markup = markupOf(inlineMarkdown("**Breaking:** `rules <add>` [docs](https://example.com) <b>"));
 
     assert.equal(markup, "<strong>Breaking:</strong> <code>rules &lt;add&gt;</code> docs &lt;b&gt;");
+  });
+});
+
+describe("aboutHints", () => {
+  const keys = (hints) => hints.flatMap(([k]) => k);
+
+  test("lists what opens, and ESC last", () => {
+    assert.deepEqual(keys(aboutHints(null, true)), ["C", "L", "O", "ESC"]);
+  });
+
+  test("adds the moving keys while a text is shown", () => {
+    for (const open of ["changelog", "license"]) {
+      assert.deepEqual(keys(aboutHints(open, true)), ["C", "L", "O", "↑", "↓", "PgUp", "PgDown", "Home", "End", "ESC"]);
+    }
+  });
+
+  test("leaves out the texts it does not have", () => {
+    assert.deepEqual(keys(aboutHints(null, false)), ["O", "ESC"]);
   });
 });
