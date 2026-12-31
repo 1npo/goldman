@@ -313,6 +313,12 @@ Commit on `feat/accessibility`; session 2 starts from it.
 
 ### Results
 
+- FR-001: under 48rem the sidebar stays beside the page as the rail, no scrim; the toggle opens it beside the page, not saved. Under 22rem high the whole sidebar scrolls (2x in the smallest window squeezed the page list to nothing). Seen in the real app at 2x, 880x560, and in Chromium replicas; 1.25x and 2x at 1400x900 not seen in the real app.
+- `announce` is in `dom.js`; the live region is `#announcer` in `index.html`.
+- Replicas: a throwaway server that serves `ui/` with a stubbed `window.__TAURI__` and forwards `call` to the harness server renders the real pages in `/usr/bin/chromium` (Playwright via `uv`, temporary). Every one failed `replica.py`'s match on text anti-aliasing.
+- "Before" and every-screen capture: dropped (Deviations).
+- Open: the Orca listen on Transactions, before track B starts.
+
 ## Session 2: Colours, keyboard, messages and charts
 
 Branch: `feat/accessibility`. Read first: shared list.
@@ -433,11 +439,15 @@ Acceptance: all requirements.
 
 ## Progress
 
-Planned. Nothing built.
+Session 1 under way, nothing committed. Written: `scripts/every-screen.sh`, `announce` moved to `dom.js`, the FR-001 sidebar fix, docs and changelog. Not done: FR-001 checked on screen; "before" captured (night was nearly complete, then the script was changed; the full run was stopped); replicas for the user; the Orca listen. Replicas need Playwright and Chromium, not installed on portal: waiting on the user.
 
 ## Deviations
 
-None.
+- 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), only of the few screens needed to see how a change looks, one per kind of change; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
+
+## Progress
+
+Session 1 under way, nothing committed. Written: `announce` moved to `dom.js`, the FR-001 sidebar fix, docs and changelog. FR-001 seen in the real app at 2x, 880x560; a short-window rule was added so the page list stays reachable there. Replicas shown to the user (`~/dev/reviews/goldman/2026-12-31-wcag-aa/index.html`), awaiting acceptance. `scripts/ci-check.sh` passed and the work is committed. Not done: the Orca listen.
 
 ## Next phase
 

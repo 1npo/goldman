@@ -48,6 +48,9 @@ const LOADER_AFTER = 200;
 /** How long the sidebar slides (`--slide` in app.css). */
 const SLIDE_MS = 300;
 
+/** Too little room for the whole sidebar: large system text, mostly (app.css). */
+const narrow = matchMedia("(width < 48rem)");
+
 const app = {
   /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
   state: null,
@@ -62,6 +65,8 @@ const app = {
   status: null,
   /** Whether the sidebar is shown. Only the toggle changes it (never navigation). */
   sidebarOpen: getPref("sidebar", true) !== false,
+  /** As sidebarOpen, while the window is narrow: collapsed until asked, and not saved. */
+  narrowOpen: false,
   /** The notes from the server's answers, by kind (`warning`, `note`). */
   notices: new Map(),
   keys: null,
@@ -136,10 +141,19 @@ const app = {
     }
   },
 
-  /** Shows or hides the sidebar, and remembers which. */
+  /** Whether the sidebar is out in full now. */
+  sidebarShown() {
+    return narrow.matches ? this.narrowOpen : this.sidebarOpen;
+  },
+
+  /** Shows or hides the sidebar, and remembers which unless the window is narrow. */
   setSidebar(open) {
-    this.sidebarOpen = open;
-    setPref("sidebar", open);
+    if (narrow.matches) {
+      this.narrowOpen = open;
+    } else {
+      this.sidebarOpen = open;
+      setPref("sidebar", open);
+    }
     hideTooltip(); // it would stay where the button was
     document.body.classList.add("sidebar-moving");
     clearTimeout(this.sidebarTimer);
@@ -212,7 +226,7 @@ const COMMANDS = {
     toast("info", `Theme: ${next}${picks ? ` (now ${appliedTheme()})` : ""}`);
     if (app.view === settings) settings.draw();
   },
-  "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
+  "sidebar.toggle": () => app.setSidebar(!app.sidebarShown()),
   "app.quit": () => invoke("quit"),
 };
 
@@ -314,14 +328,15 @@ const CONNECTION = {
   connecting: ["Connecting…", "lost"],
 };
 
-/** Puts the sidebar (full, or collapsed to its icons) in the state `app.sidebarOpen` says. */
+/** Puts the sidebar (full, or collapsed to its icons) in the state `app.sidebarShown` says. */
 function applySidebar() {
-  document.body.dataset.sidebar = app.sidebarOpen ? "open" : "closed";
+  const open = app.sidebarShown();
+  document.body.dataset.sidebar = open ? "open" : "closed";
   const toggle = $("#close-sidebar");
-  const toggleLabel = app.sidebarOpen ? "Collapse the sidebar" : "Expand the sidebar";
+  const toggleLabel = open ? "Collapse the sidebar" : "Expand the sidebar";
   setTip(toggle, `${toggleLabel}${keyHint("sidebar.toggle")}`);
   toggle.setAttribute("aria-label", toggleLabel);
-  toggle.setAttribute("aria-expanded", String(app.sidebarOpen));
+  toggle.setAttribute("aria-expanded", String(open));
 }
 
 const THEME_BUTTONS = {
@@ -362,7 +377,7 @@ function wireThemePicker(refocus) {
     button.addEventListener("click", () => {
       // Collapsed, only the theme in use shows, so a click moves on to the next.
       const next = THEMES[(THEMES.indexOf(button.dataset.theme) + 1) % THEMES.length];
-      app.setTheme(app.sidebarOpen ? button.dataset.theme : next);
+      app.setTheme(app.sidebarShown() ? button.dataset.theme : next);
     });
     button.addEventListener("keydown", (e) => {
       const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -566,7 +581,11 @@ async function start() {
   // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
   $("#sidebar")._destroy?.();
   titleTooltips();
-  $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
+  $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarShown()));
+  narrow.addEventListener("change", () => {
+    app.narrowOpen = false;
+    applySidebar();
+  });
   await listen("server-event", ({ name }) => serverEvent(name));
   const connection = ({ state, message }) => {
     app.connection = state;

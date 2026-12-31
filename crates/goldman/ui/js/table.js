@@ -22,7 +22,7 @@
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
 // Tauri's own file-drop handler swallows on Windows.
 
-import { $, $$, fragment, html, raw, render } from "./dom.js";
+import { $, $$, announce, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
 import { checklist } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
@@ -30,19 +30,6 @@ import { RowWindow } from "./row-window.js";
 
 /** How far the pointer moves (px) before a press on a heading is a drag. */
 const DRAG_START = 5;
-
-/** Says `text` to screen readers. */
-function announce(text) {
-  let region = $("#announcer");
-  if (!region) {
-    region = document.createElement("div");
-    region.id = "announcer";
-    region.className = "sr-only";
-    region.setAttribute("aria-live", "polite");
-    document.body.append(region);
-  }
-  region.textContent = text;
-}
 
 export class Table {
   /**

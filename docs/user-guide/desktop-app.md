@@ -79,6 +79,8 @@ To collapse the sidebar to a narrow bar of icons, use the button beside the name
 - only the connection's dot shows;
 - the theme buttons become one, for the theme in use; click it for the next.
 
+With large system text, or a high text scaling factor, the window has less room. The sidebar then shows as this bar of icons whatever you chose. The button still expands it, beside the page, until the window has room again.
+
 ### Banners
 
 A banner appears for:

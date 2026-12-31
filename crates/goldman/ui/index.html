@@ -78,6 +78,10 @@
     </div>
   </dialog>
 
+  <!-- What dom.js's announce() says. Here from the start: a screen reader may miss a
+       region that arrives with its first words. -->
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
+
   <ol id="toaster" class="toaster" role="list" aria-label="Notifications"></ol>
 </body>
 </html>

@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `LICENSE` names the copyright holder and year, and the downloads and packages no longer include `NOTICE`.
 
+### Fixed
+
+- With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
+
 ## [0.41.0] - 2026-12-31
 
 ### Added

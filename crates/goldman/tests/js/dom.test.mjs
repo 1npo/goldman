@@ -2,7 +2,7 @@ import "./support.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { escape, html, messageOf, raw, textLength } from "../../ui/js/dom.js";
+import { announce, escape, html, messageOf, raw, textLength } from "../../ui/js/dom.js";
 import { markupOf } from "./markup.mjs";
 
 test("escape covers text and quoted attributes", () => {
@@ -25,6 +25,16 @@ test("html escapes every value that isn't markup", () => {
 
 test("textLength counts what shows", () => {
   assert.equal(textLength(html`<p>ab <b>cd</b></p>`), 4);
+});
+
+test("announce puts the text in the page's live region, if it has one", () => {
+  const region = { textContent: "" };
+  globalThis.document.getElementById = (id) => (id === "announcer" ? region : null);
+  announce("3 selected");
+  globalThis.document.getElementById = () => null;
+  announce("no page to say it on");
+
+  assert.equal(region.textContent, "3 selected");
 });
 
 test("messageOf takes an error or anything thrown", () => {

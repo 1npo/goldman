@@ -263,6 +263,8 @@ State:
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
 - `js/transition.js` (`fadeOut` and `fadeIn`: the fade between pages, see [Assets and transitions](#assets-and-transitions))
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
+- `js/dom.js` (`announce`: says a text to screen readers through the one live region in `index.html`)
+- The sidebar under 48rem wide, which large system text reaches: `app.css` keeps it beside the page, without Basecoat's scrim, and `main.js` shows it as the rail until the toggle asks for it (`narrowOpen`, not saved). Under 22rem high the whole sidebar scrolls, not only its list of pages.
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
 - `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows):
   - Only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it.

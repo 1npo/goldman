@@ -78,6 +78,12 @@ export function element(markup) {
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+/** Says `text` to screen readers, through the page's one live region (index.html). */
+export function announce(text) {
+  const region = document.getElementById("announcer");
+  if (region) region.textContent = text;
+}
+
 /**
  * A toast: kind is success, info, warning, error, or loading. `description` is text, or
  * markup from html`` (then it is shown as markup, and stays up for `duration` ms: the

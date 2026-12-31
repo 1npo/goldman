@@ -207,6 +207,40 @@ body[data-sidebar="closed"] .sidebar + #main {
   transition: width var(--slide);
 }
 
+/* Under 48rem, which large system text reaches, Basecoat lays the sidebar over the page
+   behind a scrim. It stays beside the page instead, as the rail (main.js). */
+@media (width < 48rem) {
+  .sidebar[aria-hidden="false"] {
+    position: static;
+    background: none;
+  }
+
+  .sidebar > nav {
+    width: var(--sidebar-width);
+  }
+
+  .sidebar + #main {
+    margin-left: var(--sidebar-width);
+  }
+}
+
+/* Too short for the list of pages to have room of its own between the name and the
+   buttons (2x text in the smallest window): the whole sidebar scrolls instead. */
+@media (height < 22rem) {
+  .sidebar > nav {
+    overflow: hidden auto;
+  }
+
+  .sidebar > nav > * {
+    flex-shrink: 0;
+  }
+
+  .sidebar > nav > section {
+    flex: none;
+    overflow: visible;
+  }
+}
+
 .sidebar .brand {
   position: relative;
   flex-direction: row;
