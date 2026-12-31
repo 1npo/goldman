@@ -25,6 +25,7 @@ globalThis.window = {
   matchMedia: () => ({ matches: false, addEventListener: listener }),
 };
 globalThis.document = { addEventListener: listener };
+globalThis.matchMedia = globalThis.window.matchMedia;
 
 /** The UI's scripts. */
 export const UI = new URL("../../ui/js/", import.meta.url);

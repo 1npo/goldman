@@ -32,7 +32,8 @@ docs/                                           # Project documentation
 │   ├── 2026-11-21-initial-request.md           # goldman: planning prompt
 │   ├── 2026-12-26-changes.md                   # Sidebar
 │   ├── 2026-12-27-animations.md                # Animations
-│   └── 2026-12-28-changes.md                   # Miscellaneous
+│   ├── 2026-12-28-changes.md                   # Miscellaneous
+│   └── 2026-12-30-various.md                   # Balances
 ├── user-guide/                                 # Pages of the user guide
 │   ├── alerts.md                               # Alerts
 │   ├── amazon-and-paypal.md                    # Amazon orders, and Amazon and PayPal reconciliation

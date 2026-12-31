@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - About shows the API version, web engine, platform, and locale beside the version and build, and you can read the changelog, release by release, and the license in it.
 - The desktop app imports Amazon orders: **Import** → **Amazon orders** on Transactions takes `Your Orders.zip`, shows what is in it, and imports the kinds and dates you choose.
+- Balances shows how many accounts **Assets** and **Liabilities** each come from.
 
 ### Changed
 

@@ -371,6 +371,7 @@ This is worked out from your own transactions, so it can differ from `goldman re
 Every linked account with its newest balance, and your net worth. Each sync saves the balances the bank last gave Plaid (usually refreshed a few times a day, not live; goldman never asks Plaid for real-time balances, which Plaid bills per request).
 
 - **Assets**, **Liabilities** (credit cards and loans), and **Net worth** at the top, with how net worth has changed since the first reading.
+  - Under **Assets** and **Liabilities** is how many accounts each comes from. An account with no balance yet, or in another currency than US dollars, is in neither.
 - **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading.
   - The chart is shown once there are readings from two days.
   - The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
