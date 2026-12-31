@@ -496,15 +496,15 @@ Session 1 done and approved by the user (2026-12-31). Session 2: all four tracks
 
 ## Next phase
 
-Read first: this file, `docs/architecture/modules/ui.md`.
-Goal: build session 2, starting with the Orca listen on Transactions.
-Current state: branch `feat/accessibility`, session 1 committed, nothing pushed.
+Read first: this file (Progress and the four tracks' Results), `docs/architecture/modules/ui.md`.
+Goal: finish session 2: the Orca listen with `grid`, step 4, and Track B's unconfirmed items. No long walks: one short scripted pass with a time limit.
+Current state: `feat/accessibility`, all tracks merged, nothing pushed.
 Verification: see Session 2.
-Open issues: does Orca read `role=table` with focusable rows well, or is `grid` needed (decides track B).
+Open issues: does Orca pass the arrows to the app with `role=grid`, and what does it read for a focused row?
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (the design is settled; the keyboard track's subagent High)
+Model: Sonnet 5.6, Medium (only checks and small fixes remain)
 
 ```text
 /sdlc-build session 2 of docs/work/plans/plan-2026-12-31-wcag-aa.md
