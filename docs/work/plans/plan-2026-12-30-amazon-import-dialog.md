@@ -1,5 +1,5 @@
 ---
-Status: Approved
+Status: Done
 Level: Light
 Plan: Not needed, one session
 Date: 2026-12-30
@@ -17,9 +17,9 @@ The desktop app gets an Import dropdown on Transactions. Its Amazon option opens
 
 ## Outcome
 
-(Built 2026-12-30, commit `89b7db5`; reviewed the same day on `feat/import-dialog`. Waiting for the user's acceptance.)
+(Built 2026-12-30, commit `89b7db5`; reviewed the same day on `feat/import-dialog`. Accepted by the user 2026-12-30.)
 
-FR-001 to FR-006, FR-008, FR-009, NFR-001 and NFR-003 are built. NFR-002 and NFR-004 wait for the user's own try; nothing has run on real Windows.
+FR-001 to FR-006, FR-008, FR-009, NFR-001 and NFR-003 are built. The user accepted without reporting their own try of NFR-002 and NFR-004 (drop and file button, pointer over the chart, on Linux and Windows); nothing has run on real Windows.
 
 Verified:
 - `scripts/capped.sh scripts/ci-check.sh` passed. One CSS rule changed afterwards (toolbar), followed by the guard and JS tests.
@@ -230,23 +230,14 @@ Understanding check (2026-12-30): one scenario, lost connection during import. T
 
 ## Next phase
 
-Read first: this file; `AGENTS.md`; `docs/architecture/modules/{ui,server,domain}.md`; `git diff main...feat/import-dialog`.
+Release `feat/import-dialog`: nothing is pushed or merged. `docs/requests/2026-12-30-various.md` is the user's unrelated request, leave it alone.
 
-Goal: review the build against this file.
-
-Current state: `feat/import-dialog`, feature in `89b7db5`; nothing pushed or merged. `docs/requests/2026-12-30-various.md` is the user's unrelated request, leave it alone.
-
-Verification: `scripts/capped.sh scripts/ci-check.sh`; `scripts/windows-check.sh clippy` and `test`; UI harness.
-
-Open issues:
-- The user's own try (Linux and Windows): drop, **Choose file**, pointer over the chart. The server must be built from this branch; a released 0.39.2 server refuses the import. Windows program: `target/x86_64-pc-windows-gnu/debug/goldman.exe` with `WebView2Loader.dll` beside it (`scripts/capped.sh cargo build --locked --target x86_64-pc-windows-gnu`).
-- **Waiting for review** and **Linked to card charges** are the server's figures for the whole database, as the command line prints them, not only for this import.
-- The dialog's DOM code (`ui/js/amazon-import.js`) has no automated test: the JS tests have no DOM. Its sums and ranges (`amazon-data.js`) do.
+The server and every client that imports must be updated together (`CHANGELOG.md` says so).
 
 Priming prompt:
 
-Model: Sonnet 5.6, High (the server, command line and app change together, and line numbering affects money)
+Model: Sonnet 5.6, Medium (the default; the release follows the written steps)
 
 ```text
-/sdlc-review docs/work/plans/plan-2026-12-30-amazon-import-dialog.md
+/sdlc-release feat/import-dialog
 ```
