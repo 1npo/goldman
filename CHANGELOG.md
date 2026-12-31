@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The desktop icon is the gold logo on a black rounded square, in heavier lines.
 - goldman is licensed under Apache 2.0 instead of MIT. Earlier releases stay under MIT.
 
 ### Fixed
