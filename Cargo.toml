@@ -6,7 +6,7 @@ members = ["crates/goldman"]
 version = "0.40.0"
 edition = "2024"
 rust-version = "1.96"
-license = "MIT"
+license = "Apache-2.0"
 authors = ["Nick OMalley <nickpeteromalley@gmail.com>"]
 repository = "https://github.com/1npo/goldman"
 

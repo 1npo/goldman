@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- About works from the keyboard: **C** changelog, **L** license, **O** project page, and the arrow, page, Home, and End keys move through what is open. The keys are listed at its foot.
+
+### Changed
+
+- The desktop icon is the gold logo on a black rounded square, in heavier lines.
+- goldman is licensed under Apache 2.0 instead of MIT. Earlier releases stay under MIT.
+
+### Fixed
+
+- On Transactions, a ticked row is counted on **Actions** and listed in its menu even when the click on its box was missed.
+
 ## [0.40.0] - 2026-12-30
 
 ### Added

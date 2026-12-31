@@ -157,6 +157,10 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 
 The server never gets the zip or the rows left out, and an import that brings no answer can be tried again with the same selection. Tests: [`unit/ui/import.rs`](../../../crates/goldman/tests/unit/ui/import.rs).
 
+### UI-B010: About is worked from the keyboard
+
+C shows or hides the changelog, L the license, and O opens the project's page. While a text is shown, Up, Down, Home, and End move through the releases or scroll the license, and Page Up and Page Down scroll the text. The keys work from anywhere in the dialog, ignore Ctrl, Alt, Meta, and Shift, and are listed at its foot (`aboutHints`). ESC closes it. Test: `aboutHints` in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs); the keys themselves are tested by hand.
+
 ## How it works
 
 ### Window and security
@@ -252,6 +256,7 @@ State:
   - With `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls.
   - With `multiSelect` a checkbox leads each row, and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected`.
   - Keys for checking: Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape.
+  - A row's box that changes without its click being heard (`change`) sets `checked` to what it shows, so a ticked box is always counted.
   - `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change, and a live region says "N selected".
   - Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`.
 - `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)
@@ -269,13 +274,14 @@ State:
   - A table may give a row a class and a tooltip with `row`.
   - `statTiles`: values side by side in tiles, or a `wide` one across them.
   - `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers.
-- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter)
+- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
   - Its facts come from the bridge's state (the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`), from `details` (web engine, operating system, architecture), and from `Intl` (locale).
   - The changelog and the license come from `documents`. It reads the changelog's `## [version] - date` and `###` headings and `-` bullets, and of inline Markdown only code, bold, and links (shown as their text).
   - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
+  - Its keys are its own, not commands, so they can't be rebound: [UI-B010](#ui-b010-about-is-worked-from-the-keyboard).
 - `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
   - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
   - A dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button.
@@ -337,8 +343,8 @@ The guard tests in `tests/guard.rs` (`every_theme_sets_every_token`, `no_rule_ou
 ### Assets and transitions
 
 - Vendored files are pinned with their hashes in `ui/vendor/README.md`.
-- The icon is `icons/icon.svg` (a ledger table in a clockwise arrow, on a white disc for dark panels), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
-- `ui/icon.svg` is the same without the disc, cropped to the ring so that it fills its box. The app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
+- The icon is `icons/icon.svg` (a ledger table in a clockwise arrow, gold on a rounded square of the night theme's black), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
+- `ui/icon.svg` is the same logo without the square, in thinner lines, cropped to the ring so that it fills its box. The app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
 
 `app.go` fades the old page out (40 ms), mounts the new one, and fades it in (80 ms) with `js/transition.js`: the two are never on screen together.
 
