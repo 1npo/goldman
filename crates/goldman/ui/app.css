@@ -5730,3 +5730,68 @@ dl.split-list dd {
 .rule-sample tr.kept td {
   color: var(--muted-foreground);
 }
+
+/* Large system text in a small window (2x in the smallest leaves about 440x280): what
+   doesn't fit wraps, or scrolls with the page, so that every control can be reached. */
+@media (width < 48rem) {
+  .segmented:not(.theme-picker),
+  .view-head,
+  .view-actions {
+    flex-wrap: wrap;
+  }
+
+  /* Centred tabs that overflow would put the first ones out of reach. */
+  .analytics-tabs > [role="tablist"] {
+    justify-content: safe center;
+  }
+}
+
+@media (height < 35rem) {
+  .dialog > div {
+    overflow-y: auto;
+  }
+}
+
+/* Bars that stay at the top would leave no room for what passes under them. */
+@media (height < 22rem) {
+  .sticky-bar,
+  .sticky-header thead th,
+  .page .card > header,
+  .page .card.sums > h3,
+  .about-section > h2 {
+    position: static;
+  }
+
+  .sticky-bar {
+    position: relative; /* the Filter panel still lies over the table */
+  }
+
+  .sticky-header tbody tr {
+    scroll-margin-top: 1rem;
+  }
+
+  .filter-panel {
+    max-height: none;
+  }
+
+  #about > .command {
+    --about-top: 0.5rem;
+    max-height: calc(100% - 1rem);
+  }
+
+  .about-body {
+    overflow-y: auto;
+  }
+
+  /* Warnings above the page scroll in their own room rather than leave it none. */
+  #banners {
+    flex: none;
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+
+  /* With its headings no longer stuck, a wide table can scroll sideways in its card. */
+  .sticky-page .sticky-header {
+    overflow-x: auto;
+  }
+}

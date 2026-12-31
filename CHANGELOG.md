@@ -32,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A rule's count of matches keeps its tooltip when the table is redrawn.
 - **Back** on Connect keeps the address you typed, and the search for servers no longer takes the focus when it ends.
 - The **Reconnecting** dot stops pulsing after a few seconds, and doesn't pulse with reduced motion.
-- With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
+- With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it. Toolbars and rows of buttons wrap, dialogs scroll, and in a very short window headings scroll away with the page, so every control can be reached.
 - Charts have names for screen readers, small trend lines read out their values, and chart tooltips stay while the pointer is on them and close with Esc. The amounts in the bars at the top of Budgets can be reached with Tab. The keyboard also reaches why a Balances range is disabled and, on the selected recurring charge, what it went up from.
 
 ## [0.41.0] - 2026-12-31
