@@ -2,7 +2,7 @@ import "./support.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { announce, escape, html, messageOf, raw, textLength } from "../../ui/js/dom.js";
+import { announce, escape, html, messageOf, raw, textLength, toastDuration } from "../../ui/js/dom.js";
 import { markupOf } from "./markup.mjs";
 
 test("escape covers text and quoted attributes", () => {
@@ -28,6 +28,7 @@ test("textLength counts what shows", () => {
 });
 
 test("announce puts the text in the page's live region, if it has one", () => {
+  globalThis.document.querySelectorAll = () => [];
   const region = { textContent: "" };
   globalThis.document.getElementById = (id) => (id === "announcer" ? region : null);
   announce("3 selected");
@@ -35,6 +36,34 @@ test("announce puts the text in the page's live region, if it has one", () => {
   announce("no page to say it on");
 
   assert.equal(region.textContent, "3 selected");
+});
+
+test("announce speaks in the open dialog, which makes the page's region inert", () => {
+  const inPage = { textContent: "" };
+  const inDialog = { textContent: "" };
+  const dialog = { querySelector: (selector) => (selector === ".announcer" ? inDialog : null) };
+  globalThis.document.getElementById = () => inPage;
+  globalThis.document.querySelectorAll = () => [dialog];
+  announce("2 results");
+  globalThis.document.querySelectorAll = () => [];
+
+  assert.deepEqual([inDialog.textContent, inPage.textContent], ["2 results", ""]);
+});
+
+test("toastDuration keeps errors, warnings, and toasts with a button until closed", () => {
+  const action = { label: "Undo", run() {} };
+
+  assert.equal(toastDuration("error", undefined), -1);
+  assert.equal(toastDuration("error", 12000), -1);
+  assert.equal(toastDuration("warning", undefined), -1);
+  assert.equal(toastDuration("success", 12000, action), -1);
+  assert.equal(toastDuration("info", undefined, action), -1);
+});
+
+test("toastDuration leaves a plain confirmation to fade", () => {
+  assert.equal(toastDuration("success", undefined), undefined);
+  assert.equal(toastDuration("info", 12000), 12000);
+  assert.equal(toastDuration("loading", undefined), undefined);
 });
 
 test("messageOf takes an error or anything thrown", () => {

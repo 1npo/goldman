@@ -129,7 +129,9 @@ export default {
       columns: [
         {
           key: "name", label: "Category", className: "category-name",
-          cell: (r) => html`<span class="${r.isGroup ? "strong" : ""}">${r.category.name}</span>${
+          // Which is under which is otherwise told only by how the rows look.
+          cell: (r) => html`<span class="${r.isGroup ? "strong" : ""}">${r.category.name}</span><span class="sr-only">${
+            r.isGroup ? ", budget category" : `, in ${r.parent.name}`}</span>${
             r.category.archived_at ? html` <span class="badge" data-variant="outline">archived</span>` : ""}${
             this.note(r) ? html`<div class="muted small">${this.note(r)}</div>` : ""}`,
         },

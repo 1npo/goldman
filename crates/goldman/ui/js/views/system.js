@@ -12,7 +12,7 @@
 // leaves the log where it was scrolled to.
 
 import { api, invoke, listen } from "../tauri.js";
-import { $, $$, fragment, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, fragment, html, messageOf, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { duration, size, whenExact, whenShort } from "../format.js";
 import { parseSyncSummary } from "../results.js";
@@ -530,6 +530,7 @@ export default {
     const { visit } = this;
     this.checks = "running";
     this.drawChecks();
+    announce("Checking");
     let found;
     try {
       found = (await api("GET", "/doctor")).checks;
@@ -539,6 +540,8 @@ export default {
     if (visit !== this.visit) return;
     this.checks = found;
     this.drawChecks();
+    if (Array.isArray(found)) announce(`${found.length} ${found.length === 1 ? "check" : "checks"} done`);
+    else announce(found);
   },
 
   /** The log card's controls; the lines come with followLog. */
@@ -575,6 +578,10 @@ export default {
     $("#log-text", this.root).addEventListener("input", (e) => {
       log.text = e.target.value;
       this.drawLines();
+      if (Array.isArray(this.entries)) {
+        const n = this.matching().length;
+        announce(n ? `${n.toLocaleString()} ${n === 1 ? "line" : "lines"}` : "No line matches");
+      }
     });
   },
 
@@ -620,6 +627,7 @@ export default {
       this.entries = message;
       this.drawLines();
     } else if (kind === "lost") {
+      if (this.lost === null) announce("Reconnecting"); // once, not at every retry
       this.lost = message ?? "";
       if (Array.isArray(this.entries)) this.drawFoot();
       else if (message) {

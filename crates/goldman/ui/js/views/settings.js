@@ -4,7 +4,7 @@
 // paydays on the server, for every device.
 
 import { api, invoke } from "../tauri.js";
-import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, escape, html, messageOf, raw, render, toast } from "../dom.js";
 import { isDay, monthName, weekdayDate } from "../format.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
@@ -130,6 +130,8 @@ export default {
     $("#key-filter", this.root).addEventListener("input", (e) => {
       this.filter = e.target.value;
       this.drawKeys();
+      const n = $$("#key-rows tr", this.root).length;
+      announce(n ? `${n} ${n === 1 ? "command" : "commands"}` : "No command matches");
     });
   },
 

@@ -33,9 +33,10 @@ Part of the [goldman user guide](../USER_GUIDE.md).
 | Part | What it shows |
 |---|---|
 | Sidebar | The app's name and version, the connection, the views, and a few buttons; see [The sidebar](#the-sidebar). |
-| Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
+| Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner, and **Tab** reaches them. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | Server problems, logins to fix, a dropped connection, or a version difference; see [Banners](#banners). |
+| Messages | What just happened, listed in the bottom right corner. A plain confirmation fades. An error, a warning, or a message with a button (**Undo**, **Re-categorize…**) stays until you close it; **ESC** closes them all when no dialog is open. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -296,7 +297,7 @@ What you can do in the table:
   - The confirm names the count and the category, warns that rules and the decision model won't change these transactions afterwards, and counts the rows by the category they have now.
   - Each becomes your choice; a row already in that category by your choice is left as it is.
   - At most 500 at a time, and all or none: if one fails, none changes.
-  - The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
+  - The message after it has **Undo**, which stays until you close it and puts back each row's category and how it was chosen, except a row you changed again since.
   - With one row checked, this is **Change the category**, with its offer of a rule.
 - **Re-categorize the selected rows** (`Shift+C`, or **Actions** → **Re-categorize…** with rows checked): runs your rules and the decision model again on just those, in the [re-categorize dialog](categorizing.md#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
 - **Make a rule from this** (`M`, or **Create rule…**): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
@@ -412,7 +413,7 @@ What you can do here:
   - Restoring a budget category does not bring back the budget its archive ended.
   - A transaction category can't be restored while its budget category is archived.
 - **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](categorizing.md#run-the-pipeline-again)).
-  - After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away.
+  - After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; it stays until you use or close it.
   - An archived category's transactions stay in it until you re-categorize.
 - When the server has no categories yet, **Add the starter set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
 

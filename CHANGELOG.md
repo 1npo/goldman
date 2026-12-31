@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- In the desktop app, errors, warnings, and messages with a button (**Undo**, **Re-categorize…**) stay until you close them instead of timing out, and every message is listed, none behind another.
+- Screen readers hear how many results a search or filter leaves and what is loading, get names for the lists and the window, and hear which budget category a row is under.
+- A refusal from the server, or a required field left empty, is marked on the field it is about.
+- **Tab** reaches the minimize, maximize, and close buttons.
+- **Back** on Connect keeps the address you typed, and the search for servers no longer takes the focus when it ends.
+- The **Reconnecting** dot stops pulsing after a few seconds, and doesn't pulse with reduced motion.
 - With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
 
 ## [0.41.0] - 2026-12-31

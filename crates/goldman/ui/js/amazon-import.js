@@ -9,7 +9,7 @@ import {
   KINDS, bucketAt, buckets, ceiling, dragged, headerName, isZip, nudged, place, preset, pressed, rangeProblem,
   selected, span, summary, ticks,
 } from "./amazon-data.js";
-import { $, $$, element, html, messageOf, raw, render } from "./dom.js";
+import { $, $$, announce, element, html, messageOf, raw, render } from "./dom.js";
 import { cents, dayOf, fullDate, isDay, money } from "./format.js";
 import { icon } from "./icons.js";
 import { spinner } from "./spinner.js";
@@ -124,6 +124,7 @@ export function amazonImport({ imported }) {
       render(body, html`<div class="import-wait" role="status" aria-label="${step === "reading" ? "Reading the file" : "Importing"}">${spinner(true)}</div>`);
       render(footer, cancel);
       $("[data-close]", footer).focus();
+      announce(step === "reading" ? "Reading the file" : "Importing");
     }
   };
 
