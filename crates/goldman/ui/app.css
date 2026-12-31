@@ -2408,7 +2408,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 /* A budget close to its limit: its bar alone would say so by colour. */
 .near-mark {
   margin-left: 0.625rem;
-  color: var(--warn);
+  color: var(--warn-text);
   font-size: 0.8125rem;
   white-space: nowrap;
 }
