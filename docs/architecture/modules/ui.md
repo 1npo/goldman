@@ -175,7 +175,7 @@ After `render`, focus that was inside the element is on the same control (by `id
 
 ### UI-B014: A table row is read whole
 
-A row of a `Table` is named "Column: value; …" for its shown columns, in order, with what a cell's tooltip says. Tests: `spokenText` and `rowName` in [`js/table.test.mjs`](../../../crates/goldman/tests/js/table.test.mjs). What Orca says of it is checked by hand.
+A row of a `Table` is named "Column value, …" (no colons, which Orca reads aloud) for its shown columns, in order, with what a cell's tooltip says. Tests: `spokenText` and `rowName` in [`js/table.test.mjs`](../../../crates/goldman/tests/js/table.test.mjs). What Orca says of it is checked by hand.
 
 ## How it works
 

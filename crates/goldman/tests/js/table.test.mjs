@@ -55,7 +55,7 @@ describe("rowName", () => {
       { label: "Budget Category", text: "—" },
     ]);
 
-    assert.equal(name, "Date: 2026 Dec 3; Amount: -$4.50; Budget Category: none");
+    assert.equal(name, "Date 2026 Dec 3, Amount -$4.50, Budget Category none");
   });
 
   test("a tip that repeats the value stands for it", () => {
@@ -64,7 +64,7 @@ describe("rowName", () => {
       { label: "Matches", text: "12", tip: "Matches 12 transactions: 3 would change." },
     ]);
 
-    assert.equal(name, "Transaction Category: Coffee · set by hand; Matches 12 transactions: 3 would change.");
+    assert.equal(name, "Transaction Category Coffee · set by hand, Matches 12 transactions: 3 would change.");
   });
 
   test("a tip that says more follows the value", () => {

@@ -79,8 +79,8 @@ export function rowName(cells) {
     let value = text === "—" ? "none" : text;
     if (tip && !value.includes(tip)) value = tip.includes(value) ? tip : `${value}. ${tip}`;
     if (!value) return "";
-    return value.startsWith(label) ? value : `${label}: ${value}`;
-  }).filter(Boolean).join("; ");
+    return value.startsWith(label) ? value : `${label} ${value}`;
+  }).filter(Boolean).join(", ");
 }
 
 export class Table {
@@ -351,7 +351,7 @@ export class Table {
       const marked = $("[data-row-tip]", cells[i]);
       return { label: c.label, text: spokenText(cells[i]), tip: marked?.dataset.tip ?? marked?.title };
     }));
-    tr.setAttribute("aria-label", this.checked.has(tr.dataset.key) ? `Checked; ${name}` : name);
+    tr.setAttribute("aria-label", this.checked.has(tr.dataset.key) ? `Checked, ${name}` : name);
   }
 
   /** The rows from `from` up to, not including, `to`, as elements to put in the page. */
