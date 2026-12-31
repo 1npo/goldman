@@ -20,6 +20,13 @@ function monthsBefore(text, months) {
   return dayText(new Date(Date.UTC(year, month, Math.min(date.getUTCDate(), last))));
 }
 
+/** How many accounts' balances make up Assets, or Liabilities: one with no balance, or
+ * not in dollars, has no `worth` and is in neither. */
+export function accountsIn(rows, liability) {
+  const n = rows.filter((r) => r.worth && r.liability === liability).length;
+  return n === 1 ? "in 1 account" : `across ${n.toLocaleString()} accounts`;
+}
+
 /** The chart's ranges, each ending at the last reading: how far back each starts. */
 const RANGES = [
   { id: "1m", label: "1M", name: "One month", from: (last) => monthsBefore(last, 1) },
@@ -234,8 +241,10 @@ export default {
     render(this.root, html`<div class="page wide">
       ${rows.length ? html`
         <section class="stats" aria-label="Net worth">
-          <div class="stat"><span>Assets</span><strong>${money(now.assets)}</strong></div>
-          <div class="stat"><span>Liabilities</span><strong>${money(now.liabilities)}</strong></div>
+          <div class="stat"><span>Assets</span><strong>${money(now.assets)}</strong>
+            <small class="muted">${accountsIn(rows, false)}</small></div>
+          <div class="stat"><span>Liabilities</span><strong>${money(now.liabilities)}</strong>
+            <small class="muted">${accountsIn(rows, true)}</small></div>
           <div class="stat"><span>Net worth</span><strong class="${amountOf(now.net) < 0 ? "negative" : ""}">${money(now.net)}</strong>
             <small class="muted" id="worth-moved">${this.moved()}</small></div>
         </section>
