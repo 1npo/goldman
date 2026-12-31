@@ -32,6 +32,12 @@ Review (spec, standards, architecture, bugs) fixed: a zip over 32 MiB from an ol
 
 Re-verified after the fixes: `scripts/capped.sh scripts/ci-check.sh`; UI harness at 1400×900 and 880×560, screenshots of every state. `scripts/windows-check.sh clippy` and `test` passed (under Wine).
 
+Rejected by the user (2026-12-30): the menu item had lost its box icon, the range had no visible handles, and the result screen was mostly empty space. Cause: the build drifted from prototype B and the review compared against this file's one-line description and did not judge the rendered screens. Redrawn from prototype B (recovered from the session logs): icons, header, primary **Choose file**, card colours and borders, chart scale, gridlines, hover readout, grip handles with arrow keys, gold selection with colour only inside it, result tiles. The date error moved from the top alert to beside the dates.
+
+Re-verified after the redraw: `scripts/capped.sh scripts/ci-check.sh`; UI harness screenshots of every state, night theme and the minimum window. Windows check not rerun (only page files changed). Drag and drop not retried live. A fresh review of the redraw found three more, fixed: a handle drag counted from the pointer, not the range's end, so on a long file it could move the wrong way; clicking a handle didn't focus it for the arrow keys; year labels weren't centred under their years.
+
+As in prototype B, a bar's colour shows what the whole month or year holds for the ticked kinds, clipped to the range, so its height isn't the selected count (plain in the year view). The cards and the footer give the selected figures.
+
 Left unfixed:
 - A return imported before its order's lines never takes the order's category (inheritance runs only for refunds added or changed by that import). Now easy to reach by unticking a kind. Changing it changes `import_orders` behavior; it can be categorized by hand.
 - After a server error in reconcile or classify, Retry reports unchanged and those rows are not classified (existing behavior, as in Failures and trust).
@@ -216,6 +222,8 @@ Understanding check (2026-12-30): one scenario, lost connection during import. T
 - **From** and **To** are typed `YYYY-MM-DD` fields, as in the Filter panel, not the webview's date pickers.
 - The Transactions search box now gives way further (`flex-basis` 10rem to 6rem), so **Import** stays on the toolbar's one row at the minimum window width. The box is narrow there.
 - The Amazon import no longer uses `Client::upload`; `goldman link import` still does (`cli/link.rs`).
+- The dialog does not keep one height through every step, as "Approved layout" says: prototype B itself shrank the result, and the user rejected the empty space a set height left. The choose step has a set height (NFR-003); the others are as tall as they need.
+- In a window 640 px tall or less the cards and gaps close up, so the chart fits under an error.
 
 ## Next phase
 

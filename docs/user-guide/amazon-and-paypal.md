@@ -31,7 +31,8 @@ You can import from the desktop app, choosing what to take, or from the command 
    |---|---|
    | Leave a kind out | Untick its card. |
    | Set the dates | Type **From** and **To** (`YYYY-MM-DD`, both included). From starts at the day of the oldest transaction goldman has from anywhere else (with none, the file's first day), To at the file's last day. |
-   | Set the dates on the chart | Drag an end of the shaded range, or drag the range itself. Drag across the chart outside the shading for a new range (when everything is shaded, anywhere). |
+   | Set the dates on the chart | Drag a handle at either end of the shaded range, or drag the range itself. Drag across the chart outside the shading for a new range (when everything is shaded, anywhere). With a handle focused, the arrow keys move it a day, **Page Up** and **Page Down** 30 days. |
+   | Read one month or year | Point at its bar. |
    | See the chart by year | Click **Year**. |
 
    An order line counts by the day it shipped (by the order date until it ships), a digital one by its order date, and a return by the day of the refund.

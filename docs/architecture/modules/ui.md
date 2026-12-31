@@ -287,7 +287,7 @@ State:
   - `init` gets the dialog, `showError` for the failed requests of its own, and `setReady`, which keeps submit off while it is false.
 - `js/disconnect.js` (`disconnect`: checks the server with `GET /about`, then the confirmations, or the refusal and **Disconnect anyway**; `leftoverDialog`: the old token that `connect` couldn't delete)
 - `js/copy.js` (`copyText`, which toasts success or failure; `copyButton`, `commandBlock`, and the `onCopyClick` handler for them)
-- `js/amazon-import.js` (`amazonImport`: the Import button's **Amazon orders** dialog: drop or choose, summary and timeline, import, result; one size through every step) and `js/amazon-data.js` (its sums, date ranges, and timeline buckets, pure)
+- `js/amazon-import.js` (`amazonImport`: the Import button's **Amazon orders** dialog: drop or choose, summary and timeline, import, result; the timeline step has a set size, so that its figures and alerts don't change it, and the others are as tall as they need) and `js/amazon-data.js` (its sums, date ranges, and timeline buckets, pure)
 - `js/alert.js` (`alertBox`: a red, yellow, or blue box for an error, a warning, or a notice, with an optional short title)
 - `js/rule-dialog.js` (`ruleDialog`: the add-or-edit rule dialog, which the Rules view and Transactions' **Create rule…** share):
   - It builds a rule's `when` as cards of conditions.

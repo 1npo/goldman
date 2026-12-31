@@ -486,7 +486,7 @@ export default {
           </div>
           <div class="actions-anchor">
             <button type="button" class="btn" data-variant="outline" id="import" aria-haspopup="menu" aria-expanded="false"
-              aria-controls="import-menu">${raw(icon("upload"))} Import</button>
+              aria-controls="import-menu">${raw(icon("import"))} Import</button>
             <div class="actions-menu" id="import-menu" role="menu" aria-label="Import" hidden></div>
           </div>
         </div>
@@ -517,7 +517,7 @@ export default {
       menu: $("#import-menu", this.root),
       button: $("#import", this.root),
       items: () => [{
-        id: "transactions.import", icon: "receipt-text", label: "Amazon orders",
+        id: "transactions.import", icon: "package", label: "Amazon orders",
         key: this.app.bindings.commands.find((c) => c.id === "transactions.import")?.keys[0],
         run: () => this.app.run("transactions.import"),
       }],

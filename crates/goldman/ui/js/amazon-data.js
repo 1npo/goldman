@@ -3,7 +3,7 @@
 // or years. No DOM here. Days are `YYYY-MM-DD`, which compare as text, and both ends of a
 // range are included, and until both ends are days it holds nothing.
 
-import { addDays, dayOf, dayText, isDay, today } from "./format.js";
+import { addDays, dayOf, dayText, isDay } from "./format.js";
 
 /** The kinds of order data, in the order shown: [value the app takes, label]. */
 export const KINDS = [["orders", "Orders"], ["digital", "Digital Orders"], ["returns", "Returns"]];
@@ -12,12 +12,13 @@ export const isZip = (name) => /\.zip$/i.test(name);
 
 const within = (row, from, to) => isDay(from) && isDay(to) && row.date >= from && row.date <= to;
 
-/** Why `from` to `to` isn't a range, in the Filter panel's words, or null when it is one. */
+/** Why `from` to `to` isn't a range, short enough to stand beside the fields, or null when
+ * it is one. */
 export function rangeProblem(from, to) {
   for (const [name, text] of [["From", from], ["To", to]]) {
-    if (!isDay(text)) return `${name}: give a day as YYYY-MM-DD, such as ${today()}.`;
+    if (!isDay(text)) return `${name}: use YYYY-MM-DD`;
   }
-  return from > to ? "The first day comes after the last." : null;
+  return from > to ? "From is after To" : null;
 }
 
 /** The first and last day of any row, or null for none. */
@@ -103,6 +104,25 @@ export function place(list, from, to) {
   return right > left ? { left, right } : null;
 }
 
+/** The top of the chart's scale: the fullest bucket, rounded up to a ten by month and to
+ * a fifty by year. */
+export function ceiling(list, unit) {
+  const step = unit === "year" ? 50 : 10;
+  const most = Math.max(0, ...list.map((b) => b.counts.orders + b.counts.digital + b.counts.returns + b.out));
+  return Math.max(step, Math.ceil(most / step) * step);
+}
+
+/** The days after an arrow key moves the `end` ("from" or "to") of the range by `by` days:
+ * not past its other end, and no further out than the rows, whose span is `days`. */
+export function nudged(from, to, end, by, { first, last }) {
+  if (end === "from") {
+    const [low, day] = [from < first ? from : first, addDays(from, by)];
+    return { from: day > to ? to : day < low ? low : day };
+  }
+  const [high, day] = [to > last ? to : last, addDays(to, by)];
+  return { to: day < from ? from : day > high ? high : day };
+}
+
 /** The bucket a fraction of the timeline's width falls in. */
 export const bucketAt = (list, fraction) => Math.min(list.length - 1, Math.max(0, Math.floor(fraction * list.length)));
 
@@ -152,26 +172,29 @@ export function pressed(list, from, to, start, handle) {
   return { part: handle ?? (inside ? "range" : "new"), start, i, j, from, to };
 }
 
-/**
- * The buckets the timeline names, as indexes: each month of a short one, else each year
- * (each January, and the first bucket), thinned to fit.
- */
+/** The labels under a timeline, in order: the bucket each starts at (`i`) and the middle of
+ * what it names, as a fraction of the width (`at`). Each month of a short monthly timeline,
+ * else each year, leaving out one that would run into a fuller neighbour. */
 export function ticks(list, unit) {
   const months = unit === "month" && list.length <= 18;
+  const named = [];
+  list.forEach((b, i) => {
+    const last = named.at(-1);
+    if (!months && last && list[last.i].start.slice(0, 4) === b.start.slice(0, 4)) last.size += 1;
+    else named.push({ i, size: 1 });
+  });
   const gap = months ? 0.05 : 0.07;
   const marked = [];
-  list.forEach((b, i) => {
-    if (!(months || unit === "year" || i === 0 || b.start.slice(5, 7) === "01")) return;
+  for (const tick of named) {
+    tick.at = (tick.i + tick.size / 2) / list.length;
     const last = marked.at(-1);
-    if (last !== undefined && (i - last) / list.length < gap) {
-      // By month, a year's January says more than the part of a year before it.
-      const partYear = unit === "month" && !months && last === 0 && list[0].start.slice(5, 7) !== "01";
-      if (!partYear) return;
+    if (last && tick.at - last.at < gap) {
+      if (tick.size <= last.size) continue;
       marked.pop();
     }
-    marked.push(i);
-  });
-  return marked;
+    marked.push(tick);
+  }
+  return marked.map(({ i, at }) => ({ i, at }));
 }
 
 /** `bytes` of a name as base64 of its UTF-8, which is all an IPC header carries. */

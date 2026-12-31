@@ -6,13 +6,12 @@
 
 import { alertBox } from "./alert.js";
 import {
-  KINDS, bucketAt, buckets, dragged, headerName, isZip, place, preset, pressed, rangeProblem, selected, span,
-  summary, ticks,
+  KINDS, bucketAt, buckets, ceiling, dragged, headerName, isZip, nudged, place, preset, pressed, rangeProblem,
+  selected, span, summary, ticks,
 } from "./amazon-data.js";
 import { $, $$, element, html, messageOf, raw, render } from "./dom.js";
 import { cents, dayOf, fullDate, isDay, money } from "./format.js";
 import { icon } from "./icons.js";
-import { statTiles } from "./results.js";
 import { spinner } from "./spinner.js";
 import { heard, invoke, listen } from "./tauri.js";
 
@@ -22,28 +21,54 @@ const LARGEST = 256 * 1024 * 1024;
 const count = (n) => n.toLocaleString();
 
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
+const monthAndYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
 
 /** Under the timeline. */
 function axis(list, unit) {
   const months = unit === "month" && list.length <= 18;
-  return ticks(list, unit).map((i) => html`<span data-left="${(i / list.length) * 100}">${months
+  return ticks(list, unit).map(({ i, at }) => html`<span data-left="${at * 100}">${months
     ? monthName.format(dayOf(list[i].start))
     : list[i].start.slice(0, 4)}</span>`);
 }
 
-/** The bars: what the import takes of each month or year, by kind, then what it leaves. */
-function bars(list) {
-  const total = (b) => b.counts.orders + b.counts.digital + b.counts.returns + b.out;
-  const most = Math.max(1, ...list.map(total));
-  return html`<svg viewBox="0 0 ${list.length} 100" preserveAspectRatio="none" aria-hidden="true">${list.map((b, i) => {
+/** A bar's segment, its top corners rounded when it is the top one. */
+function segment(kind, x, y, width, height, top) {
+  const r = top ? Math.min(4, width / 2, height) : 0;
+  const d = `M${x} ${y + height}V${y + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${y + height}z`;
+  return html`<path class="bar" data-kind="${kind}" d="${d}"></path>`;
+}
+
+/** The chart, in the plot's own pixels: the scale's lines, a grey bar for all each month or
+ * year holds, and over it the ticked kinds, showing only inside the selected range (`at`,
+ * from `place`). */
+function bars(list, most, width, height, at) {
+  const slot = width / list.length;
+  const gap = Math.min(8, Math.max(1.5, slot * 0.15));
+  const lines = [0, 0.5, 1].map((part) => {
+    const y = Math.round(height * part) + (part < 1 ? 0.5 : -0.5);
+    return html`<line class="grid" x1="0" x2="${width}" y1="${y}" y2="${y}"></line>`;
+  });
+  const grey = [];
+  const lit = [];
+  for (const [i, b] of list.entries()) {
+    const parts = KINDS.map(([kind]) => [kind, b.counts[kind]]).filter(([, n]) => n);
+    const total = parts.reduce((sum, [, n]) => sum + n, b.out);
+    if (!total) continue;
     // A month with little in it still shows.
-    const scale = total(b) ? Math.max(total(b) / most * 100, 2) / total(b) : 0;
-    let y = 100;
-    return [...KINDS.map(([kind]) => [kind, b.counts[kind]]), ["out", b.out]].filter(([, n]) => n).map(([kind, n]) => {
-      y -= n * scale;
-      return html`<rect class="bar" data-kind="${kind}" x="${i + 0.08}" width="0.84" y="${y}" height="${n * scale}"></rect>`;
-    });
-  })}</svg>`;
+    const each = Math.max(total / most * height, 3) / total;
+    const x = i * slot + gap / 2;
+    grey.push(segment("out", x, height - total * each, slot - gap, total * each, true));
+    let y = height;
+    for (const [index, [kind, n]] of parts.entries()) {
+      y -= n * each;
+      const space = index && n * each > 2.5 ? 1 : 0; // a sliver between the segments
+      lit.push(segment(kind, x, y, slot - gap, n * each - space, index === parts.length - 1));
+    }
+  }
+  const [left, right] = at ? [at.left * width, at.right * width] : [0, 0];
+  return html`<svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
+    <clipPath id="import-lit"><rect x="${left}" y="0" width="${right - left}" height="${height}"></rect></clipPath>
+    ${lines}${grey}<g clip-path="url(#import-lit)">${lit}</g></svg>`;
 }
 
 /**
@@ -58,8 +83,8 @@ export function amazonImport({ imported }) {
       <header>
         <h2 id="import-title">Amazon orders</h2>
         <div class="import-file" hidden>
-          <span class="chip">${raw(icon("receipt-text"))}<span class="import-name"></span></span>
-          <button type="button" class="btn" data-variant="link" data-size="sm" data-change>Change file</button>
+          <span class="import-name"></span>
+          <button type="button" class="btn" data-variant="outline" data-size="sm" data-change>Change file</button>
         </div>
       </header>
       <div class="import-alert" hidden></div>
@@ -78,10 +103,8 @@ export function amazonImport({ imported }) {
   let data = null; // {rows, skipped, since}
   let choice = null; // {kinds, from, to, unit}
   let failed = false; // the last import brought no result
-  let rangeShown = false; // the alert is about the days
 
   const showError = (message) => {
-    rangeShown = false;
     const box = $(".import-alert", dialog);
     box.hidden = message === null;
     render(box, message === null ? html`` : alertBox("error", message, { title: "Error" }));
@@ -108,7 +131,7 @@ export function amazonImport({ imported }) {
     render(body, html`<div class="import-drop">
       ${raw(icon("upload"))}
       <strong>Drop Your Orders.zip</strong>
-      <button type="button" class="btn" data-variant="outline" data-choose>Choose file</button>
+      <button type="button" class="btn" data-choose>Choose file</button>
       <input type="file" accept=".zip" hidden>
     </div>`);
     render(footer, cancel);
@@ -158,13 +181,9 @@ export function amazonImport({ imported }) {
     }
   };
 
-  /** Says why the days pick nothing, or takes that back. */
+  /** Says beside the days why they pick nothing, or takes that back. */
   const checkRange = () => {
-    const problem = rangeProblem(choice.from, choice.to);
-    if (problem) {
-      showError(problem);
-      rangeShown = true;
-    } else if (rangeShown) showError(null);
+    $(".import-range-error", body).textContent = rangeProblem(choice.from, choice.to) ?? "";
   };
 
   const drawChoose = () => {
@@ -182,18 +201,24 @@ export function amazonImport({ imported }) {
       <div class="import-range">
         <label>From <input class="input mono" data-day="from" value="${choice.from}" placeholder="YYYY-MM-DD" autocomplete="off" spellcheck="false"></label>
         <label>To <input class="input mono" data-day="to" value="${choice.to}" placeholder="YYYY-MM-DD" autocomplete="off" spellcheck="false"></label>
+        <span class="import-range-error" role="alert"></span>
         <div class="segmented" role="radiogroup" aria-label="Timeline">
           ${[["month", "Month"], ["year", "Year"]].map(([unit, label]) => html`<button type="button" role="radio" data-unit="${unit}">${label}</button>`)}
         </div>
       </div>
       <div class="import-timeline">
+        <div class="import-scale" aria-hidden="true"></div>
         <div class="import-plot">
           <div class="import-bars"></div>
-          <div class="import-selection" aria-hidden="true"><i data-handle="from"></i><i data-handle="to"></i></div>
+          <div class="import-selection">
+            <button type="button" data-handle="from" role="slider" aria-label="From"></button>
+            <button type="button" data-handle="to" role="slider" aria-label="To"></button>
+          </div>
         </div>
         <div class="import-axis" aria-hidden="true"></div>
+        <div class="tooltip-card import-tip" aria-hidden="true" hidden></div>
       </div>`);
-    render(footer, html`<span class="import-selected">Selected <strong></strong> <span></span></span>
+    render(footer, html`<span class="import-selected">Selected <strong></strong></span>
       ${cancel}<button type="button" class="btn" data-import>${failed ? "Retry" : "Import"}</button>`);
 
     for (const box of $$("input[type=checkbox]", body)) {
@@ -208,7 +233,7 @@ export function amazonImport({ imported }) {
         choice[input.dataset.day] = input.value.trim();
         input.removeAttribute("aria-invalid");
         update();
-        if (rangeShown && !rangeProblem(choice.from, choice.to)) showError(null);
+        if (!rangeProblem(choice.from, choice.to)) checkRange();
       });
       // Once the field is left, or Enter pressed: not while a day is half typed.
       input.addEventListener("change", () => {
@@ -222,7 +247,18 @@ export function amazonImport({ imported }) {
         update();
       });
     }
-    dragging($(".import-plot", body));
+    const plot = $(".import-plot", body);
+    dragging(plot);
+    for (const handle of $$("[data-handle]", plot)) {
+      handle.addEventListener("keydown", (event) => {
+        const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -30, PageUp: 30 }[event.key];
+        if (!by) return;
+        event.preventDefault();
+        setDays(nudged(choice.from, choice.to, handle.dataset.handle, by, span(data.rows)));
+      });
+    }
+    // The chart is drawn to its size: an alert above it, or the window, changes that.
+    new ResizeObserver(() => step === "choose" && update()).observe(plot);
     $("[data-import]", footer).addEventListener("click", send);
     update();
     // An export older than every other transaction has From after To. One with nothing to
@@ -231,7 +267,11 @@ export function amazonImport({ imported }) {
     $("input[type=checkbox]", body).focus();
   };
 
-  const list = () => buckets(data.rows, choice.unit, choice.kinds, choice.from, choice.to);
+  /** The months or years of the whole file, each with all that the ticked kinds hold. */
+  const list = () => {
+    const all = span(data.rows);
+    return buckets(data.rows, choice.unit, choice.kinds, all?.first, all?.last);
+  };
 
   /** Puts the choice on screen. The elements stay, so a drag goes on. */
   const update = () => {
@@ -247,9 +287,13 @@ export function amazonImport({ imported }) {
       button.setAttribute("aria-checked", String(button.dataset.unit === choice.unit));
     }
     const shown = list();
-    render($(".import-bars", body), bars(shown));
-    render($(".import-axis", body), html`${axis(shown, choice.unit)}`);
+    const plot = $(".import-plot", body);
+    const most = ceiling(shown, choice.unit);
     const at = place(shown, choice.from, choice.to);
+    render($(".import-bars", body), bars(shown, most, plot.clientWidth, plot.clientHeight, at));
+    render($(".import-scale", body), html`${[most, most / 2, 0].map((n) => html`<span>${count(n)}</span>`)}`);
+    for (const handle of $$("[data-handle]", plot)) handle.setAttribute("aria-valuetext", choice[handle.dataset.handle]);
+    render($(".import-axis", body), html`${axis(shown, choice.unit)}`);
     const selection = $(".import-selection", body);
     selection.hidden = !at;
     if (at) {
@@ -257,8 +301,7 @@ export function amazonImport({ imported }) {
       selection.style.width = `${(at.right - at.left) * 100}%`;
     }
     const n = selected(data.rows, choice.kinds, choice.from, choice.to);
-    $(".import-selected strong", footer).textContent = count(n);
-    $(".import-selected span", footer).textContent = n === 1 ? "item" : "items";
+    $(".import-selected strong", footer).textContent = `${count(n)} ${n === 1 ? "item" : "items"}`;
     $("[data-import]", footer).disabled = !n;
   };
 
@@ -269,15 +312,33 @@ export function amazonImport({ imported }) {
       input.removeAttribute("aria-invalid");
     }
     update();
-    if (rangeShown) checkRange();
+    checkRange();
+  };
+
+  /** What the month or year under the pointer holds, beside it. */
+  const hover = (plot, event) => {
+    const tip = $(".import-tip", body);
+    const shown = list();
+    const box = plot.getBoundingClientRect();
+    const x = event.clientX - box.left;
+    const bucket = shown[bucketAt(shown, x / box.width)];
+    if (!bucket) return;
+    render(tip, html`<h3>${choice.unit === "year" ? bucket.start.slice(0, 4) : monthAndYear.format(dayOf(bucket.start))}</h3>
+      <dl>${KINDS.map(([kind, label]) => html`<div><dt>${label}</dt><dd>${count(summary(data.rows, kind, bucket.start, bucket.end).count)}</dd></div>`)}</dl>`);
+    tip.hidden = false;
+    const at = x + plot.offsetLeft;
+    const room = at + 14 + tip.offsetWidth <= plot.offsetLeft + plot.offsetWidth;
+    tip.style.left = `${room ? at + 14 : at - 14 - tip.offsetWidth}px`;
   };
 
   /** Drag an end of the selected range, or all of it, or across the timeline for a new one. */
   const dragging = (plot) => {
     let drag = null;
+    // A handle stands beside its end, so a drag counts from the end, not from the pointer.
+    let grab = 0;
     const under = (event) => {
       const box = plot.getBoundingClientRect();
-      return bucketAt(list(), (event.clientX - box.left) / box.width);
+      return bucketAt(list(), (event.clientX - grab - box.left) / box.width);
     };
     const move = (event) => {
       const here = under(event);
@@ -290,9 +351,17 @@ export function amazonImport({ imported }) {
       event.preventDefault(); // no text selection, and so no text pointer
       plot.setPointerCapture(event.pointerId);
       const shown = list();
+      const held = event.target.closest("[data-handle]");
+      const handle = held?.dataset.handle;
+      grab = 0;
+      if (held) {
+        held.focus({ preventScroll: true, focusVisible: false }); // for the arrow keys
+        const range = $(".import-selection", plot).getBoundingClientRect();
+        grab = event.clientX - (handle === "from" ? range.left + 1 : range.right - 1);
+      }
       const start = under(event);
-      const handle = event.target.closest("[data-handle]")?.dataset.handle;
       drag = { ...pressed(shown, choice.from, choice.to, start, handle), moved: false };
+      $(".import-tip", body).hidden = true;
       // A press outside the range takes that month or year at once.
       if (drag.part === "new" && !(drag.i <= start && start <= drag.j)) {
         drag.moved = true;
@@ -301,6 +370,10 @@ export function amazonImport({ imported }) {
     });
     plot.addEventListener("pointermove", (event) => {
       if (drag) move(event);
+      else hover(plot, event);
+    });
+    plot.addEventListener("pointerleave", () => {
+      $(".import-tip", body).hidden = true;
     });
     for (const end of ["pointerup", "pointercancel"]) {
       plot.addEventListener(end, () => {
@@ -332,13 +405,14 @@ export function amazonImport({ imported }) {
     step = "result";
     body.dataset.step = step;
     const { lines, refunds } = applied;
-    render(body, statTiles([
-      { label: "Added", value: lines.added + refunds.added },
-      { label: "Updated", value: lines.updated + refunds.updated },
-      { label: "Unchanged", value: lines.unchanged + refunds.unchanged },
-      { label: "Linked to card charges", value: reconciled?.linked.length ?? 0 },
-      { label: "Waiting for review", value: waiting ?? 0 },
-    ]));
+    const tiles = [
+      ["Added", lines.added + refunds.added],
+      ["Updated", lines.updated + refunds.updated],
+      ["Unchanged", lines.unchanged + refunds.unchanged],
+      ["Linked to card charges", reconciled?.linked.length ?? 0],
+      ["Waiting for review", waiting ?? 0],
+    ];
+    render(body, html`<dl class="import-results">${tiles.map(([label, n]) => html`<div><dt>${label}</dt><dd>${count(n)}</dd></div>`)}</dl>`);
     render(footer, html`<button type="button" class="btn" data-close>Done</button>`);
     $("[data-close]", footer).focus();
   };
