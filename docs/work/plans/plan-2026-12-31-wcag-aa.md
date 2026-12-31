@@ -537,6 +537,12 @@ Fixed (`5f76a67` and after): at 2x, dialog buttons, the theme control's last cho
 
 `docs/developer-guide/screen-reader-checklist.md` (FR-012). Waiting on the user's run.
 
+#### Look (NFR-002)
+
+Before (main) and after: `$HOME/dev/reviews/goldman/2026-12-31-wcag-aa/index.html`, group `final`; screenshots, as the replicas differ in anti-aliasing. Chart.js animation must be off to capture Balances (`Chart.defaults.animation=false` before opening it), or the capture shows it mid-draw. Waiting on the user's approval.
+
+Not done: step 4 (FR-013), which waits on the Orca pass.
+
 ## Deviations
 
 - 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), of enough example screens to see how a change looks, more than one where it applies widely; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
@@ -549,17 +555,19 @@ Moved to session 3: colours of the new controls in the three themes; FR-001 at 2
 
 User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
 
+Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` passed, nothing pushed. Waiting on the user: approval of the look, and the Orca checklist run.
+
 ## Next phase
 
-Read first: this file (Progress and all Results), `docs/architecture/modules/ui.md`.
-Goal: build session 3, starting with what session 2 moved to it. Agree a time limit for any scripted app walk, and don't run long ones.
+Read first: this file (Progress, Session 3 Results).
+Goal: finish session 3. Fix what the user's Orca run and look review turn up, then step 4 (`docs/user-guide/accessibility.md`, README link, docs index), confirming the version with the user (0.42.0 expected).
 Current state: `feat/accessibility`, committed, nothing pushed.
 Verification: see Session 3.
-Open issues: the items moved from session 2.
+Open issues: the Orca run and the approval of the look.
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (the design is settled; this is checking and publishing)
+Model: Sonnet 5.6, Medium (fixes from the checklist and one docs page)
 
 ```text
 /sdlc-build session 3 of docs/work/plans/plan-2026-12-31-wcag-aa.md
