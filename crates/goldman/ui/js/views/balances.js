@@ -8,7 +8,7 @@ import { icon } from "../icons.js";
 import { choose } from "../picker.js";
 import { getPref, setPref } from "../prefs.js";
 import { Table } from "../table.js";
-import { chart, clearCharts, dayNumber } from "../chart.js";
+import { chart, clearCharts, dayNumber, refreshTable } from "../chart.js";
 import { ChartZoom } from "../zoom.js";
 import { amountOf, cents, centsOf, day, dayOf, dayText, money, when } from "../format.js";
 
@@ -36,6 +36,18 @@ const RANGES = [
   { id: "1y", label: "1Y", name: "One year", from: (last) => monthsBefore(last, 12) },
   { id: "all", label: "All", name: "Everything", from: () => null },
 ];
+
+/** Whether `day` is within [from, to], in days since 1970. */
+export function isWithin(day, [from, to]) {
+  return dayNumber(day) >= from && dayNumber(day) <= to;
+}
+
+/** A range's button. One that reaches past the readings can still be reached, so that
+ * its tip says why it does nothing. */
+export function rangeButton({ id, label, name, open }) {
+  return html`<button type="button" role="radio" data-range="${id}" aria-label="${label}, ${name}"
+    ${open ? "" : raw('aria-disabled="true" title="The readings don\'t go back that far"')}>${label}</button>`;
+}
 
 /** The chart's buttons: [what ChartZoom.can() calls it, icon, label, run, command]. */
 const ZOOM_BUTTONS = {
@@ -68,14 +80,16 @@ export default {
 
   /** Kept while the app runs, so the chart is as it was when the view comes back. */
   zoom: null,
+  /** Whether the table shows in the chart's place: there is nothing to zoom then. */
+  tabled: false,
   /** The range shown: an id, or null once the user zoomed or panned away from it. */
   range: undefined,
 
   can(id) {
     switch (id) {
       case "balances.range": return this.hasChart();
-      case "balances.zoom-in": return this.hasChart() && this.zoom.can().timeIn;
-      case "balances.zoom-out": return this.hasChart() && this.zoom.can().timeOut;
+      case "balances.zoom-in": return this.hasChart() && !this.tabled && this.zoom.can().timeIn;
+      case "balances.zoom-out": return this.hasChart() && !this.tabled && this.zoom.can().timeOut;
       case "balances.zoom-reset": return this.hasChart() && this.zoom.can().reset;
       default: return Boolean(this.table?.selected());
     }
@@ -189,14 +203,14 @@ export default {
     for (const b of $$("[data-zoom]", root)) b.disabled = !can[b.dataset.zoom];
     for (const b of $$("[data-range]", root)) b.setAttribute("aria-checked", String(b.dataset.range === this.range));
     render($("#worth-moved", root), this.moved());
+    refreshTable($("#worth-chart", root));
   },
 
   /** How net worth moved between the first and the last reading in view. */
   moved() {
     const { series } = this.data;
     if (series.length < 2) return "";
-    const [from, to] = this.zoom.x;
-    const inView = series.filter((p) => dayNumber(p.day) >= from && dayNumber(p.day) <= to);
+    const inView = series.filter((p) => isWithin(p.day, this.zoom.x));
     if (inView.length < 2) return "";
     const [first, last] = [inView[0], inView.at(-1)];
     const by = cents(centsOf(last.worth.net) - centsOf(first.worth.net));
@@ -212,8 +226,7 @@ export default {
       data-zoom="${id}" title="${title}">${label}</button>`;
     return html`<div class="chart-controls">
       <div class="segmented" role="radiogroup" aria-label="Range" title="Range${this.app.keyHint("balances.range")}">
-        ${this.ranges().map((r) => html`<button type="button" role="radio" data-range="${r.id}" aria-label="${r.name}"
-          ${r.open ? "" : raw('disabled title="The readings don\'t go back that far"')}>${r.label}</button>`)}
+        ${this.ranges().map(rangeButton)}
       </div>
       <div class="zoom-groups">${Object.entries(ZOOM_BUTTONS).map(([group, buttons]) => html`<div class="zoom-group" role="group" aria-label="${group}">
         <span class="muted small">${group}</span>
@@ -231,7 +244,9 @@ export default {
       b.addEventListener("click", () => run[b.dataset.zoom](this.zoom));
     }
     for (const b of $$("[data-range]", this.root)) {
-      b.addEventListener("click", () => this.showRange(b.dataset.range));
+      b.addEventListener("click", () => {
+        if (b.getAttribute("aria-disabled") !== "true") this.showRange(b.dataset.range);
+      });
     }
   },
 
@@ -251,7 +266,7 @@ export default {
         ${series.length > 1 ? html`<section class="card">
           <header class="card-head"><h3>Net worth over time</h3></header>
           ${this.zoomControls()}
-          <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>
+          <canvas class="chart-medium" id="worth-chart"></canvas>
         </section>` : ""}
         <section class="card table-card">
           <header class="card-head"><h3>Overview</h3></header>
@@ -272,7 +287,20 @@ export default {
     }
     this.table.draw($("#accounts", this.root));
     if (series.length > 1) {
-      chart($("#worth-chart", this.root), {
+      const canvas = $("#worth-chart", this.root);
+      chart(canvas, {
+        label: "Net worth over time; the arrow keys pan it",
+        table: {
+          key: "net-worth", head: "Date", values: ["Net worth"],
+          heading: canvas.closest("section").querySelector(".card-head"),
+          label: "Net worth over time",
+          // The range says which readings the table holds; zooming is the chart's alone.
+          keep: (row) => isWithin(row.day, this.zoom.x),
+          shown: (table) => {
+            this.tabled = table;
+            $(".zoom-groups", this.root).hidden = table;
+          },
+        },
         type: "line",
         rows: series.map((p) => ({ day: p.day, net: amountOf(p.worth.net) })),
         series: {

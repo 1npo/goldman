@@ -63,11 +63,15 @@ const size = (part) => part.room ?? Math.max(part.plan, part.actual);
 const width = (group) => group.parts.reduce((sum, part) => sum + size(part), 0);
 const share = (part, whole) => (whole > 0 ? Math.max(part / whole, 0) * 100 : 0).toFixed(3);
 
+/** A bar's piece, whose tip the keyboard reaches too: a Tab stop named by its `title`. */
+const focusable = (key, title) =>
+  html`tabindex="0" role="img" data-focus="${key}" aria-label="${title}" title="${title}"`;
+
 function segment(part, whole) {
   const goal = part.room ?? part.plan;
   const short = part.kind === "give" && part.actual < part.plan;
   return html`<div class="month-part${part.planned ? " planned" : ""}${short ? " short" : ""}" data-kind="${part.kind}"
-    data-width="${share(size(part), whole)}" title="${part.name}: ${usd(part.actual)}${goal ? ` of ${usd(goal)}` : ""}">
+    data-width="${share(size(part), whole)}" ${focusable(`month-${part.kind}-${part.name}`, `${part.name}: ${usd(part.actual)}${goal ? ` of ${usd(goal)}` : ""}`)}>
     <span data-width="${share(part.actual, size(part))}"></span></div>`;
 }
 
@@ -96,10 +100,10 @@ function bars(m, upcoming) {
     <div>
       <div class="income-labels" data-width="${share(income.plan, whole)}">
         <div><span class="month-label">Received</span><strong>${usd(income.actual)}</strong></div>
-        <div title="${expected ? `Still expected\n${expected}` : ""}"><span class="month-label">Expected</span><strong>${usd(income.plan)}</strong></div>
+        <div ${expected ? html`tabindex="0" role="group" data-focus="expected-income" title="Still expected\n${expected}"` : ""}><span class="month-label">Expected</span><strong>${usd(income.plan)}</strong></div>
       </div>
-      <div class="income-bar"><span data-width="${share(income.actual, whole)}" title="Received ${usd(income.actual)}"></span>
-        ${coming > 0 ? html`<b data-width="${share(coming, whole)}" title="Still to come ${usd(coming)}"></b>` : ""}</div>
+      <div class="income-bar"><span data-width="${share(income.actual, whole)}" ${focusable("income-received", `Received ${usd(income.actual)}`)}></span>
+        ${coming > 0 ? html`<b data-width="${share(coming, whole)}" ${focusable("income-coming", `Still to come ${usd(coming)}`)}></b>` : ""}</div>
     </div>
     <h4 class="bar-name of-spend">Spend</h4>
     <div>

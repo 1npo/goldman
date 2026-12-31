@@ -6,10 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table follows the chart's range.
+- A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
+
 ### Changed
 
 - `LICENSE` names the copyright holder and year, and the downloads and packages no longer include `NOTICE`.
 - The desktop app's colours have more contrast (WCAG 2.2 AA): darker accents and field edges by day, lighter field edges at dusk and night, a solid grey focus ring, and an outline around the chosen tab, menu item, and table row.
+- Chart series that differed only by color also have stripes or dots.
 
 ### Fixed
 
@@ -20,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Back** on Connect keeps the address you typed, and the search for servers no longer takes the focus when it ends.
 - The **Reconnecting** dot stops pulsing after a few seconds, and doesn't pulse with reduced motion.
 - With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
+- Charts have names for screen readers, small trend lines read out their values, and chart tooltips stay while the pointer is on them and close with Esc. The amounts in the bars at the top of Budgets can be reached with Tab. The keyboard also reaches why a Balances range is disabled and, on the selected recurring charge, what it went up from.
 
 ## [0.41.0] - 2026-12-31
 
