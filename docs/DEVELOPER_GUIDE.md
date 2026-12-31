@@ -112,7 +112,7 @@ scripts/ui-harness.sh stop
 > [!IMPORTANT]
 > The app in the harness also finds real goldman servers on your LAN. Never connect it to one.
 
-[Desktop app harness](developer-guide/ui-harness.md) has every command and setting. To time the Transactions page in it, see [Speed checks](developer-guide/testing.md#speed-checks).
+What a screen reader says is checked by hand with the [screen reader checklist](developer-guide/screen-reader-checklist.md). [Desktop app harness](developer-guide/ui-harness.md) has every command and setting. To time the Transactions page in it, see [Speed checks](developer-guide/testing.md#speed-checks).
 
 ### Retake the screenshots
 

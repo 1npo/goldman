@@ -486,6 +486,57 @@ Acceptance: all requirements.
 
 ### Results
 
+Built 2026-12-31. Scripted walks were capped at 5 minutes each (user). They ran in Chromium on the real pages over the harness server; 2x was also seen in the real app.
+
+Session 2's leftovers, all passing: focus kept across period changes, theme picker, About and shortcut removal; Right and Left on Transactions and Institutions rows; row tips, which Escape closes (after any message) and a redraw doesn't bring back; System tips by Tab; column arrows and Shift+arrows; colours of the new controls in three themes.
+
+Fixed (`5f76a67` and after): at 2x, dialog buttons, the theme control's last choice, the first Analytics tab, categories' row buttons and About's link could not be reached, sticky headings left no room for rows, and two banners left the page no room. The palette's field got a name.
+
+#### FR-011: criteria by screen
+
+"All" is the ten pages, Connect, the Link window (loading and failed states; the duplicate-institution question by reading `js/link.js`), every dialog and menu in `keys.rs`, and the sidebar. Evidence: audit = DOM and accessibility-tree check plus a Tab walk on each screen (names, references, hidden focus, focus mark, covered or off-screen focus, target size); Link window: the DOM check and Tab only.
+
+| SC | Screens | Result | Evidence or why |
+|---|---|---|---|
+| 1.1.1 | All | Pass | audit; chart names and tables |
+| 1.2.1-1.2.5, 1.4.2 | All | N/A | no audio or video |
+| 1.3.1, 1.3.2 | All | Pass, Orca to confirm | audit; grid and headings |
+| 1.3.3, 1.4.5 | All | Pass | no shape- or place-only instructions; no images of text (wordmark exempt) |
+| 1.3.4 | All | N/A | desktop window |
+| 1.3.5 | All | N/A | no field asks about the user |
+| 1.4.1 | Budgets, Analytics, Amazon import | Pass | patterns, "Near" |
+| 1.4.3, 1.4.11 | All | Pass | `every_theme_has_enough_contrast`; screenshots |
+| 1.4.4 | All | Pass | 2x in the smallest window |
+| 1.4.10 | All | Pass to 440 CSS px | the window can't be narrower at the scales tested; data tables scroll sideways |
+| 1.4.12 | All | N/A | users can't apply text styles to the app |
+| 1.4.13 | All with tips or charts | Pass | walk; session 2 |
+| 2.1.1, 2.1.2 | All | Pass | walk; no trap in any Tab walk |
+| 2.1.4 | All | Pass | shortcuts can be removed |
+| 2.2.1 | All | Pass | messages that must be read stay |
+| 2.2.2, 2.3.1 | All | Pass | dot stops; no flashing |
+| 2.4.1 | All | Pass | landmarks and headings |
+| 2.4.2 | Main, Link | Pass (judgment) | title "goldman", "Link an account – goldman" |
+| 2.4.3, 2.4.7 | All | Pass | walk, audit |
+| 2.4.4, 2.4.6, 2.5.3 | All | Pass | audit; labels match names |
+| 2.4.5 | All pages | Pass | sidebar and palette |
+| 2.4.11 | All | Pass | audit; Escape closes messages |
+| 2.5.1, 2.5.7 | Columns, Balances chart, Amazon import | Pass | arrows; zoom, Earlier/Later, fit buttons; date fields |
+| 2.5.2, 2.5.4 | All | Pass | actions on release; no motion input |
+| 2.5.8 | All | Pass | audit; the one flag is a heading under the open filter panel |
+| 3.1.1 | Main, Link | Pass | `lang="en"` |
+| 3.1.2 | All | N/A | one language |
+| 3.2.1-3.2.4 | All | Pass | nothing changes context on focus or input; shared navigation and names |
+| 3.2.6 | All | N/A | no help mechanism |
+| 3.3.1-3.3.3 | Forms, Connect | Pass, Orca to confirm | errors tied to fields |
+| 3.3.4 | Deletes, disconnect, category changes | Pass | confirm or Undo |
+| 3.3.7, 3.3.8 | Connect | Pass | address kept; token can be pasted |
+| 4.1.2 | All | Pass, Orca to confirm | audit |
+| 4.1.3 | All | Pass, Orca to confirm | announcements (session 2) |
+
+#### Screen reader checklist
+
+`docs/developer-guide/screen-reader-checklist.md` (FR-012). Waiting on the user's run.
+
 ## Deviations
 
 - 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), of enough example screens to see how a change looks, more than one where it applies widely; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
