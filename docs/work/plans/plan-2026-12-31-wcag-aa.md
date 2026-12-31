@@ -394,6 +394,11 @@ Acceptance: FR-003, FR-005 (except chart, Overview and import tips), FR-007, row
 
 #### Results
 
+Orca listen (2026-12-31): `grid` is needed. With `role=table`, Orca 48 stayed in browse mode, took Down and Up itself and read one cell at a time, so the keys never reached the app.
+
+Built (`8667cc5`, `966dd45`): focus kept across redraws, `role=grid`, Right and Left on rows, tooltips, column arrows. The user stopped the subagent for running too long, so it wrote no results. After merging, `scripts/ci-check.sh` passed (117 JavaScript tests). Not confirmed: how far its keyboard walk got and what it found, the Escape-then-redraw tooltip change (`966dd45`), and Orca with `grid`.
+
+
 ### Track C: Messages, forms and names
 
 Branch: `feat/accessibility-messages` (worktree). Read first: shared list, `js/dom.js`, `js/form.js`, `js/rule-dialog.js`, `js/views/connect.js`, `index.html`, Audit 4.1.2, 4.1.3, 3.3.x.
@@ -487,7 +492,7 @@ Acceptance: all requirements.
 
 ## Progress
 
-Session 1 done and approved by the user (2026-12-31), except the Orca listen, which starts session 2. Results are under Session 1.
+Session 1 done and approved by the user (2026-12-31). Session 2: all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed, nothing pushed. Open in session 2: the Orca listen with `grid`; step 4 (colours of the other tracks' new controls, FR-001 at 2x); Track B's unconfirmed items. User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
 
 ## Next phase
 
