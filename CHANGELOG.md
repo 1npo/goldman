@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-30
+
 ### Added
 
 - About shows the API version, web engine, platform, and locale beside the version and build, and you can read the changelog, release by release, and the license in it.
@@ -489,6 +491,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The project's first version.
 
 [unreleased]: https://github.com/1npo/goldman/compare/v0.39.2...HEAD
+[0.40.0]: https://github.com/1npo/goldman/compare/v0.39.2...v0.40.0
 [0.39.2]: https://github.com/1npo/goldman/compare/v0.39.1...v0.39.2
 [0.39.1]: https://github.com/1npo/goldman/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/1npo/goldman/compare/v0.38.0...v0.39.0
