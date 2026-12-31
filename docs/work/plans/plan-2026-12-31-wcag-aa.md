@@ -492,20 +492,24 @@ Acceptance: all requirements.
 
 ## Progress
 
-Session 1 done and approved by the user (2026-12-31). Session 2: all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed, nothing pushed. Open in session 2: the Orca listen with `grid`; step 4 (colours of the other tracks' new controls, FR-001 at 2x); Track B's unconfirmed items. User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
+Session 1 done and approved by the user (2026-12-31). Session 2 done (2026-12-31): all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed on the merge, nothing pushed. The user confirmed that screen reading of Transactions works with `grid`; rows are now named without colons (`e2dfe00`, `0d7b9d2`; JavaScript tests pass, full check not rerun).
+
+Moved to session 3: colours of the new controls in the three themes; FR-001 at 2x; the Escape-then-redraw tooltip change (`966dd45`, untested); what Track B's keyboard walk left unconfirmed (FR-003, FR-005, FR-007, row keys).
+
+User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
 
 ## Next phase
 
-Read first: this file (Progress and the four tracks' Results), `docs/architecture/modules/ui.md`.
-Goal: finish session 2: the Orca listen with `grid`, step 4, and Track B's unconfirmed items. No long walks: one short scripted pass with a time limit.
-Current state: `feat/accessibility`, all tracks merged, nothing pushed.
-Verification: see Session 2.
-Open issues: does Orca pass the arrows to the app with `role=grid`, and what does it read for a focused row?
+Read first: this file (Progress and all Results), `docs/architecture/modules/ui.md`.
+Goal: build session 3, starting with what session 2 moved to it. Agree a time limit for any scripted app walk, and don't run long ones.
+Current state: `feat/accessibility`, committed, nothing pushed.
+Verification: see Session 3.
+Open issues: the items moved from session 2.
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (only checks and small fixes remain)
+Model: Sonnet 5.6, Medium (the design is settled; this is checking and publishing)
 
 ```text
-/sdlc-build session 2 of docs/work/plans/plan-2026-12-31-wcag-aa.md
+/sdlc-build session 3 of docs/work/plans/plan-2026-12-31-wcag-aa.md
 ```
