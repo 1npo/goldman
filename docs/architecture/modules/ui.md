@@ -252,6 +252,7 @@ State:
   - With `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls.
   - With `multiSelect` a checkbox leads each row, and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected`.
   - Keys for checking: Space, Ctrl/Shift+click, Shift with the moving keys, Ctrl+A, Escape.
+  - A row's box that changes without its click being heard (`change`) sets `checked` to what it shows, so a ticked box is always counted.
   - `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change, and a live region says "N selected".
   - Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`.
 - `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)

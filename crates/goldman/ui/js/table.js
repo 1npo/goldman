@@ -393,6 +393,12 @@ export class Table {
       this.selectKey(k, true);
     });
     if (multi) {
+      // The checks follow the boxes: a box ticked or cleared without the click above being
+      // heard is taken as it shows. After a click that was, the two agree already.
+      body.addEventListener("change", (e) => {
+        const box = e.target.closest("[data-check]");
+        if (box && this.checked.has(box.dataset.check) !== box.checked) this.toggleChecked(box.dataset.check);
+      });
       // Shift+click checks a range; it must not select the text in between.
       body.addEventListener("mousedown", (e) => {
         if (e.shiftKey) e.preventDefault();
