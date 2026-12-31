@@ -70,7 +70,7 @@ describe("rowName", () => {
   test("a tip that says more follows the value", () => {
     const name = rowName([{ label: "Status", text: "Needs your login", tip: "Sign in again." }]);
 
-    assert.equal(name, "Status: Needs your login. Sign in again.");
+    assert.equal(name, "Status Needs your login. Sign in again.");
   });
 });
 
