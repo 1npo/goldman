@@ -277,10 +277,7 @@ pub fn router<D: Store>(state: AppState<D>) -> Router {
         )
         .route("/api/v2/reports", get(analytics::report::<D>))
         .route("/api/v2/reconcile", post(admin::reconcile::<D>))
-        .route(
-            "/api/v2/import/amazon",
-            post(admin::import_amazon::<D>).layer(axum::extract::DefaultBodyLimit::max(256 << 20)),
-        )
+        .route("/api/v2/import/amazon", post(admin::import_amazon::<D>))
         .route("/api/v2/alerts", get(admin::alerts::<D>))
         .route("/api/v2/db/path", get(admin::path::<D>))
         .route("/api/v2/config", get(admin::config::<D>))

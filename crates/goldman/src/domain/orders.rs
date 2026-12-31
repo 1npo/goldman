@@ -10,6 +10,7 @@ use std::hash::Hash;
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::domain::classify::{Classifier, classify_transactions, review_queue};
@@ -19,7 +20,7 @@ use crate::domain::{
     AMAZON_ACCOUNT_ID, AMAZON_ITEM_ID, Account, Classification, ClassificationSource, Clock, Item,
     ItemSource, ItemStatus, Money, Transaction, python_json,
 };
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::storage::{Database, TransactionFilter, Tx};
 
 const MERCHANT: &str = "Amazon";
@@ -27,37 +28,150 @@ const ID_PREFIX: &str = "amazon:";
 const REFUND_PREFIX: &str = "amazon:refund:";
 
 /// One line of an order, as the export gives it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct OrderLine {
     pub order_id: String,
     pub asin: String,
+    /// `1`, `2`, … for repeats of one ASIN within an order, over the whole export
+    /// ([`OrderExport::number`]).
+    pub n: usize,
     pub product_name: String,
     pub order_date: Date,
     /// None until it ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ship_date: Option<Date>,
     /// What the line cost.
     pub total: Money,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_last4: Option<String>,
     /// The export's columns worth keeping (no names or addresses).
     pub raw: BTreeMap<String, String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+impl OrderLine {
+    #[must_use]
+    pub fn kind(&self) -> OrderKind {
+        if self.raw.get("Digital").is_some_and(|d| d == "yes") {
+            OrderKind::Digital
+        } else {
+            OrderKind::Orders
+        }
+    }
+
+    /// The day the line is dated: when it shipped, else when it was ordered.
+    #[must_use]
+    pub fn date(&self) -> Date {
+        self.ship_date.unwrap_or(self.order_date)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Refund {
     pub order_id: String,
+    /// `1`, `2`, … for one order's refunds of a day, over the whole export.
+    pub n: usize,
     /// Positive: money back.
     pub amount: Money,
     pub date: Date,
+    /// The product of the order's first line, which names the refund even when that
+    /// line isn't imported with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<String>,
 }
 
-/// What an export holds.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+/// A kind of order data a person can choose to import.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OrderKind {
+    Orders,
+    Digital,
+    Returns,
+}
+
+/// What an export holds, or the part of it that was chosen.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct OrderExport {
     pub lines: Vec<OrderLine>,
     pub refunds: Vec<Refund>,
     pub rows_read: usize,
     /// Rows that couldn't be used, counted by reason.
-    pub skipped: BTreeMap<&'static str, usize>,
+    pub skipped: BTreeMap<String, usize>,
+}
+
+impl OrderExport {
+    /// Numbers the repeats and names each refund's product. To be done once, over
+    /// everything an export holds and before any selection, so that a line's id and a
+    /// refund's name don't depend on what else is imported with them.
+    pub fn number(&mut self) {
+        let numbers: Vec<usize> =
+            numbered(self.lines.iter().map(|l| (&l.order_id, &l.asin))).collect();
+        for (line, n) in self.lines.iter_mut().zip(numbers) {
+            line.n = n;
+        }
+        let numbers: Vec<usize> =
+            numbered(self.refunds.iter().map(|r| (&r.order_id, r.date))).collect();
+        let mut products: HashMap<&str, &str> = HashMap::new();
+        for line in &self.lines {
+            products.entry(&line.order_id).or_insert(&line.product_name);
+        }
+        for (refund, n) in self.refunds.iter_mut().zip(numbers) {
+            refund.n = n;
+            refund.product = products
+                .get(refund.order_id.as_str())
+                .filter(|p| !p.is_empty())
+                .map(|p| (*p).to_owned());
+        }
+    }
+
+    /// The lines and refunds of `kinds` dated `from` to `to`, both ends included. The
+    /// counts of rows read and skipped stay those of the whole export.
+    #[must_use]
+    pub fn select(&self, kinds: &[OrderKind], from: Date, to: Date) -> Self {
+        let dates = from..=to;
+        Self {
+            lines: self
+                .lines
+                .iter()
+                .filter(|l| kinds.contains(&l.kind()) && dates.contains(&l.date()))
+                .cloned()
+                .collect(),
+            refunds: self
+                .refunds
+                .iter()
+                .filter(|r| kinds.contains(&OrderKind::Returns) && dates.contains(&r.date))
+                .cloned()
+                .collect(),
+            rows_read: self.rows_read,
+            skipped: self.skipped.clone(),
+        }
+    }
+
+    /// Refuses what [`OrderExport::number`] never makes, for an export that came from
+    /// outside: an empty order id, a repeat numbered `0`, or one id twice.
+    pub fn check(&self) -> Result<()> {
+        let lines = self.lines.iter().map(|l| (&l.order_id, l.n));
+        let refunds = self.refunds.iter().map(|r| (&r.order_id, r.n));
+        for (order_id, n) in lines.chain(refunds) {
+            if order_id.is_empty() {
+                return Err(Error::Invalid("An order has no order id".to_owned()));
+            }
+            if n == 0 {
+                return Err(Error::Invalid(format!(
+                    "Order {order_id} has a line numbered 0"
+                )));
+            }
+        }
+        let mut seen = HashSet::new();
+        for id in line_ids(&self.lines)
+            .into_iter()
+            .chain(refund_ids(&self.refunds))
+        {
+            if let Some(id) = seen.replace(id) {
+                return Err(Error::Invalid(format!("{id} is there twice")));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How many transactions an import added, updated, or left alone.
@@ -129,21 +243,21 @@ fn numbered<K: Hash + Eq>(keys: impl Iterator<Item = K>) -> impl Iterator<Item =
     })
 }
 
-/// `amazon:<order>:<asin>:<n>`, `n` numbering repeats of one ASIN within an order.
+/// `amazon:<order>:<asin>:<n>`.
 #[must_use]
 pub fn line_ids(lines: &[OrderLine]) -> Vec<String> {
-    numbered(lines.iter().map(|l| (&l.order_id, &l.asin)))
-        .zip(lines)
-        .map(|(n, l)| format!("{ID_PREFIX}{}:{}:{n}", l.order_id, l.asin))
+    lines
+        .iter()
+        .map(|l| format!("{ID_PREFIX}{}:{}:{}", l.order_id, l.asin, l.n))
         .collect()
 }
 
-/// `amazon:refund:<order>:<date>:<n>`, `n` numbering one order's refunds of a day.
+/// `amazon:refund:<order>:<date>:<n>`.
 #[must_use]
 pub fn refund_ids(refunds: &[Refund]) -> Vec<String> {
-    numbered(refunds.iter().map(|r| (&r.order_id, r.date)))
-        .zip(refunds)
-        .map(|(n, r)| format!("{REFUND_PREFIX}{}:{}:{n}", r.order_id, r.date))
+    refunds
+        .iter()
+        .map(|r| format!("{REFUND_PREFIX}{}:{}:{}", r.order_id, r.date, r.n))
         .collect()
 }
 
@@ -224,7 +338,7 @@ fn line_transaction(line: &OrderLine, id: String, now: Timestamp) -> Transaction
     transaction(
         id,
         -line.total,
-        line.ship_date.unwrap_or(line.order_date),
+        line.date(),
         name,
         line.ship_date.is_none(),
         &raw,
@@ -232,13 +346,8 @@ fn line_transaction(line: &OrderLine, id: String, now: Timestamp) -> Transaction
     )
 }
 
-fn refund_transaction(
-    refund: &Refund,
-    id: String,
-    product: Option<&&str>,
-    now: Timestamp,
-) -> Transaction {
-    let name = match product.filter(|p| !p.is_empty()) {
+fn refund_transaction(refund: &Refund, id: String, now: Timestamp) -> Transaction {
+    let name = match refund.product.as_deref().filter(|p| !p.is_empty()) {
         Some(product) => format!("Refund: {product}"),
         None => "Amazon refund".to_owned(),
     };
@@ -276,18 +385,16 @@ pub fn apply_export(
 ) -> Result<Applied> {
     let now = clock.now().timestamp();
     ensure_account(tx, now)?;
-    let mut products: HashMap<&str, &str> = HashMap::new();
-    for line in lines {
-        products.entry(&line.order_id).or_insert(&line.product_name);
-    }
     let candidates = lines
         .iter()
         .zip(line_ids(lines))
         .map(|(line, id)| (line_transaction(line, id, now), false))
-        .chain(refunds.iter().zip(refund_ids(refunds)).map(|(refund, id)| {
-            let product = products.get(refund.order_id.as_str());
-            (refund_transaction(refund, id, product, now), true)
-        }));
+        .chain(
+            refunds
+                .iter()
+                .zip(refund_ids(refunds))
+                .map(|(refund, id)| (refund_transaction(refund, id, now), true)),
+        );
 
     let mut applied = Applied::default();
     for (txn, is_refund) in candidates {
@@ -406,11 +513,7 @@ pub fn import_orders(
         Since::From(day) => Some(day),
     };
     let applied = apply_export(&mut tx, &export.lines, &export.refunds, clock, since)?;
-    let mut skipped: BTreeMap<String, usize> = export
-        .skipped
-        .iter()
-        .map(|(reason, n)| ((*reason).to_owned(), *n))
-        .collect();
+    let mut skipped = export.skipped.clone();
     if applied.before_start > 0 {
         *skipped
             .entry("before the start date".to_owned())

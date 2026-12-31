@@ -97,7 +97,7 @@ The code is in `crates/goldman/src/server/api/`, one file per group of endpoints
 | 401 | `unauthorized` | No token, or one that isn't a device's. |
 | 404 | `not_found` | A transaction, category, or rule that doesn't exist, or an unknown path. |
 | 409 | `duplicate` | A name that is already taken (names are unique ignoring case). |
-| 422 | `invalid` | The request is well formed but the change is refused: a cap that isn't positive, an unknown budget category, an archived one, a bad rule, a file that isn't an Amazon export. The message is the same text the CLI prints. |
+| 422 | `invalid` | The request is well formed but the change is refused: a cap that isn't positive, an unknown budget category, an archived one, a bad rule, an upload that isn't Amazon orders. The message is the same text the CLI prints. |
 | 500 | `internal` | Anything else; the cause is in the server log, not the response. |
 
 #### Conventions
@@ -282,7 +282,7 @@ JSON bodies; each answers with the record it made or changed unless noted.
 | `DELETE /transactions/{id}/refund` | Undoes a refund's link, or every refund link of a purchase: `{"removed"}`. |
 | `DELETE /transactions/{id}/link` | Undoes the links of a detail, or of every detail of a charge: `{"removed"}`. An automatic link that is undone is remembered. |
 | `POST /reconcile` | `{"since"?, "dry_run"?}`; answers what it linked and what it could not. |
-| `POST /import/amazon?since=&all=&dry_run=` | The export zip as the raw request body (up to 256 MiB). Answers `{"rows_read", "skipped": {reason: count}, "since", "applied", "reconciled", "waiting"}`; classifies with the decision model when the server has it. |
+| `POST /import/amazon?since=&all=&dry_run=` | An [`OrderExport`](domain.md#amazon-import) as JSON (up to 32 MiB), read out of the zip by the client. A zip, or ids that aren't sound, is 422; a larger upload is 413. Either way nothing is written. Answers `{"rows_read", "skipped": {reason: count}, "since", "applied", "reconciled", "waiting"}`; classifies with the decision model when the server has it. |
 | `POST /db/migrate` | none; creates every environment's database if needed and migrates it: `{"databases": [{"environment", "path", "before", "after"}]}`. |
 | `POST /db/backup` | `{"keep"?, "to"?}` (default 14; `to` is a folder on the server, default `backups/` beside each database); copies each database that exists: `{"backups": [{"path", "copy", "deleted"}]}`. |
 | `POST /db/query` | `{"sql"}`: one statement that changes nothing ([details](#post-dbquery)) |

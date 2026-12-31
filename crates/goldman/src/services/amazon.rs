@@ -218,7 +218,7 @@ fn last_four(method: &str) -> Option<String> {
 }
 
 fn skip(export: &mut OrderExport, reason: &'static str) {
-    *export.skipped.entry(reason).or_default() += 1;
+    *export.skipped.entry(reason.to_owned()).or_default() += 1;
 }
 
 fn order_lines(table: &Table, export: &mut OrderExport) {
@@ -245,6 +245,7 @@ fn order_lines(table: &Table, export: &mut OrderExport) {
         export.lines.push(OrderLine {
             order_id: order_id.to_owned(),
             asin: clean(table.get(row, "ASIN")).to_owned(),
+            n: 0,
             product_name: table.get(row, "Product Name").trim().to_owned(),
             order_date,
             ship_date: day(table.get(row, "Ship Date")),
@@ -307,6 +308,7 @@ fn digital_lines(table: &Table, export: &mut OrderExport) {
         export.lines.push(OrderLine {
             order_id: order_id.to_owned(),
             asin: clean(table.get(first, "ASIN")).to_owned(),
+            n: 0,
             product_name: table.get(first, "Product Name").trim().to_owned(),
             order_date,
             ship_date: Some(order_date),
@@ -326,8 +328,10 @@ fn refunds(table: &Table, export: &mut OrderExport) {
         match (money, day(table.get(row, "Refund Date"))) {
             (Some(money), Some(date)) if !order_id.is_empty() => export.refunds.push(Refund {
                 order_id: order_id.to_owned(),
+                n: 0,
                 amount: if money.cents() < 0 { -money } else { money },
                 date,
+                product: None,
             }),
             _ => skip(export, "unreadable refund"),
         }
@@ -348,7 +352,7 @@ pub fn read_export(path: &Path) -> Result<OrderExport> {
 }
 
 /// Reads the export zip from `reader`; `name` is what messages call it (a path, or
-/// "The upload"). Errors are as for [`read_export`].
+/// "Your Orders.zip"). Errors are as for [`read_export`].
 pub fn read_export_from(reader: impl Read + Seek, name: &str) -> Result<OrderExport> {
     let mut archive = ZipArchive::new(reader)
         .map_err(|e| format_error(format!("{name} is not a readable zip file: {e}")))?;
@@ -367,5 +371,6 @@ pub fn read_export_from(reader: impl Read + Seek, name: &str) -> Result<OrderExp
         &table(&mut archive, REFUNDS_FILE, &REFUND_COLUMNS)?,
         &mut export,
     );
+    export.number();
     Ok(export)
 }

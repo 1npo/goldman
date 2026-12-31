@@ -2861,10 +2861,10 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions keeps Search, Filter, Columns, and Actions on one row at any width: the
-   search gives way. */
+/* Transactions keeps Search, Filter, Columns, Actions, and Import on one row at any width:
+   the search gives way. */
 .transactions-page .search {
-  flex-basis: 10rem;
+  flex-basis: 6rem;
   min-width: 0;
 }
 
@@ -2926,6 +2926,504 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .actions-menu > hr {
   margin: 0.3rem 0;
   border-color: var(--border);
+}
+
+/* The Amazon import dialog (amazon-import.js): one size through every step, whatever its
+   numbers are. */
+/* As tall as each step needs. Only the choice has a set height, so that neither its
+   figures nor an alert above them can change it. */
+.import-dialog > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  width: min(56rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+}
+
+.import-dialog > div:has(.import-body[data-step="choose"]) {
+  height: min(40rem, calc(100vh - 2rem));
+}
+
+.import-dialog header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+  padding-inline-end: 2.5rem;
+}
+
+.import-dialog h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.import-file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.import-file[hidden] {
+  display: none;
+}
+
+.import-name {
+  max-width: 22rem;
+  padding: 0.3rem 0.55rem;
+  overflow: hidden;
+  border-radius: 0.375rem;
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The body takes what the alert leaves, and scrolls only in a window too short for it. */
+.import-dialog .import-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-height: 0;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-wait {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: min(26rem, calc(100vh - 14rem));
+}
+
+.import-drop {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: min(24rem, calc(100vh - 18rem));
+  border: 2px dashed color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+  border-radius: var(--radius);
+  font-size: 1.125rem;
+}
+
+.import-drop > .icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  color: var(--muted-foreground);
+}
+
+.import-drop[data-over] {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+/* Each kind's colour: its card's square and border, and its part of a bar. */
+.import-dialog [data-kind="orders"] { --kind: var(--kind-orders); }
+.import-dialog [data-kind="digital"] { --kind: var(--kind-digital); }
+.import-dialog [data-kind="returns"] { --kind: var(--kind-returns); }
+
+.import-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.import-kind {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.import-kind:has(:checked) {
+  border-color: var(--kind);
+  background: color-mix(in oklab, var(--kind) 8%, transparent);
+}
+
+.import-kind:not(:has(:checked)) dl {
+  opacity: 0.45;
+}
+
+.import-kind-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.import-kind-head input {
+  margin-inline-start: auto;
+}
+
+.swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  background: var(--kind);
+}
+
+/* Every value on a row of its own, of a set height and never wrapping, so that no number
+   changes the size of anything. */
+.import-kind dl {
+  margin: 0;
+}
+
+.import-kind dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 1.375rem;
+  white-space: nowrap;
+}
+
+.import-kind dl > .big {
+  height: 2.25rem;
+}
+
+.import-kind dl > .big + div:not(.big) {
+  box-sizing: content-box;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border);
+}
+
+.import-kind dt {
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+}
+
+.import-kind dd {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+}
+
+.import-kind .big dd {
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.import-skipped {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.import-skipped > strong {
+  margin-inline-start: 0.1rem;
+  color: var(--foreground);
+}
+
+.import-skipped > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--warn);
+}
+
+.import-range {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  white-space: nowrap;
+}
+
+.import-range label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.import-range input {
+  width: 9rem;
+}
+
+.import-range-error {
+  color: var(--destructive);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.import-range .segmented {
+  margin-inline-start: auto;
+}
+
+/* The scale at the left, the plot and the years under it; the handles stand just outside
+   the range, so the plot leaves them room at both ends. */
+.import-timeline {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  min-height: 6rem;
+  padding-block-start: 0.5rem;
+  padding-inline-end: 1rem;
+}
+
+.import-scale {
+  position: relative;
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+}
+
+.import-scale > span {
+  position: absolute;
+  right: 0;
+  translate: 0 -50%;
+}
+
+.import-scale > span:nth-child(1) { top: 0; }
+.import-scale > span:nth-child(2) { top: 50%; }
+.import-scale > span:nth-child(3) { top: 100%; }
+
+/* Only the default pointer and the hand here: some cursor themes lack the other shapes,
+   and the pointer then vanishes. */
+.import-plot {
+  position: relative;
+  min-height: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.import-bars,
+.import-bars svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.import-bars .grid {
+  stroke: var(--border);
+}
+
+.import-bars .bar {
+  fill: var(--kind);
+}
+
+.import-bars .bar[data-kind="out"] {
+  fill: var(--muted-foreground);
+  opacity: 0.28;
+}
+
+.import-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-inline: 2px solid var(--gold);
+  background: var(--gold-soft);
+  cursor: pointer;
+}
+
+.import-selection[hidden] {
+  display: none;
+}
+
+/* A grip at each end. */
+.import-selection > button {
+  position: absolute;
+  top: 50%;
+  width: 0.75rem;
+  height: 2.5rem;
+  padding: 0;
+  translate: 0 -50%;
+  border: 0;
+  border-radius: 4px;
+  background: var(--gold);
+  cursor: pointer;
+}
+
+.import-selection > button::after {
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  left: 5px;
+  width: 2px;
+  background: var(--popover);
+  content: "";
+}
+
+.import-selection > button:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.import-selection > [data-handle="from"] { right: calc(100% + 1px); }
+.import-selection > [data-handle="to"] { left: calc(100% + 1px); }
+
+.import-axis {
+  position: relative;
+  grid-column: 2;
+  height: 1.25rem;
+  margin-top: 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+}
+
+.import-axis > span {
+  position: absolute;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.import-timeline > .import-tip {
+  position: absolute;
+  top: 0.5rem;
+  min-width: 10rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.import-timeline > .import-tip[hidden] {
+  display: none;
+}
+
+.import-tip dl {
+  margin: 0;
+}
+
+.import-tip dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.import-tip dd {
+  margin: 0;
+}
+
+/* The result: a small confirmation, its counts as badges. */
+.import-dialog > div:has(.import-body[data-step="result"]) {
+  width: min(22rem, calc(100vw - 2rem));
+}
+
+.import-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.import-tick {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+
+.import-tick > .icon {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.import-done h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.import-done ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-dialog footer > .import-close {
+  width: 100%;
+}
+
+.import-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.import-selected {
+  margin-inline-end: auto;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-selected > strong {
+  margin-inline-start: 0.35rem;
+  color: var(--foreground);
+  font-size: 1.125rem;
+}
+
+/* A short window: everything closer, so the chart still fits under an error. */
+@media (max-height: 40rem) {
+  .import-dialog > div,
+  .import-dialog .import-body {
+    gap: 0.5rem;
+  }
+
+  .import-kind {
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .import-kind dl > div {
+    height: 1.125rem;
+  }
+
+  .import-kind dl > .big {
+    height: 1.5rem;
+  }
+
+  .import-kind .big dd {
+    font-size: 1.125rem;
+  }
+
+  .import-kind dl > .big + div:not(.big) {
+    margin-top: 0.2rem;
+    padding-top: 0.2rem;
+  }
+
+  .import-timeline {
+    min-height: 4.5rem;
+  }
+
+  .import-selection > button {
+    height: 2rem;
+  }
+
+  .import-selection > button::after {
+    top: 0.5rem;
+    bottom: 0.5rem;
+  }
 }
 
 /* The filter panel hangs from the row's right end: from under its own button it would run

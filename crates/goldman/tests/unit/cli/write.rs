@@ -1495,6 +1495,24 @@ mod import {
     }
 
     #[test]
+    fn a_file_that_is_not_an_export_is_named_and_nothing_is_sent() {
+        let (machine, _) = groceries();
+        let path = Machine::root().join("orders.zip");
+        machine.fs.put_bytes(path.clone(), b"not a zip");
+
+        let run = machine.run(&["import", "amazon", &zip()]);
+
+        assert!(
+            failed(&run).starts_with(&format!(
+                "error: {} is not a readable zip file: ",
+                path.display()
+            )),
+            "{run:?}"
+        );
+        assert!(machine.remote.sent().is_empty());
+    }
+
+    #[test]
     fn since_and_all_together_are_refused() {
         let (machine, _) = groceries();
 

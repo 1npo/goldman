@@ -11,6 +11,13 @@ pub const ORDERS: &str = "Your Amazon Orders/Order History.csv";
 pub const REFUNDS: &str = "Your Returns & Refunds/Refund Details.csv";
 pub const DIGITAL: &str = "Your Amazon Orders/Digital Content Orders.csv";
 
+/// What a client sends to import these orders and refunds: [`export_bytes`], read.
+pub fn export_json(orders: &[Row], refunds: &[Row]) -> Vec<u8> {
+    let zip = Cursor::new(export_bytes(orders, refunds));
+    let export = goldman::services::amazon::read_export_from(zip, "orders.zip").unwrap();
+    serde_json::to_vec(&export).unwrap()
+}
+
 /// A zip holding `members`, in memory.
 pub fn zip_bytes(members: &[(&str, &str)]) -> Vec<u8> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));

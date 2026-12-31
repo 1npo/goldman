@@ -9,9 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - About shows the API version, web engine, platform, and locale beside the version and build, and you can read the changelog, release by release, and the license in it.
+- The desktop app imports Amazon orders: **Import** → **Amazon orders** on Transactions takes `Your Orders.zip`, shows what is in it, and imports the kinds and dates you choose.
 
 ### Changed
 
+- Importing Amazon orders reads the zip on your computer and sends the server only the orders in it, so **update the server and every client that imports together**. A mismatch is refused and nothing is imported.
 - The logo and app icon are new: a ledger table inside a clockwise arrow, in the same colors as before.
 - The user and developer guides are each a shorter main guide, with the longer topics on their own pages in `docs/user-guide/` and `docs/developer-guide/`, and dense text across the docs is broken into lists and tables.
 - SQLite is built without its memory statistics, so database connections used at the same time no longer wait on each other to allocate memory.

@@ -13,7 +13,7 @@ use goldman::server::Event;
 use goldman::storage::{Database, Tx};
 use serde_json::{Value, json};
 
-use crate::fakes::amazon::{export_bytes, order};
+use crate::fakes::amazon::{export_bytes, export_json, order};
 use crate::fakes::api::Api;
 use crate::support::*;
 
@@ -1732,9 +1732,9 @@ fn a_backup_keeps_fourteen_copies_unless_told_otherwise_and_at_least_one() {
 // --- Importing an Amazon export ------------------------------------------------------
 
 #[test]
-fn an_uploaded_amazon_export_is_imported_and_a_dry_run_writes_nothing() {
+fn uploaded_amazon_orders_are_imported_and_a_dry_run_writes_nothing() {
     let api = Api::start();
-    let export = export_bytes(&[order(&[])], &[]);
+    let export = export_json(&[order(&[])], &[]);
 
     let (status, dry) = api.upload("/import/amazon?all=true&dry_run=true", export.clone());
     assert_eq!(status, 200, "{dry}");
@@ -1749,22 +1749,92 @@ fn an_uploaded_amazon_export_is_imported_and_a_dry_run_writes_nothing() {
 }
 
 #[test]
-fn something_that_is_not_an_export_is_refused() {
+fn an_import_of_nothing_answers_the_start_date_it_would_use() {
     let api = Api::start();
+    let nothing = json!({"rows_read": 0, "skipped": {}, "lines": [], "refunds": []});
 
-    let (status, body) = api.upload("/import/amazon?all=true", b"not a zip".to_vec());
+    let (status, body) = api.post("/import/amazon?dry_run=true", &nothing);
 
-    assert_eq!(
-        (status, body["error"]["code"].as_str()),
-        (422, Some("invalid"))
-    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["since"], json!(null));
+}
+
+#[test]
+fn what_is_not_amazon_orders_is_refused_and_nothing_is_written() {
+    let api = Api::start();
+    let mut twice: Value = serde_json::from_slice(&export_json(&[order(&[])], &[])).unwrap();
+    let line = twice["lines"][0].clone();
+    twice["lines"].as_array_mut().unwrap().push(line);
+    let mut unnumbered = twice.clone();
+    unnumbered["lines"][1]["n"] = json!(0);
+    let cases = [
+        (b"not json".to_vec(), "The upload is not Amazon orders: "),
+        (b"{}".to_vec(), "The upload is not Amazon orders: "),
+        (
+            export_bytes(&[order(&[])], &[]),
+            "This server takes the orders read out of the zip",
+        ),
+        (
+            serde_json::to_vec(&twice).unwrap(),
+            "amazon:111-0000001-0000001:B000TEST01:1 is there twice",
+        ),
+        (
+            serde_json::to_vec(&unnumbered).unwrap(),
+            "Order 111-0000001-0000001 has a line numbered 0",
+        ),
+    ];
+
+    for (sent, message) in cases {
+        let (status, body) = api.upload("/import/amazon?all=true", sent);
+
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (422, Some("invalid")),
+            "{body}"
+        );
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with(message),
+            "{body}"
+        );
+    }
+    assert_eq!(api.get("/transactions").1, json!([]));
+}
+
+#[test]
+fn an_older_clients_large_zip_is_told_to_update() {
+    let api = Api::start();
+    let mut zip = b"PK".to_vec();
+    zip.resize(36 << 20, 0);
+
+    let (status, body) = api.upload("/import/amazon", zip);
+
+    assert_eq!(status, 422, "{body}");
     assert!(
         body["error"]["message"]
             .as_str()
             .unwrap()
-            .starts_with("The upload is not a readable zip file"),
+            .ends_with("update goldman on the computer that sent it"),
         "{body}"
     );
+}
+
+#[test]
+fn more_than_32_mib_of_orders_is_refused() {
+    let api = Api::start();
+
+    let (status, body) = api.upload("/import/amazon?all=true", vec![b' '; (32 << 20) + 1]);
+
+    assert_eq!(
+        (status, body["error"]["message"].as_str()),
+        (
+            413,
+            Some("More than 32 MiB of orders: import fewer at a time")
+        )
+    );
+    assert_eq!(api.get("/transactions").1, json!([]));
 }
 
 // --- Alerts sent ---------------------------------------------------------------------

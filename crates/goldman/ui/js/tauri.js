@@ -3,9 +3,12 @@
 
 const tauri = window.__TAURI__;
 
-/** Calls a Tauri command; rejects with the bridge's error ({kind, message, status, code}). */
-export function invoke(command, args = {}) {
-  return tauri.core.invoke(command, args).catch((error) => {
+/**
+ * Calls a Tauri command; rejects with the bridge's error ({kind, message, status, code}).
+ * `args` may be a Uint8Array, sent as raw bytes, with `options.headers` beside it.
+ */
+export function invoke(command, args = {}, options) {
+  return tauri.core.invoke(command, args, options).catch((error) => {
     throw typeof error === "object" && error ? error : { kind: "unreachable", message: String(error) };
   });
 }
@@ -25,11 +28,15 @@ export function onNotice(handler) {
   noticeHandlers.add(handler);
 }
 
-/** One API call: `api("GET", "/budgets?kind=month")`. Resolves with the JSON. */
-export async function api(method, path, body = null) {
-  const answer = await invoke("call", { method, path, body });
+/** The JSON of an answer from the server, its note passed on. */
+export function heard(answer) {
   for (const handler of noticeHandlers) handler(answer.notice ?? null);
   return answer.data;
+}
+
+/** One API call: `api("GET", "/budgets?kind=month")`. Resolves with the JSON. */
+export async function api(method, path, body = null) {
+  return heard(await invoke("call", { method, path, body }));
 }
 
 // The page's own failures go to the app's log (stderr), where a bug report can find them.

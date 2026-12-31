@@ -15,6 +15,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::keys::{Bindings, Keymap};
+
+mod import;
 use crate::client::{self, Client, EventStream, Leftover, Method, Remote, TokenCommands, retire};
 use crate::config::client::Identity;
 use crate::config::{self, AutoHours, Config, Env, Theme};
@@ -296,6 +298,7 @@ pub struct Bridge {
     /// The client for the saved connection, made on first use and dropped when the
     /// connection changes.
     client: Mutex<Option<Arc<Client>>>,
+    amazon: Mutex<import::Held>,
     started_at: Timestamp,
 }
 
@@ -315,6 +318,7 @@ impl Bridge {
             fs,
             remote,
             client: Mutex::new(None),
+            amazon: Mutex::default(),
             started_at: Timestamp::now(),
         }
     }
@@ -417,6 +421,7 @@ impl Bridge {
         let previous = config::client::saved(self.fs.as_ref(), &config);
         config::client::save_connection(self.fs.as_ref(), &config, url, fingerprint, token)?;
         self.forget_client();
+        self.amazon_discard(); // read for the server this machine left
         self.record(&config, token, &about.device, &about.app_version);
         let old_token = retire(self.remote.as_ref(), previous, url, fingerprint, token);
         Ok(Connected { about, old_token })
@@ -438,6 +443,7 @@ impl Bridge {
         }
         config::client::remove_token(self.fs.as_ref(), &config)?;
         self.forget_client();
+        self.amazon_discard();
         Ok(())
     }
 

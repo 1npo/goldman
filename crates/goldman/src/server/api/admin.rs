@@ -2,17 +2,19 @@
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use tokio_stream::StreamExt as _;
 
 use super::{ApiError, AppState, Body, Event, Params, Store, blocking};
 use crate::domain::alerts::ALERT_KINDS;
-use crate::domain::orders::{Since, import_orders};
+use crate::domain::orders::{OrderExport, Since, import_orders};
 use crate::domain::reconcile::reconcile_database;
 use crate::domain::refunds::link_refunds_in;
-use crate::services::amazon::read_export_from;
+use crate::error::Error;
 use crate::storage::{self, QueryRows, Tx as _};
 
 #[derive(Deserialize, Default)]
@@ -108,15 +110,65 @@ pub(super) struct ImportParams {
     dry_run: bool,
 }
 
-/// Imports an Amazon "Your Orders.zip", sent as the request body.
+/// The largest upload of orders the server reads.
+const LARGEST_UPLOAD: usize = 32 << 20;
+
+/// How much of a larger upload is still read, and thrown away, so that its sender gets the
+/// answer rather than a broken connection: a zip from an older client is this large.
+const LARGEST_DRAINED: usize = 256 << 20;
+
+/// An upload's bytes, unless it is a zip or too large.
+async fn received(body: axum::body::Body) -> Result<Vec<u8>, ApiError> {
+    let mut chunks = body.into_data_stream();
+    let (mut kept, mut start, mut size) = (Vec::new(), Vec::new(), 0);
+    while size <= LARGEST_DRAINED
+        && let Some(chunk) = chunks.next().await
+    {
+        let chunk = chunk.map_err(|e| ApiError::bad_request(&e.to_string()))?;
+        start.extend(chunk.iter().copied().take(2 - start.len()));
+        size += chunk.len();
+        if start != b"PK" && size <= LARGEST_UPLOAD {
+            kept.extend_from_slice(&chunk);
+        }
+    }
+    // How a zip starts: what a client from before this format sends.
+    if start == b"PK" {
+        return Err(Error::Invalid(
+            "This server takes the orders read out of the zip, not the zip itself: update \
+             goldman on the computer that sent it"
+                .to_owned(),
+        )
+        .into());
+    }
+    if size > LARGEST_UPLOAD {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "invalid",
+            "More than 32 MiB of orders: import fewer at a time",
+        ));
+    }
+    Ok(kept)
+}
+
+/// The orders a client read out of its export. They say what gets stored, so they are
+/// checked; the ids are made here, always in the Amazon namespace.
+fn uploaded(body: &[u8]) -> crate::Result<OrderExport> {
+    let export: OrderExport = serde_json::from_slice(body)
+        .map_err(|e| Error::Invalid(format!("The upload is not Amazon orders: {e}")))?;
+    export.check()?;
+    Ok(export)
+}
+
+/// Imports Amazon orders, sent as the JSON of an [`OrderExport`].
 pub(super) async fn import_amazon<D: Store>(
     State(state): State<AppState<D>>,
     Params(p): Params<ImportParams>,
-    body: axum::body::Bytes,
+    body: axum::body::Body,
 ) -> Result<Json<Value>, ApiError> {
+    let body = received(body).await?;
     let events = state.events.clone();
     let report = blocking(move || {
-        let export = read_export_from(std::io::Cursor::new(&body[..]), "The upload")?;
+        let export = uploaded(&body)?;
         let since = match (p.all, p.since) {
             (true, _) => Since::All,
             (false, Some(day)) => Since::From(day),

@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 
-use crate::fakes::amazon::{export_bytes, order};
+use crate::fakes::amazon::{export_json, order};
 use crate::support::*;
 
 /// A server on a fresh database, a client that trusts it, and a device token.
@@ -236,7 +236,7 @@ fn a_backup_is_a_timestamped_copy_beside_the_database() {
 #[test]
 fn an_uploaded_amazon_export_is_imported_into_the_database_file() {
     let api = Api::start();
-    let export = export_bytes(&[order(&[])], &[]);
+    let export = export_json(&[order(&[])], &[]);
 
     let response = api
         .client

@@ -107,13 +107,13 @@ A failure becomes `NotifierError`, with secrets redacted. A config missing `host
 
 ### Amazon export
 
-The server reads an uploaded export with `services::amazon::read_export_from` ([`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)):
+The client that has the zip (the CLI or the app) reads it with `services::amazon::read_export_from` ([`services/amazon.rs`](../../../crates/goldman/src/services/amazon.rs)):
 
 1. Opens the zip in memory and never extracts it.
 2. Finds each CSV by name (also inside a folder).
 3. Strips the byte-order mark from the headers.
 4. Refuses a file that lacks a needed column (`Error::ExportFormat`).
-5. Returns an `OrderExport` with the kept lines and refunds, rows read, and skip counts by reason.
+5. Returns an `OrderExport` with the kept lines and refunds, numbered and with each refund's product ([domain](domain.md#amazon-import)), rows read, and skip counts by reason.
 
 `Digital Content Orders.csv` is optional (older exports lack it). `digital_lines` writes one `OrderLine` per `Digital Order Item ID`:
 

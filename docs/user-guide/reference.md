@@ -341,7 +341,7 @@ Prints one summary line, for example `Reconciled: 388 purchases linked ($14,057.
 goldman import amazon ZIP [--since YYYY-MM-DD | --all] [--dry-run]
 ```
 
-Uploads an Amazon "Your Orders" export to the server, which imports it. See [Importing Amazon orders](amazon-and-paypal.md#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category, then runs [`goldman reconcile`](#goldman-reconcile) and prints its summary line.
+Reads an Amazon "Your Orders" export and sends the orders in it to the server, which imports them. See [Importing Amazon orders](amazon-and-paypal.md#importing-amazon-orders). Prints the rows read, the order lines and refunds added, updated, and unchanged, what was skipped and why, and how many Amazon transactions still wait for a category, then runs [`goldman reconcile`](#goldman-reconcile) and prints its summary line.
 
 Classifying asks the decision model about each new or changed order line, so a large export takes a while. The server logs each step; the command prints only the summary.
 

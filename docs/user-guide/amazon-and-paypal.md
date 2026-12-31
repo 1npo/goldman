@@ -14,9 +14,35 @@ Your bank only shows "AMZN Mktp US" for an Amazon charge. Amazon's own order his
 
 Do not unzip it first; goldman wants the zip.
 
-### Import it
+goldman reads the zip on the computer that has it and sends the server only the orders. So that computer and the server need goldman releases that agree on this: update both. Otherwise the import is refused with `The server can't take Amazon orders from this app. Update goldman on the server.` (the app), or `This server takes the orders read out of the zip, not the zip itself: update goldman on the computer that sent it` (an older command line). A newer command line talking to an older server says `The upload is not a readable zip file`: the zip is fine, so update the server.
 
-Run this on any client; goldman uploads the zip to the server, which imports it:
+You can import from the desktop app, choosing what to take, or from the command line.
+
+### Import in the desktop app
+
+1. On the Transactions page, click **Import**, then **Amazon orders** (or press `I`).
+2. Drop `Your Orders.zip` on the window, or click **Choose file**. One `.zip` of up to 256 MiB.
+3. Check what the file holds. Nothing is imported yet.
+   - A card each for **Orders**, **Digital Orders**, and **Returns**: the number of items, their total, and the first and last date.
+   - **Rows that can't be imported**: cancelled orders, free digital items, and the like.
+4. Choose what to take. The cards and the count at the bottom follow your choice.
+
+   | To | Do this |
+   |---|---|
+   | Leave a kind out | Untick its card. |
+   | Set the dates | Type **From** and **To** (`YYYY-MM-DD`, both included). From starts at the day of the oldest transaction goldman has from anywhere else (with none, the file's first day), To at the file's last day. |
+   | Set the dates on the chart | Drag a handle at either end of the shaded range, or drag the range itself. Drag across the chart outside the shading for a new range (when everything is shaded, anywhere). With a handle focused, the arrow keys move it a day, **Page Up** and **Page Down** 30 days. |
+   | Read one month or year | Point at its bar. |
+   | See the chart by year | Click **Year**. |
+
+   An order line counts by the day it shipped (by the order date until it ships), a digital one by its order date, and a return by the day of the refund.
+5. Click **Import**. The dialog then says **Imported**, with how many items were added, updated, and unchanged, how many are linked to card charges, and how many are to review. A count of zero is left out. The last two cover all your transactions, not only this import.
+
+If the server doesn't answer, the dialog says why and the button reads **Retry**. **Cancel** or **×** closes the dialog; an import the server already has still finishes there.
+
+### Import from the command line
+
+Run this on any client:
 
 ```sh
 goldman import amazon "Your Orders.zip"
@@ -30,7 +56,7 @@ goldman import amazon "Your Orders.zip"
 
 Importing is safe to repeat on every new export. Lines already imported and unchanged are left alone, and an order that has shipped since the last import is updated. Nothing is ever removed, so a smaller export doesn't undo earlier ones.
 
-By default goldman imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](reference.md#goldman-import-amazon).
+By default the command imports orders from the day of the oldest transaction it has from anywhere else, so years of older Amazon history don't flood the review queue. `--since YYYY-MM-DD` picks a day; `--all` imports everything; `--dry-run` shows the counts and writes nothing. See [`goldman import amazon`](reference.md#goldman-import-amazon).
 
 New lines are categorized like any other transaction: rules first, then the decision model, then `goldman review`. On imported order lines, a `merchant` condition reads the product name, because every line has the merchant `Amazon`. So a rule on the merchant `Amazon` does not match them; write rules on the product name instead.
 
