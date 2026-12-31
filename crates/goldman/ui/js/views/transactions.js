@@ -11,7 +11,7 @@
 
 import { recategorize } from "../recategorize.js";
 import { api } from "../tauri.js";
-import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, html, messageOf, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { choose } from "../picker.js";
 import { form } from "../form.js";
@@ -80,9 +80,6 @@ const LIKENESS = {
 
 /** Whether a row can be linked to the purchase it refunds. */
 const canRefund = (r) => Boolean(r && !r.covers && !r.transaction.pending && amountOf(r.transaction.amount) > 0);
-
-/** How long the toast with Undo stays up, in ms. */
-const UNDO_TIME = 12000;
 
 const NONE = html`<span class="muted">—</span>`;
 
@@ -388,7 +385,9 @@ export default {
     this.accounts = accounts;
     this.table.setRows(rows);
     this.draw();
-    if (this.whole !== f) this.loadRest(() => get(ALL), f, load, signal);
+    if (this.whole === f) return;
+    announce("Loading older transactions");
+    this.loadRest(() => get(ALL), f, load, signal);
   },
 
   /** The older transactions, after the first are on screen: these stay where they are. */
@@ -407,6 +406,7 @@ export default {
         <button type="button" class="btn" data-variant="link" data-size="sm">Try again</button>`);
       $("button", end).addEventListener("click", () => {
         render(end, waiting("Loading older transactions…"));
+        announce("Loading older transactions");
         this.loadRest(get, f, load, signal);
       });
       return;
@@ -654,9 +654,21 @@ export default {
         ${filtered ? html`<button type="button" class="btn" data-variant="outline" id="clear-empty">Clear the filters</button>` : ""}
       </div>`);
     }
+    this.sayMatches(f);
     this.wire();
     // What can be done with a checked row follows what it is now.
     this.drawActions();
+  },
+
+  /** Says how many match, once for new filters, when all of their rows are here. */
+  sayMatches(f) {
+    if (this.whole !== f || this.counted === f) return;
+    const count = this.rows.length;
+    // The first load is the page opening, not an answer to anything.
+    if (this.counted) {
+      announce(count ? `${count.toLocaleString()} ${count === 1 ? "transaction" : "transactions"}` : "No transaction matches");
+    }
+    this.counted = f;
   },
 
   /** The controls drawn again with the rows. */
@@ -866,7 +878,7 @@ export default {
     const sent = answer.alerts?.subjects?.length ?? 0;
     if (sent) lines.push(`${sent} budget ${sent === 1 ? "alert" : "alerts"} sent.`);
     const title = `${transactions(changed)}: ${answer.category.name}`;
-    toast("success", title, lines.join("\n"), changed ? UNDO_TIME : undefined,
+    toast("success", title, lines.join("\n"), undefined,
       changed ? { label: "Undo", run: () => this.undoBulk(answer.changed) } : undefined);
     this.table.clearChecked();
     await this.refresh();

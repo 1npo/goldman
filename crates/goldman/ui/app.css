@@ -104,7 +104,7 @@ input.input[role="switch"]:not(:checked) {
    turn the styling off. Name each scroller here: a rule for every element makes WebKit
    restyle all of a long table when the sidebar slides. */
 :is(#view, #nav, .log-box, [data-popover], .table-container, .filter-panel, .redo-moves, .about-notes, .about-license,
-  [role="listbox"], [role="tablist"], [role="menu"], dialog, dialog form, dialog section, textarea, pre) {
+  [role="listbox"], [role="tablist"], [role="menu"], #toaster, dialog, dialog form, dialog section, textarea, pre) {
   scrollbar-color: auto;
   scrollbar-width: auto;
 
@@ -527,11 +527,15 @@ body[data-sidebar="closed"] #server-label {
 
 #server-label[data-state="lost"] .dot {
   background: var(--warn);
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse 1.4s ease-in-out 3; /* over within 5 s; the words say the rest */
 }
 
 @keyframes pulse {
   50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #server-label[data-state="lost"] .dot { animation: none; }
 }
 
 #nav-footer .chord {
@@ -4808,6 +4812,44 @@ dl.split-list dd {
 
 .account-table td:nth-child(1) { width: 50%; }
 .account-table td:nth-child(2) { width: 30%; }
+
+/* Every message is listed, none behind another: they stay until closed, and one underneath
+   could be neither read nor reached. More than the window holds scrolls. */
+#toaster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: auto;
+  max-height: calc(100vh - 0.5rem);
+  overflow-y: auto;
+  /* Room for the shadows, which scrolling would otherwise clip. */
+  margin: -0.75rem;
+  padding: 0.75rem;
+  max-width: calc(var(--container-sm, 24rem) + 1.5rem);
+}
+
+#toaster .toast {
+  position: static;
+  flex-shrink: 0;
+  height: auto;
+  margin: 0;
+  translate: none;
+  scale: 1;
+}
+
+#toaster .toast:not([aria-hidden="true"]) {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#toaster .toast:not([aria-hidden="true"]) > .toast-content {
+  opacity: 1;
+}
+
+#toaster .toast[aria-hidden="true"] {
+  display: none;
+}
 
 /* A toast with a table needs more room than Basecoat's 24rem, and its icon at the top. */
 #toaster:has(.result-table) {

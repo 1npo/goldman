@@ -412,6 +412,17 @@ Acceptance: FR-008, FR-009 (chart, range-button and slider names are track D's),
 
 #### Results
 
+Built 2026-12-31 on `feat/accessibility-messages`.
+
+- FR-008, 6B: `toastDuration` (-1 for errors, warnings, actions); `app.css` lists every toast and the toaster scrolls. Basecoat piles them, so `dom.js` also undoes its `inert` on the toasts behind the front one and stops it moving focus off the fourth and older (overrides `contains` on the toast's content element). Connecting and disconnecting close all toasts (a lingering Undo must not act on another server). Undo's 12 s and the other durations on staying toasts are gone.
+- FR-009: `announce` speaks inside the open modal dialog (`.announcer`); counts for Transactions, Rules, log filter, shortcut filter, palette and picker (from `list-card.js`, so `picker.js` is untouched), rule matches; loading states; listbox, `#view` and `.redo-moves` names; parent category (sr-only); Connect `aria-current="step"`. `recategorize.js`'s own `announce` is now `sayOutcome`.
+- Forms: `form.js` ties a refusal to the only typed field, and names empty `required` fields ("Give a value for Allocation.", new wording in the existing error box; the field gets Basecoat's red `aria-invalid` ring, also in Connect and the filter panel). Rule dialog and filter dates described by their errors. `aria-invalid` set by `toggleAttribute` (empty, so false) fixed in Re-categorize.
+- Connect keeps the address on Back and no longer steals focus when the search ends.
+- FR-010: the lost dot pulses three times (4.2 s), none with reduced motion; `#server-label` uses `renderChanged`, or every retry restarted it. FR-011: window buttons in the tab order.
+- Verified: `scripts/ci-check.sh` and `node --test`; Playwright on the real pages over the harness server (toasts stay past 6 s, Undo reachable by focus and Enter, Esc closes all, Tab reaches the three window buttons, announcements, form attributes, Connect focus and address); the real app in the harness (failed-sync toast stays, theme toast fades, Esc closes). Not checked: anything with a screen reader (stage 3), the Link window, the dot's animation by eye.
+- Left for session 3's Orca pass: the Re-categorize progress panel is `role="status"` redrawn twice a second (likely chatty); toasts are live regions filled on insert (may be silent).
+- Replicas: `$HOME/dev/reviews/goldman/2026-12-31-wcag-session-2/index.html`, group `messages`. All failed `replica.py`'s match on text anti-aliasing, as in session 1, so the page shows screenshots.
+
 ### Track D: Charts and series
 
 Branch: `feat/accessibility-charts` (worktree). Read first: shared list, `js/chart.js`, `js/overview.js`, `js/amazon-import.js`, `js/views/{analytics,balances,budgets}.js`.

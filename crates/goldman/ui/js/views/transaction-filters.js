@@ -159,7 +159,18 @@ export class FilterPanel {
     });
   }
 
-  fail(message) {
+  /** Says what is wrong with the filters, and marks the days (`ids`) it is about. */
+  fail(message, ids = []) {
+    for (const input of $$("#filter-since, #filter-until", this.panel)) {
+      const wrong = ids.includes(input.id);
+      if (wrong) {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "filter-error");
+      } else {
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+      }
+    }
     const error = $("#filter-error", this.panel);
     error.textContent = message ?? "";
     error.hidden = !message;
@@ -170,12 +181,12 @@ export class FilterPanel {
     const [since, until] = ["since", "until"].map((id) => $(`#filter-${id}`, this.panel).value.trim());
     for (const [name, text] of [["From", since], ["Until", until]]) {
       if (text && !isDay(text)) {
-        this.fail(`${name}: give a day as YYYY-MM-DD, such as ${today()}.`);
+        this.fail(`${name}: give a day as YYYY-MM-DD, such as ${today()}.`, [`filter-${name.toLowerCase()}`]);
         return;
       }
     }
     if (since && until && since > until) {
-      this.fail("The first day comes after the last.");
+      this.fail("The first day comes after the last.", ["filter-since", "filter-until"]);
       return;
     }
     this.fail(null);

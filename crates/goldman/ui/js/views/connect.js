@@ -3,7 +3,7 @@
 // `goldman connect`; the Rust side checks the token and saves all three.
 
 import { invoke } from "../tauri.js";
-import { $, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, announce, closeToasts, html, messageOf, raw, render, toast } from "../dom.js";
 import { spinner } from "../spinner.js";
 import { icon } from "../icons.js";
 import { alertBox } from "../alert.js";
@@ -19,7 +19,10 @@ export default {
     this.root = root;
     this.app = app;
     this.step = { name: "find", found: null, searching: false, error: null };
+    /** What the address field held last: a step without it must not lose it. */
+    this.typed = undefined;
     this.draw();
+    $("#url", root)?.focus();
     this.search();
   },
 
@@ -28,15 +31,19 @@ export default {
     const steps = ["find", "check", "token"];
     const at = steps.indexOf(s.name);
     const progress = html`<ol class="steps" aria-label="Steps">
-      ${steps.map((name, i) => html`<li data-state="${i < at ? "done" : i === at ? "current" : "todo"}">
-        ${["Find the server", "Check its certificate", "Give a device token"][i]}</li>`)}
+      ${steps.map((name, i) => html`<li data-state="${i < at ? "done" : i === at ? "current" : "todo"}" ${i === at ? raw('aria-current="step"') : ""}>
+        ${["Find the server", "Check its certificate", "Give a device token"][i]}${i < at ? html`<span class="sr-only">, done</span>` : ""}</li>`)}
     </ol>`;
     let body;
     if (s.name === "find") body = this.findStep();
     else if (s.name === "check") body = this.checkStep();
     else body = this.tokenStep();
-    // The search redraws the page when it ends: an address typed meanwhile stays.
-    const typed = $("#url", this.root)?.value;
+    // The search redraws the page when it ends: an address typed meanwhile stays, and so
+    // does the focus, wherever the user has put it.
+    this.typed = $("#url", this.root)?.value ?? this.typed;
+    const active = document.activeElement;
+    const inside = this.root.contains(active);
+    const held = inside ? { id: active.id, from: active.selectionStart, to: active.selectionEnd } : null;
     render(this.root, html`<div class="connect">
       <section class="card connect-card">
         <header>
@@ -44,13 +51,25 @@ export default {
         </header>
         <section>
           ${progress}
-          ${s.error ? html`<div class="alert" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${s.error}</section></div>` : ""}
+          ${s.error ? html`<div class="alert" id="connect-error" data-variant="destructive" role="alert">${raw(icon("circle-alert"))}<section>${s.error}</section></div>` : ""}
           ${body}
         </section>
       </section>
     </div>`);
-    if (typed !== undefined && $("#url", this.root)) $("#url", this.root).value = typed;
+    const url = $("#url", this.root);
+    if (url && this.typed !== undefined) url.value = this.typed;
     this.wire();
+    const same = held?.id ? $(`#${held.id}`, this.root) : null;
+    if (same) {
+      same.focus();
+      if (typeof held.from === "number") same.setSelectionRange(held.from, held.to);
+    } else if (inside || !active || active === document.body) {
+      url?.focus();
+    }
+    // The error is about what was typed, when something was.
+    const field = s.error && s.field ? $(`#${s.field}`, this.root) : null;
+    field?.setAttribute("aria-invalid", "true");
+    field?.setAttribute("aria-describedby", "connect-error");
   },
 
   findStep() {
@@ -167,11 +186,11 @@ export default {
       e.preventDefault();
       this.connect($("#token", root).value);
     });
-    $("#url", root)?.focus();
   },
 
   async search() {
-    this.step = { ...this.step, searching: true, error: null };
+    this.step = { ...this.step, searching: true, error: null, field: null };
+    announce("Looking for goldman servers on the LAN");
     this.draw();
     try {
       this.step.found = await invoke("browse");
@@ -180,7 +199,10 @@ export default {
       this.step.error = messageOf(e);
     }
     this.step.searching = false;
-    if (this.step.name === "find") this.draw();
+    if (this.step.name !== "find") return;
+    this.draw();
+    const n = this.step.found.length;
+    announce(n ? `${n} ${n === 1 ? "server" : "servers"} found` : "No goldman servers found on the LAN");
   },
 
   async probe(url, name = null) {
@@ -188,7 +210,8 @@ export default {
       const probe = await invoke("probe", { url });
       this.step = { ...this.step, name: "check", probe, serverName: name, error: null };
     } catch (e) {
-      this.step = { ...this.step, error: messageOf(e) };
+      // With no name, the address was typed rather than picked from the list.
+      this.step = { ...this.step, error: messageOf(e), field: name === null ? "url" : null };
     }
     this.draw();
   },
@@ -199,13 +222,15 @@ export default {
     this.draw();
     try {
       const connected = await invoke("connect", { url, fingerprint, token });
+      closeToasts(); // one left from before may act on what is no longer this server
       toast("success", `Connected as ${connected.device}`, `Server goldman ${connected.app_version}, API v${connected.api_version}`);
       await this.app.connected();
       if (connected.old_token) await leftoverDialog(connected.old_token);
     } catch (e) {
-      this.step = { ...this.step, busy: false, error: messageOf(e) };
+      this.step = { ...this.step, busy: false, error: messageOf(e), field: "token" };
       this.draw();
       $("#token", this.root).value = token;
+      $("#token", this.root).focus();
     }
   },
 };

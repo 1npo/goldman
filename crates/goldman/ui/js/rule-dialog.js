@@ -4,7 +4,7 @@
 // would); the dialog only checks what it can say beside a field before asking.
 
 import { api } from "./tauri.js";
-import { $, $$, html, raw, render, messageOf } from "./dom.js";
+import { $, $$, announce, html, messageOf, raw, render } from "./dom.js";
 import { spinner } from "./spinner.js";
 import { icon } from "./icons.js";
 import { form } from "./form.js";
@@ -68,6 +68,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
   let needCategory = false;
   let timer = null;
   let asked = 0;
+  let said = "";
   let dialog = null;
   let showError = () => {};
   let requestError = false;
@@ -131,7 +132,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
       : html`<input class="input mono" data-part="value" autocomplete="off" spellcheck="false" aria-label="Value" value="${row.value}">`}
       <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" data-remove aria-label="Remove condition"
         ${only ? "disabled" : ""}>${raw(icon("x"))}</button>
-      <p class="field-error" role="alert" hidden></p>
+      <p class="field-error" id="rule-error-${g}-${i}" role="alert" hidden></p>
     </div>`;
   };
 
@@ -153,7 +154,11 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
   const say = (element, message, ...inputs) => {
     element.textContent = message;
     element.hidden = !message;
-    for (const input of inputs) input.setAttribute("aria-invalid", String(Boolean(message)));
+    for (const input of inputs) {
+      input.setAttribute("aria-invalid", String(Boolean(message)));
+      if (message) input.setAttribute("aria-describedby", element.id);
+      else input.removeAttribute("aria-describedby");
+    }
   };
 
   /** Each error beside its field. */
@@ -219,6 +224,10 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
       render(box, html`<h3>Matches <span class="badge" data-variant="secondary">${p.matches.toLocaleString()}</span></h3>
         ${tiles.length ? statTiles(tiles) : ""}
         ${p.recent.length ? sampleRows(p) : ""}`);
+      const found = `${p.matches.toLocaleString()} ${p.matches === 1 ? "match" : "matches"}`;
+      // Asked again as each letter is typed: said when the count changes.
+      if (found !== said) announce(found);
+      said = found;
     } catch (e) {
       if (n !== asked) return;
       box.hidden = true;
@@ -343,7 +352,7 @@ export async function ruleDialog({ rule = null, prefill = {}, categories, txnCat
         <p class="field-error" id="rule-priority-error" role="alert" hidden></p>
       </div>
     </div>
-    <section class="rule-matches-box" id="rule-matches" aria-live="polite" hidden></section>
+    <section class="rule-matches-box" id="rule-matches" hidden></section>
     <section class="rule-test" aria-labelledby="rule-test-title">
       <h3 id="rule-test-title">${raw(icon("flask-conical"))} Test here</h3>
       <div class="rule-test-inputs">

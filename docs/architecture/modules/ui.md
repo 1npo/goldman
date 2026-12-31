@@ -165,6 +165,10 @@ C shows or hides the changelog, L the license, and O opens the project's page. W
 
 Text is at least 4.5:1, and edges, icons, focus, and selection marks at least 3:1. Test: `every_theme_has_enough_contrast` in [`guard.rs`](../../../crates/goldman/tests/guard.rs), over the pairs listed there. It can't tell that a rule in `app.css` uses a mark's token for text, and a pair not listed isn't checked.
 
+### UI-B012: A message that must be read or used stays until closed
+
+An error, a warning, or a toast with a button has no timeout (`toastDuration` in `js/dom.js`), and every toast is listed, each reachable by Tab and by a screen reader. Disconnecting and connecting close them, so that no button acts on another server. Tests: `toastDuration` in [`js/dom.test.mjs`](../../../crates/goldman/tests/js/dom.test.mjs).
+
 ## How it works
 
 ### Window and security
@@ -267,7 +271,9 @@ State:
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
 - `js/transition.js` (`fadeOut` and `fadeIn`: the fade between pages, see [Assets and transitions](#assets-and-transitions))
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
-- `js/dom.js` (`announce`: says a text to screen readers through the one live region in `index.html`)
+- `js/dom.js`:
+  - `announce`: says a text to screen readers, through the page's live region in `index.html`, or under a modal dialog through the dialog's `.announcer`, since the page's is inert then. Views use it for result counts, "no match", and loading.
+  - `toast`: see [UI-B011](#ui-b011-a-message-that-must-be-read-or-used-stays-until-closed). It undoes Basecoat's `inert` on the toasts behind the front one, as `app.css` lists them rather than piles them.
 - The sidebar under 48rem wide, which large system text reaches: `app.css` keeps it beside the page, without Basecoat's scrim, and `main.js` shows it as the rail until the toggle asks for it (`narrowOpen`, not saved). Under 22rem high the whole sidebar scrolls, not only its list of pages.
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
 - `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows):
@@ -280,7 +286,7 @@ State:
   - A table may give a row a class and a tooltip with `row`.
   - `statTiles`: values side by side in tiles, or a `wide` one across them.
   - `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers.
-- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
+- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top, and announcing how many results what is typed leaves; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
 - `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
@@ -289,6 +295,7 @@ State:
   - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
   - Its keys are its own, not commands, so they can't be rebound: [UI-B010](#ui-b010-about-is-worked-from-the-keyboard).
 - `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
+  - A refusal is tied to the field (`aria-invalid`, `aria-describedby`) where the form has only one that is typed in. A `required` field left empty is named before `save`.
   - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
   - A dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button.
   - `cancel` takes a label, or `false` for none.

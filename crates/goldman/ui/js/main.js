@@ -5,7 +5,7 @@
 import { showAbout } from "./about.js";
 import { disconnect } from "./disconnect.js";
 import { api, invoke, listen, onNotice } from "./tauri.js";
-import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts, escape as escapeHtml } from "./dom.js";
+import { $, $$, announce, closeToasts, escape as escapeHtml, html, messageOf, raw, render, renderChanged, toast } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
 import { slide } from "./slide.js";
 import { icon } from "./icons.js";
@@ -117,6 +117,7 @@ const app = {
     const loaded = mounted.then(() => true, () => true);
     const quick = await Promise.race([loaded, new Promise((done) => setTimeout(done, LOADER_AFTER, false))]);
     if (!latest()) return;
+    if (!quick) announce("Loading");
     fadeIn(root);
     try {
       await mounted;
@@ -174,6 +175,7 @@ const app = {
 
   /** After Disconnect: nothing of the server stays, as if never connected. System shows it. */
   async disconnected() {
+    closeToasts(); // their buttons are about the server that is gone
     this.state = await invoke("state");
     this.status = null;
     this.connection = "none";
@@ -426,7 +428,8 @@ function drawChrome() {
   const about = $("#server-label");
   about.dataset.state = kind;
   about.title = [label, host, environment, app.connectionMessage].filter(Boolean).join(" · ");
-  render(about, html`<span class="dot" aria-hidden="true"></span>
+  // Only when it changed: drawn again, the lost connection's dot would start pulsing again.
+  renderChanged(about, html`<span class="dot" aria-hidden="true"></span>
     <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>${environment ? html`<span class="badge env-pill" data-variant="secondary"
       data-environment="${environment}">${environment}</span>` : ""}`);
   // From the top: the pending chord, Sync, Commands, About, and the theme.
