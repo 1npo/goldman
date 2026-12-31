@@ -45,6 +45,7 @@ const CADENCE = {
 const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /** The first and last day of a period, as Transactions filters take them. */
 const daysOf = (p) => ({ since: p.start, until: addDays(p.end, -1) });
@@ -235,7 +236,7 @@ export default {
       <section class="card span-2">
         <header class="card-head"><h3>Twelve months to ${periodName(anchor)}</h3>
           <p class="muted">Income and spending each month. Click a month for its transactions.</p></header>
-        <canvas class="chart-medium" id="months-chart"></canvas>
+        <canvas class="chart-medium second-striped" id="months-chart"></canvas>
       </section>
       <section class="card table-card span-2">
         <header class="card-head"><h3>Categories</h3>
@@ -249,8 +250,9 @@ export default {
     </div>`);
 
     chart($("#months-chart", panel), {
+      label: "Income and spending, twelve months",
       rows: months.map((m) => ({ label: monthShort(m.month.start), income: amountOf(m.income), spend: amountOf(m.spend) })),
-      series: { income: { label: "Income", color: "var(--chart-1)" }, spend: { label: "Spending", color: "var(--chart-4)" } },
+      series: { income: { label: "Income", color: "var(--chart-1)" }, spend: { label: "Spending", color: "var(--chart-4)", striped: true } },
       legend: true,
       click: (n) => this.app.go("transactions", { filters: daysOf(months[n].month) }),
     });
@@ -271,7 +273,7 @@ export default {
               ? (amountOf(t.this) > 0 ? html`<span class="badge" data-variant="outline">new</span>` : "—")
               : html`<span class="${t.delta > 0.1 ? "negative" : t.delta < -0.1 ? "positive" : ""}">${change(t.delta)}</span>`),
           },
-          { key: "history", label: "Six months", className: "spark-cell", cell: (t) => raw(sparkline(t.history, `${t.name}, six months`)) },
+          { key: "history", label: "Six months", className: "spark-cell", cell: (t) => raw(sparkline(t.history, `${t.name}, six months`, (c) => money(cents(c)))) },
         ],
         category: (t) => t.name,
         dates: () => daysOf(anchor),
@@ -403,11 +405,18 @@ export default {
         dates: () => daysOf(p),
       });
     }
+    const tableOf = (id, head, key, names) => ({
+      key, head, names, values: ["Spent"], heading: $(`#${id}`, panel).closest("section").querySelector(".card-head"),
+    });
     chart($("#weekday-chart", panel), {
+      label: "Spending by day of the week",
+      table: tableOf("weekday-chart", "Day", "weekday", WEEKDAY_NAMES),
       rows: i.weekday.map((c, n) => ({ label: WEEKDAYS[n], spend: c / 100 })),
       series: { spend: { label: "Spending", color: "var(--chart-3)" } },
     });
     chart($("#month-day-chart", panel), {
+      label: "Spending by day of the month",
+      table: tableOf("month-day-chart", "Day of the month", "month-day"),
       rows: i.month_day.map((c, n) => ({ label: String(n + 1), spend: c / 100 })),
       series: { spend: { label: "Spending", color: "var(--chart-3)" } },
     });

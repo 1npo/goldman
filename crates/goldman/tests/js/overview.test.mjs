@@ -51,3 +51,12 @@ test("the card shows the sums and escapes names", () => {
   assert.match(card, /&lt;Employer&gt;/);
   assert.doesNotMatch(card, /<Employer>|NaN|undefined/);
 });
+
+test("what a bar's piece and the expected income tell, the keyboard reaches", () => {
+  const card = markupOf(overview(plan(), () => ""));
+
+  assert.match(card, /tabindex="0" role="img" data-focus="month-over-Excess" aria-label="Excess: \$100\.29"/);
+  assert.match(card, /tabindex="0" role="img" data-focus="income-received" aria-label="Received \$2,500\.10"/);
+  assert.match(card, /tabindex="0" role="group" data-focus="expected-income" title="Still expected/);
+  assert.doesNotMatch(markupOf(overview(plan({ upcoming: [] }), () => "")), /expected-income/);
+});

@@ -2,9 +2,10 @@ import "./support.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { dayNumber, dayTicks, sparkline } from "../../ui/js/chart.js";
+import { chart, dataTable, dayNumber, dayTicks, hoverableTip, sparkline, switchMarkup, tableRows } from "../../ui/js/chart.js";
 import { dayText } from "../../ui/js/format.js";
 import { ChartZoom, within, zoomed } from "../../ui/js/zoom.js";
+import { markupOf } from "./markup.mjs";
 
 const days = (ticks) => ticks.map((d) => dayText(new Date(d * 86400000)));
 
@@ -20,7 +21,7 @@ test("a sparkline marks its last value and escapes its label", () => {
   const svg = sparkline([0, 10, 5], `"net" <worth>`);
   assert.match(svg, /points="0\.0,22\.0 48\.0,2\.0 96\.0,12\.0"/);
   assert.match(svg, /<circle cx="96\.0" cy="12\.0"/);
-  assert.match(svg, /aria-label="&quot;net&quot; &lt;worth&gt;"/);
+  assert.match(svg, /aria-label="&quot;net&quot; &lt;worth&gt;: 0, 10, 5"/);
   assert.doesNotMatch(sparkline([]), /NaN/);
   assert.doesNotMatch(sparkline([3]), /NaN/);
 });
@@ -50,4 +51,47 @@ test("zooming changes the view, and reset shows everything", () => {
   zoom.reset();
   assert.deepEqual(zoom.view, { x: null, y: null });
   assert.equal(changes, 2);
+});
+
+test("a sparkline's name gives its values as they read", () => {
+  const svg = sparkline([100, 250], "Dining", (c) => `$${c / 100}`);
+
+  assert.match(svg, /role="img" aria-label="Dining: \$1, \$2\.5"/);
+});
+
+test("a chart without a name is refused", () => {
+  assert.throws(() => chart({}, { rows: [], series: {} }), /needs a label/);
+});
+
+test("a chart's rows are named by day, label or the names given, with money written out", () => {
+  const series = { net: { label: "Net worth" } };
+
+  assert.deepEqual(tableRows([{ day: "2026-10-12", net: 5120 }], series), [["Oct 12, 2026", "$5,120.00"]]);
+  assert.deepEqual(tableRows([{ label: "Mon", net: -0.1 }], series, { names: ["Monday"] }), [["Monday", "−$0.10"]]);
+  assert.deepEqual(tableRows([{ label: "1", net: 1200 }], series, { money: false }), [["1", "1,200"]]);
+});
+
+test("a chart's table is named, scrolls with the keys and escapes its text", () => {
+  const table = markupOf(dataTable("By <day>", ["Day", "Spent"], [["<Mon>", "$1.00"]]));
+
+  assert.match(table, /<div class="chart-table" role="region" tabindex="0" aria-label="By &lt;day&gt;">/);
+  assert.match(table, /<th scope="col" class="num">Spent<\/th>/);
+  assert.match(table, /<th scope="row">&lt;Mon&gt;<\/th><td class="num">\$1\.00<\/td>/);
+});
+
+test("the switch is a named radio group that says what is shown", () => {
+  const markup = markupOf(switchMarkup("weekday", true));
+
+  assert.match(markup, /role="radiogroup" aria-label="View"/);
+  assert.match(markup, /data-focus="view-weekday-chart"\s+aria-checked="false">Chart</);
+  assert.match(markup, /data-focus="view-weekday-table"\s+aria-checked="true">Table</);
+});
+
+test("leaving a chart for its tooltip doesn't close it", () => {
+  const onTip = {};
+  const instance = { canvas: { _basecoatChartTooltip: { contains: (e) => e === onTip } } };
+  const out = (relatedTarget) => hoverableTip.beforeEvent(instance, { event: { type: "mouseout", native: { relatedTarget } } });
+
+  assert.equal(out(onTip), false);
+  assert.equal(out({}), undefined);
 });

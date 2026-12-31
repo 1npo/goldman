@@ -6,6 +6,7 @@ import {
   bucketAt, buckets, ceiling, daysOf, dragged, headerName, isZip, nudged, place, preset, pressed, rangeProblem,
   selected, span, summary, ticks, touched,
 } from "../../ui/js/amazon-data.js";
+import { sliderValues } from "../../ui/js/amazon-import.js";
 
 const rows = [
   { kind: "orders", date: "2026-01-20", cents: 1000 },
@@ -239,5 +240,16 @@ describe("headerName", () => {
   test("carries any file name as base64 of its UTF-8", () => {
     const name = "Bestellungen für Zoë.zip";
     assert.equal(Buffer.from(headerName(name), "base64").toString("utf8"), name);
+  });
+});
+
+describe("sliderValues", () => {
+  test("gives a day as a number within the file's days, and as text", () => {
+    assert.deepEqual(sliderValues("1970-01-03", { first: "1970-01-02", last: "1970-01-05" }),
+      { "aria-valuetext": "1970-01-03", "aria-valuemin": "1", "aria-valuemax": "4", "aria-valuenow": "2" });
+  });
+
+  test("gives only the text of a day half typed", () => {
+    assert.deepEqual(sliderValues("2026-1", { first: "1970-01-02", last: "1970-01-05" }), { "aria-valuetext": "2026-1" });
   });
 });

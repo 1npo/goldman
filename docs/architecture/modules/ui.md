@@ -304,10 +304,15 @@ State:
 - `js/rules.js` (how a rule reads: `whenText`, `whenList`, `previewText`, `countTiles`, `isPlaidRule`; `offerApply` and `applyRule` run a saved rule over existing transactions; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`; it also holds `POST /categories/init`, for the empty Categories page)
 - `js/chart.js`:
   - `chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change.
+  - Every chart needs a `label`, its accessible name; `chart` throws without one. A zooming chart has `role="application"` (it takes the arrow keys), any other `role="img"`.
+  - With `table`, the card's heading gets the Chart/Table switch and the chart's `rows` and `series` are also a table. Which charts show as tables is kept in memory while the app runs, and saved nowhere.
+  - A series marked `striped` is filled with stripes of the card's colour. Where series are told apart in CSS (Overview bars, Analytics split, import kinds), `app.css` adds the stripes and dots: no series differs by colour alone.
+  - The tooltips of `chart.min.js` are hidden by Chart.js as the pointer leaves the canvas; `hoverableTip` keeps one open while the pointer is on it, and Esc closes it.
   - `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored.
   - `zoom` takes a `ChartZoom` from `js/zoom.js`, which holds the window of days and dollars shown and the wheel, drag, and arrow-key handling, and which Balances keeps between visits.
   - `clearCharts` destroys them, with their tooltips, before a redraw or when the view unmounts.
-  - `sparkline`: inline SVG.
+  - `sparkline`: inline SVG, named by its label and every value.
+  - `viewSwitch`, `dataTable`: the switch and the table, which `amazon-import.js` uses for its timeline too.
 
 Analytics has several tables per tab; the one that last had the focus is the one its row commands act on.
 

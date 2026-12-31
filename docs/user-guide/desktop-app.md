@@ -144,7 +144,7 @@ The bar's color says where the row stands:
 | Row | Bar | When |
 |---|---|---|
 | Budget | Red, with a warning sign | Only past the budget; exactly at it is fine. |
-| Budget | Amber | From 80% while the month is running. |
+| Budget | Amber, with **▲ Near** beside the category | From 80% while the month is running. |
 | Contribution | Red | Under its target. |
 | Contribution | Green, with a check mark | From the target on. |
 
@@ -331,6 +331,8 @@ You step through periods as in [Budgets](#the-budgets-view) (`[`, `]`, `.`), and
 | Largest purchases | The period's 15 largest purchases. |
 | First-time merchants | Purchases of $100 or more at a merchant you have not paid before the period. |
 
+**By day of the week** and **By day of the month** each have a **Chart** / **Table** switch; the table lists the amount for each day. A chart's choice lasts until you close the app.
+
 **Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
 
 Income is money in under a category named `income`, a paycheck on its [payday](#paydays). Interest in a contributions category is a contribution that also came in, so it adds to both sides of the net. Categories that don't count toward spending are left out, as in Budgets. The savings rate counts contributions as saved, not spent.
@@ -376,6 +378,7 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - Under **Assets** and **Liabilities** is how many accounts each comes from. An account with no balance yet, or in another currency than US dollars, is in neither.
 - **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading.
   - The chart is shown once there are readings from two days.
+  - **Chart** / **Table** shows every reading as a table instead. The range and zoom buttons don't narrow the table.
   - The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
 - **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.

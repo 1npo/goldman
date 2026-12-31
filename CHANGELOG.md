@@ -6,13 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts.
+- A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
+
 ### Changed
 
 - `LICENSE` names the copyright holder and year, and the downloads and packages no longer include `NOTICE`.
+- Chart series that differed only by color also have stripes or dots.
 
 ### Fixed
 
 - With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
+- Charts have names for screen readers, small trend lines read out their values, and chart tooltips stay while the pointer is on them and close with Esc. The amounts in the bars at the top of Budgets can be reached with Tab.
 
 ## [0.41.0] - 2026-12-31
 

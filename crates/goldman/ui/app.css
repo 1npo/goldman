@@ -2358,6 +2358,14 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   color: var(--bad);
 }
 
+/* A budget close to its limit: its bar alone would say so by colour. */
+.near-mark {
+  margin-left: 0.625rem;
+  color: var(--warn);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
 .budget-bar > i {
   position: absolute;
   top: -0.2rem;
@@ -2540,7 +2548,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .income-bar {
   display: flex;
   height: 1.25rem;
-  overflow: hidden;
+}
+
+/* The pieces whose tips the keyboard reaches. */
+.month-bars [tabindex]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .income-bar > :first-child {
@@ -2649,6 +2662,36 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   border-radius: 2px;
   background: var(--foreground);
   box-shadow: 0 0 0 1.5px var(--card);
+}
+
+/* Series that would differ by colour alone: stripes or dots in the card's colour, on the
+   bars and on the squares that name them. */
+.month-part:is([data-kind="over"], [data-kind="give"]) > span,
+.overview i:is([data-kind="over"], [data-kind="give"]),
+.split-bar > [data-bucket="variable"],
+dl.split-list i[data-bucket="variable"],
+.import-kind[data-kind="digital"] .swatch,
+.chart.second-striped + .chart-legend li:nth-child(2) .chart-legend-indicator {
+  background-image: linear-gradient(135deg, var(--card) 10%, transparent 10% 40%, var(--card) 40% 60%,
+    transparent 60% 90%, var(--card) 90%);
+  background-size: 6px 6px;
+}
+
+.month-part[data-kind="surplus"] > span,
+.overview i[data-kind="surplus"],
+.split-bar > [data-bucket="discretionary"],
+dl.split-list i[data-bucket="discretionary"],
+.import-kind[data-kind="returns"] .swatch {
+  background-image: radial-gradient(circle, var(--card) 1.5px, transparent 2px);
+  background-size: 6px 6px;
+}
+
+/* Large enough to show them. */
+.month-bars .month-label i,
+.overview .ledger i[data-kind],
+.chart.second-striped + .chart-legend .chart-legend-indicator {
+  width: 0.9rem;
+  height: 0.9rem;
 }
 
 /* Under the bar, a bracket per group with its parts inside it. Where the labels need more
@@ -3109,8 +3152,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .swatch {
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 1rem;
+  height: 1rem;
   border-radius: 3px;
   background: var(--kind);
 }
@@ -3208,6 +3251,29 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   margin-inline-start: auto;
 }
 
+.import-range .segmented[data-view] {
+  margin-inline-start: 0;
+}
+
+/* The timeline as a table, in its place. */
+.import-values {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 6rem;
+}
+
+.import-values[hidden] {
+  display: none;
+}
+
+.import-values > .chart-table {
+  flex: 1;
+  height: 0;
+  max-height: none;
+  margin: 0;
+}
+
 /* The scale at the left, the plot and the years under it; the handles stand just outside
    the range, so the plot leaves them room at both ends. */
 .import-timeline {
@@ -3262,6 +3328,10 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .import-bars .bar {
   fill: var(--kind);
+}
+
+.import-bars .gap {
+  fill: var(--card);
 }
 
 .import-bars .bar[data-kind="out"] {
@@ -3331,6 +3401,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .import-timeline > .import-tip {
   position: absolute;
+  pointer-events: auto;
   top: 0.5rem;
   min-width: 10rem;
   padding: 0.5rem 0.65rem;
@@ -4028,6 +4099,7 @@ th[data-drop="after"]::after {
 /* The charts' own, at once too: Basecoat fades it in and slides it. */
 .chart-tooltip {
   transition: none;
+  pointer-events: auto;
 }
 
 .tooltip-card h3 {
@@ -4500,6 +4572,41 @@ dialog::backdrop {
   height: 11rem;
 }
 
+/* A card's heading with the Chart/Table switch at its right. */
+.card-head.has-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.75rem;
+}
+
+.card-head.has-switch > * {
+  grid-column: 1;
+}
+
+.card-head.has-switch > .segmented {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+/* A chart's values, where the chart was. */
+.chart-table {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0 1rem 1rem;
+}
+
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+}
+
+.chart-table tbody th {
+  font-weight: inherit;
+  text-align: start;
+}
+
 .sparkline {
   display: block;
   color: var(--chart-3);
@@ -4594,8 +4701,8 @@ dl.split-list dt {
 
 dl.split-list dt i {
   flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
+  width: 0.9rem;
+  height: 0.9rem;
   border-radius: 2px;
 }
 

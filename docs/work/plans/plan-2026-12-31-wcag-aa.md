@@ -421,6 +421,26 @@ Acceptance: FR-004, FR-006.
 
 #### Results
 
+Built (2026-12-31), all four steps. **`scripts/ci-check.sh` has not been run**: auto mode blocked the last rebuild and replica render, so it is still to do before this branch is merged.
+
+- `chart()` requires a label; the weekday, month-day, net worth and Amazon charts have the Chart/Table switch; sparklines name their values.
+- Stripes and dots on the colour-only series, "▲ Near" on budgets, tooltips that stay under the pointer and close with Esc, keyboard stops for the Overview's title-only amounts, range and slider names.
+
+Checked:
+- `node --test crates/goldman/tests/js/*.test.mjs`: 90 of 90 pass.
+- Headless Chromium against a throwaway server: switch, focus, tooltips, Esc, names and slider values behaved as intended. The page errors it reported also occur with the unchanged UI.
+- Not checked: the final stripe gradient in `app.css` (changed after the last build and render, to remove a seam on the wide Excess bar), and anything in the real WebKitGTK app.
+- Replicas: `~/dev/reviews/goldman/2026-12-31-wcag-session-2/index.html`, group "charts". Every replica mismatched its screen, so the page shows screenshots; they predate the stripe change.
+
+For the merge:
+- `.near-mark` uses `--warn`; point it at Track A's `--warn-text`.
+- Check the new switch and patterns in three themes with Track A's colours.
+- The focusable Overview pieces have `data-focus` keys for Track B's focus restore.
+
+Open:
+- Balances' range and zoom controls stay visible in Table view and don't narrow the table.
+- The Recurring "Up from" badge's tooltip and the disabled range buttons' `title` are still mouse-only.
+
 ## Session 3: Sweep and publish
 
 Branch: `feat/accessibility`. Read first: shared list, all Results.

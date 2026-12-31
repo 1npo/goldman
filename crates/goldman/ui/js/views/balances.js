@@ -212,7 +212,7 @@ export default {
       data-zoom="${id}" title="${title}">${label}</button>`;
     return html`<div class="chart-controls">
       <div class="segmented" role="radiogroup" aria-label="Range" title="Range${this.app.keyHint("balances.range")}">
-        ${this.ranges().map((r) => html`<button type="button" role="radio" data-range="${r.id}" aria-label="${r.name}"
+        ${this.ranges().map((r) => html`<button type="button" role="radio" data-range="${r.id}" aria-label="${r.label}, ${r.name}"
           ${r.open ? "" : raw('disabled title="The readings don\'t go back that far"')}>${r.label}</button>`)}
       </div>
       <div class="zoom-groups">${Object.entries(ZOOM_BUTTONS).map(([group, buttons]) => html`<div class="zoom-group" role="group" aria-label="${group}">
@@ -251,7 +251,7 @@ export default {
         ${series.length > 1 ? html`<section class="card">
           <header class="card-head"><h3>Net worth over time</h3></header>
           ${this.zoomControls()}
-          <canvas class="chart-medium" id="worth-chart" aria-label="Net worth over time; the arrow keys pan it"></canvas>
+          <canvas class="chart-medium" id="worth-chart"></canvas>
         </section>` : ""}
         <section class="card table-card">
           <header class="card-head"><h3>Overview</h3></header>
@@ -272,7 +272,13 @@ export default {
     }
     this.table.draw($("#accounts", this.root));
     if (series.length > 1) {
-      chart($("#worth-chart", this.root), {
+      const canvas = $("#worth-chart", this.root);
+      chart(canvas, {
+        label: "Net worth over time; the arrow keys pan it",
+        table: {
+          key: "net-worth", head: "Date", values: ["Net worth"],
+          heading: canvas.closest("section").querySelector(".card-head"),
+        },
         type: "line",
         rows: series.map((p) => ({ day: p.day, net: amountOf(p.worth.net) })),
         series: {
