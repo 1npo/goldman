@@ -5172,7 +5172,8 @@ dl.split-list dd {
   font-size: 0.85rem;
 }
 
-.segmented button:disabled {
+.segmented button:disabled,
+.segmented button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }

@@ -45,6 +45,14 @@ const CADENCE = {
 const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** How much a recurring charge went up, if it did. A Tab stop while its row is selected,
+ * so that the keyboard reaches the tip. */
+export function increaseBadge(r) {
+  if (!r.increase) return "";
+  return html`<span class="badge" data-variant="destructive" data-row-stop tabindex="-1" role="img"
+    aria-label="+${money(r.increase)}, up from ${money(r.previous)}" title="Up from ${money(r.previous)}">+${money(r.increase)}</span> `;
+}
+
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /** The first and last day of a period, as Transactions filters take them. */
@@ -453,7 +461,7 @@ export default {
         { key: "cadence", label: "Every", sort: (r) => Object.keys(CADENCE).indexOf(r.cadence), cell: (r) => CADENCE[r.cadence] },
         {
           key: "amount", label: "Latest", align: "end", sort: (r) => amountOf(r.amount),
-          cell: (r) => html`${r.increase ? html`<span class="badge" data-variant="destructive" title="Up from ${money(r.previous)}">+${money(r.increase)}</span> ` : ""}${money(r.amount)}`,
+          cell: (r) => html`${increaseBadge(r)}${money(r.amount)}`,
         },
         { key: "last", label: "Last", sort: (r) => r.last, cell: (r) => html`<span class="nowrap">${day(r.last)}</span>` },
         { key: "next", label: "Next", sort: (r) => r.next, cell: (r) => html`<span class="nowrap">${day(r.next)}</span>` },

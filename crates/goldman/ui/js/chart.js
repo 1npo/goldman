@@ -5,7 +5,7 @@
 // the caller shows beside it. The charts' tooltips stay while the pointer is on them,
 // and Esc closes them.
 
-import { $$, element, escape, html } from "./dom.js";
+import { $, $$, element, escape, html, render } from "./dom.js";
 import { axisMoney, cents, day, dayOf, dayText, fullDate, money as usd } from "./format.js";
 
 const DAY = 86400000;
@@ -71,6 +71,11 @@ export function viewSwitch(key, show) {
   return node;
 }
 
+/** dataTable's body rows: [name, ...values] each. */
+export function dataRows(rows) {
+  return html`${rows.map(([name, ...values]) => html`<tr><th scope="row">${name}</th>${values.map((v) => html`<td class="num">${v}</td>`)}</tr>`)}`;
+}
+
 /**
  * A chart's values as a table that scrolls by itself: `heads` over the columns, and
  * `rows` of [name, ...values], each already text.
@@ -78,7 +83,7 @@ export function viewSwitch(key, show) {
 export function dataTable(label, heads, rows) {
   return html`<div class="chart-table" role="region" tabindex="0" aria-label="${label}"><table class="table data-table" aria-label="${label}">
     <thead><tr>${heads.map((h, i) => html`<th scope="col" class="${i ? "num" : ""}">${h}</th>`)}</tr></thead>
-    <tbody>${rows.map(([name, ...values]) => html`<tr><th scope="row">${name}</th>${values.map((v) => html`<td class="num">${v}</td>`)}</tr>`)}</tbody>
+    <tbody>${dataRows(rows)}</tbody>
   </table></div>`;
 }
 
@@ -91,15 +96,29 @@ export function tableRows(rows, series, { money = true, names = null } = {}) {
   ]);
 }
 
+/** How each chart's table is filled again, by canvas. */
+const refills = new WeakMap();
+
+/** Fills the table of `canvas`'s chart again, if it is showing: what `keep` lets
+ * through may have changed. */
+export function refreshTable(canvas) {
+  refills.get(canvas)?.();
+}
+
 /** Puts the switch in the chart's heading, and the table where the chart is. */
-function tableView(canvas, label, rows, series, money, { key, head, heading, values, names }) {
+function tableView(canvas, label, rows, series, money, { key, head, heading, values, names, keep = null, shown = null }) {
   const box = canvas.parentElement; // the helper's container
-  const table = element(dataTable(label, [head, ...values], tableRows(rows, series, { money, names })));
+  const cells = tableRows(rows, series, { money, names });
+  const kept = () => (keep ? cells.filter((_, i) => keep(rows[i])) : cells);
+  const table = element(dataTable(label, [head, ...values], kept()));
   box.after(table);
+  if (keep) refills.set(canvas, () => table.hidden || render($("tbody", table), dataRows(kept())));
   heading.classList.add("has-switch");
   heading.append(viewSwitch(key, (on) => {
     box.hidden = on;
     table.hidden = !on;
+    refills.get(canvas)?.();
+    shown?.(on);
   }));
 }
 
@@ -188,9 +207,11 @@ function striped(color) {
  * `{day, …}` along a time axis (a series' `fill` colours the area under it; `zoom`, a ChartZoom (zoom.js) holding the
  * same points, says which part is shown and lets the user change it); `legend` lists
  * the series under the chart; `click(index)` hears a click on a row's bar or point.
- * `table` ({key, head, heading, values, names?}) adds the Chart/Table switch to the
+ * `table` ({key, head, heading, values, names?, label?, keep?, shown?}) adds the Chart/Table switch to the
  * `heading` element: the table has `head` over the rows' names (`names`, else their day
- * or label) and `values` over the series; the choice is remembered under `key`.
+ * or label) and `values` over the series; the choice is remembered under `key`. The
+ * table is named `label`, else as the chart; it holds the rows `keep(row)` lets through
+ * (refreshTable fills it again); `shown(table)` hears which of the two is showing.
  */
 export function chart(canvas, { label: name, table = null, type = "bar", rows, series, money = true, horizontal = false, stacked = false, click = null, axis = true, legend = false, zero = true, timeline = false, zoom = null }) {
   if (!name) throw new Error("A chart needs a label");
@@ -248,7 +269,7 @@ export function chart(canvas, { label: name, table = null, type = "bar", rows, s
   // A chart that zooms takes the arrow keys, so a screen reader must pass them on.
   canvas.setAttribute("role", zoom ? "application" : "img");
   canvas.setAttribute("aria-label", name);
-  if (table) tableView(canvas, name, rows, series, money, table);
+  if (table) tableView(canvas, table.label ?? name, rows, series, money, table);
   closeOnEscape();
   drawn.add(canvas);
   return instance;

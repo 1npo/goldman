@@ -305,7 +305,7 @@ State:
 - `js/chart.js`:
   - `chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change.
   - Every chart needs a `label`, its accessible name; `chart` throws without one. A zooming chart has `role="application"` (it takes the arrow keys), any other `role="img"`.
-  - With `table`, the card's heading gets the Chart/Table switch and the chart's `rows` and `series` are also a table. Which charts show as tables is kept in memory while the app runs, and saved nowhere.
+  - With `table`, the card's heading gets the Chart/Table switch and the chart's `rows` and `series` are also a table, which `keep` can narrow (`refreshTable` fills it again) and `shown` hears about (Balances narrows it to its range and hides the zoom buttons). Which charts show as tables is kept in memory while the app runs, and saved nowhere.
   - A series marked `striped` is filled with stripes of the card's colour. Where series are told apart in CSS (Overview bars, Analytics split, import kinds), `app.css` adds the stripes and dots: no series differs by colour alone.
   - The tooltips of `chart.min.js` are hidden by Chart.js as the pointer leaves the canvas; `hoverableTip` keeps one open while the pointer is on it, and Esc closes it.
   - `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored.

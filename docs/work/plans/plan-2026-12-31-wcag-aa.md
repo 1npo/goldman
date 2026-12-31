@@ -432,14 +432,18 @@ Checked:
 - Not checked: the final stripe gradient in `app.css` (changed after the last build and render, to remove a seam on the wide Excess bar), and anything in the real WebKitGTK app.
 - Replicas: `~/dev/reviews/goldman/2026-12-31-wcag-session-2/index.html`, group "charts". Every replica mismatched its screen, so the page shows screenshots; they predate the stripe change.
 
+Added the same day, at the user's answers to two questions:
+- In Table view on Balances the range buttons filter the table (it follows the days in view, as the Net worth tile does) and the zoom buttons are hidden; the zoom in and out commands are unavailable there.
+- The Recurring "Up from" badge is a Tab stop while its row is selected. Disabled range buttons use `aria-disabled`, so they can be focused and show their tip.
+- Checked with `node --test` only (94 of 94). Neither change has been built, rendered or run in the app; the parent session does that.
+
 For the merge:
 - `.near-mark` uses `--warn`; point it at Track A's `--warn-text`.
 - Check the new switch and patterns in three themes with Track A's colours.
 - The focusable Overview pieces have `data-focus` keys for Track B's focus restore.
 
 Open:
-- Balances' range and zoom controls stay visible in Table view and don't narrow the table.
-- The Recurring "Up from" badge's tooltip and the disabled range buttons' `title` are still mouse-only.
+- None.
 
 ## Session 3: Sweep and publish
 

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { chart, dataTable, dayNumber, dayTicks, hoverableTip, sparkline, switchMarkup, tableRows } from "../../ui/js/chart.js";
 import { dayText } from "../../ui/js/format.js";
 import { ChartZoom, within, zoomed } from "../../ui/js/zoom.js";
+import { increaseBadge } from "../../ui/js/views/analytics.js";
 import { markupOf } from "./markup.mjs";
 
 const days = (ticks) => ticks.map((d) => dayText(new Date(d * 86400000)));
@@ -94,4 +95,15 @@ test("leaving a chart for its tooltip doesn't close it", () => {
 
   assert.equal(out(onTip), false);
   assert.equal(out({}), undefined);
+});
+
+test("a recurring rise is a Tab stop of its row that names what it went up from", () => {
+  const usd = (amount) => ({ amount, currency: "USD" });
+
+  const badge = markupOf(increaseBadge({ increase: usd("5.00"), previous: usd("20.00") }));
+
+  assert.match(badge, /data-row-stop tabindex="-1"/);
+  assert.match(badge, /aria-label="\+\$5\.00, up from \$20\.00"/);
+  assert.match(badge, /title="Up from \$20\.00"/);
+  assert.equal(increaseBadge({ increase: null }), "");
 });

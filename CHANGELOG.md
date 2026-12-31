@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts.
+- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table follows the chart's range.
 - A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
 
 ### Changed
@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.
-- Charts have names for screen readers, small trend lines read out their values, and chart tooltips stay while the pointer is on them and close with Esc. The amounts in the bars at the top of Budgets can be reached with Tab.
+- Charts have names for screen readers, small trend lines read out their values, and chart tooltips stay while the pointer is on them and close with Esc. The amounts in the bars at the top of Budgets can be reached with Tab. The keyboard also reaches why a Balances range is disabled and, on the selected recurring charge, what it went up from.
 
 ## [0.41.0] - 2026-12-31
 

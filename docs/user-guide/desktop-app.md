@@ -365,7 +365,7 @@ A recurring merchant charges on a steady cadence (weekly, every 2 weeks, monthly
 
 - **Each row** has the latest amount, the last and next dates, and the cost a year.
 - **The view** also has how many there are and their yearly total.
-- **A rise:** a charge higher than the one before is marked with the rise.
+- **A rise:** a charge higher than the one before is marked with the rise. Point at the mark, or **Tab** to it from its selected row, to see what it went up from.
 - **To be listed**, a merchant needs three charges (two for a yearly one), and the latest recent enough to look active.
 
 This is worked out from your own transactions, so it can differ from `goldman recurring`, which asks Plaid.
@@ -378,9 +378,9 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - Under **Assets** and **Liabilities** is how many accounts each comes from. An account with no balance yet, or in another currency than US dollars, is in neither.
 - **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading.
   - The chart is shown once there are readings from two days.
-  - **Chart** / **Table** shows every reading as a table instead. The range and zoom buttons don't narrow the table.
+  - **Chart** / **Table** shows the readings as a table instead. The range buttons choose which readings it holds, and the zoom buttons are hidden.
   - The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
-- **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
+- **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled, and its tip says why; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.
   - Drag to move the chart. Drag along the time axis, or along the dollar axis, to select a span to zoom to; **Escape** cancels a drag.
   - **Time** (earlier, out, in, later) and **Dollars** (out, in, **Fit**) buttons do the same without a mouse. With the chart focused, the arrow keys move it; **+** and **-** zoom in and out, and **0** (or **Reset**) shows the whole chart again.
