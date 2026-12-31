@@ -114,4 +114,4 @@ What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache 2.0. See [LICENSE](LICENSE).
