@@ -365,13 +365,13 @@ function themePicker() {
   const hint = keyHint("theme.cycle");
   const choice = app.theme();
   return html`<div class="segmented theme-picker" id="theme-picker" role="radiogroup" aria-label="Theme">
-    ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"
+    ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}" data-focus="theme:${t}"
       aria-checked="${String(choice === t)}" tabindex="${choice === t ? "0" : "-1"}"
       title="${themeTitle(t)}${hint}" aria-label="${themeTitle(t)}">${raw(icon(THEME_BUTTONS[t][0]))}</button>`)}
   </div>`;
 }
 
-function wireThemePicker(refocus) {
+function wireThemePicker() {
   const buttons = $$("#theme-picker [data-theme]");
   for (const button of buttons) {
     // A click picks a theme; it does not take the keyboard focus from the view.
@@ -386,10 +386,11 @@ function wireThemePicker(refocus) {
       if (!by) return;
       e.preventDefault();
       e.stopPropagation();
-      app.setTheme(THEMES[(THEMES.indexOf(button.dataset.theme) + by + THEMES.length) % THEMES.length]);
+      const next = THEMES[(THEMES.indexOf(button.dataset.theme) + by + THEMES.length) % THEMES.length];
+      app.setTheme(next); // redraws the picker at once; the focus goes on to the choice
+      $(`#theme-picker [data-theme="${next}"]`)?.focus();
     });
   }
-  if (refocus) $(`#theme-picker [data-theme="${refocus}"]`)?.focus();
 }
 
 /** The sidebar, the top bar, and the banners: everything around the view. */
@@ -407,8 +408,11 @@ function drawChrome() {
     <h3 id="nav-${g}">${group.label}</h3>
     <ul>${group.views.map((id) => {
       const view = VIEWS[id];
-      const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
-      return html`<li><a href="#" data-view="${id}" title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}
+      const waiting = id === "transactions" && review ? `${review} waiting for a category` : "";
+      const badge = waiting ? html`<span class="badge nav-badge" title="${waiting}">${review}</span>` : "";
+      // The link's tip says what the badge's does, which the keyboard can't reach.
+      const tip = `${view.title}${keyHint(`view.${id}`)}${waiting ? `\n${waiting}` : ""}`;
+      return html`<li><a href="#" data-view="${id}" data-focus="nav:${id}" title="${tip}" ${current === id ? raw('aria-current="page"') : ""}
         ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
         ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keysIn(`view.${id}`)}</a></li>`;
     })}</ul></div>`)}`);
@@ -419,8 +423,6 @@ function drawChrome() {
     });
   }
 
-  // A redraw replaces the picker's buttons: keep the keyboard focus on it if it had it.
-  const refocus = document.activeElement?.closest?.("#theme-picker") ? document.activeElement.dataset.theme : null;
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
@@ -436,7 +438,7 @@ function drawChrome() {
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
-      ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
+      ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? raw('aria-disabled="true"') : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
         ${syncing ? spinner() : raw(icon("download"))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
       </button>` : ""}
@@ -450,7 +452,7 @@ function drawChrome() {
       </button>
     </div>
     ${themePicker()}`);
-  wireThemePicker(refocus);
+  wireThemePicker();
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
   $("#open-about").addEventListener("click", () => app.run("view.about"));
@@ -479,7 +481,7 @@ function drawChrome() {
     banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}
       <h3>${kind === "warning" ? "The server reports a problem" : "Versions differ"}</h3>
       <section>${text}</section>
-      <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
+      <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" data-focus="dismiss:${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
   }
   // Only when they changed: without them, even for a moment, the page is taller, and one
   // that is scrolled to its end scrolls up.

@@ -27,7 +27,7 @@
         <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="close-sidebar"
           aria-controls="sidebar" aria-label="Collapse the sidebar"></button>
       </header>
-      <div id="server-label"></div>
+      <div id="server-label" tabindex="0"></div>
       <section id="nav"></section>
       <footer id="nav-footer"></footer>
     </nav>
@@ -35,7 +35,7 @@
 
   <main id="main">
     <header class="topbar" data-tauri-drag-region="deep">
-      <h1 id="view-title"></h1>
+      <h1 id="view-title" tabindex="-1"></h1>
     </header>
     <div id="banners" aria-live="polite"></div>
     <div id="view" tabindex="-1" role="region" aria-labelledby="view-title"></div>

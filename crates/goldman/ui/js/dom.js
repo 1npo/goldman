@@ -34,10 +34,18 @@ export function html(strings, ...values) {
  * Replaces the children of `element` with `markup` (from html``). The CSP refuses
  * style attributes, so sizes are written as data-width and data-left (percentages)
  * and set here through the DOM.
+ *
+ * The keyboard focus, if it was inside `element`, stays on the same control: the one
+ * with the same id, else the same `data-focus` key. A control of a list's item is keyed
+ * `control:item`; with its item gone, the same control of the first item takes the
+ * focus. With none of these, the page's heading does (a dialog's, in a dialog). A
+ * control drawn just after this (a table's rows) counts, as does one the caller focuses.
  */
 export function render(element, markup) {
+  const restore = holdFocus(element);
   element.innerHTML = markup[RAW];
   setSizes(element);
+  restore?.();
 }
 
 const drawn = new WeakMap();
@@ -48,6 +56,79 @@ export function renderChanged(element, markup) {
   drawn.set(element, markup[RAW]);
   render(element, markup);
   return true;
+}
+
+/** What names a control across a redraw: its id, else its `data-focus` key. */
+const focusKey = (control) => (control.id ? `#${control.id}` : control.dataset?.focus ?? null);
+
+/**
+ * Of `keys`, in page order, the index of the one that takes over the focus of the control
+ * keyed `held`: the same, else, for a list's `control:item`, the same control of the
+ * first item. -1 when neither is there.
+ */
+export function focusMatch(held, keys) {
+  if (held === null) return -1;
+  const same = keys.indexOf(held);
+  if (same >= 0) return same;
+  const colon = held.indexOf(":");
+  if (colon < 0) return -1;
+  const control = held.slice(0, colon + 1);
+  return keys.findIndex((key) => key?.startsWith(control));
+}
+
+/** Whether a focus can be put on `control`: it is neither disabled nor hidden. */
+const focusable = (control) => !control.disabled
+  && (control.checkVisibility?.({ visibilityProperty: true }) ?? !control.closest("[hidden]"));
+
+/** Puts the focus on the page's heading, or, from inside a dialog, on the dialog's. */
+function focusHeading(element, focusVisible) {
+  const dialog = element.closest?.("dialog[open]");
+  const heading = dialog ? dialog.querySelector("h2") : document.getElementById("view-title");
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus({ focusVisible });
+}
+
+/** How many redraws wait for a control with a key, to give it back the focus. */
+let awaited = 0;
+
+/** Whether a redraw still looks for the control that had the focus: nothing else should take it. */
+export const focusAwaited = () => awaited > 0;
+
+/** Notes where the focus is in `element`, which is about to be redrawn; the answer puts it back. */
+function holdFocus(element) {
+  const held = globalThis.document?.activeElement;
+  if (!held || held === element || !element.contains?.(held)) return null;
+  const key = focusKey(held);
+  const focusVisible = held.matches(":focus-visible");
+  const caret = typeof held.selectionStart === "number" ? [held.selectionStart, held.selectionEnd] : null;
+  const find = (match) => {
+    if (key === null) return null;
+    const controls = [...element.querySelectorAll("[id], [data-focus]")].filter(focusable);
+    return controls[match(controls.map(focusKey))] ?? null;
+  };
+  const put = (control) => {
+    control.focus({ preventScroll: true, focusVisible });
+    if (caret) control.setSelectionRange?.(...caret);
+  };
+  return () => {
+    const same = find((keys) => keys.indexOf(key));
+    if (same) {
+      put(same);
+      return;
+    }
+    // The control may be drawn by what comes next, and the view may choose for itself.
+    const waits = key === null ? 0 : 1;
+    awaited += waits;
+    queueMicrotask(() => {
+      awaited -= waits;
+      const now = document.activeElement;
+      if (now && now !== document.body) return;
+      const other = find((keys) => focusMatch(key, keys));
+      if (other) put(other);
+      else focusHeading(element, focusVisible);
+    });
+  };
 }
 
 function setSizes(root) {

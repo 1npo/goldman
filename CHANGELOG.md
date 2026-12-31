@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table follows the chart's range.
 - A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
+- On Transactions and Institutions, **→** opens the selected row and **←** closes it.
+- **Columns** has an up and a down arrow on each column, so a column moves with single clicks.
 
 ### Changed
 
@@ -23,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Screen readers hear how many results a search or filter leaves and what is loading, get names for the lists and the window, and hear which budget category a row is under.
 - A refusal from the server, or a required field left empty, is marked on the field it is about.
 - **Tab** reaches the minimize, maximize, and close buttons.
+- The keyboard focus stays where it was when a page redraws, as after changing the period or a shortcut.
+- Screen readers move through a table's rows with the arrow keys and read each row whole, each value with its column's name.
+- What only pointing showed is reachable from the keyboard: the selected row shows its tooltip, and **Tab** reaches the tooltips of System. Tooltips can be pointed at, and **Escape** hides them.
+- The arrow keys move along all the theme buttons, not only one step.
+- A rule's count of matches keeps its tooltip when the table is redrawn.
 - **Back** on Connect keeps the address you typed, and the search for servers no longer takes the focus when it ends.
 - The **Reconnecting** dot stops pulsing after a few seconds, and doesn't pulse with reduced motion.
 - With large system text the desktop app stays usable: the sidebar shows as its bar of icons, where it used to cover the page and dim it.

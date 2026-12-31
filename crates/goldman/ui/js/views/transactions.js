@@ -83,8 +83,12 @@ const canRefund = (r) => Boolean(r && !r.covers && !r.transaction.pending && amo
 
 const NONE = html`<span class="muted">—</span>`;
 
-/** A name in a category column: whole, wrapped only when the window is narrow. */
-const named = (name, tip = name, kind = "") => html`<span class="category-name ${kind}" title="${tip}">${name}</span>`;
+/**
+ * A name in a category column: whole, wrapped only when the window is narrow. With
+ * `rowTip`, its tip also shows while its row has the keyboard focus (tooltip.js).
+ */
+const named = (name, tip = name, kind = "", rowTip = false) =>
+  html`<span class="category-name ${kind}" title="${tip}" ${rowTip ? "data-row-tip" : ""}>${name}</span>`;
 
 /** Plaid's detailed code for a transaction, else its primary one, else none. */
 const plaidOf = (t) => t.pfc_detailed || t.pfc_primary || null;
@@ -342,7 +346,7 @@ export default {
   categoryCell(r) {
     if (r.covered?.length) return stacked(r.covered, (c) => c.category?.name ?? null, r.covered_more, NEEDS_CATEGORY);
     if (!r.category) return NEEDS_CATEGORY;
-    return named(r.category.name, [r.category.name, SOURCES[r.source]].filter(Boolean).join(" · "));
+    return named(r.category.name, [r.category.name, SOURCES[r.source]].filter(Boolean).join(" · "), "", true);
   },
 
   /** Who chose the row's category; a charge with purchases has a line for each. */
@@ -403,7 +407,7 @@ export default {
     if (failure) {
       const end = $("#more", this.root);
       render(end, html`<span class="negative">The older transactions did not load: ${failure}</span>
-        <button type="button" class="btn" data-variant="link" data-size="sm">Try again</button>`);
+        <button type="button" class="btn" data-variant="link" data-size="sm" data-focus="retry-older">Try again</button>`);
       $("button", end).addEventListener("click", () => {
         render(end, waiting("Loading older transactions…"));
         announce("Loading older transactions");
@@ -414,9 +418,7 @@ export default {
     this.whole = f;
     this.rows = rows;
     this.table.setRows(rows);
-    const focused = $("#txn-table", this.root)?.contains(document.activeElement);
     this.draw();
-    if (focused) this.table.focus();
   },
 
   /** Changes some filters and reloads; the search keeps its focus. Clears the checks. */
@@ -630,7 +632,7 @@ export default {
     const row = $("#chips", root);
     row.hidden = !chips.length;
     render(row, html`${chips.map(([key, glyph, text]) => html`<span class="chip">${raw(icon(glyph))}${text}
-        <button type="button" class="chip-remove" data-clear="${key}" aria-label="Remove the filter ${text}">${raw(icon("x"))}</button></span>`)}
+        <button type="button" class="chip-remove" data-clear="${key}" data-focus="clear:${key}" aria-label="Remove the filter ${text}">${raw(icon("x"))}</button></span>`)}
       <button type="button" class="btn" data-variant="link" data-size="sm" id="clear" title="Clear the filters${this.app.keyHint("transactions.filter.clear")}">Clear all</button>`);
     this.panel.sync();
 

@@ -2232,6 +2232,12 @@ p + .facts {
   outline-offset: -2px;
 }
 
+/* A button that waits keeps the keyboard focus, which `disabled` would take from it. */
+.btn[aria-disabled="true"] {
+  opacity: 50%;
+  pointer-events: none;
+}
+
 .data-table tr.superseded td {
   color: var(--muted-foreground);
 }
@@ -4141,6 +4147,24 @@ th[data-drop="after"]::after {
   pointer-events: none;
 }
 
+/* The page's tooltip (tooltip.js) stays while the pointer is on it, and across the gap to
+   it (GAP there). */
+#tooltip {
+  overflow: visible;
+  pointer-events: auto;
+}
+
+#tooltip::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -7px;
+}
+
+#tooltip.through {
+  pointer-events: none;
+}
+
 /* The text of a `title`. */
 .tooltip-card.plain {
   max-width: min(24rem, calc(100vw - 1rem));
@@ -4343,6 +4367,30 @@ dialog::backdrop {
   justify-content: flex-start;
   align-items: center;
   gap: 0.5rem;
+}
+
+/* The arrows that move an item (picker.js) lie over the end of its option. */
+.picker-row {
+  position: relative;
+}
+
+#picker .picker-row [role="option"] {
+  padding-inline-end: 4.5rem;
+}
+
+.picker-moves {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#picker .picker-moves .btn {
+  width: 1.6rem;
+  height: 1.6rem;
+  min-height: 0;
 }
 
 .picker-check {

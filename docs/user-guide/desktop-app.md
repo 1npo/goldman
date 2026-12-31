@@ -98,12 +98,19 @@ A server problem or a version difference has an **×** that closes it, until the
 Most views are tables.
 
 - **Select a row:** one row is selected. Click it, or move with the arrow keys, Home, and End.
+- **Open a row:** on Transactions and Institutions, → shows the whole of the selected row, and ← closes it.
+- **From the keyboard,** the selected row shows what pointing would tell you: who set a transaction's category, what a rule matches, or why an institution has its status. A screen reader reads the row whole, each value with its column's name.
 - **Scroll:** **Page Up** and **Page Down** scroll the whole page, on every view.
 - **Act on a row:** the commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one.
 - **Sort:** click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order. From the keyboard, Tab to the headings, move along them with ← and →, and press Enter to sort.
 - **Reverse:** `Shift+S` reverses the current order, the default one included.
 - **Empty values** sort last.
 - **Several tables:** where a view has several, Tab moves between them, and the commands act on the one last used.
+
+### Focus and tooltips
+
+- When a page redraws, the keyboard focus stays on the control that had it. If that control is gone, the focus goes to the same control of the list's first item, or to the page's heading.
+- A tooltip also shows when you Tab to what it belongs to. You can move the pointer onto it, and Escape hides it.
 
 ## The Budgets view
 
@@ -220,7 +227,7 @@ A charge whose purchases were linked to it is struck through and grey. The purch
 - The search and the column headings stay in view as you scroll.
 - Category names show in full, wrapping in a narrow window.
 - The description and account are cut short with an ellipsis (point at it to read all of it).
-- The small arrow at the end of a description shows its whole row, wrapped. Any number of rows can be open.
+- The small arrow at the end of a description, or → on the selected row, shows its whole row, wrapped (← closes it). Any number of rows can be open.
 - When the columns don't fit, the table scrolls sideways.
 
 What you can do in the table:
@@ -252,7 +259,7 @@ What you can do in the table:
   - Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
 - **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown.
   - Enter or a click shows or hides the active one, and the list stays open.
-  - **Shift+↑** and **Shift+↓** move it.
+  - **Shift+↑** and **Shift+↓** move it, and so do the arrows at the end of each column's line.
   - At least one column stays shown.
   - **Reset to the default columns** puts back the order and what is hidden.
   - You can also drag a heading, or press Alt+Left and Alt+Right on one.
@@ -477,7 +484,7 @@ The institutions the server syncs (its Items, see [Linking accounts](../USER_GUI
   - An institution that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on.
   - If the institution is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
 - Each row ends with **Fix login** and **Remove** buttons, which act on that row's institution; the keys act on the selected row.
-- A name too long for its column is cut short; the arrow beside it shows it all.
+- A name too long for its column is cut short; the arrow beside it, or → on the selected row, shows it all.
 - **Fix login** (`F`): Plaid Link for the selected institution, to sign in again or change which accounts it shares.
 - **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](linking-accounts.md#remove-an-account)). Its transactions stay.
 

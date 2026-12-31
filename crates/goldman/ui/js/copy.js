@@ -18,7 +18,7 @@ export async function copyText(value, what) {
 export function copyButton(value, what) {
   const label = `Copy the ${what.toLowerCase()}`;
   return html`<button type="button" class="btn copy-button" data-variant="ghost" data-size="icon-xs"
-    data-copy="${value}" data-what="${what}" title="${label}" aria-label="${label}">${raw(icon("copy"))}</button>`;
+    data-copy="${value}" data-what="${what}" data-focus="copy:${what}" title="${label}" aria-label="${label}">${raw(icon("copy"))}</button>`;
 }
 
 /** A command to run elsewhere, with its copy button. */

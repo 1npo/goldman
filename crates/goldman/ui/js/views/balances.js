@@ -45,7 +45,7 @@ export function isWithin(day, [from, to]) {
 /** A range's button. One that reaches past the readings can still be reached, so that
  * its tip says why it does nothing. */
 export function rangeButton({ id, label, name, open }) {
-  return html`<button type="button" role="radio" data-range="${id}" aria-label="${label}, ${name}"
+  return html`<button type="button" role="radio" data-range="${id}" data-focus="range:${id}" aria-label="${label}, ${name}"
     ${open ? "" : raw('aria-disabled="true" title="The readings don\'t go back that far"')}>${label}</button>`;
 }
 
@@ -221,9 +221,9 @@ export default {
 
   zoomControls() {
     const button = (id, glyph, label, command) => html`<button type="button" class="btn" data-variant="outline" data-size="icon-sm"
-      data-zoom="${id}" aria-label="${label}" title="${label}${command ? this.app.keyHint(command) : ""}">${raw(icon(glyph))}</button>`;
+      data-zoom="${id}" data-focus="zoom:${id}" aria-label="${label}" title="${label}${command ? this.app.keyHint(command) : ""}">${raw(icon(glyph))}</button>`;
     const text = (id, label, title) => html`<button type="button" class="btn" data-variant="outline" data-size="sm"
-      data-zoom="${id}" title="${title}">${label}</button>`;
+      data-zoom="${id}" data-focus="zoom:${id}" title="${title}">${label}</button>`;
     return html`<div class="chart-controls">
       <div class="segmented" role="radiogroup" aria-label="Range" title="Range${this.app.keyHint("balances.range")}">
         ${this.ranges().map(rangeButton)}

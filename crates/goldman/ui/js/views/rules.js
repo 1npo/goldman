@@ -109,7 +109,10 @@ export default {
         },
         {
           key: "matches", label: "Matches", align: "end", sort: (r) => this.counts.get(r.id)?.matches ?? null,
-          cell: (r) => html`<span class="tabular" data-matches="${r.id}">${this.countText(r.id)}</span>`,
+          cell: (r) => {
+            const p = this.counts.get(r.id);
+            return html`<span class="tabular" data-matches="${r.id}" data-row-tip title="${p ? previewText(p) : ""}">${this.countText(r.id)}</span>`;
+          },
         },
         {
           key: "enabled", label: "On", align: "end", sort: (r) => Number(r.enabled),
@@ -183,6 +186,7 @@ export default {
         if (cell) {
           cell.textContent = this.countText(rule.id);
           if (p) setTip(cell, previewText(p));
+          this.table.describe(cell);
         }
       }
     };
