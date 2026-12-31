@@ -421,7 +421,7 @@ Acceptance: FR-004, FR-006.
 
 #### Results
 
-Built (2026-12-31), all four steps. **`scripts/ci-check.sh` has not been run**: auto mode blocked the last rebuild and replica render, so it is still to do before this branch is merged.
+Built (2026-12-31), all four steps. Auto mode blocked the subagent's last build and replica render; the parent session ran them and `scripts/ci-check.sh` with the user's approval, and it passed.
 
 - `chart()` requires a label; the weekday, month-day, net worth and Amazon charts have the Chart/Table switch; sparklines name their values.
 - Stripes and dots on the colour-only series, "▲ Near" on budgets, tooltips that stay under the pointer and close with Esc, keyboard stops for the Overview's title-only amounts, range and slider names.
