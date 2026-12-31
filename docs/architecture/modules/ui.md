@@ -343,8 +343,8 @@ The guard tests in `tests/guard.rs` (`every_theme_sets_every_token`, `no_rule_ou
 ### Assets and transitions
 
 - Vendored files are pinned with their hashes in `ui/vendor/README.md`.
-- The icon is `icons/icon.svg` (a ledger table in a clockwise arrow, on a white disc for dark panels), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
-- `ui/icon.svg` is the same without the disc, cropped to the ring so that it fills its box. The app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
+- The icon is `icons/icon.svg` (a ledger table in a clockwise arrow, gold on a rounded square of the night theme's black), rasterized by `scripts/draw-icon.py` into `icon.png` and `icon.ico` (rerun it after changing the design).
+- `ui/icon.svg` is the same logo without the square, in thinner lines, cropped to the ring so that it fills its box. The app paints it through a CSS mask (`.logo`), gold beside the name (the sidebar and System).
 
 `app.go` fades the old page out (40 ms), mounts the new one, and fades it in (80 ms) with `js/transition.js`: the two are never on screen together.
 
