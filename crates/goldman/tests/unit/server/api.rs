@@ -1803,6 +1803,40 @@ fn what_is_not_amazon_orders_is_refused_and_nothing_is_written() {
     assert_eq!(api.get("/transactions").1, json!([]));
 }
 
+#[test]
+fn an_older_clients_large_zip_is_told_to_update() {
+    let api = Api::start();
+    let mut zip = b"PK".to_vec();
+    zip.resize(36 << 20, 0);
+
+    let (status, body) = api.upload("/import/amazon", zip);
+
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("update goldman on the computer that sent it"),
+        "{body}"
+    );
+}
+
+#[test]
+fn more_than_32_mib_of_orders_is_refused() {
+    let api = Api::start();
+
+    let (status, body) = api.upload("/import/amazon?all=true", vec![b' '; (32 << 20) + 1]);
+
+    assert_eq!(
+        (status, body["error"]["message"].as_str()),
+        (
+            413,
+            Some("More than 32 MiB of orders: import fewer at a time")
+        )
+    );
+    assert_eq!(api.get("/transactions").1, json!([]));
+}
+
 // --- Alerts sent ---------------------------------------------------------------------
 
 #[test]

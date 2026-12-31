@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
-  bucketAt, buckets, daysOf, headerName, isZip, place, preset, selected, span, summary, touched,
+  bucketAt, buckets, daysOf, dragged, headerName, isZip, place, preset, pressed, rangeProblem, selected, span,
+  summary, ticks, touched,
 } from "../../ui/js/amazon-data.js";
 
 const rows = [
@@ -28,6 +29,12 @@ describe("preset", () => {
   test("starts at the first row with no transaction from elsewhere", () => {
     assert.deepEqual(preset(rows, null), { from: "2026-01-20", to: "2026-04-01" });
     assert.deepEqual(preset([], null), { from: "", to: "" });
+  });
+});
+
+describe("span", () => {
+  test("is the first and last day in any order, and null for no rows", () => {
+    assert.deepEqual(span([...rows].reverse()), { first: "2026-01-20", last: "2026-04-01" });
     assert.equal(span([]), null);
   });
 });
@@ -38,6 +45,29 @@ describe("summary", () => {
       { count: 2, cents: 1250, first: "2026-01-20", last: "2026-03-02" });
     assert.deepEqual(summary(rows, "orders", "2026-01-21", "2026-03-01"),
       { count: 0, cents: 0, first: null, last: null });
+  });
+
+  test("holds nothing while an end is blank or half typed", () => {
+    const none = { count: 0, cents: 0, first: null, last: null };
+
+    assert.deepEqual(summary(rows, "orders", "", "2026-04-01"), none);
+    assert.deepEqual(summary(rows, "orders", "2026-1-1", "2026-04-01"), none);
+    assert.deepEqual(summary(rows, "orders", "2026-01-01", "2026"), none);
+  });
+});
+
+describe("rangeProblem", () => {
+  test("is null for a range, one day included", () => {
+    assert.equal(rangeProblem("2026-01-01", "2026-01-01"), null);
+  });
+
+  test("names the end that isn't a day", () => {
+    assert.match(rangeProblem("", "2026-01-01"), /^From: give a day as YYYY-MM-DD/);
+    assert.match(rangeProblem("2026-01-01", "2026-02-30"), /^To: give a day as YYYY-MM-DD/);
+  });
+
+  test("refuses days the wrong way round", () => {
+    assert.equal(rangeProblem("2026-02-01", "2026-01-01"), "The first day comes after the last.");
   });
 });
 
@@ -78,9 +108,9 @@ describe("buckets", () => {
   });
 });
 
-describe("the range on the timeline", () => {
-  const months = buckets(rows, "month", all, "", "");
+const months = buckets(rows, "month", all, "", "");
 
+describe("place", () => {
   test("lies where its days are", () => {
     assert.deepEqual(place(months, "2026-01-01", "2026-04-30"), { left: 0, right: 1 });
     assert.deepEqual(place(months, "2025-01-01", "2030-01-01"), { left: 0, right: 1 });
@@ -93,17 +123,87 @@ describe("the range on the timeline", () => {
     assert.equal(place(months, "2027-01-01", "2027-02-01"), null);
   });
 
-  test("dragging picks whole months, kept within the rows' days", () => {
+});
+
+describe("bucketAt", () => {
+  test("is the bucket under a fraction of the width, kept on the timeline", () => {
+    assert.deepEqual([-0.1, 0, 0.26, 0.99, 1.2].map((f) => bucketAt(months, f)), [0, 0, 1, 3, 3]);
+  });
+});
+
+describe("daysOf", () => {
+  test("is whole months in either order, kept within the rows' days", () => {
     const days = span(rows);
 
-    assert.deepEqual([-0.1, 0, 0.26, 0.99, 1.2].map((f) => bucketAt(months, f)), [0, 0, 1, 3, 3]);
     assert.deepEqual(daysOf(months, 2, 1, days), { from: "2026-02-01", to: "2026-03-31" });
     assert.deepEqual(daysOf(months, 0, 3, days), { from: "2026-01-20", to: "2026-04-01" });
   });
 
-  test("knows which months a range touches", () => {
+});
+
+describe("touched", () => {
+  test("is the first and last month a range touches", () => {
     assert.deepEqual(touched(months, "2026-02-09", "2026-04-01"), [1, 3]);
     assert.deepEqual(touched(months, "2025-01-01", "2027-01-01"), [0, 3]);
+  });
+});
+
+describe("pressed", () => {
+  test("takes an end by its handle, the range inside it, and a new one outside", () => {
+    const [from, to] = ["2026-02-09", "2026-03-15"];
+
+    assert.equal(pressed(months, from, to, 1, "from").part, "from");
+    assert.equal(pressed(months, from, to, 2).part, "range");
+    assert.equal(pressed(months, from, to, 3).part, "new");
+    assert.equal(pressed(months, "", to, 1).part, "new");
+  });
+
+  test("draws a new range inside one that covers the whole timeline", () => {
+    assert.equal(pressed(months, "2026-01-20", "2026-04-01", 2).part, "new");
+  });
+});
+
+describe("dragged", () => {
+  const days = span(rows);
+  const range = pressed(months, "2026-02-09", "2026-04-01", 2);
+
+  test("moves a range by whole months", () => {
+    assert.deepEqual(dragged(months, range, 1, days), { from: "2026-01-20", to: "2026-03-31" });
+  });
+
+  test("keeps the days of a range that can't move further", () => {
+    assert.deepEqual(dragged(months, range, 3, days), { from: "2026-02-09", to: "2026-04-01" });
+    assert.deepEqual(dragged(months, range, 2, days), { from: "2026-02-09", to: "2026-04-01" });
+  });
+
+  test("moves one end and not past the other", () => {
+    assert.deepEqual(dragged(months, { ...range, part: "from" }, 0, days), { from: "2026-01-20" });
+    assert.deepEqual(dragged(months, { ...range, part: "to" }, 0, days), { to: "2026-02-28" });
+  });
+
+  test("draws a new range either way from where it started", () => {
+    assert.deepEqual(dragged(months, { part: "new", start: 2 }, 1, days), { from: "2026-02-01", to: "2026-03-31" });
+  });
+});
+
+describe("ticks", () => {
+  const monthly = (first, last) => buckets([{ kind: "orders", date: first }, { kind: "orders", date: last }], "month", all, "", "");
+
+  test("names each month of a short timeline", () => {
+    assert.deepEqual(ticks(months, "month"), [0, 1, 2, 3]);
+  });
+
+  test("keeps a year's January over the part of a year just before it", () => {
+    const long = monthly("2019-12-05", "2026-12-05");
+
+    assert.deepEqual(ticks(long, "month").map((i) => long[i].start.slice(0, 4)),
+      ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]);
+  });
+
+  test("names the first year when there is room", () => {
+    const long = monthly("2024-03-05", "2026-12-05");
+
+    assert.deepEqual(ticks(long, "month").map((i) => long[i].start), ["2024-03-01", "2025-01-01", "2026-01-01"]);
   });
 });
 

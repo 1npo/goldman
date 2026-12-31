@@ -352,7 +352,7 @@ pub fn read_export(path: &Path) -> Result<OrderExport> {
 }
 
 /// Reads the export zip from `reader`; `name` is what messages call it (a path, or
-/// "The upload"). Errors are as for [`read_export`].
+/// "Your Orders.zip"). Errors are as for [`read_export`].
 pub fn read_export_from(reader: impl Read + Seek, name: &str) -> Result<OrderExport> {
     let mut archive = ZipArchive::new(reader)
         .map_err(|e| format_error(format!("{name} is not a readable zip file: {e}")))?;

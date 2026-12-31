@@ -1,15 +1,20 @@
 //! Importing Amazon orders through the bridge: reading the export, choosing from it, and
 //! sending only the choice, over the real router and files in memory.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+use goldman::client::{Remote, Request, Response, Transport};
 use goldman::domain::orders::OrderKind::{self, Digital, Orders, Returns};
+use goldman::mdns::Found;
 use goldman::storage::{Database, Tx};
+use goldman::system::Fs;
 use goldman::ui::bridge::{Bridge, UiError};
 use jiff::civil::date;
 use serde_json::{Value, json};
 
+use crate::fakes::MemFs;
 use crate::fakes::amazon::{export_bytes, order, refund};
 use crate::fakes::remote::{Answer, ScriptedRemote, ScriptedTransport};
 use crate::support::{day, seed_account, txn};
@@ -59,6 +64,43 @@ fn scripted() -> (ScriptedTransport, Bridge) {
 }
 
 const DRY_RUN: &str = r#"{"since": "2026-03-09"}"#;
+
+/// A scripted server during whose next import, the one that writes, the user picks
+/// another file.
+#[derive(Clone, Default)]
+struct Meanwhile {
+    server: ScriptedTransport,
+    /// Taken by that import, so that it happens once.
+    bridge: Arc<Mutex<Option<Arc<Bridge>>>>,
+}
+
+impl Transport for Meanwhile {
+    fn send(&self, request: Request) -> goldman::Result<Response> {
+        let importing = request.path.ends_with("?all=true");
+        let answer = self.server.send(request);
+        if importing {
+            let waiting = self.bridge.lock().unwrap().take();
+            if let Some(bridge) = waiting {
+                bridge.amazon_read("other.zip", zip()).unwrap();
+            }
+        }
+        answer
+    }
+}
+
+impl Remote for Meanwhile {
+    fn transport(&self, _url: &str, _pin: &str) -> goldman::Result<Box<dyn Transport>> {
+        Ok(Box::new(self.clone()))
+    }
+
+    fn probe(&self, url: &str) -> goldman::Result<String> {
+        ScriptedRemote::default().probe(url)
+    }
+
+    fn browse(&self) -> goldman::Result<Vec<Found>> {
+        Ok(Vec::new())
+    }
+}
 
 mod reading {
     use super::*;
@@ -141,6 +183,43 @@ mod reading {
     }
 }
 
+/// Files in memory, the next read of which is slow enough for the user to choose another.
+struct SlowFs {
+    files: Arc<MemFs>,
+    /// Taken by that read, so that it happens once.
+    bridge: Mutex<Option<Arc<Bridge>>>,
+}
+
+impl Fs for SlowFs {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let bytes = self.files.read(path);
+        if path.ends_with("slow.zip") {
+            let waiting = self.bridge.lock().unwrap().take();
+            if let Some(bridge) = waiting {
+                let chosen = export_bytes(&[order(&[])], &[]);
+                bridge.amazon_read("chosen.zip", chosen).unwrap();
+            }
+        }
+        bytes
+    }
+
+    fn read_to_string(&self, path: &Path) -> io::Result<String> {
+        self.files.read_to_string(path)
+    }
+
+    fn create_private_dir(&self, dir: &Path) -> io::Result<()> {
+        self.files.create_private_dir(dir)
+    }
+
+    fn write_private(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.files.write_private(path, bytes)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.files.remove(path)
+    }
+}
+
 mod dropping {
     use super::*;
 
@@ -163,6 +242,28 @@ mod dropping {
             refused(setup.bridge.amazon_read_dropped()),
             "Drop one file."
         );
+    }
+
+    #[test]
+    fn a_slow_read_leaves_a_file_chosen_since_in_place() {
+        let setup = Setup::connected();
+        setup.fs.put_bytes(path("slow.zip"), &zip());
+        let fs = Arc::new(SlowFs {
+            files: setup.fs.clone(),
+            bridge: Mutex::default(),
+        });
+        let bridge = Arc::new(bridge(fs.clone(), setup.remote.clone()));
+        *fs.bridge.lock().unwrap() = Some(bridge.clone());
+
+        bridge.amazon_dropped(&[path("slow.zip")]);
+        bridge.amazon_read_dropped().unwrap();
+        let done = bridge
+            .amazon_import(&ALL, date(2026, 1, 1), date(2026, 12, 31))
+            .unwrap();
+
+        // The chosen file's one order, not the dropped one's two and a return.
+        assert_eq!(done.data["applied"]["lines"]["added"], 1);
+        assert_eq!(done.data["applied"]["refunds"]["added"], 0);
     }
 
     #[test]
@@ -247,6 +348,26 @@ mod importing {
             ("Nothing is selected.", "Nothing is selected.")
         );
         assert_eq!(transport.sent().len(), 1);
+    }
+
+    #[test]
+    fn a_late_answer_leaves_a_file_read_since_in_place() {
+        let remote = Meanwhile::default();
+        remote
+            .server
+            .answer(Answer::json(200, DRY_RUN))
+            .answer(Answer::json(200, "{}"))
+            .answer(Answer::json(200, DRY_RUN))
+            .answer(Answer::json(200, "{}"));
+        let bridge = Arc::new(bridge(Setup::connected().fs, Arc::new(remote.clone())));
+        *remote.bridge.lock().unwrap() = Some(bridge.clone());
+        bridge.amazon_read("o.zip", zip()).unwrap();
+        let import = || bridge.amazon_import(&ALL, date(2026, 1, 1), date(2026, 12, 31));
+
+        import().unwrap();
+        let next = import();
+
+        assert!(next.is_ok(), "{next:?}");
     }
 
     #[test]

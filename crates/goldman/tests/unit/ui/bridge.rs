@@ -8,6 +8,7 @@ use goldman::client::Remote;
 use goldman::client::{Method, TokenCommands};
 use goldman::config::Env;
 use goldman::mdns::Found;
+use goldman::system::Fs;
 use goldman::ui::bridge::{Bridge, Server, UiError, allowed, documents};
 use serde_json::json;
 
@@ -38,7 +39,7 @@ fn identity_file() -> PathBuf {
     root().join("client-about.json")
 }
 
-pub(super) fn bridge(fs: Arc<MemFs>, remote: Arc<dyn Remote + Send + Sync>) -> Bridge {
+pub(super) fn bridge(fs: Arc<dyn Fs>, remote: Arc<dyn Remote + Send + Sync>) -> Bridge {
     let home = root().join("home");
     let mut env = Env::from_pairs([("TZ", "UTC")]);
     for name in ["HOME", "USERPROFILE"] {

@@ -17,7 +17,7 @@ The desktop app gets an Import dropdown on Transactions. Its Amazon option opens
 
 ## Outcome
 
-(Built 2026-12-30, commit `89b7db5` on `feat/import-dialog`; not reviewed.)
+(Built 2026-12-30, commit `89b7db5`; reviewed the same day on `feat/import-dialog`. Waiting for the user's acceptance.)
 
 FR-001 to FR-006, FR-008, FR-009, NFR-001 and NFR-003 are built. NFR-002 and NFR-004 wait for the user's own try; nothing has run on real Windows.
 
@@ -27,6 +27,16 @@ Verified:
 - UI harness, 1400×900 and 880×560, fake 36 MB export: file button (GTK's own chooser, so the raw IPC body works on Linux), a real drag and drop from a GTK drag source, range dragging, Month/Year, unticking, import, unreadable zip, server down then **Retry**, both themes. Dialog, cards and footer keep their size as values change.
 
 Departures from the design: see Deviations.
+
+Review (spec, standards, architecture, bugs) fixed: a zip over 32 MiB from an older command line got a bare 413 instead of the "update goldman" message; blank or half-typed days left counts on the cards while the footer said 0; no reason was shown for a bad or reversed range (also the case when From starts after the file ends); dragging a range that couldn't move widened it back to the 1st of the month; a range over the whole timeline couldn't be redrawn by dragging; a year label could be missing; closing while a file loaded left it held in the app; the palette could stack a second dialog; card checkboxes had the whole card as their name; stale docs and comments. A second look at those fixes found two more, also fixed: a slow dropped file could replace one chosen meanwhile (Import would send the wrong file's orders), and an export with nothing importable opened with a date error.
+
+Re-verified after the fixes: `scripts/capped.sh scripts/ci-check.sh`; UI harness at 1400×900 and 880×560, screenshots of every state. `scripts/windows-check.sh clippy` and `test` passed (under Wine).
+
+Left unfixed:
+- A return imported before its order's lines never takes the order's category (inheritance runs only for refunds added or changed by that import). Now easy to reach by unticking a kind. Changing it changes `import_orders` behavior; it can be categorized by hand.
+- After a server error in reconcile or classify, Retry reports unchanged and those rows are not classified (existing behavior, as in Failures and trust).
+- A newer command line against an older server says the upload is not a readable zip file (documented in the user guide; translating it changes CLI error output).
+- The size check of a dropped file uses `std::fs::metadata`, not the `Fs` seam, which has no size operation (adding one changes that interface).
 
 ## Scope
 
@@ -205,7 +215,7 @@ Understanding check (2026-12-30): one scenario, lost connection during import. T
 - `Refund.product` added to the import body (approved, see Decisions).
 - **From** and **To** are typed `YYYY-MM-DD` fields, as in the Filter panel, not the webview's date pickers.
 - The Transactions search box now gives way further (`flex-basis` 10rem to 6rem), so **Import** stays on the toolbar's one row at the minimum window width. The box is narrow there.
-- `Client::upload` has no production caller any more (only `tests/unit/client.rs`). Left in place: removing it changes the client's interface.
+- The Amazon import no longer uses `Client::upload`; `goldman link import` still does (`cli/link.rs`).
 
 ## Next phase
 

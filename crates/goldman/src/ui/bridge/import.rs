@@ -82,6 +82,12 @@ impl Bridge {
     /// transaction from anywhere else. Nothing is imported.
     pub fn amazon_read(&self, name: &str, bytes: Vec<u8>) -> UiResult<Answer> {
         let turn = self.amazon_discard();
+        self.read_export(turn, name, bytes)
+    }
+
+    /// [`Bridge::amazon_read`] for the read that took `turn`, which holds nothing once a
+    /// later read or a discard has taken another.
+    fn read_export(&self, turn: u64, name: &str, bytes: Vec<u8>) -> UiResult<Answer> {
         accepted(name, bytes.len() as u64)?;
         let export = read_export_from(Cursor::new(bytes), name)?;
         // An import of nothing answers the start date, and a server that can't take
@@ -130,6 +136,9 @@ impl Bridge {
 
     /// [`Bridge::amazon_read`] of the file last dropped on the window, once.
     pub fn amazon_read_dropped(&self) -> UiResult<Answer> {
+        // Before the file is read: from slow storage that takes long enough for another
+        // file to be chosen, which this one must not then replace.
+        let turn = self.amazon_discard();
         let dropped = std::mem::take(&mut self.held().dropped);
         let [path] = &dropped[..] else {
             return Err(invalid("Drop one file."));
@@ -145,7 +154,7 @@ impl Bridge {
             .fs
             .read(path)
             .map_err(|e| invalid(format!("Cannot read {}: {e}", path.display())))?;
-        self.amazon_read(&name, bytes)
+        self.read_export(turn, &name, bytes)
     }
 
     /// Imports the held export's `kinds` dated `from` to `to`, and answers the server's

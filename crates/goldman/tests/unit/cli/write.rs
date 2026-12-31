@@ -1509,6 +1509,7 @@ mod import {
             )),
             "{run:?}"
         );
+        assert!(machine.remote.sent().is_empty());
     }
 
     #[test]

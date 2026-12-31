@@ -1,16 +1,24 @@
 // What the Amazon import dialog (amazon-import.js) works out from an export's rows,
 // [{kind, date, cents}]: what each kind holds between two days, and the timeline's months
 // or years. No DOM here. Days are `YYYY-MM-DD`, which compare as text, and both ends of a
-// range are included.
+// range are included, and until both ends are days it holds nothing.
 
-import { addDays, dayOf, dayText, isDay } from "./format.js";
+import { addDays, dayOf, dayText, isDay, today } from "./format.js";
 
 /** The kinds of order data, in the order shown: [value the app takes, label]. */
 export const KINDS = [["orders", "Orders"], ["digital", "Digital Orders"], ["returns", "Returns"]];
 
 export const isZip = (name) => /\.zip$/i.test(name);
 
-const within = (row, from, to) => row.date >= from && row.date <= to;
+const within = (row, from, to) => isDay(from) && isDay(to) && row.date >= from && row.date <= to;
+
+/** Why `from` to `to` isn't a range, in the Filter panel's words, or null when it is one. */
+export function rangeProblem(from, to) {
+  for (const [name, text] of [["From", from], ["To", to]]) {
+    if (!isDay(text)) return `${name}: give a day as YYYY-MM-DD, such as ${today()}.`;
+  }
+  return from > to ? "The first day comes after the last." : null;
+}
 
 /** The first and last day of any row, or null for none. */
 export function span(rows) {
@@ -42,9 +50,8 @@ export function summary(rows, kind, from, to) {
   };
 }
 
-/** How many rows an import of `kinds` from `from` to `to` takes; none while a day isn't one. */
+/** How many rows an import of `kinds` from `from` to `to` takes. */
 export function selected(rows, kinds, from, to) {
-  if (!isDay(from) || !isDay(to)) return 0;
   return rows.filter((r) => kinds.has(r.kind) && within(r, from, to)).length;
 }
 
@@ -115,6 +122,56 @@ export function touched(list, from, to) {
     return i < 0 ? list.length - 1 : i;
   };
   return [index(from), index(to)];
+}
+
+/**
+ * The days a drag on the timeline gives with the pointer over bucket `here`, as
+ * {from?, to?}. The drag is what the press found: the `part` taken hold of ("from" or "to"
+ * for an end of the range, "range" for all of it, "new" to draw one), the bucket under it
+ * (`start`), and, but for "new", the range's first and last bucket (`i`, `j`) and days
+ * (`from`, `to`). `days` is the rows' own span.
+ */
+export function dragged(list, { part, start, i, j, from, to }, here, days) {
+  if (part === "from") return { from: daysOf(list, Math.min(here, j), j, days).from };
+  if (part === "to") return { to: daysOf(list, i, Math.max(here, i), days).to };
+  if (part === "new") return daysOf(list, start, here, days);
+  const by = Math.max(-i, Math.min(here - start, list.length - 1 - j));
+  // A range that stays put keeps its days: whole months would add to it.
+  return by ? daysOf(list, i + by, j + by, days) : { from, to };
+}
+
+/**
+ * What a press on bucket `start` takes hold of, for [dragged]: an end of the range when
+ * it is on that end's `handle`, all of it when inside, else a new one. A range over the
+ * whole timeline has nowhere to move, so a press inside it draws a new one.
+ */
+export function pressed(list, from, to, start, handle) {
+  if (!place(list, from, to)) return { part: "new", start };
+  const [i, j] = touched(list, from, to);
+  const inside = start >= i && start <= j && (i > 0 || j < list.length - 1);
+  return { part: handle ?? (inside ? "range" : "new"), start, i, j, from, to };
+}
+
+/**
+ * The buckets the timeline names, as indexes: each month of a short one, else each year
+ * (each January, and the first bucket), thinned to fit.
+ */
+export function ticks(list, unit) {
+  const months = unit === "month" && list.length <= 18;
+  const gap = months ? 0.05 : 0.07;
+  const marked = [];
+  list.forEach((b, i) => {
+    if (!(months || unit === "year" || i === 0 || b.start.slice(5, 7) === "01")) return;
+    const last = marked.at(-1);
+    if (last !== undefined && (i - last) / list.length < gap) {
+      // By month, a year's January says more than the part of a year before it.
+      const partYear = unit === "month" && !months && last === 0 && list[0].start.slice(5, 7) !== "01";
+      if (!partYear) return;
+      marked.pop();
+    }
+    marked.push(i);
+  });
+  return marked;
 }
 
 /** `bytes` of a name as base64 of its UTF-8, which is all an IPC header carries. */

@@ -18,7 +18,7 @@ Status: Implemented
 
 ### Does not own
 
-- Data and figures: the [server](server.md) works out every figure the views show
+- Data and figures: the [server](server.md) works out every figure the views show, except the Amazon import dialog's, which describe a file only this machine has read
 - The connection protocol: [client](client.md)
 
 ## Interface
@@ -155,7 +155,7 @@ Only `local_only`, which the page offers after a refusal and a typed confirmatio
 
 ### UI-B009: An Amazon import sends the server only what was chosen
 
-A file that isn't read is never sent, and an import that brings no answer can be tried again with the same selection. Tests: [`unit/ui/import.rs`](../../../crates/goldman/tests/unit/ui/import.rs).
+The server never gets the zip or the rows left out, and an import that brings no answer can be tried again with the same selection. Tests: [`unit/ui/import.rs`](../../../crates/goldman/tests/unit/ui/import.rs).
 
 ## How it works
 
@@ -303,7 +303,7 @@ State:
 
 Analytics has several tables per tab; the one that last had the focus is the one its row commands act on.
 
-The server works out every figure the views show (`/analytics` and `/balances` carry the derived ones too), so the JavaScript only adds cents for totals and never rounds money.
+The server works out every figure the views show (`/analytics` and `/balances` carry the derived ones too), so the JavaScript only adds cents for totals and never rounds money. The Amazon import dialog counts and adds the export's rows the same way (`js/amazon-data.js`).
 
 ### Rendering rules
 
@@ -366,7 +366,7 @@ The bridge calls `Client::answer`, which gives each answer its own notices, as p
 
 ## Data and state
 
-The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token`, what the server said about it in `client-about.json`, and keys in `keybindings.toml`, all beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`).
+The server's URL and fingerprint, the theme, and the auto hours are in `config.toml`; the token is in `client-token`, what the server said about it in `client-about.json`, and keys in `keybindings.toml`, all beside it; layout choices are in the webview's `localStorage` (`js/prefs.js`). The Amazon export read last is held in memory only, until the server has the selection or the dialog closes.
 
 ## Failure, security, and observability
 

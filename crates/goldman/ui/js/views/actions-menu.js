@@ -1,4 +1,4 @@
-// The Transactions view's Actions menu, under its button. The first item has the focus:
+// A menu under its button: the Transactions view's Actions and Import. The first item has the focus:
 // the arrows, Home, and End move, Enter or a click runs, and Escape, Tab, or a click
 // outside closes it. It only closes: the checked rows stay as they are. Focus then goes
 // back where it was, or to the page's table when rows are checked, so that Escape there

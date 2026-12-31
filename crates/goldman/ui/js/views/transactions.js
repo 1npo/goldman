@@ -205,7 +205,7 @@ export default {
     this.rows = null;
     this.panel = null;
     this.actions = null;
-    this.imports = null;
+    this.importMenu = null;
     this.mounted?.abort();
     this.mounted = new AbortController();
     this.whole = null; // the filters whose transactions are all here
@@ -282,7 +282,7 @@ export default {
   unmount() {
     this.panel?.close(false);
     this.actions?.close(false);
-    this.imports?.close(false);
+    this.importMenu?.close(false);
     this.mounted.abort();
     this.sized?.disconnect();
   },
@@ -513,7 +513,7 @@ export default {
       checked: () => this.table.checked.size > 0,
       restore: () => this.table.focus(),
     });
-    this.imports = new ActionsMenu({
+    this.importMenu = new ActionsMenu({
       menu: $("#import-menu", this.root),
       button: $("#import", this.root),
       items: () => [{

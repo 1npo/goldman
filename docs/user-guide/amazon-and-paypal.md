@@ -14,7 +14,7 @@ Your bank only shows "AMZN Mktp US" for an Amazon charge. Amazon's own order his
 
 Do not unzip it first; goldman wants the zip.
 
-goldman reads the zip on the computer that has it and sends the server only the orders. So that computer and the server need goldman releases that agree on this: update both. Otherwise the import is refused with `The server can't take Amazon orders from this app. Update goldman on the server.` (the app), or `This server takes the orders read out of the zip, not the zip itself: update goldman on the computer that sent it` (an older command line).
+goldman reads the zip on the computer that has it and sends the server only the orders. So that computer and the server need goldman releases that agree on this: update both. Otherwise the import is refused with `The server can't take Amazon orders from this app. Update goldman on the server.` (the app), or `This server takes the orders read out of the zip, not the zip itself: update goldman on the computer that sent it` (an older command line). A newer command line talking to an older server says `The upload is not a readable zip file`: the zip is fine, so update the server.
 
 You can import from the desktop app, choosing what to take, or from the command line.
 
@@ -31,13 +31,13 @@ You can import from the desktop app, choosing what to take, or from the command 
    |---|---|
    | Leave a kind out | Untick its card. |
    | Set the dates | Type **From** and **To** (`YYYY-MM-DD`, both included). From starts at the day of the oldest transaction goldman has from anywhere else (with none, the file's first day), To at the file's last day. |
-   | Set the dates on the chart | Drag an end of the shaded range, drag the range itself, or drag across the chart for a new one. |
+   | Set the dates on the chart | Drag an end of the shaded range, or drag the range itself. Drag across the chart outside the shading for a new range (when everything is shaded, anywhere). |
    | See the chart by year | Click **Year**. |
 
    An order line counts by the day it shipped (by the order date until it ships), a digital one by its order date, and a return by the day of the refund.
 5. Click **Import**. The dialog then shows how many were **Added**, **Updated**, **Unchanged**, **Linked to card charges**, and **Waiting for review**.
 
-If the server doesn't answer, the dialog says why and the button reads **Retry**. **Cancel** closes the dialog at any step; an import the server already has still finishes there.
+If the server doesn't answer, the dialog says why and the button reads **Retry**. **Cancel** or **×** closes the dialog; an import the server already has still finishes there.
 
 ### Import from the command line
 

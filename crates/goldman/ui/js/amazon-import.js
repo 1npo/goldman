@@ -6,7 +6,8 @@
 
 import { alertBox } from "./alert.js";
 import {
-  KINDS, bucketAt, buckets, daysOf, headerName, isZip, place, preset, selected, span, summary, touched,
+  KINDS, bucketAt, buckets, dragged, headerName, isZip, place, preset, pressed, rangeProblem, selected, span,
+  summary, ticks,
 } from "./amazon-data.js";
 import { $, $$, element, html, messageOf, raw, render } from "./dom.js";
 import { cents, dayOf, fullDate, isDay, money } from "./format.js";
@@ -22,16 +23,12 @@ const count = (n) => n.toLocaleString();
 
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
 
-/** Under the timeline: each month of a short one, else each year, thinned to fit. */
+/** Under the timeline. */
 function axis(list, unit) {
   const months = unit === "month" && list.length <= 18;
-  const marked = list.map((b, i) => [b, i]).filter(([b, i]) => months || unit === "year" || i === 0 || b.start.slice(5, 7) === "01");
-  let last = -1;
-  return marked.filter(([, i]) => {
-    if (last >= 0 && (i - last) / list.length < (months ? 0.05 : 0.07)) return false;
-    last = i;
-    return true;
-  }).map(([b, i]) => html`<span data-left="${(i / list.length) * 100}">${months ? monthName.format(dayOf(b.start)) : b.start.slice(0, 4)}</span>`);
+  return ticks(list, unit).map((i) => html`<span data-left="${(i / list.length) * 100}">${months
+    ? monthName.format(dayOf(list[i].start))
+    : list[i].start.slice(0, 4)}</span>`);
 }
 
 /** The bars: what the import takes of each month or year, by kind, then what it leaves. */
@@ -54,6 +51,8 @@ function bars(list) {
  * taken an import, while the dialog still shows what it did.
  */
 export function amazonImport({ imported }) {
+  // The palette opens over the dialog, and a second one would share what the app holds.
+  if ($(".import-dialog[open]")) return Promise.resolve();
   const dialog = element(html`<dialog class="dialog import-dialog" aria-labelledby="import-title">
     <div>
       <header>
@@ -79,8 +78,10 @@ export function amazonImport({ imported }) {
   let data = null; // {rows, skipped, since}
   let choice = null; // {kinds, from, to, unit}
   let failed = false; // the last import brought no result
+  let rangeShown = false; // the alert is about the days
 
   const showError = (message) => {
+    rangeShown = false;
     const box = $(".import-alert", dialog);
     box.hidden = message === null;
     render(box, message === null ? html`` : alertBox("error", message, { title: "Error" }));
@@ -123,9 +124,11 @@ export function amazonImport({ imported }) {
     if (!file) return;
     if (!isZip(file.name)) return showError(`${file.name} is not a .zip file.`);
     if (file.size > LARGEST) return showError(`${file.name} is larger than 256 MiB.`);
-    read(async () => invoke("amazon_read", new Uint8Array(await file.arrayBuffer()), {
-      headers: { "x-file-name": headerName(file.name) },
-    }));
+    read(async (current) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Closed while the file loaded: the app mustn't be given it to hold.
+      return current() && invoke("amazon_read", bytes, { headers: { "x-file-name": headerName(file.name) } });
+    });
   };
 
   const dropped = (names) => {
@@ -136,27 +139,38 @@ export function amazonImport({ imported }) {
 
   const read = async (ask) => {
     const mine = ++turn;
+    const current = () => mine === turn && dialog.open;
     showError(null);
     show("reading");
     try {
-      const answer = heard(await ask());
-      if (mine !== turn || !dialog.open) return;
+      const raw = await ask(current);
+      if (!current()) return;
+      const answer = heard(raw);
       data = answer;
       name = answer.name;
       choice = { kinds: new Set(KINDS.map(([kind]) => kind)), ...preset(data.rows, data.since), unit: choice?.unit ?? "month" };
       failed = false;
       show("choose");
     } catch (e) {
-      if (mine !== turn || !dialog.open) return;
+      if (!current()) return;
       show("drop");
       showError(messageOf(e));
     }
   };
 
+  /** Says why the days pick nothing, or takes that back. */
+  const checkRange = () => {
+    const problem = rangeProblem(choice.from, choice.to);
+    if (problem) {
+      showError(problem);
+      rangeShown = true;
+    } else if (rangeShown) showError(null);
+  };
+
   const drawChoose = () => {
     render(body, html`<div class="import-kinds">${KINDS.map(([kind, label]) => html`<label class="import-kind" data-kind="${kind}">
-        <span class="import-kind-head"><span class="swatch" aria-hidden="true"></span><span>${label}</span>
-          <input type="checkbox" class="input" value="${kind}" ${choice.kinds.has(kind) ? raw("checked") : ""}></span>
+        <span class="import-kind-head"><span class="swatch" aria-hidden="true"></span><span id="import-kind-${kind}">${label}</span>
+          <input type="checkbox" class="input" value="${kind}" aria-labelledby="import-kind-${kind}" ${choice.kinds.has(kind) ? raw("checked") : ""}></span>
         <dl>
           <div class="big"><dt>Items</dt><dd data-value="count"></dd></div>
           <div class="big"><dt>Total</dt><dd data-value="total"></dd></div>
@@ -194,8 +208,13 @@ export function amazonImport({ imported }) {
         choice[input.dataset.day] = input.value.trim();
         input.removeAttribute("aria-invalid");
         update();
+        if (rangeShown && !rangeProblem(choice.from, choice.to)) showError(null);
       });
-      input.addEventListener("change", () => input.setAttribute("aria-invalid", String(!isDay(input.value.trim()))));
+      // Once the field is left, or Enter pressed: not while a day is half typed.
+      input.addEventListener("change", () => {
+        input.setAttribute("aria-invalid", String(!isDay(input.value.trim())));
+        checkRange();
+      });
     }
     for (const button of $$("[data-unit]", body)) {
       button.addEventListener("click", () => {
@@ -206,6 +225,9 @@ export function amazonImport({ imported }) {
     dragging($(".import-plot", body));
     $("[data-import]", footer).addEventListener("click", send);
     update();
+    // An export older than every other transaction has From after To. One with nothing to
+    // import has no days at all, and nothing is wrong with what the user typed.
+    if (data.rows.length) checkRange();
     $("input[type=checkbox]", body).focus();
   };
 
@@ -247,6 +269,7 @@ export function amazonImport({ imported }) {
       input.removeAttribute("aria-invalid");
     }
     update();
+    if (rangeShown) checkRange();
   };
 
   /** Drag an end of the selected range, or all of it, or across the timeline for a new one. */
@@ -257,21 +280,10 @@ export function amazonImport({ imported }) {
       return bucketAt(list(), (event.clientX - box.left) / box.width);
     };
     const move = (event) => {
-      const shown = list();
       const here = under(event);
       if (here === drag.start && !drag.moved) return; // a click changes no day
       drag.moved = true;
-      const days = span(data.rows);
-      if (drag.handle === "from") {
-        setDays({ from: daysOf(shown, Math.min(here, drag.j), drag.j, days).from });
-      } else if (drag.handle === "to") {
-        setDays({ to: daysOf(shown, drag.i, Math.max(here, drag.i), days).to });
-      } else if (drag.anchor === undefined) {
-        const by = Math.max(-drag.i, Math.min(here - drag.start, shown.length - 1 - drag.j));
-        setDays(daysOf(shown, drag.i + by, drag.j + by, days));
-      } else {
-        setDays(daysOf(shown, drag.anchor, here, days));
-      }
+      setDays(dragged(list(), drag, here, span(data.rows)));
     };
     plot.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !data.rows.length) return;
@@ -279,14 +291,12 @@ export function amazonImport({ imported }) {
       plot.setPointerCapture(event.pointerId);
       const shown = list();
       const start = under(event);
-      const range = place(shown, choice.from, choice.to);
-      const [i, j] = range ? touched(shown, choice.from, choice.to) : [start, start];
-      const handle = range ? event.target.closest("[data-handle]")?.dataset.handle : undefined;
-      drag = { start, i, j, handle, moved: false };
-      if (!handle && !(range && start >= i && start <= j)) {
-        drag.anchor = start;
+      const handle = event.target.closest("[data-handle]")?.dataset.handle;
+      drag = { ...pressed(shown, choice.from, choice.to, start, handle), moved: false };
+      // A press outside the range takes that month or year at once.
+      if (drag.part === "new" && !(drag.i <= start && start <= drag.j)) {
         drag.moved = true;
-        setDays(daysOf(shown, start, start, span(data.rows)));
+        setDays(dragged(shown, drag, start, span(data.rows)));
       }
     });
     plot.addEventListener("pointermove", (event) => {
