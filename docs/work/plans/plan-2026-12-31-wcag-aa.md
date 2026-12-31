@@ -443,7 +443,7 @@ Session 1 under way, nothing committed. Written: `scripts/every-screen.sh`, `ann
 
 ## Deviations
 
-- 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), only of the few screens needed to see how a change looks, one per kind of change; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
+- 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), of enough example screens to see how a change looks, more than one where it applies widely; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
 
 ## Progress
 
