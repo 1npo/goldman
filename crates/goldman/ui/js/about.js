@@ -1,11 +1,13 @@
 // About: what this app is, which build it is and what it runs on, who wrote it, and its
-// changelog and license to read. A dialog in the command palette's frame (index.html); the
-// facts and both texts come from the bridge.
+// changelog and license to read. A dialog in the command palette's frame (index.html), with
+// keys of its own listed at its foot; the facts and both texts come from the bridge.
 
 import { invoke } from "./tauri.js";
 import { $, $$, escape, html, messageOf, raw, render, toast } from "./dom.js";
 import { fullDate } from "./format.js";
+import { glideBy, glideTo } from "./glide.js";
 import { icon } from "./icons.js";
+import { keyHints } from "./list-card.js";
 
 const ENGINES = { linux: "WebKitGTK", windows: "WebView2", macos: "WKWebView" };
 
@@ -59,6 +61,22 @@ export function inlineMarkdown(text) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>"));
 }
 
+/**
+ * The keys at About's foot, as keyHints takes them. `open` is the text shown, "changelog",
+ * "license", or null; without the `texts` there is nothing to open.
+ */
+export function aboutHints(open, texts) {
+  return [
+    ...(texts ? [[["C"], "changelog"], [["L"], "license"]] : []),
+    [["O"], "project"],
+    ...(open === "changelog"
+      ? [[["↑", "↓"], "release"], [["PgUp", "PgDown"], "scroll"], [["Home", "End"], "first, last"]] : []),
+    ...(open === "license"
+      ? [[["↑", "↓"], "scroll"], [["PgUp", "PgDown"], "page"], [["Home", "End"], "top, bottom"]] : []),
+    [["ESC"], "close"],
+  ];
+}
+
 /** A license's paragraphs, unwrapped, without the title that names it on its button. */
 function paragraphs(text, title) {
   return text.trim().split(/\r?\n\s*\r?\n/)
@@ -75,8 +93,13 @@ async function ask(command) {
   }
 }
 
-/** One panel at a time, and a second press closes it. */
-function wirePanels(dialog) {
+/** The text shown: "changelog", "license", or null. */
+function openPanel(dialog) {
+  return $(".about-panel:not([hidden])", dialog)?.id.replace("about-", "") ?? null;
+}
+
+/** One panel at a time, and a second press closes it; `changed` hears of either. */
+function wirePanels(dialog, changed) {
   const openers = $$(".about-actions > button", dialog);
   for (const button of openers) {
     button.addEventListener("click", () => {
@@ -86,15 +109,19 @@ function wirePanels(dialog) {
         other.setAttribute("aria-expanded", String(open));
         $(`#${other.getAttribute("aria-controls")}`, dialog).hidden = !open;
       }
+      changed();
     });
   }
 }
 
-/** The list of releases: the selected one's notes are shown beside it. */
+/** The list of releases: the selected one's notes are shown beside it. Gives the way to
+    select another from the keyboard. */
 function wireReleases(dialog, history) {
   const tabs = $$('[role="tab"]', dialog);
   const notes = $("#about-notes", dialog);
+  let selected = 0;
   const select = (index) => {
+    selected = index;
     tabs.forEach((tab, i) => {
       tab.setAttribute("aria-selected", String(i === index));
       tab.tabIndex = i === index ? 0 : -1;
@@ -105,16 +132,51 @@ function wireReleases(dialog, history) {
     notes.scrollTop = 0;
   };
   tabs.forEach((tab, i) => tab.addEventListener("click", () => select(i)));
-  $(".about-versions", dialog).addEventListener("keydown", (event) => {
-    const at = tabs.indexOf(event.target);
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
-    if (at < 0 || to === undefined) return;
-    event.preventDefault();
-    const next = Math.min(Math.max(to, 0), tabs.length - 1);
+  if (tabs.length) select(0);
+  /** Selects the release `to(selected, last)` names, and puts the keyboard on it. */
+  return (to) => {
+    if (!tabs.length) return;
+    const next = Math.min(Math.max(to(selected, tabs.length - 1), 0), tabs.length - 1);
     select(next);
     tabs[next].focus();
-  });
-  if (tabs.length) select(0);
+  };
+}
+
+/** About's own keys, from anywhere in it. ESC is the dialog's. */
+function keydown(dialog, event, moveRelease) {
+  if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  const letter = event.key.toLowerCase();
+  const opener = { c: '[aria-controls="about-changelog"]', l: '[aria-controls="about-license"]', o: "#about-repository" }[letter];
+  if (opener) {
+    event.preventDefault();
+    const button = $(opener, dialog);
+    if (event.repeat || button.disabled) return;
+    button.click();
+    if (letter === "o") return;
+    // The keys go to what opened; what closed can't keep them.
+    const open = openPanel(dialog);
+    if (open === "changelog") moveRelease((at) => at);
+    else $(open === "license" ? "#about-license" : "#about-body", dialog).focus();
+    return;
+  }
+  const open = openPanel(dialog);
+  if (!open) return;
+  if (open === "changelog") {
+    const to = { ArrowUp: (at) => at - 1, ArrowDown: (at) => at + 1, Home: () => 0, End: (_, last) => last }[event.key];
+    if (to) {
+      event.preventDefault();
+      moveRelease(to);
+      return;
+    }
+  }
+  const text = $(open === "changelog" ? "#about-notes" : "#about-license", dialog);
+  const page = Math.max(text.clientHeight - 48, text.clientHeight / 2);
+  const by = { ArrowUp: -48, ArrowDown: 48, PageUp: -page, PageDown: page }[event.key];
+  const end = { Home: 0, End: text.scrollHeight - text.clientHeight }[event.key];
+  if (by === undefined && end === undefined) return;
+  event.preventDefault();
+  if (by === undefined) glideTo(text, end);
+  else glideBy(text, by);
 }
 
 /** Opens the dialog; `state` is the bridge's. */
@@ -177,8 +239,11 @@ export async function showAbout(state) {
     }
   });
 
-  wirePanels(dialog);
-  wireReleases(dialog, history);
+  const hints = () => keyHints($("#about-hints"), aboutHints(openPanel(dialog), Boolean(documents)));
+  wirePanels(dialog, hints);
+  const moveRelease = wireReleases(dialog, history);
+  dialog.onkeydown = (event) => keydown(dialog, event, moveRelease);
+  hints();
 
   // A click on the backdrop closes it. A drag that selects text and ends out there is
   // not one, though its click lands on the dialog too.

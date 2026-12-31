@@ -1,5 +1,5 @@
 // What every centered list card does alike, the command palette and the picker: Page Up
-// and Page Down, the keys listed at its foot, and starting from the top. Basecoat's
+// and Page Down, the keys listed at its foot (About's too), and starting from the top. Basecoat's
 // command component does the arrows, Home, End, and Enter.
 
 import { $$, html, render } from "./dom.js";

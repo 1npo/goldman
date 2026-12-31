@@ -1783,6 +1783,11 @@ p + .facts {
   max-height: calc(100% - var(--about-top) - 2.5rem);
 }
 
+/* Closer than in the other cards: with a text open, About has more keys to list. */
+#about .palette-hints {
+  column-gap: 0.625rem;
+}
+
 #about > .command:has(.about-panel:not([hidden])) {
   height: calc(100% - var(--about-top) - 2.5rem);
 }
