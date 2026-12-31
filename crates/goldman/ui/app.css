@@ -56,6 +56,45 @@ code {
   color: var(--muted-foreground);
 }
 
+/* Keyboard focus is one solid ring, in place of Basecoat's half-clear halo, which is under
+   3:1 (WCAG 1.4.11). Rows, menus, and scrolling boxes place it below. */
+:is(button, input, select, textarea, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* A field and an outline button, in a dark theme: the field's edge is --input, at 3:1, and
+   the button keeps its quiet one. A switch that is off has the full colour too, and a
+   placeholder is a shade nearer the text, to read over a dark field's fill. */
+.btn[data-variant="outline"] {
+  border-color: var(--border);
+}
+
+input.input[role="switch"]:not(:checked) {
+  background-color: var(--input);
+}
+
+::placeholder {
+  color: color-mix(in oklab, var(--muted-foreground) 80%, var(--foreground));
+}
+
+/* Red words on a red tint. The tint is mixed into the card rather than see-through, so
+   that a selected row behind it doesn't take the contrast down. */
+:is(.btn, .badge)[data-variant="destructive"] {
+  background-color: color-mix(in oklab, var(--destructive) 10%, var(--card));
+  color: var(--destructive-text);
+}
+
+.btn[data-variant="destructive"]:hover {
+  background-color: color-mix(in oklab, var(--destructive) 15%, var(--card));
+}
+
+.alert[data-variant="destructive"],
+.alert[data-variant="destructive"] > :is(section, div, p):not([data-title]) {
+  color: var(--destructive-text);
+}
+
 .small {
   font-size: 0.75rem;
 }
@@ -319,23 +358,16 @@ body[data-sidebar="closed"] .sidebar nav > section h3 {
   white-space: nowrap;
 }
 
-/* A page's keys sit at the end of its row, quiet until the row is hovered or current. */
+/* A page's keys sit at the end of its row. */
 .nav-keys {
   display: inline-flex;
   gap: 0.15rem;
   margin-left: auto;
   flex: none;
-  opacity: 0.55;
 }
 
 .nav-badge ~ .nav-keys {
   margin-left: 0.4rem;
-}
-
-.sidebar a:hover .nav-keys,
-.sidebar a:focus-visible .nav-keys,
-.sidebar a[aria-current="page"] .nav-keys {
-  opacity: 1;
 }
 
 /* The sidebar button's keys, beside its icon. */
@@ -412,10 +444,6 @@ body[data-sidebar="closed"] .sidebar .brand {
 .foot-button > span:not(.nav-keys) {
   min-width: 0;
   overflow: hidden;
-}
-
-.foot-button .nav-keys {
-  opacity: 1;
 }
 
 .foot-button[aria-current="page"] {
@@ -856,7 +884,12 @@ p + .facts {
 .segmented button[aria-checked="true"] {
   background: var(--background);
   color: var(--foreground);
-  box-shadow: 0 1px 2px oklch(0 0 0 / 10%);
+}
+
+/* The chosen segment or tab is outlined: its fill alone is too faint to tell. */
+.segmented button[aria-checked="true"],
+.tabs [role="tab"][aria-selected="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
 /* Connect */
@@ -1466,7 +1499,7 @@ p + .facts {
   white-space: pre-wrap;
 }
 
-.log-line[data-level="WARNING"] > b { color: var(--warn); }
+.log-line[data-level="WARNING"] > b { color: var(--warn-text); }
 .log-line[data-level="ERROR"] > b { color: var(--bad); }
 
 .job-more > .log-lines {
@@ -1570,13 +1603,14 @@ p + .facts {
   vertical-align: middle;
 }
 
+/* The dot is a shade nearer the text than the tone, to show on the tone's own tint. */
 .status::before {
   content: "";
   flex: none;
   width: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 1.5);
   border-radius: 50%;
-  background: var(--tone);
+  background: color-mix(in oklab, var(--tone) 85%, var(--foreground));
 }
 
 /* A value, then what is added to it: every addition is a tag or a chip, the same distance
@@ -1771,11 +1805,11 @@ p + .facts {
 /* The page's own commands are set apart: a gold heading and edge, and a rule before the
    commands that work everywhere. */
 #palette [data-group="page"] [role="heading"] {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 #palette [data-group="page"] [role="option"] {
-  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--gold) 55%, transparent);
+  box-shadow: inset 2px 0 0 var(--gold);
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
@@ -1975,12 +2009,16 @@ p + .facts {
 }
 
 .about-versions [aria-selected="true"] b {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .about-versions time {
   color: var(--muted-foreground);
   font-size: 0.75rem;
+}
+
+.about-versions [aria-selected="true"] time {
+  color: color-mix(in oklab, var(--muted-foreground) 60%, var(--accent-foreground));
 }
 
 .about-notes, .about-license {
@@ -2161,6 +2199,8 @@ p + .facts {
 .data-table tbody tr[aria-selected="true"] {
   background: var(--gold-soft);
   box-shadow: inset 3px 0 0 var(--gold);
+  outline: 1.5px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* Checked rows (a multiSelect table): a tint of their own, under the selected row's. */
@@ -2183,7 +2223,9 @@ p + .facts {
 }
 
 .data-table tbody tr:focus-visible {
-  box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring);
+  box-shadow: inset 3px 0 0 var(--gold);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .data-table tr.superseded td {
@@ -2202,8 +2244,9 @@ p + .facts {
   overflow-anchor: none;
 }
 
-.table-container:focus {
-  outline: none;
+/* It takes the focus when the selected row has scrolled out of the page. */
+.table-container:focus-visible {
+  outline-offset: -2px;
 }
 
 .table-room[hidden] {
@@ -2280,7 +2323,7 @@ p + .facts {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  color: var(--warn);
+  color: var(--warn-text);
   font-weight: 500;
 }
 
@@ -2375,8 +2418,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   --spend: var(--chart-2);
   --give: var(--ok);
   --surplus: color-mix(in oklab, var(--ok) 50%, white);
-  --extra: color-mix(in oklab, var(--ok) 72%, black);
-  --over: color-mix(in oklab, var(--bad) 72%, black);
+  --extra: color-mix(in oklab, var(--ok) 80%, black);
+  --over: color-mix(in oklab, var(--bad) 80%, black);
   --bracket: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
 }
 
@@ -2764,7 +2807,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .ledger tbody .diff.positive {
-  color: var(--ok);
+  color: var(--ok-text);
   font-weight: 500;
 }
 
@@ -2962,6 +3005,14 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   outline: none;
 }
 
+/* The active item of a menu or a list is outlined: its fill alone is too faint to tell. */
+.actions-menu > button:focus,
+.command-dialog [role="option"].active,
+[role="menuitem"].active {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .actions-menu > hr {
   margin: 0.3rem 0;
   border-color: var(--border);
@@ -3091,7 +3142,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .import-kind:not(:has(:checked)) dl {
-  opacity: 0.45;
+  color: var(--muted-foreground);
 }
 
 .import-kind-head {
@@ -3605,7 +3656,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .redo-notice {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .redo-moves {
@@ -3971,7 +4022,7 @@ th[data-drop="after"]::after {
   gap: 0.3rem;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--hue) 14%, transparent);
+  background: color-mix(in oklab, var(--hue) 14%, var(--card));
   color: var(--hue);
   font-size: 0.75rem;
   font-weight: 500;
@@ -3984,7 +4035,7 @@ th[data-drop="after"]::after {
 }
 
 .link-pill:hover {
-  background: color-mix(in oklab, var(--hue) 24%, transparent);
+  background: color-mix(in oklab, var(--hue) 20%, var(--card));
 }
 
 .link-pill:focus-visible {
@@ -4309,8 +4360,8 @@ dialog::backdrop {
 .form-error {
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
-  background: color-mix(in oklab, var(--bad) 12%, transparent);
-  color: var(--bad);
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+  color: var(--destructive-text);
 }
 
 /* alert.js: an error (red), a warning (yellow), or a notice (blue). The text keeps the
@@ -4335,7 +4386,7 @@ dialog::backdrop {
   width: 1rem;
   height: 1rem;
   margin-top: 0.15rem;
-  color: var(--tone);
+  color: color-mix(in oklab, var(--tone) 85%, var(--foreground));
 }
 
 .alert-box > div {
@@ -4434,7 +4485,7 @@ dialog::backdrop {
 /* Analytics and Balances */
 
 .positive {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .analytics-tabs > [role="tablist"] {
@@ -4710,7 +4761,7 @@ dl.split-list dd {
 }
 
 .delta-add {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .delta-remove {

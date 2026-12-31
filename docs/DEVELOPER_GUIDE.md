@@ -311,7 +311,7 @@ Tests are in five targets under `crates/goldman/tests/` (each is one binary; a d
 | Target | Run with | What it is |
 |---|---|---|
 | `unit/` | `cargo test --locked --test unit` | Unit tests. They read and write no disk and no network (loopback and subprocesses included) and fake every system boundary. A few seconds. |
-| `guard.rs` | `cargo test --locked --test guard` | Fails the build when unit test code can reach the system (below). |
+| `guard.rs` | `cargo test --locked --test guard` | Fails the build when unit test code can reach the system (below), or a theme of the desktop app is incomplete or its colours fall below WCAG AA contrast ([ui](architecture/modules/ui.md#themes)). |
 | `integration/` | `cargo test --locked --test integration` | Tests against real files, sockets, and processes (below). |
 | `golden/` | `cargo test --locked --test golden` | Golden tests: goldman's results on fixtures must equal the Python build's, recorded before the cutover (see [Golden tests](developer-guide/testing.md#golden-tests)). |
 | `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |

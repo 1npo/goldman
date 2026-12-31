@@ -366,6 +366,15 @@ Acceptance: FR-002, NFR-001.
 
 #### Results
 
+- NFR-001: `every_theme_has_enough_contrast` in `tests/guard.rs` (UI-B011 in `ui.md`). Run against the old palettes (new token names aliased to the old colours) it failed with 62 pairs (50 day, 5 dusk, 7 night); it passes on the new ones.
+- Mockup 1B values for the day marks, `--muted-foreground`, `--destructive`, `--input`, `--ring`, `--chart-1`; night `--chart-4/5`. No `--gold-mark` token: as in the mockup, `--gold`, `--ok`, `--warn` are themselves the mark shades, with new `--gold-text`, `--ok-text`, `--warn-text`, `--destructive-text`.
+- 2A, 2D: solid 2px `--ring` outline on focus; outline on the chosen segment, tab, menu item and table row; `.table-container` focus visible.
+- Beyond the mockups, for listed audit failures or pairs the test found: day `--kind-digital`, `--kind-returns`, `--destructive-text` darker; link pills and destructive buttons/badges mixed into `--card` (hover 20% and 15%); status dots and alert icons mixed 15% toward the text; Overview extra/over mixed 80% (was 72%); About's chosen release date; dark-theme placeholders and switch-off track; `.nav-keys` and the unchecked import card at full opacity.
+- Check at merge: the "Near" mark's text must use `var(--warn-text)`, not `var(--warn)`; rows' outline must still show after track B's changes.
+- Replicas: `$HOME/dev/reviews/goldman/2026-12-31-wcag-session-2/index.html`, group `colours` (14 screens, all anti-aliasing mismatches, so shown as screenshots; rendered in Chromium from the final CSS). "Amazon import" shows only the Import menu; the command palette, the import dialog and Rules are not shown: the re-render was blocked by auto mode after the user's interrupt.
+- Not verified: the app in WebKitGTK (in particular the outline on a table row); the states above that have no replica.
+- Open: the Overview's day "Surplus" segment is about 1.75:1 against the card. No change made (not in the mockups or the audit, and darkening it would make it read as "Target"); its amount is also text. Decide with track D's patterns. A focused row and a merely selected one differ only by 2px against 1.5px of outline.
+
 ### Track B: Keyboard, focus and tables
 
 Branch: `feat/accessibility-keyboard` (worktree). Read first: shared list, `js/dom.js`, `js/table.js`, `js/row-window.js`, `js/tooltip.js`, `js/picker.js`, session 1's Orca result.

@@ -161,6 +161,10 @@ The server never gets the zip or the rows left out, and an import that brings no
 
 C shows or hides the changelog, L the license, and O opens the project's page. While a text is shown, Up, Down, Home, and End move through the releases or scroll the license, and Page Up and Page Down scroll the text. The keys work from anywhere in the dialog, ignore Ctrl, Alt, Meta, and Shift, and are listed at its foot (`aboutHints`). ESC closes it. Test: `aboutHints` in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs); the keys themselves are tested by hand.
 
+### UI-B011: Every theme's colours meet WCAG 2.2 AA contrast
+
+Text is at least 4.5:1, and edges, icons, focus, and selection marks at least 3:1. Test: `every_theme_has_enough_contrast` in [`guard.rs`](../../../crates/goldman/tests/guard.rs), over the pairs listed there. It can't tell that a rule in `app.css` uses a mark's token for text, and a pair not listed isn't checked.
+
 ## How it works
 
 ### Window and security
@@ -334,6 +338,12 @@ The three themes are classes on `<html>`, exactly one of `day`, `dusk`, `night`.
 - Dusk and night also get `html.dark`, which stays only as Basecoat's flag for its own dark component rules (the vendored CSS keys on it and is never edited).
 - goldman's own CSS never names a theme class, only tokens (`--sticky-shadow`, `--link-hue`, `--gold`, …).
 - The picker is in the sidebar footer (`themePicker` in `main.js`), the auto hours in Settings. `app.setTheme` saves the choice and redraws both.
+
+Contrast ([UI-B011](#ui-b011-every-themes-colours-meet-wcag-22-aa-contrast)):
+
+- `--gold`, `--ok`, and `--warn` colour marks (edges, icons, bars, dots); words use `--gold-text`, `--ok-text`, and `--warn-text`. `--destructive-text` is for red words on a red tint.
+- Keyboard focus is a 2px solid `--ring` outline, and the chosen segment, tab, menu item, and table row are outlined too.
+- A tint under words (link pills, destructive buttons) is mixed into `--card`, so that a selected row behind it doesn't lower the contrast.
 
 Adding to the themes:
 

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `LICENSE` names the copyright holder and year, and the downloads and packages no longer include `NOTICE`.
+- The desktop app's colours have more contrast (WCAG 2.2 AA): darker accents and field edges by day, lighter field edges at dusk and night, a solid grey focus ring, and an outline around the chosen tab, menu item, and table row.
 
 ### Fixed
 
