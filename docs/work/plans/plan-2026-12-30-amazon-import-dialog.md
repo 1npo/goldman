@@ -15,6 +15,19 @@ Request: "Add an always-visible Import dropdown to the Transactions page, with a
 
 The desktop app gets an Import dropdown on Transactions. Its Amazon option opens a dialog that takes a "Your Orders.zip" (drop or file button), summarizes it on the spot, lets the user choose which kinds of order data and which dates to import, then imports the choice. Today only `goldman import amazon` can import.
 
+## Outcome
+
+(Built 2026-12-30, commit `89b7db5` on `feat/import-dialog`; not reviewed.)
+
+FR-001 to FR-006, FR-008, FR-009, NFR-001 and NFR-003 are built. NFR-002 and NFR-004 wait for the user's own try; nothing has run on real Windows.
+
+Verified:
+- `scripts/capped.sh scripts/ci-check.sh` passed. One CSS rule changed afterwards (toolbar), followed by the guard and JS tests.
+- `scripts/windows-check.sh clippy` and `test` passed (gnu target under Wine).
+- UI harness, 1400×900 and 880×560, fake 36 MB export: file button (GTK's own chooser, so the raw IPC body works on Linux), a real drag and drop from a GTK drag source, range dragging, Month/Year, unticking, import, unreadable zip, server down then **Retry**, both themes. Dialog, cards and footer keep their size as values change.
+
+Departures from the design: see Deviations.
+
 ## Scope
 
 - Import button and dropdown on the Transactions page, one item: Amazon orders.
@@ -126,7 +139,7 @@ Cards, numbers and footer never wrap (Items and Total on separate rows, tabular 
 
 ### Modules and interfaces
 
-- **server** `POST /api/v2/import/amazon` (changed; same query `since`, `all`, `dry_run`; same response): body is JSON `{rows_read, skipped: {reason: n}, lines: [{order_id, asin, n, product_name, order_date, ship_date?, total, card_last4?, raw}], refunds: [{order_id, n, amount, date}]}`. The server builds ids from these (`amazon:<order>:<asin>:<n>`, `amazon:refund:<order>:<date>:<n>`), so a client can't name an id outside the Amazon namespace. 422 `invalid`: not this format; a ZIP body (message: update goldman on that computer); repeated id; `n` < 1; empty order id. Body limit 32 MiB (was 256). No `API_VERSION` bump: a mismatched pair fails only for Amazon import, and nothing is written. When the refusal comes from a server of another version, the app says to update it.
+- **server** `POST /api/v2/import/amazon` (changed; same query `since`, `all`, `dry_run`; same response): body is JSON `{rows_read, skipped: {reason: n}, lines: [{order_id, asin, n, product_name, order_date, ship_date?, total, card_last4?, raw}], refunds: [{order_id, n, amount, date, product?}]}`. The server builds ids from these (`amazon:<order>:<asin>:<n>`, `amazon:refund:<order>:<date>:<n>`), so a client can't name an id outside the Amazon namespace. 422 `invalid`: not this format; a ZIP body (message: update goldman on that computer); repeated id; `n` < 1; empty order id. Body limit 32 MiB (was 256). No `API_VERSION` bump: a mismatched pair fails only for Amazon import, and nothing is written. When the refusal comes from a server of another version, the app says to update it.
 - **domain::orders**: `OrderLine` and `Refund` gain `n: usize`, assigned by the reader over the whole export before any selection (`line_ids`/`refund_ids` use it); `OrderExport.skipped` keys become `String`; the three types (and `Money` if needed) serialize. A selection function: kinds (orders, digital, returns) and an inclusive date range over the export, using ship-else-order date and refund date; digital is `raw["Digital"] == "yes"`.
 - **cli** `goldman import amazon`: reads the ZIP with `services::amazon::read_export` and posts the whole export. Same options and output. File errors name the path.
 - **ui** (Rust, `Bridge`, exposed as Tauri commands; `ALLOWED` unchanged): read a file (name, bytes), read the dropped file, import a selection (kinds, from, to), discard. Holds at most one export; replaced by the next read; dropped on discard, success and disconnect. Each command goes in `build.rs`, `generate_handler!`, `capabilities/main.json`. Rust to page: a drag event (enter, leave, drop with file names).
@@ -166,6 +179,7 @@ No schema change. Stored transactions are identical to today's. The held export 
 - (User, 2026-12-30) Only what the user chose to import is sent to the server. Once the server has received it, the app keeps neither the ZIP nor its rows in memory. App reads the ZIP, drops its bytes after parsing, keeps the parsed rows until the server has the selection.
 - (User, 2026-12-30) No progress percentage. Do not build a new ZIP from the selection.
 - File intake: the user leaned to the page. Spikes changed it: file button through the page, drop through Tauri's handler (in the design approval).
+- (Build, 2026-12-30) The design would have lost refund names: a refund is named from its order's first line, which a selection may leave out (kind unticked, or order before From), and a re-import would rename stored refunds (breaks NFR-001). The reader now gives each `Refund` a `product` over the whole export, sent with it. User approved: "Send the name".
 
 ## Approvals
 
@@ -176,30 +190,42 @@ Understanding check (2026-12-30): one scenario, lost connection during import. T
 | Level: Light | 2026-12-30 |
 | Scope and requirements (FR-001 to FR-008, NFR-001 to NFR-004, quality priorities), after trying the fixed prototype B | 2026-12-30 |
 | Module responsibilities and seams, interfaces, dependencies and data ownership (the Design section, with Cancel during the spinner) | 2026-12-30 |
+| Add `product?` to each refund of the import body (sends the refunded product's name even when its order line wasn't chosen) | 2026-12-30 |
 
 ## Open questions
 
 - None.
 
+## Progress
+
+- 2026-12-30: one session, built, tested, documented, committed. `transactions` screenshot retaken (the script's other images restored).
+
+## Deviations
+
+- `Refund.product` added to the import body (approved, see Decisions).
+- **From** and **To** are typed `YYYY-MM-DD` fields, as in the Filter panel, not the webview's date pickers.
+- The Transactions search box now gives way further (`flex-basis` 10rem to 6rem), so **Import** stays on the toolbar's one row at the minimum window width. The box is narrow there.
+- `Client::upload` has no production caller any more (only `tests/unit/client.rs`). Left in place: removing it changes the client's interface.
+
 ## Next phase
 
-Read first: this file; `AGENTS.md`; `docs/architecture/modules/{ui,server,domain,services,cli,client}.md`; `docs/architecture/overview.md` (dependency table); `docs/developer-guide/ui-harness.md`. Skills: `sdlc-build`, `ui-elements`, `documentation`, `unit-tests`, `git-workflow`.
+Read first: this file; `AGENTS.md`; `docs/architecture/modules/{ui,server,domain}.md`; `git diff main...feat/import-dialog`.
 
-Goal: build FR-001 to FR-006, FR-008, FR-009 and NFR-001 to NFR-004 as designed, in one session, with tests and docs.
+Goal: review the build against this file.
 
-Current state: `main` at `e6ee761` (logo change merged after the survey at `b1c355d`; line numbers in Notes may have shifted a little). Uncommitted: this file and its line in `docs/README.md` (belong to this effort); `docs/requests/2026-12-30-various.md` is the user's unrelated Balances request, leave it alone. Work branch `feat/import-dialog` not yet created.
+Current state: `feat/import-dialog`, feature in `89b7db5`; nothing pushed or merged. `docs/requests/2026-12-30-various.md` is the user's unrelated request, leave it alone.
 
-Verification: `scripts/capped.sh scripts/ci-check.sh`; `scripts/windows-check.sh clippy` and `test` (paths, files, IPC); UI harness screenshots; the user's own try of drop, file button and pointer.
+Verification: `scripts/capped.sh scripts/ci-check.sh`; `scripts/windows-check.sh clippy` and `test`; UI harness.
 
-Open issues (none block):
-- Try the 36 MB raw IPC body early (Linux); not tried yet.
-- The user wants to try it on Windows too; say how they get a Windows build.
-- Living docs to update: those under Notes, "Docs the build touches", plus `server.md` (import endpoint), `domain.md` (Amazon import), `services.md`, `cli.md`, `overview.md` (dependency table), and a CHANGELOG line saying server and clients must be updated together for Amazon import.
+Open issues:
+- The user's own try (Linux and Windows): drop, **Choose file**, pointer over the chart. The server must be built from this branch; a released 0.39.2 server refuses the import. Windows program: `target/x86_64-pc-windows-gnu/debug/goldman.exe` with `WebView2Loader.dll` beside it (`scripts/capped.sh cargo build --locked --target x86_64-pc-windows-gnu`).
+- **Waiting for review** and **Linked to card charges** are the server's figures for the whole database, as the command line prints them, not only for this import.
+- The dialog's DOM code (`ui/js/amazon-import.js`) has no automated test: the JS tests have no DOM. Its sums and ranges (`amazon-data.js`) do.
 
 Priming prompt:
 
 Model: Sonnet 5.6, High (the server, command line and app change together, and line numbering affects money)
 
 ```text
-/sdlc-build docs/work/plans/plan-2026-12-30-amazon-import-dialog.md
+/sdlc-review docs/work/plans/plan-2026-12-30-amazon-import-dialog.md
 ```
