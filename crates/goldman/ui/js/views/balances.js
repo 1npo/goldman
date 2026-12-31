@@ -207,12 +207,12 @@ export default {
 
   zoomControls() {
     const button = (id, glyph, label, command) => html`<button type="button" class="btn" data-variant="outline" data-size="icon-sm"
-      data-zoom="${id}" aria-label="${label}" title="${label}${command ? this.app.keyHint(command) : ""}">${raw(icon(glyph))}</button>`;
+      data-zoom="${id}" data-focus="zoom:${id}" aria-label="${label}" title="${label}${command ? this.app.keyHint(command) : ""}">${raw(icon(glyph))}</button>`;
     const text = (id, label, title) => html`<button type="button" class="btn" data-variant="outline" data-size="sm"
-      data-zoom="${id}" title="${title}">${label}</button>`;
+      data-zoom="${id}" data-focus="zoom:${id}" title="${title}">${label}</button>`;
     return html`<div class="chart-controls">
       <div class="segmented" role="radiogroup" aria-label="Range" title="Range${this.app.keyHint("balances.range")}">
-        ${this.ranges().map((r) => html`<button type="button" role="radio" data-range="${r.id}" aria-label="${r.name}"
+        ${this.ranges().map((r) => html`<button type="button" role="radio" data-range="${r.id}" data-focus="range:${r.id}" aria-label="${r.name}"
           ${r.open ? "" : raw('disabled title="The readings don\'t go back that far"')}>${r.label}</button>`)}
       </div>
       <div class="zoom-groups">${Object.entries(ZOOM_BUTTONS).map(([group, buttons]) => html`<div class="zoom-group" role="group" aria-label="${group}">

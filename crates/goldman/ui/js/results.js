@@ -18,7 +18,8 @@ export function resultTable({ columns, rows, caption = "", className = "", heade
     ${header ? html`<thead><tr>${columns.map((c) => html`<th class="${cls(c)}">${c.label}</th>`)}</tr></thead>` : ""}
     <tbody>${rows.map((r) => {
       const { className: rowClass = "", title = "" } = row(r) ?? {};
-      return html`<tr class="${rowClass}" ${title ? html`title="${title}"` : ""}>${
+      // A row with a tip is a Tab stop, so that the keyboard reaches it.
+      return html`<tr class="${rowClass}" ${title ? html`title="${title}" tabindex="0"` : ""}>${
         columns.map((c) => html`<td class="${cls(c)}">${c.cell(r)}</td>`)}</tr>`;
     })}</tbody>
   </table>`;
@@ -55,10 +56,10 @@ const RESULTS = {
   failed: ["destructive", "Failed"],
 };
 
-/** The status badge for an Item's `outcome`; the error text is its tooltip. */
+/** The status badge for an Item's `outcome`; an error is its tooltip, and then it is a Tab stop. */
 export function outcomeBadge(r) {
   const [variant, label] = RESULTS[r.outcome] ?? ["outline", r.outcome];
-  return html`<span class="badge" data-variant="${variant}" title="${r.error ?? ""}">${label}</span>`;
+  return html`<span class="badge" data-variant="${variant}" ${r.error ? html`title="${r.error}" tabindex="0"` : ""}>${label}</span>`;
 }
 
 /** The three-number table for `item_results` from a sync (or a job run's `detail`). */

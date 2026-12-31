@@ -52,19 +52,19 @@ export function elapsed(p) {
 export function periodHead(p, prefix, hint, of = shown) {
   const isCurrent = elapsed(p) !== null;
   return html`<div class="period-nav">
-      <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="-1"
+      <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="-1" data-focus="period-step:-1"
         aria-label="Previous period" title="Previous period${hint(`${prefix}.period.previous`)}">${raw(icon("chevron-left"))}</button>
       <div class="period-name">
         <h2>${periodName(p)}</h2>
         <p class="muted">${periodDays(p)}${isCurrent ? " · now" : ""}</p>
       </div>
-      <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="1"
+      <button type="button" class="btn" data-variant="outline" data-size="icon-sm" data-step="1" data-focus="period-step:1"
         aria-label="Next period" title="Next period${hint(`${prefix}.period.next`)}">${raw(icon("chevron-right"))}</button>
-      ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-step="0"
+      ${isCurrent ? "" : html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-step="0" data-focus="period-step:0"
         title="Back to this ${of.kind}${hint(`${prefix}.period.current`)}">${raw(icon("rotate-ccw"))} This ${of.kind}</button>`}
     </div>
     ${of !== shown ? "" : html`<div class="segmented" role="radiogroup" aria-label="Period" title="Switch period${hint(`${prefix}.period.kind`)}">
-      ${KINDS.map((k) => html`<button type="button" role="radio" data-kind="${k}" aria-checked="${String(k === shown.kind)}">${KIND_LABELS[k]}</button>`)}
+      ${KINDS.map((k) => html`<button type="button" role="radio" data-kind="${k}" data-focus="period-kind:${k}" aria-checked="${String(k === shown.kind)}">${KIND_LABELS[k]}</button>`)}
     </div>`}`;
 }
 

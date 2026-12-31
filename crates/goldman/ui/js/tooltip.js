@@ -1,8 +1,12 @@
 // Tooltips, shown at once (the browser's own, from a `title`, waits). One element in the
 // body serves the whole page: it shows while the pointer is over, or the keyboard focus is
 // on, an element that has a tip, beneath it or above when there is no room; beside it in
-// the sidebar, where it would cover the next row. `titleTooltips` shows every `title` in the
-// page this way, so views just write `title`; `tooltips` gives elements a formatted tip.
+// the sidebar, where it would cover the next row (except the theme buttons, which are
+// side by side). `titleTooltips` shows every `title` in the page this way, so views just
+// write `title`; `tooltips` gives elements a formatted tip.
+// The pointer can move onto a tip and stay, and Escape puts it away. A table row has no
+// tip of its own: with the keyboard focus on it, it shows that of its cell marked
+// data-row-tip.
 
 import { element, html, render } from "./dom.js";
 
@@ -11,13 +15,15 @@ const MARGIN = 8;
 
 let tip = null;
 let anchor = null;
+/** Whether the tip is up for the keyboard focus, which the pointer doesn't take away. */
+let focused = false;
 
 function place() {
   const at = anchor.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = tip;
   const right = window.innerWidth - width - MARGIN, bottom = window.innerHeight - height - MARGIN;
   let left = at.left, top = at.bottom + GAP;
-  if (anchor.closest("#sidebar")) {
+  if (anchor.closest("#sidebar") && !anchor.matches('body:not([data-sidebar="closed"]) .theme-picker button')) {
     left = at.right + GAP;
     top = at.top + (at.height - height) / 2;
   } else if (top > bottom) {
@@ -28,22 +34,40 @@ function place() {
   tip.style.top = `${Math.max(MARGIN, Math.min(top, bottom))}px`;
 }
 
+/** Whether `node` is the tip or what it belongs to, or inside either. */
+const kept = (node) => Boolean(node && (tip?.contains(node) || anchor?.contains(node)));
+
+/** A scroll moves what a tip belongs to; one brought by the focus takes its tip along. */
+function scrolled() {
+  if (!anchor) return;
+  const at = anchor.getBoundingClientRect();
+  if (focused && at.bottom > 0 && at.top < window.innerHeight) place();
+  else hideTooltip();
+}
+
 /** Hides the tooltip when a redraw took away what it belongs to: no event says so. */
 const redraws = new MutationObserver(() => anchor && !anchor.isConnected && hideTooltip());
 
-function show(target, markup, plain = false) {
-  if (anchor === target) return;
+function show(target, markup, { plain = false, byFocus = false, ofRow = false } = {}) {
+  if (anchor === target) {
+    focused ||= byFocus;
+    return;
+  }
   hideTooltip();
   if (!tip) {
     // A popover, so that it shows over an open dialog too.
     tip = element(html`<div id="tooltip" class="tooltip-card" role="tooltip" popover="manual"></div>`);
     document.body.append(tip);
     document.addEventListener("keydown", (e) => e.key === "Escape" && hideTooltip(), true);
-    document.addEventListener("scroll", hideTooltip, true);
+    document.addEventListener("scroll", scrolled, true);
+    tip.addEventListener("pointerout", (e) => !focused && !kept(e.relatedTarget) && hideTooltip());
   }
   render(tip, markup);
   tip.classList.toggle("plain", plain);
+  // Nobody pointed at a focused row's tip, and it must not take the click meant for the next row.
+  tip.classList.toggle("through", ofRow);
   anchor = target;
+  focused = byFocus;
   anchor.setAttribute("aria-describedby", "tooltip");
   tip.showPopover();
   place();
@@ -67,10 +91,10 @@ export function tooltips(root, selector, content, { signal } = {}) {
   const enter = (event) => {
     const target = event.target.closest?.(selector);
     const markup = target && content(target);
-    if (markup) show(target, markup);
+    if (markup) show(target, markup, { byFocus: event.type === "focusin" && target.matches(":focus-visible") });
   };
   const leave = (event) => {
-    if (!anchor || anchor.contains(event.relatedTarget)) return;
+    if (!anchor || kept(event.relatedTarget) || (event.type === "mouseout" && focused)) return;
     if (event.target.closest?.(selector) === anchor) hideTooltip();
   };
   root.addEventListener("mouseover", enter, { signal });
@@ -84,9 +108,25 @@ export function tooltips(root, selector, content, { signal } = {}) {
 export function setTip(target, text) {
   target.removeAttribute("title");
   target.dataset.tip = text;
-  if (anchor !== target) return;
-  render(tip, html`${text}`);
-  place();
+  if (anchor === target) {
+    render(tip, html`${text}`);
+    place();
+    return;
+  }
+  // A row's tip that arrives while the row has the focus.
+  if (target.dataset.rowTip === undefined) return;
+  const row = target.closest("tr");
+  if (row === document.activeElement && row.matches(":focus-visible")) showRowTip(row);
+}
+
+/** The tip of the focused `row`: that of its cell marked data-row-tip, if it has one. */
+function showRowTip(row) {
+  const target = row.querySelector("[data-row-tip]");
+  const text = target && (target.title || target.dataset.tip);
+  if (!text) return;
+  target.removeAttribute("title");
+  target.dataset.tip = text;
+  show(target, html`${text}`, { plain: true, byFocus: true, ofRow: true });
 }
 
 /**
@@ -95,20 +135,26 @@ export function setTip(target, text) {
  * doesn't show its own as well.
  */
 export function titleTooltips() {
-  const enter = (event) => {
+  const enter = (event, byFocus = false) => {
     const target = event.target.closest?.("[title], [data-tip]");
     if (!target) return;
     if (target.title) setTip(target, target.title);
     // Something inside it already shows a tip of its own.
     if (anchor !== target && anchor?.contains(event.target)) return;
-    if (target.dataset.tip) show(target, html`${target.dataset.tip}`, true);
+    if (target.dataset.tip) show(target, html`${target.dataset.tip}`, { plain: true, byFocus });
   };
-  const leave = (event) => {
-    if (anchor?.dataset.tip && !anchor.contains(event.relatedTarget)) hideTooltip();
-  };
-  document.addEventListener("pointerover", enter);
-  document.addEventListener("pointerout", leave);
+  document.addEventListener("pointerover", (e) => enter(e));
+  document.addEventListener("pointerout", (e) => {
+    if (anchor?.dataset.tip && !focused && anchor.contains(e.target) && !kept(e.relatedTarget)) hideTooltip();
+  });
   // A click, or a view that takes the focus, is not a request for the tip.
-  document.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && enter(e));
-  document.addEventListener("focusout", leave);
+  document.addEventListener("focusin", (e) => {
+    if (!e.target.matches(":focus-visible")) return;
+    if (e.target.matches("tr[data-key]")) showRowTip(e.target);
+    else enter(e, true);
+  });
+  document.addEventListener("focusout", (e) => {
+    if (!anchor?.dataset.tip || kept(e.relatedTarget)) return;
+    if (anchor.contains(e.target) || e.target.contains(anchor)) hideTooltip();
+  });
 }
