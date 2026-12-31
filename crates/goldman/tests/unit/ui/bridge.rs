@@ -97,7 +97,7 @@ mod state {
         assert!(!state.build.is_empty());
         assert_eq!(state.author, "Nick OMalley");
         assert_eq!(state.repository, "https://github.com/1npo/goldman");
-        assert_eq!(state.license, "MIT");
+        assert_eq!(state.license, "Apache-2.0");
         assert_eq!(state.api_version, 2);
         assert_eq!(state.config_file, config_file().display().to_string());
     }

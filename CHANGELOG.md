@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- goldman is licensed under Apache 2.0 instead of MIT. Earlier releases stay under MIT.
+
 ### Fixed
 
 - On Transactions, a ticked row is counted on **Actions** and listed in its menu even when the click on its box was missed.

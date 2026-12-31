@@ -543,7 +543,7 @@ The card lists the clients connected now, this device first (**You**). After the
 - the commit the app was built from (`unknown` for a build from a source archive);
 - the web engine, the platform, and the locale.
 
-**Changelog** and **MIT License** open the text below, and close it on a second press. The changelog lists the releases up to the one you are running on the left, and shows the notes of the selected one; Up, Down, Home, and End move through the list.
+**Changelog** and **Apache-2.0 License** open the text below, and close it on a second press. The changelog lists the releases up to the one you are running on the left, and shows the notes of the selected one; Up, Down, Home, and End move through the list.
 
 **ESC** or a click outside closes the dialog.
 

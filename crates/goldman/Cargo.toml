@@ -39,6 +39,7 @@ assets = [
     ["target/release/goldman", "usr/bin/", "755"],
     ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
     ["../../deploy/goldman.desktop", "usr/share/applications/", "644"],
+    ["../../NOTICE", "usr/share/doc/goldman/", "644"],
     ["icons/icon.png", "usr/share/icons/hicolor/512x512/apps/goldman.png", "644"],
     ["icons/icon.svg", "usr/share/icons/hicolor/scalable/apps/goldman.svg", "644"],
 ]
@@ -57,6 +58,7 @@ replaces = "goldman"
 assets = [
     ["target/release/goldman", "usr/bin/", "755"],
     ["../../deploy/goldman-server.service", "usr/lib/systemd/user/", "644"],
+    ["../../NOTICE", "usr/share/doc/goldman-headless/", "644"],
 ]
 
 # The UI (`goldman ui`, Tauri v2) is on by default; `--no-default-features` builds the
