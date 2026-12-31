@@ -1,0 +1,234 @@
+---
+Status: Approved
+Level: Light
+Plan: Needed
+Work branch: feat/accessibility
+Date: 2026-12-31
+Request: "Make `goldman ui` WCAG 2.2 AA compliant (began as: how significantly would it need to change?)"
+---
+
+# WCAG 2.2 AA for the desktop app
+
+<!-- The agent's working file for one effort. The user doesn't read it. -->
+
+## Summary
+
+`goldman ui` is to meet WCAG 2.2 A and AA and say so publicly. It is a moderate change, not a redesign: nearly all fixes are local edits or changes to one shared module.
+
+## Scope
+
+The desktop app, every page, dialog, menu, message and state, the Link window included, in all three themes (day, dusk, night). Staged so each stands alone: (1) FR-001 to FR-003 with NFR-001 and NFR-002, (2) FR-004 to FR-011, (3) FR-012 and FR-013. The user would settle for stopping after stage 2 or 1.
+
+## Out of scope
+
+The CLI and emailed reports; AAA; forced-colors mode; a Windows claim (added once someone has tested with NVDA); Plaid's frame inside the Link window.
+
+## Requirements
+
+Approved 2026-12-31.
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| FR-001 | At 1.25× and 2× system text scaling the app stays usable: no overlay, every control reachable | UI harness with `GDK_DPI_SCALE` at 880×560 and 1400×900 |
+| FR-002 | Text is at least 4.5:1 and controls, focus and selection marks at least 3:1, in all themes and states | NFR-001 check, plus screenshot inspection for states it can't compute |
+| FR-003 | Keyboard focus is always visible and is never lost when a page redraws | Keyboard walk in the harness, reading the focused element |
+| FR-004 | Nothing is told by colour alone | Screenshot inspection |
+| FR-005 | What hover shows is also reachable by keyboard; tooltips can be hovered and Esc dismisses them | Harness; markup tests |
+| FR-006 | Every chart has a name and its values are available as text | Markup tests; Orca pass |
+| FR-007 | Columns can be reordered with single clicks | Harness; JS test |
+| FR-008 | Error messages, warnings and messages with a button stay until closed; Esc closes them; plain confirmations still fade. A lingering Undo never undoes more than it says | JS test; harness |
+| FR-009 | Controls have correct names and roles, changes such as result counts are announced, form errors are tied to their fields, and Connect keeps the typed address | Markup tests; Orca pass |
+| FR-010 | Nothing moves on its own for over 5 seconds except loading indicators | Harness; inspection |
+| FR-011 | Every other A and AA criterion passes or doesn't apply on every screen, including those the audit didn't sweep (Connect, Link, dialogs); window buttons are keyboard reachable | A per-criterion, per-screen table in this file |
+| FR-012 | A screen-reader checklist exists and the user's Orca pass succeeds | User runs it |
+| FR-013 | `docs/user-guide/accessibility.md`, linked from the README, states conformance, the version, Linux only and the Plaid exception; published only after FR-012 | Inspection |
+| NFR-001 | CI fails if any theme's colours fall below the FR-002 ratios | The test itself, shown failing on a bad colour |
+| NFR-002 | A script screenshots every page, dialog, menu and message in every theme; "before" is captured from the unchanged app; the user approves the look before merge | Script output; user review |
+| NFR-003 | Existing keyboard behaviour and tests keep working; no new dependencies | `scripts/ci-check.sh`; harness |
+
+## Constraints
+
+No `style` attributes (CSP); vendored Basecoat is never edited; colours from theme tokens (UI-B005).
+
+## Quality attribute priorities
+
+1 conformance, 2 nothing existing breaks, 3 the look stays close to today's, 4 little new code.
+
+## Design
+
+Approach chosen 2026-12-31 (user confirmed): focus restore in shared `render`; "Show as table" switch on weekday, day-of-month, net worth and Amazon import charts; separate text/mark colour tokens (user first leaned to darkening tokens). Approved 2026-12-31 (step 3.13), with the mockup choices and rules below.
+
+### Modules and interfaces
+
+Only the `ui` module changes. No HTTP API, CLI, config key, database or file format change; no new dependency; no data ownership change.
+
+- `js/dom.js` `render` / `renderChanged` (80 call sites): new guarantee: if focus was inside `element`, after redraw it is on the same control, found by `id`, else a `data-focus` key; if it was removed from a list, on the same control of the list's first item (the user's choice, 2026-12-31); if the list is empty or there was no list, on the page heading. Views never steal focus on late results (Connect search).
+- `js/dom.js` `toast`: errors, warnings and toasts with an `action` get duration -1 (Basecoat: stays until closed; 0/NaN mean default). Others unchanged. Esc (`closeToasts`) already closes them, which also satisfies 2.4.11 if a toast covers focus.
+- `js/dom.js` `announce(text)`: moves from `table.js`; one live region present from page load. Used for result counts, "no match", loading states.
+- `js/chart.js` `chart()`: takes a required accessible `label`; optional table view built from its own `rows` and `series`, with the "Show as table" switch. Off by default, kept in memory while the app runs, not saved. Amazon import chart uses the same table helper. Month-by-month chart keeps its existing table. `sparkline` accessible name includes its values. Series that differ only by colour get patterns or direct labels (import kinds, Overview spend/give/surplus, Analytics split, income vs spend).
+- `js/tooltip.js`: tooltips hoverable; Esc dismisses (chart tooltips too). `title`-only info outside tables: element becomes focusable. Inside table rows: focusing the row shows that cell's tip (no extra tab stop per row).
+- `js/picker.js`, Columns checklist: Move up / Move down buttons per column.
+- `js/form.js`: errors tied to fields (`aria-invalid`, `aria-describedby`); single-input forms tie server errors to the input; others check required fields on the page and name them. No server change.
+- `app.css`: override Basecoat's under-48rem sidebar rule so it collapses to the rail with no scrim.
+- `themes.css`: new tokens `--gold-text`, `--gold-mark` (3:1, edges and focus), `--ok-text`, `--warn-text`, `--destructive-text`, each in all three themes (UI-B005). `--input`, `--ring` adjusted directly; day `--muted-foreground` slightly darker.
+- `tests/guard.rs`: contrast check over a listed set of (foreground, background, minimum) token pairs per theme, with alpha composited. Limit: doesn't catch `app.css` using a decoration token for text.
+- New `scripts/every-screen.sh` (on `ui-harness.sh`): every page, dialog, menu, message and state in three themes into an ignored folder; `screenshots.sh` and `docs/images/` unchanged.
+- Simple names/roles fixes per the audit table. Also from the audit: the connection dot stops pulsing within 5 s (FR-010); Connect keeps the typed address on Back (FR-009); window buttons lose `tabindex=-1` (FR-011).
+
+### Approved look and added rules
+
+Mockups: https://claude.ai/artifact/EBVYQ59FmeEZMWvS1Rqeg1 (claude.ai artifact, private; read it before building any visible change). Where it differs from the text above, the mockup choice wins.
+
+- 1B separate text and mark shades; 2A outline for selected state; 2D grey focus ring.
+- 3B Chart/Table switch for "Show as table".
+- 4A patterns for colour-only series (not names on bars).
+- 5A Move up/down arrows on each column.
+- 6B staying messages listed (none hidden behind another).
+- 7A icon strip at large text.
+- 8A tooltip on the focused row. One column per table: Category (Transactions), Matches (Rules), Status (Institutions), job status (System).
+- Budgets near their limit get a "▲ Near" mark, with margin-left .625rem from the category name; ▲-to-word spacing normal. The over/met icons keep today's spacing.
+- Transaction rows: Right arrow expands the focused row, Left closes it (fixed keys like the arrows, no new keybinding command). Today expanding is mouse-only (`data-expand`, `tabindex=-1`): a 2.1.1 failure the audit missed.
+
+### Data and state
+
+No stored data. Table-switch state is in memory.
+
+### Failures and trust
+
+A lingering Undo: server returns `skipped` for rows changed since; the toast reports it. Undo failure shows an error toast that stays. Persistent toasts can stack; Esc closes all.
+
+### Testing
+
+JS tests: focus-key matching (pure), toast duration rule, chart table markup, roles and labels. `guard.rs`: contrast. Harness: keyboard walk, text scaling, before/after shots. Orca: user's checklist.
+
+Risk: tables are `role=table` with focusable rows; Orca may need `grid` (size M). Mitigation: a short Orca listen on Transactions at the start of stage 2, before other semantic work.
+
+## Alternatives considered
+
+- Per-view focus restore: explicit but forgotten on new views.
+- Hidden text only for charts: no visible change, but helps only screen-reader users.
+- Darkening colour tokens: simpler; turns all day gold #b26200.
+
+## Notes
+
+### Decisions from exploring and Define (2026-12-31)
+
+- Goal: every A and AA criterion plus a public statement; fallbacks as in Scope.
+- Appearance: the user decides from before-and-after screenshots. If a colour change is turned down, the choice is a separate high-contrast option (the guard checks exactly three theme blocks, so it would need changing) or giving up the claim for the default look. No prototype.
+- Claim is Linux only at first (Orca at `/usr/bin/orca` on portal). The user does the listening; the agent writes the checklist.
+- Supporting work, all in this change: contrast check in CI, every-screen screenshot script, screen-reader checklist. No DOM library.
+- Toasts: errors and ones with a button stay until closed; Esc still closes them.
+
+### Survey (2.1)
+
+- Tests: `node --test crates/goldman/tests/js/*.test.mjs`; no npm packages or DOM library. `tests/js/support.mjs` stubs only window/document/matchMedia, so focus, computed style and the accessibility tree can't be tested. Pure functions and markup strings (`markup.mjs` `markupOf`) can.
+- `tests/guard.rs` parses `ui/themes.css` for token names only (UI-B005), checks exactly `:root`, `html.dusk`, `html.night`, and rejects theme class names in `app.css`. No contrast test exists.
+- `docs/architecture/modules/ui.md` promises tooltips on hover or focus. User guide states only Undo's 12 s for toasts.
+- `scripts/screenshots.sh` captures Budgets in three themes and other views in night only; no dialogs, pickers, menus, toasts or states.
+- No forced-colors or prefers-contrast handling. Glossary has no UI terms.
+
+### Audit
+
+Of `main` at 2587abd (0.41.0); main has since moved to 9a01905 (logo stroke weight, license, NOTICE). Paths are under `crates/goldman/ui/`. Check line numbers before use. "run" = seen in the UI harness, "code" = read or computed. Sizes: S local edit, M shared module plus callers. Ratios are day/dusk/night with alpha composited.
+
+**Blocker, text scaling (1.4.4, 1.4.10; run, S–M).** No in-app zoom. With Linux text scaling WebKitGTK zooms the page; under 48rem Basecoat makes `.sidebar[aria-hidden=false]` a full-window 50% black scrim (vendor CSS, `index.html:22`). Collapsing to the rail (`app.css:193-199`) leaves content dimmed; clicking doesn't clear it. Seen at 1.25× in an 880px window and 2× in 1400px. Fix: override that media rule.
+
+**Text contrast (1.4.3; S).**
+
+| What (`app.css` line) | Ratios |
+|---|---|
+| `--warn` text: "Needs a category", log WARNING (2249, 1435) | 2.27/7.2/7.87 (2.05 selected) |
+| `--ok` text: `.positive`, ledger diff, delta (2732, 4402, 4678) | 3.04/pass/pass |
+| `--gold` text: palette page heading, redo notice, selected release (1739, 3573, 1943) | 2.13/pass/pass |
+| `.nav-keys` at opacity .55 (294) | 2.06/2.83/2.88 |
+| `--muted-foreground` on selected row, muted fills, segmented, kbd, ledger total | 4.26–4.34/pass/pass |
+| Release date on accent (1947) | 4.34/4.02/4.01 |
+| `.negative` on selected row | 4.29/pass/pass |
+| Link pills, hover or selected (3940-3953) | down to 3.92/3.48/4.49 |
+| Destructive button text; `.form-error` (4278) | 3.84–3.99/4.15–4.85/pass but 4.63 |
+| Unchecked Amazon import card at opacity .45 (3059) | labels 1.82/2.37/2.40, values 3.16/3.31/4.36 |
+
+Passes: body text, muted text on plain surfaces, inflow, outflow, pending and struck-through amounts, badges, tags, status text, alert titles, primary buttons. Wordmark exempt.
+
+**Non-text contrast (1.4.11; S, visibly changes the look).**
+
+- `--input` borders 1.26/1.49/1.57; switch-off track 1.26/1.37/1.42.
+- Focus `--ring` 2.59 by day; 50% halo 1.5–2.1. Table-row focus is a gold bar (2.13 by day) plus a hairline (2151).
+- Selected states: segmented/tabs 1.09/1.37/1.31 with no other cue (822); palette active 1.09/1.14/1.19; menu active 1.09/1.47/1.72; unfocused selected row 1.09/1.22/1.19 (4583). Current-page gold edge 2.13/2.04 by day.
+- Day only: budget bar ok 2.78, warn 2.09; status dots 2.04–2.91; warning icon 2.07; gold handles and column check 2.13; `--chart-1` 1.80; import "returns" 2.54.
+- Dark: chart-4 night 2.67, chart-5 night 2.05; Overview "extra"/"over" segments 2.74–2.86.
+
+**Use of colour (1.4.1; code).** Series keyed by swatches only: import orders/digital/returns (1.13–1.63, M), Overview spend/give/surplus (1.2–1.8, M), Analytics split bar (1.69–2.87, M), income vs spend on dusk (2.30, S). Budgets "near" bar differs from "ok" by colour alone (`js/views/budgets.js:15-22`, S).
+
+**Keyboard, semantics, forms.**
+
+| SC | Finding | Checked | Size |
+|---|---|---|---|
+| 1.1.1 | Weekday and day-of-month charts unnamed and ignored (`js/views/analytics.js:345-350,406-413`); net worth chart has `aria-label`, no role or data alternative (`js/views/balances.js:220`); sparklines name no values (`js/chart.js`); Amazon month bars `aria-hidden`, counts on hover (`js/amazon-import.js:346,596`) | run; Amazon code | M |
+| 2.1.1, 1.3.1 | Information only in `title` on non-focusable elements: expected income (`js/overview.js`), sync error (`js/results.js`), institution status hint, rule match breakdown (`js/views/rules.js` `setTip`), category source (`js/views/transactions.js:348`), bar segment values | run | M |
+| 2.4.3 | Focus drops to `<body>` in Settings keys (`js/views/settings.js` `drawKeys`) and on Analytics/Budgets period change (`js/table.js:422`) (run); likely sidebar and System redraws (`js/main.js` `drawChrome`, `js/views/system.js` `slot`); Connect's late search steals focus (`js/views/connect.js`) | run + code | M, restore focus in `render` |
+| 2.4.7 | `.table-container` takes focus with `outline:none` when the selected row scrolls away (`app.css` ~2171, `js/row-window.js:217`) | run | S |
+| 2.5.7 | Column reorder is drag or keys only (`js/table.js:511`, `js/picker.js:142`) | code | S–M |
+| 1.4.13 | Tooltips not hoverable (`pointer-events:none`, `app.css:3981`); chart and import tooltips have no Escape | code | S–M |
+| 2.2.1 | Toasts time out (3 s, errors 5 s, Undo 12 s, Re-categorize 15 s) (`js/dom.js` `toast`); hover and focus pause them | code | M |
+| 2.2.2 | "Connection lost" dot pulses forever, reduced motion doesn't stop it (`app.css:161-167,466-473`) | code | S |
+| 4.1.3 | Result counts and "no match" not announced: Transactions (run), Rules, log filter, shortcut filter, picker and palette (CSS-generated text) | run + code | M |
+| 4.1.2 | Palette and picker listboxes unnamed (`index.html`); import sliders lack `aria-valuenow/min/max` (`js/amazon-import.js:491`); focused scroll container unnamed | run; sliders code | S |
+| 2.5.3 | Balances range buttons 1M…All are named "One month" … "Everything" (`js/views/balances.js` ~128) | run | S |
+| 1.3.1 | Parent category shown only by styling (`js/views/categories.js:128`); Connect's current step only `data-state` (`js/views/connect.js:771`) | code | S |
+| 3.3.1 | Server errors don't identify the field (`js/form.js` `showError`, `js/rule-dialog.js:153`) | Budget run; others code | M |
+| 3.3.7 | Connect "Back" loses the typed server address | code | S |
+
+Judgment calls: window buttons are `tabindex=-1` (`index.html`), now in FR-011. Window title always "goldman": acceptable for non-web software under WCAG2ICT. 1.4.12 text spacing and 1.3.4 orientation: not applicable. The window can't go below 880×560; pages viewed fit it.
+
+Already passes: single-letter shortcuts can be removed or remapped (2.1.4); tables are fully keyboard operable with `aria-sort`; rows stay clear of sticky headers; native modal dialogs with names; menus and tabs have arrow keys; landmarks, h1, `lang=en`; no unnamed controls on the 10 main views; target sizes (2.5.8) pass directly or by the spacing exception; no flashing.
+
+Needs a screen reader: toasts and `announce()` (`js/table.js:35`) fill live regions on insert and may be silent; tables are `role=table` with focusable rows and `aria-selected` (may need `grid`, M); windowed rows; re-categorize progress may be chatty.
+
+### Design (3.1-3.3)
+
+- User's leanings: focus restore in the shared `render` (a); chart values via a visible "Show as table" switch (b); darken the colour tokens themselves (a). Recommendation pending their choice.
+- Bulk Undo endpoint returns `restored` and `skipped`: rows changed since are skipped, so a lingering Undo is safe (FR-008).
+- Day `--gold` #f49f1e is 2.13:1 on white; 3:1 needs #d48200, 4.5:1 needs #b26200 (same chroma and hue).
+
+### Waived
+
+- Understanding check (3.12): waived by the user, 2026-12-31 ("Skip. I am removing that check."). The first scenario was asked and changed the focus rule; the second (lingering Undo) was not answered.
+- Stress test and independent challenge (3.10, 3.11): not run at Light; the one specific risk (table roles) is covered by the early Orca listen.
+
+### Mockups (2026-12-31)
+
+The user refused design approval until shown HTML replicas. Published privately: https://claude.ai/artifact/EBVYQ59FmeEZMWvS1Rqeg1 (sources in the job's tmp/mockups, temporary). Choices awaiting the user (recommended): 1 colours 1A/1B (1B); 2 selected 2A/2B/2C (2A), focus ring 2D/2E (2D); 3 table switch 3A/3B/3C (3B); 4 colour-only series 4A/4B (4A); 5 column order 5A/5B (5A); 6 staying messages 6A/6B/6C (6B); 7 large text 7A/7B (7A); 8 category source 8A/8B (8A).
+
+### Mockup choices (user, 2026-12-31)
+
+1B, 2A, 2D, 3B, 4A, 5A, 6B, 7A, 8A. "Near" mark stays. More space between the category name and ▲ (margin-left .625rem); spacing between ▲ and "Near" unchanged. (First read the wrong way round; corrected by the user.)
+
+Found while answering "what decides which column's tooltip shows on row focus": the design didn't say (rows have several tips). Also, expanding a transaction row ("Show in full", `tabindex=-1`) appears mouse-only, so truncated text is not keyboard reachable (2.1.1; missed by the audit).
+
+## Open questions
+
+- None blocking.
+
+## Approvals
+
+| What | Approved on |
+|---|---|
+| Scope, requirements and quality priorities | 2026-12-31 |
+| Module responsibilities and seams, interfaces, dependencies and data ownership | 2026-12-31 |
+
+## Next phase
+
+Read first: this file, `docs/architecture/modules/ui.md`, the mockup artifact (Design, "Approved look and added rules").
+Goal: a delivery plan in this file.
+Current state: branch `feat/accessibility`, holding only this file and its index line. Nothing built. `main` was at 9a01905.
+Verification: every FR and NFR appears in the coverage table.
+Open issues: none blocking. Ordering the plan must keep: "before" screenshots come from the unchanged app (NFR-002); a short Orca listen on Transactions starts stage 2; the user approves the look from screenshots before merge. The user dislikes heavy process: size sessions by the work. Audit and mockup scripts were in a temporary job folder and may be gone.
+
+Priming prompt:
+
+Model: Sonnet 5.6, Medium (the default; the design is settled)
+
+```text
+/sdlc-plan docs/work/plans/plan-2026-12-31-wcag-aa.md
+```
