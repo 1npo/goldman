@@ -437,30 +437,26 @@ Acceptance: all requirements.
 
 ### Results
 
-## Progress
-
-Session 1 under way, nothing committed. Written: `scripts/every-screen.sh`, `announce` moved to `dom.js`, the FR-001 sidebar fix, docs and changelog. Not done: FR-001 checked on screen; "before" captured (night was nearly complete, then the script was changed; the full run was stopped); replicas for the user; the Orca listen. Replicas need Playwright and Chromium, not installed on portal: waiting on the user.
-
 ## Deviations
 
 - 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), of enough example screens to see how a change looks, more than one where it applies widely; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
 
 ## Progress
 
-Session 1 under way, nothing committed. Written: `announce` moved to `dom.js`, the FR-001 sidebar fix, docs and changelog. FR-001 seen in the real app at 2x, 880x560; a short-window rule was added so the page list stays reachable there. Replicas shown to the user (`~/dev/reviews/goldman/2026-12-31-wcag-aa/index.html`), awaiting acceptance. `scripts/ci-check.sh` passed and the work is committed. Not done: the Orca listen.
+Session 1 done and approved by the user (2026-12-31), except the Orca listen, which starts session 2. Results are under Session 1.
 
 ## Next phase
 
 Read first: this file, `docs/architecture/modules/ui.md`.
-Goal: build session 1.
-Current state: branch `feat/accessibility`, holding only this file and its index line. Nothing built.
-Verification: see Session 1.
-Open issues: none.
+Goal: build session 2, starting with the Orca listen on Transactions.
+Current state: branch `feat/accessibility`, session 1 committed, nothing pushed.
+Verification: see Session 2.
+Open issues: does Orca read `role=table` with focusable rows well, or is `grid` needed (decides track B).
 
 Priming prompt:
 
-Model: Sonnet 5.6, Medium (the default; the design is settled)
+Model: Sonnet 5.6, Medium (the design is settled; the keyboard track's subagent High)
 
 ```text
-/sdlc-build session 1 of docs/work/plans/plan-2026-12-31-wcag-aa.md
+/sdlc-build session 2 of docs/work/plans/plan-2026-12-31-wcag-aa.md
 ```
