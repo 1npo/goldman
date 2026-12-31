@@ -15,17 +15,25 @@
 //!   loads after it was sent.
 //! - `log-lines` [`LogLines`]: more of the log the page follows (`follow_log`).
 //! - `link-finished` [`Finished`]: the Link window closed; what it did.
+//! - `amazon-drag` [`Drag`]: files are dragged over the main window, or dropped on it.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use jiff::Timestamp;
+use jiff::civil::Date;
 use serde::Serialize;
 use serde_json::Value;
+use tauri::ipc::{InvokeBody, Request};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+};
 
 use super::bridge::{
     Answer, AutoHoursState, Bridge, Connected, Details, Discovered, Documents, Probe, UiError,
@@ -36,6 +44,7 @@ use super::link::{Finished, LinkFlow, Start, Step};
 use super::session::Session;
 use crate::client::NetworkRemote;
 use crate::config::{AutoHours, Env, Theme};
+use crate::domain::orders::OrderKind;
 use crate::error::{Error, Result};
 use crate::logging::{LogBook, LogEntry, NewEntries, RecentLog};
 use crate::system::OsFs;
@@ -113,7 +122,11 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
             link_start,
             link_succeeded,
             link_choose,
-            link_exited
+            link_exited,
+            amazon_read,
+            amazon_read_dropped,
+            amazon_import,
+            amazon_discard
         ])
         .setup(|tauri_app| {
             let window =
@@ -129,6 +142,7 @@ pub fn run(config_path: Option<PathBuf>, env: Env, system_zone: String) -> Resul
                     .visible(false)
                     .on_new_window(|_, _| NewWindowResponse::Deny)
                     .build()?;
+            forward_drops(&window, Arc::clone(&app.bridge));
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(4));
                 let _ = window.show();
@@ -575,6 +589,72 @@ fn finished(handle: &AppHandle, step: Step) -> Step {
         finish(handle, finished.clone());
     }
     step
+}
+
+/// Reads the export zip the page sends as raw bytes, its name (base64 of UTF-8) in
+/// `x-file-name`.
+#[tauri::command]
+async fn amazon_read(app: State<'_, App>, request: Request<'_>) -> UiResult<Answer> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(UiError::new("invalid", "The file did not arrive."));
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| BASE64.decode(v.as_bytes()).ok())
+        .and_then(|v| String::from_utf8(v).ok())
+        .ok_or_else(|| UiError::new("invalid", "The file has no name."))?;
+    let bytes = bytes.clone();
+    blocking(&app, move |b| b.amazon_read(&name, bytes)).await
+}
+
+#[tauri::command]
+async fn amazon_read_dropped(app: State<'_, App>) -> UiResult<Answer> {
+    blocking(&app, Bridge::amazon_read_dropped).await
+}
+
+#[tauri::command]
+async fn amazon_import(
+    app: State<'_, App>,
+    kinds: Vec<OrderKind>,
+    from: Date,
+    to: Date,
+) -> UiResult<Answer> {
+    blocking(&app, move |b| b.amazon_import(&kinds, from, to)).await
+}
+
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands their state by value"
+)]
+fn amazon_discard(app: State<'_, App>) {
+    app.bridge.amazon_discard();
+}
+
+/// What the page hears of a drag: `enter`, `leave`, or `drop`, and the files' names.
+/// Their paths stay here.
+#[derive(Clone, Serialize)]
+struct Drag {
+    kind: &'static str,
+    names: Vec<String>,
+}
+
+/// Sends `window`'s drags to its page as `amazon-drag`.
+fn forward_drops(window: &tauri::WebviewWindow, bridge: Arc<Bridge>) {
+    let page = window.clone();
+    window.on_window_event(move |event| {
+        let WindowEvent::DragDrop(event) = event else {
+            return;
+        };
+        let (kind, names) = match event {
+            DragDropEvent::Enter { .. } => ("enter", Vec::new()),
+            DragDropEvent::Drop { paths, .. } => ("drop", bridge.amazon_dropped(paths)),
+            DragDropEvent::Leave => ("leave", Vec::new()),
+            _ => return,
+        };
+        let _ = page.emit_to(WINDOW, "amazon-drag", Drag { kind, names });
+    });
 }
 
 #[derive(Clone, Serialize)]

@@ -137,6 +137,18 @@ mod the_defaults {
     }
 
     #[test]
+    fn importing_amazon_orders_has_a_key_that_can_be_rebound() {
+        let mut map = Keymap::default();
+        assert_eq!(map.keys("transactions.import"), ["I"]);
+
+        map.set("transactions.import", &["Ctrl+I".to_owned()])
+            .unwrap();
+
+        assert_eq!(map.keys("transactions.import"), ["Ctrl+I"]);
+        assert!(map.conflicts().is_empty());
+    }
+
+    #[test]
     fn the_next_and_previous_page_have_keys_that_can_be_rebound() {
         let mut map = Keymap::default();
         assert_eq!(map.keys("view.next"), ["Ctrl+PageDown"]);

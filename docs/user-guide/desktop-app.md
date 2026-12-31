@@ -303,6 +303,7 @@ What you can do in the table:
 - **Unlink** (`U`): undoes the links of a purchase, or of every purchase of a charge. A link goldman made itself is remembered as undone, so reconciling doesn't make it again.
 - **Show what it is linked with** (`V`): the purchase, its charge, and the charge's other purchases.
 - **Actions** → **Re-categorize…** with no row checked: the [re-categorize dialog](categorizing.md#run-the-pipeline-again), for transactions by date.
+- **Import** (the button beside **Actions**, or `I`): brings in purchases from a file. Its one item, **Amazon orders**, takes the export zip and lets you choose what to import from it; see [Import in the desktop app](amazon-and-paypal.md#import-in-the-desktop-app).
 
 ## The Analytics view
 
@@ -596,6 +597,7 @@ These work only in their view:
 | C, T, A, D | Transactions: filter by budget category, transaction category, account, dates | `transactions.filter.category`, `.transaction-category`, `.account`, `.dates` |
 | R | Transactions: only those without a category | `transactions.filter.review` |
 | X | Transactions: clear the filters | `transactions.filter.clear` |
+| I | Transactions: import Amazon orders | `transactions.import` |
 | E | Transactions: change the category | `transactions.categorize` |
 | Shift+E | Transactions: change the category of the selected rows | `transactions.bulk-category` |
 | Shift+C | Transactions: re-categorize the selected rows | `transactions.bulk-recategorize` |

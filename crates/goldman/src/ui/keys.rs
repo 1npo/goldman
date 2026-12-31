@@ -322,6 +322,12 @@ pub const COMMANDS: &[Command] = &[
     ),
     in_view(
         "transactions",
+        "transactions.import",
+        "Transactions: import Amazon orders…",
+        &["I"],
+    ),
+    in_view(
+        "transactions",
         "transactions.sort.reverse",
         "Transactions: reverse the sort",
         &["Shift+S"],

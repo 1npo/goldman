@@ -132,7 +132,7 @@ The device token is read without echo on a terminal. The Link page answers only 
 
 - [client](client.md), [config](config.md), [domain](domain.md), [system](system.md), `doctor`, `mdns`, `logging`, `error`
 - [server](server.md), to run it and manage device tokens; also for response types and constants
-- [storage](storage.md) and [services](services.md) (`tokens`), to run the server, open `db shell`, and read a token file for `link import`
+- [storage](storage.md) and [services](services.md) (`tokens`, `amazon`), to run the server, open `db shell`, read a token file for `link import`, and read an export for `import amazon`
 - [ui](ui.md), to open the app
 
 ## Testing

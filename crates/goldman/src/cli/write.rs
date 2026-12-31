@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::Cursor;
 use std::path::Path;
 
 use jiff::civil::Date;
@@ -24,6 +25,7 @@ use crate::server::services::{
     AlertReport, Reclassified, ReportOutcome, ReportSent, SyncReport, WebhookOutcome,
 };
 use crate::server::{BackedUp, Migrated};
+use crate::services::amazon::read_export_from;
 
 /// `count noun`, with an `s` unless the count is one.
 fn plural(count: usize, noun: &str) -> String {
@@ -1053,6 +1055,7 @@ pub(super) fn import_amazon(
         .fs
         .read(export)
         .map_err(|e| Error::ExportFormat(format!("Cannot read {}: {e}", export.display())))?;
+    let orders = read_export_from(Cursor::new(bytes), &export.display().to_string())?;
     let path = query(
         "/import/amazon",
         &[
@@ -1061,7 +1064,7 @@ pub(super) fn import_amazon(
             ("dry_run", dry_run.then(|| "true".to_owned())),
         ],
     );
-    let r: Imported = ctx.call(|c| c.upload(&path, bytes))?;
+    let r: Imported = ctx.call(|c| c.post(&path, &orders))?;
     let mut text = format!("Read {} rows", r.rows_read);
     if let Some(day) = r.since {
         let _ = write!(text, " (importing orders from {day} on)");

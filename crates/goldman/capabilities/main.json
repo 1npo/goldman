@@ -31,6 +31,10 @@
     "allow-log",
     "allow-open-link",
     "allow-open-repository",
-    "allow-documents"
+    "allow-documents",
+    "allow-amazon-read",
+    "allow-amazon-read-dropped",
+    "allow-amazon-import",
+    "allow-amazon-discard"
   ]
 }

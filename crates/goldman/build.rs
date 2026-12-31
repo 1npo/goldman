@@ -36,6 +36,10 @@ const COMMANDS: &[&str] = &[
     "link_succeeded",
     "link_choose",
     "link_exited",
+    "amazon_read",
+    "amazon_read_dropped",
+    "amazon_import",
+    "amazon_discard",
 ];
 
 /// What `git` prints for `args`, or nothing when it can't say.

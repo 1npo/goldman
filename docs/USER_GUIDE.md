@@ -381,7 +381,7 @@ Most commands behave the same wherever you run them. These differ because the da
 | Command | From a client |
 |---|---|
 | `goldman link` | Opens the Link page on the client machine; the page calls the server. See [Open the Link page](#open-the-link-page). |
-| `goldman import amazon FILE` | Reads `FILE` on the client and uploads it; the server imports it. |
+| `goldman import amazon FILE` | Reads `FILE` on the client and sends the orders in it; the server imports them. |
 | `goldman db path` | Prints the database's path on the server. |
 | `goldman db shell` | On the server machine, the `sqlite3` shell on the database. Elsewhere, a read-only SQL prompt whose statements the server runs. See [With goldman db shell](user-guide/querying-your-data.md#with-goldman-db-shell). |
 | `goldman db backup` | The server makes the copies, in a folder on the server. `--download FILE` also copies the database to `FILE` on the client. |
@@ -620,7 +620,7 @@ Any other failure prints `<institution>: failed: <reason>` and the rest still sy
 
 ## Importing Amazon orders
 
-Import your order history so that each item gets its own category: [Importing Amazon orders](user-guide/amazon-and-paypal.md#importing-amazon-orders).
+Import your order history, in the desktop app or with `goldman import amazon`, so that each item gets its own category: [Importing Amazon orders](user-guide/amazon-and-paypal.md#importing-amazon-orders).
 
 ## How Amazon and PayPal purchases are reconciled
 

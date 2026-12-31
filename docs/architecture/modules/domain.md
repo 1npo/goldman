@@ -157,7 +157,19 @@ Amazon is an Item with one account, and each order line is a `Transaction` in it
 
 Plaid-only paths never see it: sync reads the token store, and `GET /balances` (balances and net worth), `GET /status`, and `goldman doctor` skip Items whose source isn't Plaid.
 
-`goldman import amazon ZIP` uploads the zip to `POST /import/amazon`. `domain::orders::import_orders` ([`domain/orders.rs`](../../../crates/goldman/src/domain/orders.rs)) takes what [services](services.md#amazon-export) read from it, and:
+The client reads the zip ([services](services.md#amazon-export)) and sends what it read, or the part chosen in the [app](ui.md#amazon-import), to `POST /import/amazon` as an `OrderExport`:
+
+```json
+{"lines": [{"order_id", "asin", "n", "product_name", "order_date", "ship_date"?, "total", "card_last4"?, "raw"}],
+ "refunds": [{"order_id", "n", "amount", "date", "product"?}],
+ "rows_read": 0, "skipped": {"reason": 1}}
+```
+
+- **Numbering is over the whole export.** `OrderExport::number` sets each `n`, and each refund's `product` (its order's first line), before anything is chosen. So importing in pieces gives the same transactions as importing everything.
+- **Choosing.** `OrderExport::select(kinds, from, to)` keeps the lines of the chosen kinds (orders, digital) by ship date, or order date until shipped, and the refunds by refund date, both ends included.
+- **The server trusts no id.** `OrderExport::check` refuses an empty order id, `n` of 0, and an id given twice.
+
+`domain::orders::import_orders` ([`domain/orders.rs`](../../../crates/goldman/src/domain/orders.rs)) then:
 
 1. Stores it with `apply_export` in one transaction (a dry run stops here and rolls back).
 2. Runs `reconcile_database`.
@@ -173,7 +185,7 @@ It classifies with the decision model when the server has the key.
 | Refund id | `amazon:refund:<order id>:<date>:<n>`; `n` numbers one order's refunds of a day |
 | Amount | `-Total Amount` (per line, tax included); refunds are positive |
 | Date | ship date; the order date and `pending` until it ships |
-| `merchant_name` / `name` | `Amazon` / the product name (`Amazon item` when it is blank); a refund: `Refund: <product>` (`Amazon refund` when the export has no line of its order) |
+| `merchant_name` / `name` | `Amazon` / the product name (`Amazon item` when it is blank); a refund: `Refund: <product>` (the `product` sent with it; `Amazon refund` without one) |
 | `raw_json` | the kept columns (no names or addresses) plus `card_last4`, which reconciliation matches on |
 | Re-import | an identical row is untouched (`updated_at` stays), a changed one is updated, nothing is removed |
 | Default start | the oldest `period_date` on any non-Amazon account (`orders::default_since`); `--since DAY` or `--all` overrides it |

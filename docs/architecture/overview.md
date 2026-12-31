@@ -30,6 +30,8 @@ flowchart TD
     cli --> services
     cli --> mdns
     ui --> mdns
+    ui --> services
+    ui --> domain
     client --> mdns
     server --> mdns
     cli --> doctor
@@ -72,7 +74,7 @@ What each module imports from the others, apart from `error`, which most of them
 | Module | Depends on |
 |---|---|
 | cli | client, config, domain, system, server, storage, services, ui, doctor, logging, mdns, protocol |
-| ui | client, config, system, logging, mdns, protocol |
+| ui | client, config, system, logging, mdns, protocol, services, domain |
 | server | domain, storage, services, sync, config, system, secrets, doctor, logging, mdns, protocol |
 | client | config, mdns, protocol |
 | mdns | none |

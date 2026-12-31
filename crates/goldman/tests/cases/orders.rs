@@ -4,7 +4,7 @@ use crate::backends::{backend_cases, unit_only};
 use crate::support::*;
 use goldman::domain::classify::{Classifier, ClassifierAnswer, ClassifierError};
 use goldman::domain::orders::{
-    Applied, OrderExport, OrderLine, Refund, Since, Tally, apply_export, default_since,
+    Applied, OrderExport, OrderKind, OrderLine, Refund, Since, Tally, apply_export, default_since,
     import_orders, inherit_refund_categories, line_ids, refund_ids,
 };
 use goldman::domain::{
@@ -30,6 +30,7 @@ fn line(asin: &str) -> OrderLine {
     OrderLine {
         order_id: ORDER.to_owned(),
         asin: asin.to_owned(),
+        n: 1,
         product_name: "Test Widget".to_owned(),
         order_date: day(2026, 11, 10),
         ship_date: Some(day(2026, 11, 11)),
@@ -42,8 +43,10 @@ fn line(asin: &str) -> OrderLine {
 fn refund() -> Refund {
     Refund {
         order_id: ORDER.to_owned(),
+        n: 1,
         amount: Money::usd(1000),
         date: day(2026, 11, 20),
+        product: Some("Test Widget".to_owned()),
     }
 }
 
@@ -110,16 +113,49 @@ impl Classifier for Always {
     }
 }
 
+/// Two orders, a digital one, and their returns, on different days, numbered as the
+/// reader numbers them.
+fn mixed() -> OrderExport {
+    let digital = OrderLine {
+        order_id: "D01".to_owned(),
+        order_date: day(2026, 11, 5),
+        ship_date: Some(day(2026, 11, 5)),
+        raw: [("Digital".to_owned(), "yes".to_owned())].into(),
+        ..line("B000DIGI01")
+    };
+    let unshipped = OrderLine {
+        order_id: "333".to_owned(),
+        order_date: day(2026, 11, 30),
+        ship_date: None,
+        ..line("B000TEST03")
+    };
+    let mut export = OrderExport {
+        lines: vec![line("B000TEST01"), line("B000TEST01"), digital, unshipped],
+        refunds: vec![refund(), refund()],
+        rows_read: 7,
+        skipped: [("cancelled order".to_owned(), 1)].into(),
+    };
+    export.number();
+    export
+}
+
 unit_only! {
 #[test]
-fn repeats_in_one_order_or_day_are_numbered() {
+fn repeats_in_one_order_or_day_are_numbered_and_refunds_named() {
     let other = Refund {
         order_id: "222".to_owned(),
         ..refund()
     };
+    let mut export = OrderExport {
+        lines: vec![line("B000TEST01"), line("B000TEST01"), line("B000TEST02")],
+        refunds: vec![refund(), refund(), other],
+        ..OrderExport::default()
+    };
+
+    export.number();
 
     assert_eq!(
-        line_ids(&[line("B000TEST01"), line("B000TEST01"), line("B000TEST02")]),
+        line_ids(&export.lines),
         [
             LINE,
             "amazon:111-0000001-0000001:B000TEST01:2",
@@ -127,13 +163,64 @@ fn repeats_in_one_order_or_day_are_numbered() {
         ]
     );
     assert_eq!(
-        refund_ids(&[refund(), refund(), other]),
+        refund_ids(&export.refunds),
         [
             REFUND,
             "amazon:refund:111-0000001-0000001:2026-11-20:2",
             "amazon:refund:222:2026-11-20:1",
         ]
     );
+    let products: Vec<_> = export.refunds.iter().map(|r| r.product.as_deref()).collect();
+    assert_eq!(products, [Some("Test Widget"), Some("Test Widget"), None]);
+}
+
+#[test]
+fn a_selection_takes_the_chosen_kinds_between_two_days_inclusive() {
+    let export = mixed();
+    let all = [OrderKind::Orders, OrderKind::Digital, OrderKind::Returns];
+    let ids = |part: &OrderExport| {
+        let mut ids = line_ids(&part.lines);
+        ids.extend(refund_ids(&part.refunds));
+        ids
+    };
+
+    // The first day is the ship date of one order; the last is the returns'.
+    let part = export.select(&all, day(2026, 11, 11), day(2026, 11, 20));
+    assert_eq!(part.lines.len(), 2);
+    assert_eq!(part.refunds.len(), 2);
+    assert_eq!((part.rows_read, part.skipped.len()), (7, 1));
+
+    // An unshipped line goes by its order date, a digital one by its order date.
+    let part = export.select(&[OrderKind::Orders], day(2026, 11, 30), day(2026, 11, 30));
+    assert_eq!(ids(&part), ["amazon:333:B000TEST03:1"]);
+    let part = export.select(&[OrderKind::Digital], day(2026, 11, 1), day(2026, 12, 1));
+    assert_eq!(ids(&part), ["amazon:D01:B000DIGI01:1"]);
+
+    // The returns alone keep their ids and names.
+    let part = export.select(&[OrderKind::Returns], day(2026, 11, 20), day(2026, 11, 20));
+    assert_eq!(
+        ids(&part),
+        [REFUND, "amazon:refund:111-0000001-0000001:2026-11-20:2"]
+    );
+    assert_eq!(part.refunds[0].product.as_deref(), Some("Test Widget"));
+
+    assert!(export.select(&[], day(2026, 1, 1), day(2027, 1, 1)).lines.is_empty());
+}
+
+#[test]
+fn an_export_from_outside_is_refused_unless_its_ids_are_sound() {
+    let refused = |change: fn(&mut OrderExport)| {
+        let mut export = mixed();
+        change(&mut export);
+        export.check().unwrap_err().to_string()
+    };
+
+    assert!(mixed().check().is_ok());
+    assert_eq!(refused(|e| e.lines[0].order_id.clear()), "An order has no order id");
+    assert_eq!(refused(|e| e.refunds[0].order_id.clear()), "An order has no order id");
+    assert_eq!(refused(|e| e.lines[0].n = 0), format!("Order {ORDER} has a line numbered 0"));
+    assert_eq!(refused(|e| e.lines[1].n = 1), format!("{LINE} is there twice"));
+    assert_eq!(refused(|e| e.refunds[1].n = 1), format!("{REFUND} is there twice"));
 }
 }
 
@@ -155,7 +242,7 @@ backend_cases! {
     }
 
     fn a_refund_is_money_in_named_after_the_product_when_known(db) {
-        let unknown = Refund { order_id: "999".to_owned(), ..refund() };
+        let unknown = Refund { order_id: "999".to_owned(), product: None, ..refund() };
 
         let applied = apply(&db, &[line("B000TEST01")], &[refund(), unknown], 0);
 
@@ -177,6 +264,32 @@ backend_cases! {
         assert_eq!((applied.lines, applied.refunds), (tally(0, 0, 1), tally(0, 0, 1)));
         assert!(applied.changed_ids.is_empty());
         assert_eq!(stored(&db), first);
+    }
+
+    /// NFR-001: what is chosen a piece at a time adds up to the whole export.
+    fn importing_in_pieces_gives_what_importing_everything_gives(db) {
+        let export = mixed();
+        let (first, last) = (day(2026, 11, 1), day(2026, 11, 30));
+        let pieces = [
+            (vec![OrderKind::Returns], first, last),
+            (vec![OrderKind::Orders], day(2026, 11, 12), last),
+            (vec![OrderKind::Digital, OrderKind::Orders], first, day(2026, 11, 11)),
+        ];
+        for (kinds, from, to) in pieces {
+            let part = export.select(&kinds, from, to);
+            apply(&db, &part.lines, &part.refunds, 0);
+        }
+        let in_pieces = stored(&db);
+
+        let applied = apply(&db, &export.lines, &export.refunds, 24);
+
+        assert_eq!((applied.lines, applied.refunds), (tally(0, 0, 4), tally(0, 0, 2)));
+        assert_eq!(stored(&db), in_pieces);
+        assert_eq!(in_pieces.len(), 6);
+        assert_eq!(
+            db.begin().unwrap().transaction(REFUND).unwrap().unwrap().name,
+            "Refund: Test Widget"
+        );
     }
 
     fn an_order_that_has_shipped_since_is_updated(db) {

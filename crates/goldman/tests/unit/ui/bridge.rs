@@ -38,7 +38,7 @@ fn identity_file() -> PathBuf {
     root().join("client-about.json")
 }
 
-fn bridge(fs: Arc<MemFs>, remote: Arc<dyn Remote + Send + Sync>) -> Bridge {
+pub(super) fn bridge(fs: Arc<MemFs>, remote: Arc<dyn Remote + Send + Sync>) -> Bridge {
     let home = root().join("home");
     let mut env = Env::from_pairs([("TZ", "UTC")]);
     for name in ["HOME", "USERPROFILE"] {
@@ -66,7 +66,7 @@ impl Setup {
         Self { fs, remote, bridge }
     }
 
-    fn connected() -> Self {
+    pub(super) fn connected() -> Self {
         Self::connected_to(Api::start())
     }
 

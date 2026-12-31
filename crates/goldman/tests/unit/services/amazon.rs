@@ -37,7 +37,11 @@ fn refused(archive: Vec<u8>) -> String {
 }
 
 fn skipped(export: &OrderExport) -> Vec<(&str, usize)> {
-    export.skipped.iter().map(|(k, v)| (*k, *v)).collect()
+    export
+        .skipped
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect()
 }
 
 #[test]

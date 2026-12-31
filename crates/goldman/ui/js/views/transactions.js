@@ -6,7 +6,8 @@
 // multiSelect): what can be done with them is in the Actions menu (actions-menu.js), and the keys
 // act on the one checked row, or on the highlighted row when none is checked. A category
 // set on several rows has an undo, and a rule can be made from rows that share a
-// merchant or description (rules.js).
+// merchant or description (rules.js). Import brings in purchases from a file
+// (amazon-import.js).
 
 import { recategorize } from "../recategorize.js";
 import { api } from "../tauri.js";
@@ -21,6 +22,7 @@ import { hideTooltip, tooltips } from "../tooltip.js";
 import { amountOf, day, fullDate, money, yearAndDay } from "../format.js";
 import { FilterPanel } from "./transaction-filters.js";
 import { ActionsMenu } from "./actions-menu.js";
+import { amazonImport } from "../amazon-import.js";
 import { waiting } from "../spinner.js";
 import { offerApply, previewText } from "../rules.js";
 import { ruleDialog } from "../rule-dialog.js";
@@ -141,6 +143,7 @@ export default {
     "transactions.show-linked": (v) => v.onOneRow((row) => v.showLinked(row)),
     "transactions.sort.reverse": (v) => v.table.reverse(),
     "transactions.columns": (v) => v.table.pickColumns(),
+    "transactions.import": (v) => v.importAmazon(),
   },
 
   /** With several rows checked, the commands for one row stay, to say to check one. */
@@ -202,6 +205,7 @@ export default {
     this.rows = null;
     this.panel = null;
     this.actions = null;
+    this.imports = null;
     this.mounted?.abort();
     this.mounted = new AbortController();
     this.whole = null; // the filters whose transactions are all here
@@ -278,6 +282,7 @@ export default {
   unmount() {
     this.panel?.close(false);
     this.actions?.close(false);
+    this.imports?.close(false);
     this.mounted.abort();
     this.sized?.disconnect();
   },
@@ -479,6 +484,11 @@ export default {
               <span class="actions-count"><span class="badge filter-count" id="actions-count"></span></span></button>
             <div class="actions-menu" id="actions-menu" role="menu" aria-label="Actions" hidden></div>
           </div>
+          <div class="actions-anchor">
+            <button type="button" class="btn" data-variant="outline" id="import" aria-haspopup="menu" aria-expanded="false"
+              aria-controls="import-menu">${raw(icon("upload"))} Import</button>
+            <div class="actions-menu" id="import-menu" role="menu" aria-label="Import" hidden></div>
+          </div>
         </div>
         <div class="chips" id="chips" aria-label="Active filters" hidden></div>
       </div>
@@ -500,6 +510,17 @@ export default {
       menu: $("#actions-menu", this.root),
       button: $("#actions", this.root),
       items: () => this.actionItems(),
+      checked: () => this.table.checked.size > 0,
+      restore: () => this.table.focus(),
+    });
+    this.imports = new ActionsMenu({
+      menu: $("#import-menu", this.root),
+      button: $("#import", this.root),
+      items: () => [{
+        id: "transactions.import", icon: "receipt-text", label: "Amazon orders",
+        key: this.app.bindings.commands.find((c) => c.id === "transactions.import")?.keys[0],
+        run: () => this.app.run("transactions.import"),
+      }],
       checked: () => this.table.checked.size > 0,
       restore: () => this.table.focus(),
     });
@@ -541,6 +562,13 @@ export default {
     this.sized.observe(bar);
     this.sized.observe(this.root);
     this.markStuck();
+  },
+
+  /** The Amazon import dialog; the list behind it reloads once an import is in. */
+  async importAmazon() {
+    await amazonImport({
+      imported: () => this.refresh().catch((e) => toast("error", "The transactions did not load", messageOf(e))),
+    });
   },
 
   /** The number of rows checked, on Actions, and what its menu holds, after either changes. */

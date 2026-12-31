@@ -2861,10 +2861,10 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   font-size: 0.8125rem;
 }
 
-/* Transactions keeps Search, Filter, Columns, and Actions on one row at any width: the
-   search gives way. */
+/* Transactions keeps Search, Filter, Columns, Actions, and Import on one row at any width:
+   the search gives way. */
 .transactions-page .search {
-  flex-basis: 10rem;
+  flex-basis: 6rem;
   min-width: 0;
 }
 
@@ -2926,6 +2926,303 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .actions-menu > hr {
   margin: 0.3rem 0;
   border-color: var(--border);
+}
+
+/* The Amazon import dialog (amazon-import.js): one size through every step, whatever its
+   numbers are. */
+.import-dialog > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(52rem, calc(100vw - 2rem));
+  max-width: none;
+  height: min(40rem, calc(100vh - 2rem));
+}
+
+.import-dialog header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
+  min-height: 2rem;
+  padding-inline-end: 2.5rem;
+}
+
+.import-file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.import-file[hidden] {
+  display: none;
+}
+
+.import-file .chip {
+  min-width: 0;
+}
+
+.import-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The body takes what the alert leaves, and scrolls only in a window too short for it. */
+.import-dialog .import-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The dialog keeps its size, so the little a result holds stands in the middle of it. */
+.import-dialog .import-body[data-step="result"] {
+  justify-content: center;
+}
+
+.import-wait {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+.import-drop {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  border: 2px dashed var(--border);
+  border-radius: 0.75rem;
+}
+
+.import-drop > .icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--muted-foreground);
+}
+
+.import-drop[data-over] {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+/* Each kind's colour: its card's square and its part of a bar. */
+.import-dialog [data-kind="orders"] { --kind: var(--link-hue); }
+.import-dialog [data-kind="digital"] { --kind: var(--gold); }
+.import-dialog [data-kind="returns"] { --kind: var(--ok); }
+
+.import-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.import-kind {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.import-kind:has(:checked) {
+  border-color: color-mix(in oklab, var(--kind) 55%, transparent);
+  background: color-mix(in oklab, var(--kind) 10%, transparent);
+}
+
+.import-kind-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.import-kind-head input {
+  margin-inline-start: auto;
+}
+
+.swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 0.2rem;
+  background: var(--kind);
+}
+
+.import-kind dl {
+  margin: 0;
+}
+
+.import-kind dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 1.4rem;
+  white-space: nowrap;
+}
+
+.import-kind dl > .big {
+  height: 1.75rem;
+}
+
+.import-kind dt {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.import-kind dd {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+}
+
+.import-kind .big dd {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.import-skipped {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.import-skipped > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--warn);
+}
+
+.import-range {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.import-range label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.import-range input {
+  width: 9rem;
+}
+
+.import-range .segmented {
+  margin-inline-start: auto;
+}
+
+.import-timeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 4rem;
+}
+
+/* Only the default pointer and the hand here: some cursor themes lack the other shapes,
+   and the pointer then vanishes. */
+.import-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-inline: 0.4rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.import-bars,
+.import-bars svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.import-bars .bar {
+  fill: var(--kind);
+}
+
+.import-bars .bar[data-kind="out"] {
+  fill: var(--muted-foreground);
+  opacity: 0.25;
+}
+
+.import-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  cursor: pointer;
+}
+
+.import-selection[hidden] {
+  display: none;
+}
+
+/* A handle at each end: a bar, with room around it to take hold of. */
+.import-selection > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0.8rem;
+  cursor: pointer;
+}
+
+.import-selection > i::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--foreground);
+  content: "";
+}
+
+.import-selection > [data-handle="from"] { left: -0.4rem; }
+.import-selection > [data-handle="to"] { right: -0.4rem; }
+
+.import-axis {
+  position: relative;
+  height: 1.1rem;
+  margin-inline: 0.4rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.import-axis > span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.import-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.import-selected {
+  margin-inline-end: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The filter panel hangs from the row's right end: from under its own button it would run
