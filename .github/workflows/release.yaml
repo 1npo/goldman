@@ -88,7 +88,7 @@ jobs:
         if: runner.os == 'Linux' && matrix.variant == 'headless'
         run: |
           mkdir -p dist "goldman-headless-$VERSION"
-          cp target/release/goldman LICENSE NOTICE README.md "goldman-headless-$VERSION/"
+          cp target/release/goldman LICENSE README.md "goldman-headless-$VERSION/"
           tar -czf "dist/goldman-headless-$VERSION-linux-x86_64.tar.gz" "goldman-headless-$VERSION"
           cargo deb -p goldman --variant headless --no-build \
             --output "dist/goldman-headless_${VERSION}_amd64.deb"
@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist, "goldman-headless-$env:VERSION" | Out-Null
-          Copy-Item target/release/goldman.exe, LICENSE, NOTICE, README.md "goldman-headless-$env:VERSION/"
+          Copy-Item target/release/goldman.exe, LICENSE, README.md "goldman-headless-$env:VERSION/"
           Compress-Archive -Path "goldman-headless-$env:VERSION" `
             -DestinationPath "dist/goldman-headless-$env:VERSION-windows-x86_64.zip"
 
@@ -111,7 +111,7 @@ jobs:
         run: |
           desktop-file-validate deploy/goldman.desktop
           mkdir -p dist "goldman-$VERSION"
-          cp target/release/goldman LICENSE NOTICE README.md deploy/goldman.desktop "goldman-$VERSION/"
+          cp target/release/goldman LICENSE README.md deploy/goldman.desktop "goldman-$VERSION/"
           cp crates/goldman/icons/icon.png "goldman-$VERSION/goldman.png"
           tar -czf "dist/goldman-$VERSION-linux-x86_64.tar.gz" "goldman-$VERSION"
           cargo deb -p goldman --no-build --output "dist/goldman_${VERSION}_amd64.deb"
@@ -125,7 +125,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist, "goldman-$env:VERSION" | Out-Null
-          Copy-Item target/release/goldman.exe, LICENSE, NOTICE, README.md "goldman-$env:VERSION/"
+          Copy-Item target/release/goldman.exe, LICENSE, README.md "goldman-$env:VERSION/"
           Compress-Archive -Path "goldman-$env:VERSION" `
             -DestinationPath "dist/goldman-$env:VERSION-windows-x86_64.zip"
 

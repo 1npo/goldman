@@ -128,7 +128,7 @@ The two packages replace each other: installing one removes the other.
 
 ### From a release archive
 
-Download the `.tar.gz` (Linux) or `.zip` (Windows) from the release. Each holds one program (`goldman` or `goldman.exe`) with `LICENSE`, `NOTICE`, and `README.md`. Unpack it and put the program on your `PATH`:
+Download the `.tar.gz` (Linux) or `.zip` (Windows) from the release. Each holds one program (`goldman` or `goldman.exe`) with `LICENSE` and `README.md`. Unpack it and put the program on your `PATH`:
 
 ```sh
 tar -xzf goldman-X.Y.Z-linux-x86_64.tar.gz
