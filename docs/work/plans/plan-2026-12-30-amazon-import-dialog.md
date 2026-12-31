@@ -38,6 +38,8 @@ Re-verified after the redraw: `scripts/capped.sh scripts/ci-check.sh`; UI harnes
 
 As in prototype B, a bar's colour shows what the whole month or year holds for the ticked kinds, clipped to the range, so its height isn't the selected count (plain in the year view). The cards and the footer give the selected figures.
 
+The user then rejected the result tiles (large numbers in a dialog). Shown ten HTML replicas, they chose "Confirmation" (2026-12-30): a narrow dialog with a tick, "Imported", a badge per non-zero count, and a full-width **Done**. Very large counts take two lines of badges, as in the replica.
+
 Left unfixed:
 - A return imported before its order's lines never takes the order's category (inheritance runs only for refunds added or changed by that import). Now easy to reach by unticking a kind. Changing it changes `import_orders` behavior; it can be categorized by hand.
 - After a server error in reconcile or classify, Retry reports unchanged and those rows are not classified (existing behavior, as in Failures and trust).
@@ -222,6 +224,7 @@ Understanding check (2026-12-30): one scenario, lost connection during import. T
 - **From** and **To** are typed `YYYY-MM-DD` fields, as in the Filter panel, not the webview's date pickers.
 - The Transactions search box now gives way further (`flex-basis` 10rem to 6rem), so **Import** stays on the toolbar's one row at the minimum window width. The box is narrow there.
 - The Amazon import no longer uses `Client::upload`; `goldman link import` still does (`cli/link.rs`).
+- The result is the replica the user chose on 2026-12-30, not the five stat tiles of "Approved layout"; it leaves out zero counts.
 - The dialog does not keep one height through every step, as "Approved layout" says: prototype B itself shrank the result, and the user rejected the empty space a set height left. The choose step has a set height (NFR-003); the others are as tall as they need.
 - In a window 640 px tall or less the cards and gaps close up, so the chart fits under an error.
 

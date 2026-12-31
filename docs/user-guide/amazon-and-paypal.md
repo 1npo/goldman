@@ -36,7 +36,7 @@ You can import from the desktop app, choosing what to take, or from the command 
    | See the chart by year | Click **Year**. |
 
    An order line counts by the day it shipped (by the order date until it ships), a digital one by its order date, and a return by the day of the refund.
-5. Click **Import**. The dialog then shows how many were **Added**, **Updated**, **Unchanged**, **Linked to card charges**, and **Waiting for review**.
+5. Click **Import**. The dialog then says **Imported**, with how many items were added, updated, and unchanged, how many are linked to card charges, and how many are to review. A count of zero is left out. The last two cover all your transactions, not only this import.
 
 If the server doesn't answer, the dialog says why and the button reads **Retry**. **Cancel** or **×** closes the dialog; an import the server already has still finishes there.
 

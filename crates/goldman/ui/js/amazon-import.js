@@ -405,15 +405,19 @@ export function amazonImport({ imported }) {
     step = "result";
     body.dataset.step = step;
     const { lines, refunds } = applied;
-    const tiles = [
-      ["Added", lines.added + refunds.added],
-      ["Updated", lines.updated + refunds.updated],
-      ["Unchanged", lines.unchanged + refunds.unchanged],
-      ["Linked to card charges", reconciled?.linked.length ?? 0],
-      ["Waiting for review", waiting ?? 0],
+    const counts = [
+      [lines.added + refunds.added, "added"],
+      [lines.updated + refunds.updated, "updated"],
+      [lines.unchanged + refunds.unchanged, "unchanged"],
+      [reconciled?.linked.length ?? 0, "linked"],
+      [waiting ?? 0, "to review"],
     ];
-    render(body, html`<dl class="import-results">${tiles.map(([label, n]) => html`<div><dt>${label}</dt><dd>${count(n)}</dd></div>`)}</dl>`);
-    render(footer, html`<button type="button" class="btn" data-close>Done</button>`);
+    render(body, html`<div class="import-done">
+      <span class="import-tick">${raw(icon("check"))}</span>
+      <h3>Imported</h3>
+      <ul>${counts.filter(([n]) => n).map(([n, label]) => html`<li class="badge" data-variant="secondary">${count(n)} ${label}</li>`)}</ul>
+    </div>`);
+    render(footer, html`<button type="button" class="btn import-close" data-close>Done</button>`);
     $("[data-close]", footer).focus();
   };
 
