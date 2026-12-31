@@ -17,6 +17,8 @@ let tip = null;
 let anchor = null;
 /** Whether the tip is up for the keyboard focus, which the pointer doesn't take away. */
 let focused = false;
+/** The key of the row whose tip Escape put away: a redraw of the row doesn't bring it back. */
+let dismissed = null;
 
 function place() {
   const at = anchor.getBoundingClientRect();
@@ -58,7 +60,11 @@ function show(target, markup, { plain = false, byFocus = false, ofRow = false } 
     // A popover, so that it shows over an open dialog too.
     tip = element(html`<div id="tooltip" class="tooltip-card" role="tooltip" popover="manual"></div>`);
     document.body.append(tip);
-    document.addEventListener("keydown", (e) => e.key === "Escape" && hideTooltip(), true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      dismissed = anchor?.closest("tr[data-key]")?.dataset.key ?? null;
+      hideTooltip();
+    }, true);
     document.addEventListener("scroll", scrolled, true);
     tip.addEventListener("pointerout", (e) => !focused && !kept(e.relatedTarget) && hideTooltip());
   }
@@ -121,6 +127,7 @@ export function setTip(target, text) {
 
 /** The tip of the focused `row`: that of its cell marked data-row-tip, if it has one. */
 function showRowTip(row) {
+  if (row.dataset.key === dismissed) return;
   const target = row.querySelector("[data-row-tip]");
   const text = target && (target.title || target.dataset.tip);
   if (!text) return;
@@ -149,6 +156,7 @@ export function titleTooltips() {
   });
   // A click, or a view that takes the focus, is not a request for the tip.
   document.addEventListener("focusin", (e) => {
+    if (e.target.dataset.key !== dismissed) dismissed = null;
     if (!e.target.matches(":focus-visible")) return;
     if (e.target.matches("tr[data-key]")) showRowTip(e.target);
     else enter(e, true);
