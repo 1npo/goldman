@@ -1,7 +1,7 @@
 ---
 Status: Approved
 Level: Light
-Plan: Needed
+Plan: Approved
 Work branch: feat/accessibility
 Date: 2026-12-31
 Request: "Make `goldman ui` WCAG 2.2 AA compliant (began as: how significantly would it need to change?)"
@@ -43,7 +43,7 @@ Approved 2026-12-31.
 | FR-012 | A screen-reader checklist exists and the user's Orca pass succeeds | User runs it |
 | FR-013 | `docs/user-guide/accessibility.md`, linked from the README, states conformance, the version, Linux only and the Plaid exception; published only after FR-012 | Inspection |
 | NFR-001 | CI fails if any theme's colours fall below the FR-002 ratios | The test itself, shown failing on a bad colour |
-| NFR-002 | A script screenshots every page, dialog, menu and message in every theme; "before" is captured from the unchanged app; the user approves the look before merge | Script output; user review |
+| NFR-002 | A script screenshots every page, dialog, menu and message (not the Link window) in every theme; "before" is captured from the unchanged app; the user approves the look before merge | Script output; user review |
 | NFR-003 | Existing keyboard behaviour and tests keep working; no new dependencies | `scripts/ci-check.sh`; harness |
 
 ## Constraints
@@ -72,7 +72,7 @@ Only the `ui` module changes. No HTTP API, CLI, config key, database or file for
 - `app.css`: override Basecoat's under-48rem sidebar rule so it collapses to the rail with no scrim.
 - `themes.css`: new tokens `--gold-text`, `--gold-mark` (3:1, edges and focus), `--ok-text`, `--warn-text`, `--destructive-text`, each in all three themes (UI-B005). `--input`, `--ring` adjusted directly; day `--muted-foreground` slightly darker.
 - `tests/guard.rs`: contrast check over a listed set of (foreground, background, minimum) token pairs per theme, with alpha composited. Limit: doesn't catch `app.css` using a decoration token for text.
-- New `scripts/every-screen.sh` (on `ui-harness.sh`): every page, dialog, menu, message and state in three themes into an ignored folder; `screenshots.sh` and `docs/images/` unchanged.
+- New `scripts/every-screen.sh` (on `ui-harness.sh`): every page, dialog, menu, message and state (not the Link window) in three themes into an ignored folder; `screenshots.sh` and `docs/images/` unchanged.
 - Simple names/roles fixes per the audit table. Also from the audit: the connection dot stops pulsing within 5 s (FR-010); Connect keeps the typed address on Back (FR-009); window buttons lose `tabindex=-1` (FR-011).
 
 ### Approved look and added rules
@@ -216,19 +216,241 @@ Found while answering "what decides which column's tooltip shows on row focus": 
 |---|---|
 | Scope, requirements and quality priorities | 2026-12-31 |
 | Module responsibilities and seams, interfaces, dependencies and data ownership | 2026-12-31 |
+| NFR-002 change: no screenshots of the Link window, no hand check instead (FR-011 still covers it) | 2026-12-31 |
+| Delivery plan: three build sessions, session 2 running four tracks in parallel | 2026-12-31 |
+| Delivery order: script, "before" shots and large text first; as many parallel sessions as possible | 2026-12-31 |
+
+## Delivery plan
+
+Approved 2026-12-31.
+
+The user starts three build sessions, one after another (their instruction, 2026-12-31). Session 2 runs slices 2 to 5 at once, one subagent each. Then `/sdlc-review`.
+
+### Gaps in the design, settled at planning (told to the user 2026-12-31, no objection)
+
+- Institutions rows expand by mouse only too (`js/views/institutions.js:126`): Right expands, Left closes, as on Transactions.
+- System's job table has no focusable rows: the status element itself becomes focusable to show its tip (replaces 8A's row focus there). The other `title`s in `js/views/system.js` likewise.
+- Audit colour failures with no design line are in FR-002: chart-1/4/5, status dots, `.nav-keys` opacity, unchecked import card opacity, link pills, destructive button text, the 50% focus halo.
+
+### Build details the design left open (check, then choose; no approval needed unless the look or an interface changes)
+
+- `render` alone can't restore every redraw: `js/table.js` (~415) restores itself, `js/row-window.js` and `fragment` insert rows, `js/picker.js` uses `innerHTML`, `go` in `js/main.js` draws a loader first. The page h1 needs `tabindex=-1`.
+- One page-level live region is inert under a modal dialog: announce inside the open dialog. `js/recategorize.js` already has an `announce` function; rename it.
+- Esc doesn't close toasts while a dialog is open (`js/main.js` ~532). The dialog is above the toaster, so a toast can't cover focus in it; leave unless a check shows otherwise.
+- Chart tooltips belong to vendored `basecoat/chart.min.js`: hover and Esc need handling in `js/chart.js`.
+- Move up/down buttons must not be nested in `role="option"` (`js/picker.js:313`): change the checklist's roles, keep the 5A look.
+- Canvas month chart takes colour strings (`js/views/analytics.js` ~251): patterns may need handling of their own.
+
+### Shared by every session
+
+- Read this file (Requirements, Design, this plan, earlier Results), `docs/architecture/modules/ui.md`, and the mockup artifact before any visible change. Follow `AGENTS.md`; load `ui-elements` for visible changes, `unit-tests` for tests.
+- Builds and tests run under `scripts/capped.sh`. `scripts/ci-check.sh` passes before the session ends.
+- Same change updates `CHANGELOG.md`, `docs/architecture/modules/ui.md` and the user guide where behaviour changes. No version bump.
+- Write results under your own session heading. Commit on your branch; don't push to main.
+- Session 2's four tracks run at the same time, each a subagent in its own git worktree (this is the instruction to use one):
+  `git worktree add ../goldman-a11y-<name> -b feat/accessibility-<name> feat/accessibility`, then work there, with `GOLDMAN_BUILD_MEM_MAX=4000M` on every capped command (four builds share portal; `.build-mem-max` isn't copied to a worktree). The harness state directory is already per checkout.
+- The four tracks share `app.css`, `CHANGELOG.md` and `ui.md`: edit only your own rules and lines. Session 2 merges them.
+- Screenshots: `scripts/every-screen.sh` into `target/every-screen/<label>`. "before" is in the main checkout's `target/`; if lost, rebuild it from commit 9a01905.
+
+### Slices
+
+1. Every screen can be captured, and the app is usable at 1.25x and 2x text.
+2. Colours pass in all three themes, and a test keeps them passing.
+3. Tables and focus work by keyboard.
+4. Messages, forms and names work for keyboard and screen reader.
+5. Charts are told by more than colour and have text values.
+6. Every screen is checked, the user's Orca pass succeeds, and conformance is published.
+
+Slices 2 to 5 depend on 1; 6 depends on 2 to 5. Stopping points: stage 1 is slices 1, 2 and FR-003 of 3.
+
+### Coverage
+
+| Requirement or behavior | Slice | Verification |
+|---|---|---|
+| FR-001, rail 7A | 1 | Harness, `GDK_DPI_SCALE` 1.25 and 2 at 880x560 and 1400x900 |
+| FR-002, 1B, 2A, 2D | 2 | Contrast test; screenshots for states it can't compute |
+| FR-003 | 3 | Keyboard walk, focused element read |
+| FR-004, 4A, "Near" | 5 | Screenshot inspection |
+| FR-005, 8A (chart and Overview/import tips) | 3 (5) | Harness; markup tests |
+| Row Right/Left (Transactions, Institutions) | 3 | Harness; JS test |
+| FR-006, 3B | 5 | Markup tests; Orca pass in 6 |
+| FR-007, 5A | 3 | Harness; JS test |
+| FR-008, 6B, lingering Undo | 4 | JS test; harness |
+| FR-009, `announce` | 4 (1) | Markup tests; Orca pass in 6 |
+| FR-010 | 4 | Harness; inspection |
+| FR-011, window buttons | 4, 6 | Per-criterion, per-screen table |
+| FR-012 | 6 | User's Orca pass |
+| FR-013 | 6 | Inspection |
+| NFR-001 | 2 | Test shown failing on a bad colour |
+| NFR-002 | 1, 6 | Script output; user review |
+| NFR-003 | all | `scripts/ci-check.sh`; harness |
+
+### Sessions
+
+| Session | Delivers | Depends on | Can run in parallel with | Model and why |
+|---|---|---|---|---|
+| 1 | Slice 1 | none | none | Sonnet 5.6, Medium |
+| 2 | Slices 2 to 5, as four parallel subagents | 1 | none (parallel inside) | Sonnet 5.6, Medium; the keyboard track's subagent at High effort: focus restore is tightly connected across 80 `render` call sites and the table code |
+| 3 | Slice 6 | 2 | none | Sonnet 5.6, Medium |
+
+Combining parallel branches: session 2, once its four subagents finish.
+
+## Session 1: Screenshots, large text and groundwork
+
+Branch: `feat/accessibility`. Read first: shared list, `scripts/ui-harness.sh`, `scripts/screenshots.sh`, `docs/developer-guide/ui-harness.md`.
+
+Steps:
+1. Write `scripts/every-screen.sh` (label argument) on `ui-harness.sh`. Navigate by keys or palette, not fixed coordinates; isolate network and hostname as `screenshots.sh` does; tolerate controls that don't exist yet. Cover each page, dialog, menu, toast, error and unreachable state (kill `$DIR/server.pid`), Connect (`HARNESS_FRESH=1`) and Amazon import (zip from `tests/fixtures/amazon/`; if the GTK file chooser can't be driven, say so and record it). No Link window. Add the folder's use to the UI harness doc.
+2. Capture "before" from the unchanged app, before any UI edit.
+3. FR-001: override Basecoat's under-48rem sidebar rule in `app.css` (189-205, including the `#main` margin) so it is the rail with no scrim; fix whatever else is unreachable at 1.25x and 2x.
+4. Move `announce` from `js/table.js` to `js/dom.js`, with one live region present from page load (tracks B and C both build on it).
+5. Ask the user to listen to Transactions with Orca (give the exact commands and what to listen for): does `role=table` with focusable rows read well, or is `grid` needed? Record the answer for track B, which makes the change.
+
+Deliverables and checks: the script, `before` shots (spot-check them), FR-001 shots at both scales and sizes, the Orca answer.
+Cut line: the Amazon dialog shots; then the Orca listen moves to the start of session 2, before track B starts.
+Acceptance: FR-001 met; "before" exists for every screen the script can reach, gaps listed.
+Commit on `feat/accessibility`; session 2 starts from it.
+
+### Results
+
+## Session 2: Colours, keyboard, messages and charts
+
+Branch: `feat/accessibility`. Read first: shared list.
+
+### Steps
+
+1. Start one subagent per track below, all at once, each with its own worktree and branch as in the shared list, and told to read this file's shared list and its track. Track B at High effort.
+2. When all four finish, merge their branches; resolve `app.css`, `CHANGELOG.md`, `ui.md`. Remove the worktrees once merged and clean.
+3. Run `scripts/ci-check.sh`, and `scripts/windows-check.sh clippy` if Rust paths or processes changed.
+4. Recheck what depends on two tracks: colours of new controls (patterns, arrows, switch, "Near", staying toasts), FR-001 at 2x.
+
+### Deliverables and checks
+
+Each track's, on the merged branch.
+
+### Cut line
+
+A track that isn't finished is recorded under its Results and handed to a new session 2; don't merge a half-working track.
+
+### Acceptance criteria
+
+Each track's.
+
+### Branch and commit steps
+
+Each subagent commits on its own branch; the merged result stays on `feat/accessibility`. Don't push to main.
+
+### Results
+
+### Track A: Colours and contrast test
+
+Branch: `feat/accessibility-colours` (worktree). Read first: shared list, `ui/themes.css`, `tests/guard.rs`, Audit contrast tables.
+
+Owns: `themes.css`, colour and opacity declarations in `app.css`, `guard.rs`.
+
+Steps:
+1. Add the contrast check to `tests/guard.rs` (listed token pairs per theme, alpha composited); show it failing on today's colours.
+2. Add the text and mark tokens, adjust `--input`, `--ring`, day `--muted-foreground`; point `app.css` at them. Outline for selected states (2A), grey focus ring (2D), `.table-container` focus visible (~2171).
+3. Fix the audit failures the tokens don't cover (see gaps above).
+4. Shoot all themes and inspect states the test can't compute.
+
+Deliverables and checks: test passes, and fails on a bad colour; screenshots.
+Cut line: nothing; report a pair that can't pass without a visible change not in the mockups.
+Acceptance: FR-002, NFR-001.
+
+#### Results
+
+### Track B: Keyboard, focus and tables
+
+Branch: `feat/accessibility-keyboard` (worktree). Read first: shared list, `js/dom.js`, `js/table.js`, `js/row-window.js`, `js/tooltip.js`, `js/picker.js`, session 1's Orca result.
+
+Owns: `render`/`renderChanged`, `table.js`, `row-window.js`, `tooltip.js`, `picker.js`, focus spots in `main.js` and views, row tips and `title`s in `results.js`, `transactions.js`, `rules.js`, `institutions.js`, `system.js`.
+
+Steps:
+1. Focus restore (Design, `js/dom.js`; FR-003), including Settings keys, period change, sidebar and System redraws. Make the `grid` change if session 1 says so.
+2. Right/Left expand and close on Transactions and Institutions.
+3. Tooltips: hoverable, Esc; focused-row tip (8A); focusable `title` info outside tables.
+4. Column Move up/down (FR-007, 5A).
+5. Keyboard walk in the harness; reading the focused element needs a means (an env-gated log like `GOLDMAN_UI_SPEED_CHECK`, or AT-SPI).
+
+Deliverables and checks: JS tests for focus-key matching; walk results recorded.
+Cut line: the automated focus reading; walk by screenshot instead and say so.
+Acceptance: FR-003, FR-005 (except chart, Overview and import tips), FR-007, row keys.
+
+#### Results
+
+### Track C: Messages, forms and names
+
+Branch: `feat/accessibility-messages` (worktree). Read first: shared list, `js/dom.js`, `js/form.js`, `js/rule-dialog.js`, `js/views/connect.js`, `index.html`, Audit 4.1.2, 4.1.3, 3.3.x.
+
+Owns: `toast` and `announce`, `form.js`, `rule-dialog.js`, `connect.js` (all of it, including its focus steal), `categories.js`, `palette.js`, `recategorize.js`, `index.html`, `link.html`, `js/link.js`, toaster and dot CSS. Result-count announcements in any view file, as one-line calls.
+
+Steps:
+1. Toasts that stay (FR-008, 6B), including the lingering Undo and its failure.
+2. Announce result counts, "no match" and loading states; listbox names; parent category; Connect step (FR-009).
+3. Form errors tied to fields; Connect keeps the address on Back.
+4. Connection dot stops within 5 s (FR-010); window buttons reachable (FR-011).
+
+Deliverables and checks: JS tests (toast duration rule, roles and labels); harness.
+Cut line: none expected.
+Acceptance: FR-008, FR-009 (chart, range-button and slider names are track D's), FR-010, window buttons.
+
+#### Results
+
+### Track D: Charts and series
+
+Branch: `feat/accessibility-charts` (worktree). Read first: shared list, `js/chart.js`, `js/overview.js`, `js/amazon-import.js`, `js/views/{analytics,balances,budgets}.js`.
+
+Owns: those files, chart and series CSS.
+
+Steps:
+1. `chart()` takes a required label and offers the table view with the switch (3B); Amazon import uses the same table helper (FR-006). Sparklines name their values.
+2. Patterns for colour-only series (4A); "Near" mark on budgets (FR-004).
+3. Chart tooltips hoverable and Esc; `title`-only info on Overview and in import charts keyboard reachable.
+4. Balances range button names; import slider values.
+
+Deliverables and checks: markup tests; screenshots in three themes.
+Cut line: none expected.
+Acceptance: FR-004, FR-006.
+
+#### Results
+
+## Session 3: Sweep and publish
+
+Branch: `feat/accessibility`. Read first: shared list, all Results.
+
+Steps:
+1. FR-011: per-criterion, per-screen table in this file, Connect, Link and dialogs included; fix what fails.
+2. Shoot "after"; user approves the look against "before" (NFR-002).
+3. Write the Orca checklist (FR-012); the user runs it; fix and repeat.
+4. Only after the pass: `docs/user-guide/accessibility.md`, linked from README, with the docs index (FR-013). Version: the one this work will release as; confirm with the user.
+
+Deliverables and checks: table, shots, checklist, page.
+Cut line: stop before step 4 if the Orca pass hasn't succeeded; hand off the same session.
+Acceptance: all requirements.
+
+### Results
+
+## Progress
+
+Planned. Nothing built.
+
+## Deviations
+
+None.
 
 ## Next phase
 
-Read first: this file, `docs/architecture/modules/ui.md`, the mockup artifact (Design, "Approved look and added rules").
-Goal: a delivery plan in this file.
-Current state: branch `feat/accessibility`, holding only this file and its index line. Nothing built. `main` was at 9a01905.
-Verification: every FR and NFR appears in the coverage table.
-Open issues: none blocking. Ordering the plan must keep: "before" screenshots come from the unchanged app (NFR-002); a short Orca listen on Transactions starts stage 2; the user approves the look from screenshots before merge. The user dislikes heavy process: size sessions by the work. Audit and mockup scripts were in a temporary job folder and may be gone.
+Read first: this file, `docs/architecture/modules/ui.md`.
+Goal: build session 1.
+Current state: branch `feat/accessibility`, holding only this file and its index line. Nothing built.
+Verification: see Session 1.
+Open issues: none.
 
 Priming prompt:
 
 Model: Sonnet 5.6, Medium (the default; the design is settled)
 
 ```text
-/sdlc-plan docs/work/plans/plan-2026-12-31-wcag-aa.md
+/sdlc-build session 1 of docs/work/plans/plan-2026-12-31-wcag-aa.md
 ```
