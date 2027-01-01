@@ -536,7 +536,7 @@ Fixed (`5f76a67` and after): at 2x, dialog buttons, the theme control's last cho
 
 #### Screen reader checklist
 
-`docs/developer-guide/screen-reader-checklist.md` (FR-012). Waiting on the user's run.
+`docs/developer-guide/screen-reader-checklist.md` (FR-012), run with `scripts/screen-reader-check.sh`. Waiting on the user's run. The script was tried with a stand-in for Orca against a headless sway: the app opened, and closing it stopped everything.
 
 #### Look (NFR-002)
 
@@ -547,6 +547,8 @@ Not done: step 4 (FR-013), which waits on the Orca pass.
 ## Deviations
 
 - 2026-12-31, user's instruction: review is by HTML replicas (`ui-qa`), of enough example screens to see how a change looks, more than one where it applies widely; never every page and dialog. This replaces NFR-002's every-screen script and screenshots, in every session. `scripts/every-screen.sh` was written, then deleted with the user's approval. Sessions 2 and 3 don't write it, shoot "before" or "after" sets, or use `target/every-screen/`.
+
+- 2027-01-01, user: the first checklist was too much effort to run. It is now one command and six actions, covering only what automated checks can't hear. Row reading isn't in it (the user confirmed it 2026-12-31); Connect, the re-categorize progress and the import sliders aren't either, and stay unheard.
 
 ## Progress
 

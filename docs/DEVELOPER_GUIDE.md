@@ -179,6 +179,7 @@ scripts/github-releases.sh asks GitHub which releases are published (sourced by 
 scripts/test-release.sh  tests the release scripts with stand-ins for GitHub
 scripts/ui-harness.sh    drives the desktop app in a headless sway
 scripts/sample-data.sql  made-up data for that harness (HARNESS_SQL)
+scripts/screen-reader-check.sh  opens the desktop app with Orca on, over made-up data
 scripts/screenshots.sh   retakes the images in docs/images/
 scripts/ui-speed.sh      times the Transactions page in that harness
 scripts/vptr.c           the harness's virtual pointer (with wlr-virtual-pointer-unstable-v1.xml)
