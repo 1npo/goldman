@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- An accessibility page in the user guide says what the desktop app does and what is untested.
 - In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table follows the chart's range.
 - A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
 - On Transactions and Institutions, **→** opens the selected row and **←** closes it.

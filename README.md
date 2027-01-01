@@ -98,6 +98,7 @@ For users, in the [user guide](docs/USER_GUIDE.md):
 - [Budgets](docs/USER_GUIDE.md#budgets)
 - [The desktop app](docs/USER_GUIDE.md#the-desktop-app)
 - [Screenshots of the desktop app](docs/user-guide/screenshots.md)
+- [Accessibility of the desktop app](docs/user-guide/accessibility.md)
 - [Running on a server](docs/user-guide/running-on-a-server.md#running-on-a-server)
 - [Command reference](docs/user-guide/reference.md#reference)
 - [Troubleshooting](docs/USER_GUIDE.md#troubleshooting)

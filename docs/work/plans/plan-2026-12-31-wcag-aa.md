@@ -550,6 +550,8 @@ Not done: step 4 (FR-013), which waits on the Orca pass.
 
 - 2027-01-01, user: the first checklist was too much effort to run. It is now one command and six actions, covering only what automated checks can't hear. Row reading isn't in it (the user confirmed it 2026-12-31); Connect, the re-categorize progress and the import sliders aren't either, and stay unheard.
 
+- 2027-01-01, user: "I'm skipping the check for now." This waives FR-012 and changes FR-013: `docs/user-guide/accessibility.md` is published without a conformance claim, saying screen reader support is not fully tested, from version 0.42.0.
+
 ## Progress
 
 Session 1 done and approved by the user (2026-12-31). Session 2 done (2026-12-31): all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed on the merge, nothing pushed. The user confirmed that screen reading of Transactions works with `grid`; rows are now named without colons (`e2dfe00`, `0d7b9d2`; JavaScript tests pass, full check not rerun).
@@ -558,20 +560,18 @@ Moved to session 3: colours of the new controls in the three themes; FR-001 at 2
 
 User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
 
-Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` passed, nothing pushed. The user approved the look (2026-12-31). Waiting on the Orca checklist run.
+Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` passed, nothing pushed. The user approved the look (2026-12-31). Step 4 done 2027-01-01, the Orca run skipped (Deviations).
+
+## Outcome
+
+The desktop app's fixes for WCAG 2.2 A and AA, a contrast test in CI, and an accessibility page that states what is untested. Verified by `scripts/ci-check.sh`, JavaScript tests, a DOM audit and keyboard walk of each screen (mostly in Chromium), and the user's approval of the look (2026-12-31). Departures: see Deviations; no every-screen script, no screen reader pass, no conformance claim.
 
 ## Next phase
 
-Read first: this file (Progress, Session 3 Results).
-Goal: finish session 3. Fix what the user's Orca run turns up, then step 4 (`docs/user-guide/accessibility.md`, README link, docs index), confirming the version with the user (0.42.0 expected).
-Current state: `feat/accessibility`, committed, nothing pushed.
-Verification: see Session 3.
-Open issues: the Orca run.
+Review of the whole effort. Read first: this file. Current state: `feat/accessibility`, committed, nothing pushed, not merged.
 
-Priming prompt:
-
-Model: Sonnet 5.6, Medium (fixes from the checklist and one docs page)
+Model: Sonnet 5.6, Medium (a normal review)
 
 ```text
-/sdlc-build session 3 of docs/work/plans/plan-2026-12-31-wcag-aa.md
+/sdlc-review docs/work/plans/plan-2026-12-31-wcag-aa.md
 ```
