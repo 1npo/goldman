@@ -24,11 +24,12 @@ export function choose({ title, placeholder, items, current = undefined }) {
 
 /**
  * Shows `items()` ([{value, label, checked?, locked?, separate?}]) until the dialog is
- * closed. Picking one calls `toggle(value)`, and Shift with the up or down arrow calls
- * `move(value, past, by)` to put it above (`by` -1) or below (1) the item `past`; after
- * either, the card shows `items()` again, at the same place. `checked` shows a check
- * mark, or the room for one; `locked` marks a check that can't be taken off; `separate`
- * rules an item off from those above it.
+ * closed. Picking one calls `toggle(value)`; after it, the card shows `items()` again,
+ * at the same place. With `move`, Shift with the up or down arrow, or a click on the
+ * arrow buttons of an item, calls `move(value, past, by)` to put it above (`by` -1) or
+ * below (1) the item `past`. `checked` shows a check mark, or the room for one; `locked`
+ * marks a check that can't be taken off; `separate` rules an item off from those above
+ * it, and it doesn't move.
  */
 export function checklist({ title, placeholder, items, toggle, move }) {
   return card({
@@ -77,11 +78,22 @@ function card({ title, placeholder = "Type to filter…", items, current, keys, 
         ${check(item)}<span class="picker-label">${escape(item.label)}</span>
         ${item.detail ? `<span class="picker-detail">${escape(item.detail)}</span>` : ""}
       </div>`;
+    // The arrows that move an item lie over its end, beside its option rather than in it:
+    // what is in an option is only text to a screen reader. They are for the pointer
+    // (Shift+arrows move from the keys), so no Tab stops at them.
+    const movable = (i) => Boolean(shown[i] && !shown[i].separate);
+    const arrow = (item, i, by, way) => `<button type="button" class="btn" data-variant="ghost" data-size="icon-sm"
+      tabindex="-1" data-move="${by}" data-index="${i}" aria-label="Move ${escape(item.label)} ${way}"
+      ${movable(i + by) ? "" : "disabled"}>${icon(`arrow-${way}`)}</button>`;
+    const entry = (e) => (move && movable(e.i)
+      ? `<div role="presentation" class="picker-row">${option(e)}<span class="picker-moves">${
+        arrow(e.item, e.i, -1, "up")}${arrow(e.item, e.i, 1, "down")}</span></div>`
+      : option(e));
     list.innerHTML = groups.map((g, n) => (g.name
       ? `<div role="group" aria-labelledby="picker-group-${n}">
           <span role="heading" id="picker-group-${n}">${escape(g.name)}</span>
-          ${g.entries.map(option).join("")}</div>`
-      : g.entries.map(option).join(""))).join("");
+          ${g.entries.map(entry).join("")}</div>`
+      : g.entries.map(entry).join(""))).join("");
     list.classList.toggle("checklist", staysOpen);
     dialog.querySelector(".command").refresh?.();
     if (!words.length && !staysOpen) showCurrent();
@@ -117,13 +129,31 @@ function card({ title, placeholder = "Type to filter…", items, current, keys, 
       input.removeEventListener("input", fill);
       list.removeEventListener("click", clicked);
       list.removeEventListener("mousedown", held);
+      list.removeEventListener("mousemove", overArrows);
       dialog.removeEventListener("keydown", reorder, true);
       dialog.removeEventListener("close", closed);
       dialog.removeEventListener("click", backdrop);
       if (dialog.open) dialog.close();
       resolve(value);
     };
+    /** Moves `item` past the one above (`by` -1) or below (1) it, if there is one. */
+    const shift = (item, by) => {
+      const past = item && shown[shown.indexOf(item) + by];
+      if (!past) return;
+      move(item.value, past.value, by);
+      redraw(item.value);
+    };
+    // The pointer on an item's arrows is on the item.
+    const overArrows = (event) => {
+      const arrows = event.target.closest(".picker-moves");
+      if (arrows) activate(arrows.previousElementSibling);
+    };
     const clicked = (event) => {
+      const arrow = event.target.closest("[data-move]");
+      if (arrow) {
+        shift(itemOf(arrow), Number(arrow.dataset.move));
+        return;
+      }
       const o = event.target.closest("[role=option]");
       if (!o) return;
       const { value } = itemOf(o);
@@ -144,11 +174,7 @@ function card({ title, placeholder = "Type to filter…", items, current, keys, 
       if (!move || !by || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       event.preventDefault();
       event.stopPropagation();
-      const active = itemOf($("[role=option].active", list));
-      const past = active && shown[shown.indexOf(active) + by];
-      if (!past) return;
-      move(active.value, past.value, by);
-      redraw(active.value);
+      shift(itemOf($("[role=option].active", list)), by);
     };
     // The close event comes later: one from the pick before this is not about this one,
     // which is open by then.
@@ -162,6 +188,7 @@ function card({ title, placeholder = "Type to filter…", items, current, keys, 
     input.addEventListener("input", fill);
     list.addEventListener("click", clicked);
     list.addEventListener("mousedown", held);
+    list.addEventListener("mousemove", overArrows);
     dialog.addEventListener("keydown", reorder, true);
     dialog.addEventListener("close", closed);
     dialog.addEventListener("click", backdrop);

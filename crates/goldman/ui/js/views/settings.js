@@ -4,7 +4,7 @@
 // paydays on the server, for every device.
 
 import { api, invoke } from "../tauri.js";
-import { $, $$, escape, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, escape, html, messageOf, raw, render, toast } from "../dom.js";
 import { isDay, monthName, weekdayDate } from "../format.js";
 import { icon } from "../icons.js";
 import { keysMarkup, strokeOf } from "../keys.js";
@@ -58,13 +58,13 @@ export default {
         <header><h2 id="appearance-title">Appearance</h2></header>
         <section>
           <div class="segmented" role="radiogroup" aria-label="Theme">
-            ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"
+            ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}" data-focus="theme-choice:${t}"
                 aria-checked="${String(app.theme() === t)}">
                 ${raw(icon(THEME_LABELS[t][0]))} ${THEME_LABELS[t][1]}</button>`)}
           </div>
           <div class="auto-hours" role="group" aria-label="Auto hours" ${app.theme() === "auto" ? "" : raw("hidden")}>
             ${HOURS.map(([key, label]) => html`<label>${label}
-              <input class="input" type="time" data-hour="${key}" value="${hours[key]}" required></label>`)}
+              <input class="input" type="time" data-hour="${key}" data-focus="hour:${key}" value="${hours[key]}" required></label>`)}
             <button type="button" class="btn" data-variant="outline" data-size="sm" id="reset-hours">Reset to defaults</button>
           </div>
           <p class="auto-hours-note muted" id="hours-note" role="status" ${app.theme() === "auto" ? "" : raw("hidden")}></p>
@@ -130,6 +130,8 @@ export default {
     $("#key-filter", this.root).addEventListener("input", (e) => {
       this.filter = e.target.value;
       this.drawKeys();
+      const n = $$("#key-rows tr", this.root).length;
+      announce(n ? `${n} ${n === 1 ? "command" : "commands"}` : "No command matches");
     });
   },
 
@@ -211,30 +213,43 @@ export default {
       <td><div class="key-chips">
         ${c.keys.map((k) => html`<span class="key-chip${conflicted.has(`${c.id} ${k}`) ? " conflict" : ""}">
           ${raw(keysMarkup(k, escape))}
-          <button type="button" class="chip-remove" data-remove="${k}" aria-label="Remove ${k}">${raw(icon("x"))}</button></span>`)}
+          <button type="button" class="chip-remove" data-remove="${k}" data-focus="key-remove-${c.id}:${k}" aria-label="Remove ${k}">${raw(icon("x"))}</button></span>`)}
         ${this.capturing?.id === c.id
           ? html`<span class="capture" aria-live="assertive">${this.capturing.first
               ? html`${raw(keysMarkup(this.capturing.first, escape))} then…` : "Press keys or chord, ESC to cancel..."}</span>`
           : ""}
       </div></td>
       <td class="key-actions-cell"><div class="key-actions">
-        <button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-add ${this.capturing?.id === c.id ? "disabled" : ""}
+        <button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-add data-focus="key-add:${c.id}" ${this.capturing?.id === c.id ? raw('aria-disabled="true"') : ""}
           aria-label="Add a shortcut for ${c.title}" title="Add a shortcut">${raw(icon("plus"))}</button>
-        <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reset ${c.customized ? "" : raw('hidden aria-hidden="true" tabindex="-1"')}
+        <button type="button" class="btn" data-variant="ghost" data-size="sm" data-reset data-focus="key-reset:${c.id}" ${c.customized ? "" : raw('hidden aria-hidden="true" tabindex="-1"')}
           title="Back to ${c.defaults.join(", ") || "no keys"}">${raw(icon("undo-2"))} Default</button>
       </div></td>
     </tr>`)}`);
     for (const row of $$("#key-rows tr", this.root)) {
       const id = row.dataset.id;
       $("[data-add]", row)?.addEventListener("click", () => this.capture(id));
-      $("[data-reset]", row)?.addEventListener("click", () => this.reset(id));
+      const reset = $("[data-reset]", row);
+      reset?.addEventListener("click", () => this.stayingIn(id, reset, () => this.reset(id)));
       for (const remove of $$("[data-remove]", row)) {
         remove.addEventListener("click", () => {
           const keys = this.app.bindings.commands.find((c) => c.id === id).keys;
-          this.bind(id, keys.filter((k) => k !== remove.dataset.remove));
+          this.stayingIn(id, remove, () => this.bind(id, keys.filter((k) => k !== remove.dataset.remove)));
         });
       }
     }
+  },
+
+  /**
+   * Runs `change`, asked for by `control`, which may go with it. Had it the focus, the
+   * focus then stays in command `id`'s row: on the same control, the next key, or Add.
+   */
+  async stayingIn(id, control, change) {
+    const held = document.activeElement === control;
+    await change();
+    if (!held) return;
+    const row = $$("#key-rows tr", this.root).find((tr) => tr.dataset.id === id);
+    if (row && !row.contains(document.activeElement)) $("[data-add]", row).focus();
   },
 
   /** Waits for the keys of a new shortcut for `id`: a stroke, and maybe a second. */

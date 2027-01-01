@@ -3,7 +3,14 @@
 // heading is a Tab stop, Left and Right walk the others, and Enter clicks, so the
 // keyboard sorts the same way. Empty values sort last either way.
 // One row is selected: the arrow keys, Home, End, Page Up, and Page Down move it,
-// a click selects, and Enter or a double click runs the row's main action.
+// a click selects, and Enter or a double click runs the row's main action. Where a row
+// has a chevron for text that is cut off (data-expand), Right shows it in full and Left
+// cuts it again.
+//
+// The table is a grid to a screen reader, which then leaves the arrow keys to the page.
+// Each row's name says it whole: every column's heading and what its cell says, the tip
+// of the cell marked data-row-tip included (tooltip.js shows that one while the row has
+// the keyboard focus).
 //
 // A `multiSelect` table also checks rows, for an action on many: a checkbox leads each
 // row, Space checks the selected row, Ctrl+click checks one more, Shift+click and the
@@ -22,7 +29,7 @@
 // `storageKey` (prefs.js). Dragging uses pointer events, not HTML5 drag and drop, which
 // Tauri's own file-drop handler swallows on Windows.
 
-import { $, $$, fragment, html, raw, render } from "./dom.js";
+import { $, $$, announce, focusAwaited, fragment, html, raw, render } from "./dom.js";
 import { icon } from "./icons.js";
 import { checklist } from "./picker.js";
 import { getPref, setPref } from "./prefs.js";
@@ -31,17 +38,49 @@ import { RowWindow } from "./row-window.js";
 /** How far the pointer moves (px) before a press on a heading is a drag. */
 const DRAG_START = 5;
 
-/** Says `text` to screen readers. */
-function announce(text) {
-  let region = $("#announcer");
-  if (!region) {
-    region = document.createElement("div");
-    region.id = "announcer";
-    region.className = "sr-only";
-    region.setAttribute("aria-live", "polite");
-    document.body.append(region);
-  }
-  region.textContent = text;
+/** The elements whose text is read apart from what is around it. */
+const BLOCKS = new Set(["DIV", "LI", "P", "TR"]);
+
+/**
+ * What a cell says, for its row's name: its text, a control's own label in place of what
+ * is in it, a comma between blocks. What is hidden, and a row's chevron, say nothing.
+ */
+export function spokenText(cell) {
+  const parts = [""];
+  const add = (text) => { parts[parts.length - 1] += text; };
+  const walk = (node) => {
+    if (node.nodeType === 3) add(node.textContent);
+    if (node.nodeType !== 1 || node.hidden || node.getAttribute("aria-hidden") === "true"
+      || node.hasAttribute("data-expand") || node.tagName === "WBR") return;
+    if (node.tagName === "INPUT") {
+      if (node.getAttribute("type") === "checkbox") add(node.hasAttribute("checked") ? " yes " : " no ");
+      return;
+    }
+    const label = node.getAttribute("aria-label");
+    if (label) {
+      add(` ${label} `);
+      return;
+    }
+    const apart = () => (BLOCKS.has(node.tagName) ? parts.push("") : add(" "));
+    apart();
+    for (const child of node.childNodes) walk(child);
+    apart();
+  };
+  walk(cell);
+  return parts.map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean).join(", ");
+}
+
+/**
+ * A row's name: `cells` is [{label, text, tip?}] in column order. A tip that repeats the
+ * text stands for it; another follows it.
+ */
+export function rowName(cells) {
+  return cells.map(({ label, text, tip }) => {
+    let value = text === "—" ? "none" : text;
+    if (tip && !value.includes(tip)) value = tip.includes(value) ? tip : `${value}. ${tip}`;
+    if (!value) return "";
+    return value.startsWith(label) ? value : `${label} ${value}`;
+  }).filter(Boolean).join(", ");
 }
 
 export class Table {
@@ -230,6 +269,7 @@ export class Table {
         tr.toggleAttribute("data-checked", on);
         const box = $("[data-check]", tr);
         if (box) box.checked = on;
+        this.describe(tr);
       }
       const all = $("[data-check-all]", this.root);
       if (all) {
@@ -301,6 +341,19 @@ export class Table {
     return this.columns.map((c) => html`<td class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}">${content(c)}</td>`);
   }
 
+  /** Names the row that `element` is in, as it reads now; call it after a cell changes. */
+  describe(element) {
+    const tr = element.closest("tr[data-key]");
+    if (!tr) return;
+    const cells = $$(":scope > td:not(.check-cell)", tr);
+    const name = rowName(this.columns.flatMap((c, i) => {
+      if (c.fixed || !cells[i]) return []; // a fixed column holds the row's buttons
+      const marked = $("[data-row-tip]", cells[i]);
+      return { label: c.label, text: spokenText(cells[i]), tip: marked?.dataset.tip ?? marked?.title };
+    }));
+    tr.setAttribute("aria-label", this.checked.has(tr.dataset.key) ? `Checked, ${name}` : name);
+  }
+
   /** The rows from `from` up to, not including, `to`, as elements to put in the page. */
   rowElements(from, to) {
     const rows = fragment(html`${this.order.slice(from, to).map((row, i) => {
@@ -314,6 +367,7 @@ export class Table {
       </tr>`;
     })}`);
     for (const e of rows.querySelectorAll('tr[aria-selected="true"] [data-row-stop]')) e.tabIndex = 0;
+    for (const tr of rows.querySelectorAll("tr[data-key]")) this.describe(tr);
     return rows;
   }
 
@@ -339,15 +393,15 @@ export class Table {
     const movable = (c) => this.reorderable && !c.fixed;
     const sortable = this.sortable();
     if (!sortable.includes(this.headingKey)) this.headingKey = sortable[0];
-    // A heading that has the focus keeps it: Enter on it redraws the table.
-    const focused = root.contains(document.activeElement) && document.activeElement.closest("thead [data-sort]")?.dataset.sort;
+    // Whether the focus that the redraw takes away showed, to give it back the same.
+    const shown = root.contains(document.activeElement) ? document.activeElement.matches(":focus-visible") : undefined;
     const multi = this.multiSelect;
     const n = this.checked.size;
-    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" aria-label="${this.label}" aria-rowcount="${this.order.length + 1}">
-      <thead><tr>${multi ? html`<th scope="col" class="check-cell"><input type="checkbox" class="input" data-check-all
+    render(root, html`<div class="table-container${this.stickyHeader ? " sticky-header" : ""}"><table class="table data-table ${this.className}${multi ? " multi-select" : ""}" role="grid" aria-label="${this.label}" aria-rowcount="${this.order.length + 1}">
+      <thead><tr>${multi ? html`<th scope="col" class="check-cell"><input type="checkbox" class="input" data-check-all data-focus="check-all"
           aria-label="Select all ${this.order.length} loaded rows" ${n && n === this.order.length ? "checked" : ""}></th>` : ""}${this.columns.map((c) => html`<th scope="col" class="${c.align === "end" ? "num" : ""} ${c.className ?? ""}"
           ${movable(c) ? raw(`data-column="${c.key}"`) : ""} ${c.sort ? raw(`aria-sort="${ariaSort(c)}"`) : ""}>
-        ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}"
+        ${c.sort ? html`<button type="button" class="th-sort" data-sort="${c.key}" data-focus="sort:${c.key}"
           tabindex="${c.key === this.headingKey ? "0" : "-1"}">${c.label}${sortIcon(c)}</button>` : c.label}
       </th>`)}</tr></thead>
       <tbody data-rows></tbody>
@@ -418,12 +472,11 @@ export class Table {
     $(".table-container", root).addEventListener("keydown", (e) => {
       if (!e.target.closest("thead")) this.keydown(e);
     });
-    // A redraw drops the focus (the old rows are gone): give it back to where it was.
+    // A redraw drops the focus of a row (the old rows are gone): the selected row takes it.
+    // A heading keeps its own, and so does a control outside the table that the page's
+    // redraw took away (render, in dom.js).
     const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) {
-      if (focused) this.focusHeading(focused);
-      else this.focus();
-    }
+    if (!focusAwaited() && (!active || active === document.body || !active.isConnected)) this.focus(shown);
     this.drawn();
   }
 
@@ -435,6 +488,11 @@ export class Table {
     }
     if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
     if (event.key === "Enter" && event.target.closest("button, a")) return; // its own click
+    if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && !event.shiftKey) {
+      // With nothing to show or cut, the key is left to scroll a wide table.
+      if (this.expandSelected(event.key === "ArrowRight")) event.preventDefault();
+      return;
+    }
     const at = this.order.findIndex((r) => this.key(r) === this.selectedKey);
     const last = this.order.length - 1;
     const to = {
@@ -454,6 +512,19 @@ export class Table {
     if (this.multiSelect && event.shiftKey) this.checkRange(k);
     else this.anchorKey = k;
     this.selectKey(k, true);
+  }
+
+  /**
+   * Shows the selected row's cut text in full (`open`), or cuts it again, by clicking
+   * its chevron. Whether that changed anything.
+   */
+  expandSelected(open) {
+    const row = this.root && $$("tbody tr[data-key]", this.root).find((tr) => tr.dataset.key === this.selectedKey);
+    const button = row && $("[data-expand]", row);
+    if (!button || button.hidden || (button.getAttribute("aria-expanded") === "true") === open) return false;
+    button.click();
+    announce(open ? "Expanded" : "Collapsed");
+    return true;
   }
 
   /** Space, Ctrl+A, and Escape in a multiSelect table; true when it used the key. */
@@ -610,9 +681,9 @@ export class Table {
     });
   }
 
-  /** Puts the keyboard focus on the selected row. */
-  focus() {
+  /** Puts the keyboard focus on the selected row, showing it or not as `focusVisible` says. */
+  focus(focusVisible) {
     const row = this.root && ($('tbody tr[tabindex="0"]', this.root) ?? $(".table-container[tabindex]", this.root));
-    row?.focus({ preventScroll: true });
+    row?.focus({ preventScroll: true, focusVisible });
   }
 }

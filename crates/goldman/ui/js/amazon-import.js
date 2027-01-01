@@ -5,11 +5,12 @@
 // row per item, and amazon-data.js does the sums. One size through every step.
 
 import { alertBox } from "./alert.js";
+import { dataTable, viewSwitch } from "./chart.js";
 import {
   KINDS, bucketAt, buckets, ceiling, dragged, headerName, isZip, nudged, place, preset, pressed, rangeProblem,
   selected, span, summary, ticks,
 } from "./amazon-data.js";
-import { $, $$, element, html, messageOf, raw, render } from "./dom.js";
+import { $, $$, announce, element, html, messageOf, raw, render } from "./dom.js";
 import { cents, dayOf, fullDate, isDay, money } from "./format.js";
 import { icon } from "./icons.js";
 import { spinner } from "./spinner.js";
@@ -31,11 +32,25 @@ function axis(list, unit) {
     : list[i].start.slice(0, 4)}</span>`);
 }
 
+/** The fill over a kind's bars; orders are plain. */
+const PATTERNS = { digital: "import-stripes", returns: "import-dots" };
+
+/** A slider end's values for a screen reader: days since 1970, the day itself as text. */
+export function sliderValues(day, all) {
+  const at = (text) => String(dayOf(text).getTime() / 86400000);
+  return {
+    "aria-valuetext": day,
+    ...(all && isDay(day) ? { "aria-valuemin": at(all.first), "aria-valuemax": at(all.last), "aria-valuenow": at(day) } : {}),
+  };
+}
+
 /** A bar's segment, its top corners rounded when it is the top one. */
-function segment(kind, x, y, width, height, top) {
+function segment(kind, x, y, width, height, top, pattern = null) {
   const r = top ? Math.min(4, width / 2, height) : 0;
   const d = `M${x} ${y + height}V${y + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${y + height}z`;
-  return html`<path class="bar" data-kind="${kind}" d="${d}"></path>`;
+  return pattern
+    ? html`<path d="${d}" fill="url(#${pattern})"></path>`
+    : html`<path class="bar" data-kind="${kind}" d="${d}"></path>`;
 }
 
 /** The chart, in the plot's own pixels: the scale's lines, a grey bar for all each month or
@@ -62,11 +77,18 @@ function bars(list, most, width, height, at) {
     for (const [index, [kind, n]] of parts.entries()) {
       y -= n * each;
       const space = index && n * each > 2.5 ? 1 : 0; // a sliver between the segments
-      lit.push(segment(kind, x, y, slot - gap, n * each - space, index === parts.length - 1));
+      const bar = [x, y, slot - gap, n * each - space, index === parts.length - 1];
+      lit.push(segment(kind, ...bar));
+      // Stripes or dots over it, so that the kinds don't differ by colour alone.
+      if (PATTERNS[kind]) lit.push(segment(kind, ...bar, PATTERNS[kind]));
     }
   }
   const [left, right] = at ? [at.left * width, at.right * width] : [0, 0];
   return html`<svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
+    <defs>
+      <pattern id="import-stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="gap" width="2" height="6"></rect></pattern>
+      <pattern id="import-dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle class="gap" cx="3" cy="3" r="1.6"></circle></pattern>
+    </defs>
     <clipPath id="import-lit"><rect x="${left}" y="0" width="${right - left}" height="${height}"></rect></clipPath>
     ${lines}${grey}<g clip-path="url(#import-lit)">${lit}</g></svg>`;
 }
@@ -124,6 +146,7 @@ export function amazonImport({ imported }) {
       render(body, html`<div class="import-wait" role="status" aria-label="${step === "reading" ? "Reading the file" : "Importing"}">${spinner(true)}</div>`);
       render(footer, cancel);
       $("[data-close]", footer).focus();
+      announce(step === "reading" ? "Reading the file" : "Importing");
     }
   };
 
@@ -206,10 +229,11 @@ export function amazonImport({ imported }) {
           ${[["month", "Month"], ["year", "Year"]].map(([unit, label]) => html`<button type="button" role="radio" data-unit="${unit}">${label}</button>`)}
         </div>
       </div>
+      <div class="import-values" hidden></div>
       <div class="import-timeline">
         <div class="import-scale" aria-hidden="true"></div>
         <div class="import-plot">
-          <div class="import-bars"></div>
+          <div class="import-bars" role="img" aria-label="Amazon items over time"></div>
           <div class="import-selection">
             <button type="button" data-handle="from" role="slider" aria-label="From"></button>
             <button type="button" data-handle="to" role="slider" aria-label="To"></button>
@@ -248,6 +272,10 @@ export function amazonImport({ imported }) {
       });
     }
     const plot = $(".import-plot", body);
+    $(".import-range", body).append(viewSwitch("amazon", (on) => {
+      $(".import-values", body).hidden = !on;
+      $(".import-timeline", body).hidden = on;
+    }));
     dragging(plot);
     for (const handle of $$("[data-handle]", plot)) {
       handle.addEventListener("keydown", (event) => {
@@ -273,6 +301,18 @@ export function amazonImport({ imported }) {
     return buckets(data.rows, choice.unit, choice.kinds, all?.first, all?.last);
   };
 
+  /** What each month or year of the whole file holds, of every kind, as a table. */
+  const values = () => {
+    const all = span(data.rows);
+    const every = new Set(KINDS.map(([kind]) => kind));
+    const held = buckets(data.rows, choice.unit, every, all?.first, all?.last);
+    const unit = choice.unit === "year" ? "Year" : "Month";
+    return dataTable(`Amazon items by ${unit.toLowerCase()}`, [unit, ...KINDS.map(([, label]) => label)], held.map((b) => [
+      choice.unit === "year" ? b.start.slice(0, 4) : monthAndYear.format(dayOf(b.start)),
+      ...KINDS.map(([kind]) => count(b.counts[kind])),
+    ]));
+  };
+
   /** Puts the choice on screen. The elements stay, so a drag goes on. */
   const update = () => {
     for (const [kind] of KINDS) {
@@ -286,13 +326,23 @@ export function amazonImport({ imported }) {
     for (const button of $$("[data-unit]", body)) {
       button.setAttribute("aria-checked", String(button.dataset.unit === choice.unit));
     }
+    const n = selected(data.rows, choice.kinds, choice.from, choice.to);
+    $(".import-selected strong", footer).textContent = `${count(n)} ${n === 1 ? "item" : "items"}`;
+    $("[data-import]", footer).disabled = !n;
+    render($(".import-values", body), values());
     const shown = list();
     const plot = $(".import-plot", body);
+    // Shown as a table, the plot has no size; showing it again resizes it, which redraws.
+    if (!plot.clientWidth) return;
     const most = ceiling(shown, choice.unit);
     const at = place(shown, choice.from, choice.to);
     render($(".import-bars", body), bars(shown, most, plot.clientWidth, plot.clientHeight, at));
     render($(".import-scale", body), html`${[most, most / 2, 0].map((n) => html`<span>${count(n)}</span>`)}`);
-    for (const handle of $$("[data-handle]", plot)) handle.setAttribute("aria-valuetext", choice[handle.dataset.handle]);
+    for (const handle of $$("[data-handle]", plot)) {
+      for (const [name, value] of Object.entries(sliderValues(choice[handle.dataset.handle], span(data.rows)))) {
+        handle.setAttribute(name, value);
+      }
+    }
     render($(".import-axis", body), html`${axis(shown, choice.unit)}`);
     const selection = $(".import-selection", body);
     selection.hidden = !at;
@@ -300,9 +350,6 @@ export function amazonImport({ imported }) {
       selection.style.left = `${at.left * 100}%`;
       selection.style.width = `${(at.right - at.left) * 100}%`;
     }
-    const n = selected(data.rows, choice.kinds, choice.from, choice.to);
-    $(".import-selected strong", footer).textContent = `${count(n)} ${n === 1 ? "item" : "items"}`;
-    $("[data-import]", footer).disabled = !n;
   };
 
   const setDays = ({ from = choice.from, to = choice.to }) => {
@@ -315,20 +362,40 @@ export function amazonImport({ imported }) {
     checkRange();
   };
 
+  /** Closes the tip over the timeline; true if it showed. */
+  const closeTip = () => {
+    const tip = $(".import-tip", body);
+    if (!tip || tip.hidden) return false;
+    tip.hidden = true;
+    return true;
+  };
+
+  // Esc closes the tip first, and only then the dialog.
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && closeTip()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   /** What the month or year under the pointer holds, beside it. */
   const hover = (plot, event) => {
     const tip = $(".import-tip", body);
     const shown = list();
     const box = plot.getBoundingClientRect();
     const x = event.clientX - box.left;
-    const bucket = shown[bucketAt(shown, x / box.width)];
+    const i = bucketAt(shown, x / box.width);
+    const bucket = shown[i];
     if (!bucket) return;
+    // It stays put while the pointer is in one month or year, so the pointer can reach it.
+    if (!tip.hidden && tip.dataset.at === bucket.start) return;
+    tip.dataset.at = bucket.start;
     render(tip, html`<h3>${choice.unit === "year" ? bucket.start.slice(0, 4) : monthAndYear.format(dayOf(bucket.start))}</h3>
       <dl>${KINDS.map(([kind, label]) => html`<div><dt>${label}</dt><dd>${count(summary(data.rows, kind, bucket.start, bucket.end).count)}</dd></div>`)}</dl>`);
     tip.hidden = false;
-    const at = x + plot.offsetLeft;
-    const room = at + 14 + tip.offsetWidth <= plot.offsetLeft + plot.offsetWidth;
-    tip.style.left = `${room ? at + 14 : at - 14 - tip.offsetWidth}px`;
+    const at = (i + 0.5) * (box.width / shown.length) + plot.offsetLeft;
+    const room = at + 4 + tip.offsetWidth <= plot.offsetLeft + plot.offsetWidth;
+    tip.style.left = `${room ? at + 4 : at - 4 - tip.offsetWidth}px`;
   };
 
   /** Drag an end of the selected range, or all of it, or across the timeline for a new one. */
@@ -372,8 +439,13 @@ export function amazonImport({ imported }) {
       if (drag) move(event);
       else hover(plot, event);
     });
-    plot.addEventListener("pointerleave", () => {
-      $(".import-tip", body).hidden = true;
+    // The pointer may go from the plot onto the tip and back.
+    const tip = $(".import-tip", body);
+    plot.addEventListener("pointerleave", (e) => {
+      if (!tip.contains(e.relatedTarget)) closeTip();
+    });
+    tip.addEventListener("pointerleave", (e) => {
+      if (!plot.contains(e.relatedTarget)) closeTip();
     });
     for (const end of ["pointerup", "pointercancel"]) {
       plot.addEventListener(end, () => {

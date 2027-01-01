@@ -161,6 +161,22 @@ The server never gets the zip or the rows left out, and an import that brings no
 
 C shows or hides the changelog, L the license, and O opens the project's page. While a text is shown, Up, Down, Home, and End move through the releases or scroll the license, and Page Up and Page Down scroll the text. The keys work from anywhere in the dialog, ignore Ctrl, Alt, Meta, and Shift, and are listed at its foot (`aboutHints`). ESC closes it. Test: `aboutHints` in [`js/about.test.mjs`](../../../crates/goldman/tests/js/about.test.mjs); the keys themselves are tested by hand.
 
+### UI-B011: Every theme's colours meet WCAG 2.2 AA contrast
+
+Text is at least 4.5:1, and edges, icons, focus, and selection marks at least 3:1. Test: `every_theme_has_enough_contrast` in [`guard.rs`](../../../crates/goldman/tests/guard.rs), over the pairs listed there. It can't tell that a rule in `app.css` uses a mark's token for text, and a pair not listed isn't checked.
+
+### UI-B012: A message that must be read or used stays until closed
+
+An error, a warning, or a toast with a button has no timeout (`toastDuration` in `js/dom.js`), and every toast is listed, each reachable by Tab and by a screen reader. Disconnecting and connecting close them, so that no button acts on another server. Tests: `toastDuration` in [`js/dom.test.mjs`](../../../crates/goldman/tests/js/dom.test.mjs); listing, reach, and closing are checked by hand.
+
+### UI-B013: A redraw keeps the keyboard focus
+
+After `render`, focus that was inside the element is on the same control (by `id`, else `data-focus`), and focus is never taken from where a view has put it since. A control gone from a list gives it to the same control of the list's first item; with no list or an empty one, it goes to the page's heading, or the dialog's. Tests: `focusMatch` and `render` in [`js/dom.test.mjs`](../../../crates/goldman/tests/js/dom.test.mjs).
+
+### UI-B014: A table row is read whole
+
+A row of a `Table` is named "Column value, …" (no colons, which Orca reads aloud) for its shown columns, in order, with what the tooltip of its `data-row-tip` cell says (one per table). Fixed columns, such as buttons, are left out. Tests: `spokenText` and `rowName` in [`js/table.test.mjs`](../../../crates/goldman/tests/js/table.test.mjs). What Orca says of it is checked by hand.
+
 ## How it works
 
 ### Window and security
@@ -251,7 +267,8 @@ State:
 - `js/overview.js` (`overview`: the Budgets view's Overview card; `sums` is its arithmetic, in cents)
 - `js/table.js` (`Table`):
   - Sorting by column: a heading click cycles; from the keyboard Tab reaches one heading, Left and Right move along them, and Enter sorts. `drawn` is called after each draw.
-  - One selected row moved by the arrow keys, Enter for the row's main action.
+  - One selected row moved by the arrow keys, Enter for the row's main action. Right and Left open and close a row that has a `data-expand` button.
+  - The table is a `grid`, which makes Orca pass the arrow keys on to the page (with `role="table"` it reads cell by cell and keeps them), and each row is named with its cells: [UI-B014](#ui-b014-a-table-row-is-read-whole). A view that changes a cell already drawn calls `describe` on it.
   - With `reorderable` and a `storageKey` its columns can be moved and hidden (a column marked `hiddenByDefault` starts hidden), saved through `js/prefs.js`.
   - With `stickyHeader` its headings stay in view, provided no element between the table and `#view` scrolls.
   - With `multiSelect` a checkbox leads each row, and rows are *checked* apart from the one *selected* row, which stays the keyboard cursor and keeps `aria-selected`.
@@ -259,10 +276,15 @@ State:
   - A row's box that changes without its click being heard (`change`) sets `checked` to what it shows, so a ticked box is always counted.
   - `checked` holds keys, `checkRange` runs from `anchorKey`, `setRows` drops the keys of rows gone, `check(rows)` hears every change, and a live region says "N selected".
   - Transactions uses all of these, Categories only `stickyHeader`, under a `.sticky-bar` that sets `--table-top`.
-- `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones)
+- `js/tooltip.js` (every tooltip shows at once, on hover or keyboard focus: views write a plain `title`, and `titleTooltips`, called once at start, shows it instead of the browser's delayed one; use `setTip` to change the text of an element already on the page; `tooltips` gives formatted ones). A tooltip can be pointed at, and Escape hides it, without taking the Escape from anything else. A focused row shows the tip of its cell marked `data-row-tip`, one per table, so that a row has no tab stop of its own; clicks pass through that one, which covers the next row. Elsewhere an element whose `title` says more than its text is given `tabindex="0"`. Not yet: the Today marks on budget and spending bars, and the lines of a stacked Source cell
 - `js/spinner.js` (`spinner`, `waiting`, `pageLoader`: LDRS's Dot Spinner, the one loading animation, from icon size in buttons and toasts to the page loader `app.go` shows; it animates only transforms and opacity, so it keeps moving while the page is built)
 - `js/transition.js` (`fadeOut` and `fadeIn`: the fade between pages, see [Assets and transitions](#assets-and-transitions))
 - `js/scrolling.js` (marks what casts the shadow at the top of the page; the card titles stick by CSS, so a `.card` clips with `overflow: clip`, never `hidden`, which would make it the scroller)
+- `js/dom.js`:
+  - `render`: draws markup into an element and keeps the focus: [UI-B013](#ui-b013-a-redraw-keeps-the-keyboard-focus). A control without an `id` that a redraw draws again needs a `data-focus` key, written `control:item` for one in a list.
+  - `announce`: says a text to screen readers, through the page's live region in `index.html`, or under a modal dialog through the dialog's `.announcer`, since the page's is inert then. Views use it for result counts, "no match", and loading.
+  - `toast`: see [UI-B012](#ui-b012-a-message-that-must-be-read-or-used-stays-until-closed). It undoes Basecoat's `inert` on the toasts behind the front one, as `app.css` lists them rather than piles them, and overrides `contains` on a toast's content so that Basecoat doesn't move the focus off it. Check both after a Basecoat upgrade.
+- The sidebar under 48rem wide, which large system text reaches: `app.css` keeps it beside the page, without Basecoat's scrim, and `main.js` shows it as the rail until the toggle asks for it (`narrowOpen`, not saved). Under 22rem high the whole sidebar scrolls, not only its list of pages. So that every control stays reachable (2x text in the smallest window), `app.css` also wraps segmented controls and page headings under 48rem wide, lets a dialog scroll under 35rem high, and under 22rem high stops headings and toolbars sticking.
 - `js/slide.js` (`slide`: the sidebar's slide lays the page out once, in its new place, and moves it there with a transform; never animate a width or margin that the page depends on, which is a layout at every frame)
 - `js/row-window.js` (`RowWindow`, used by `Table` for more than 60 rows):
   - Only the rows on screen and 8 on either side are in the page, between two bodies of empty room, because every element on the page costs time at each layout and restyle, even when a dialog opens over it.
@@ -274,8 +296,8 @@ State:
   - A table may give a row a class and a tooltip with `row`.
   - `statTiles`: values side by side in tiles, or a `wide` one across them.
   - `parseSyncSummary` turns a sync's one-line message into the rows of `syncResultTable` for job runs recorded before the server kept the numbers.
-- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
-- `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered with Shift+Up and Shift+Down, which is how columns are arranged)
+- `js/list-card.js` (what the command palette and the picker do alike: Page Up and Page Down with a glide, the keys listed at the foot, starting from the top, and announcing how many results what is typed leaves; Basecoat's command component does the arrows, Home, End, and Enter. About lists its keys with the same `keyHints`)
+- `js/picker.js` (the `#picker` command dialog: `choose`, a filterable list resolving with the value picked or null; `checklist`, a list that stays open while its items are checked, unchecked, and reordered, with Shift+Up and Shift+Down or each item's up and down buttons, which is how columns are arranged. The buttons are beside the `option`, not in it, and are not tab stops)
 - `js/schedule.js` (the schedule's wording and the dialog that changes it)
 - `js/about.js` (`showAbout`: the About dialog, in the palette's frame):
   - Its facts come from the bridge's state (the commit among them being `GOLDMAN_BUILD`, which `build.rs` takes from git, or `unknown`), from `details` (web engine, operating system, architecture), and from `Intl` (locale).
@@ -283,6 +305,7 @@ State:
   - Its link calls `open_repository`, which takes no address and opens the package's `repository` through `system::browser`.
   - Its keys are its own, not commands, so they can't be rebound: [UI-B010](#ui-b010-about-is-worked-from-the-keyboard).
 - `js/form.js` (`form`: a Basecoat dialog whose `save` runs with the dialog open, so a refusal from the server is shown in it):
+  - A refusal is tied to the field (`aria-invalid`, `aria-describedby`) where the form has only one that is typed in. A `required` field left empty is named before `save`.
   - The refusal shows after the fields, or, with `errorFirst`, as a red "Error" box directly under the title, which every dialog but Change the schedule asks for.
   - A dialog with no inputs focuses its submit button, or its cancel button with `preferCancel`, which also makes cancel the filled, last button.
   - `cancel` takes a label, or `false` for none.
@@ -302,10 +325,15 @@ State:
 - `js/rules.js` (how a rule reads: `whenText`, `whenList`, `previewText`, `countTiles`, `isPlaidRule`; `offerApply` and `applyRule` run a saved rule over existing transactions; `bridge::ALLOWED` holds every rules endpoint but `POST /rules/init`; it also holds `POST /categories/init`, for the empty Categories page)
 - `js/chart.js`:
   - `chart`: Chart.js through Basecoat's chart helper, `vendor/basecoat/chart.min.js`, which takes the theme's `--chart-N` colours and redraws on a theme change.
+  - Every chart needs a `label`, its accessible name; `chart` throws without one. A zooming chart has `role="application"` (it takes the arrow keys), any other `role="img"`.
+  - With `table`, the card's heading gets the Chart/Table switch and the chart's `rows` and `series` are also a table, which `keep` can narrow (`refreshTable` fills it again) and `shown` hears about (Balances narrows it to the days in view and hides the zoom buttons). Which charts show as tables is kept in memory while the app runs, and saved nowhere.
+  - A series marked `striped` is filled with stripes of the card's colour. Where series are told apart in CSS (Overview bars, Analytics split, import kinds), `app.css` adds the stripes and dots: no series differs by colour alone.
+  - The tooltips of `chart.min.js` are hidden by Chart.js as the pointer leaves the canvas; `hoverableTip` keeps one open while the pointer is on it and places it above the marks where there is room, so that it doesn't take a click meant for one. Esc closes it.
   - `timeline` places rows by date on a linear day axis, since no Chart.js date adapter is vendored.
   - `zoom` takes a `ChartZoom` from `js/zoom.js`, which holds the window of days and dollars shown and the wheel, drag, and arrow-key handling, and which Balances keeps between visits.
   - `clearCharts` destroys them, with their tooltips, before a redraw or when the view unmounts.
-  - `sparkline`: inline SVG.
+  - `sparkline`: inline SVG, named by its label and every value.
+  - `viewSwitch`, `dataTable`: the switch and the table, which `amazon-import.js` uses for its timeline too.
 
 Analytics has several tables per tab; the one that last had the focus is the one its row commands act on.
 
@@ -333,10 +361,16 @@ The three themes are classes on `<html>`, exactly one of `day`, `dusk`, `night`.
 - goldman's own CSS never names a theme class, only tokens (`--sticky-shadow`, `--link-hue`, `--gold`, …).
 - The picker is in the sidebar footer (`themePicker` in `main.js`), the auto hours in Settings. `app.setTheme` saves the choice and redraws both.
 
+Contrast ([UI-B011](#ui-b011-every-themes-colours-meet-wcag-22-aa-contrast)):
+
+- `--gold`, `--ok`, and `--warn` colour marks (edges, icons, bars, dots); words use `--gold-text`, `--ok-text`, and `--warn-text`. `--destructive-text` is for red words on a red tint.
+- Keyboard focus is a 2px solid `--ring` outline, and the chosen segment, tab, menu item, and table row are outlined too.
+- A tint under words (link pills, destructive buttons) is mixed into `--card`, so that a selected row behind it doesn't lower the contrast.
+
 Adding to the themes:
 
 - **A token:** define it in all three palettes.
-- **A theme:** add a class block that sets every token, a name in `THEMES`/`APPLIED`, and a label in the picker and Settings.
+- **A theme:** add a class block that sets every token, a name in `THEMES`/`APPLIED`, a label in the picker and Settings, and its palette in the lists `every_theme_has_enough_contrast` checks.
 
 The guard tests in `tests/guard.rs` (`every_theme_sets_every_token`, `no_rule_outside_the_palettes_names_a_theme`) fail when a palette lacks a token Basecoat's dark or light set has, or `app.css` names a theme.
 
@@ -399,4 +433,4 @@ The device token never reaches the page. A refused load and JavaScript errors go
 | `tests/unit/ui/`, `keys` | Writing keys, the defaults, the file, conflicts, keys shared between views |
 | `tests/unit/cli/ui.rs` | `goldman ui` and bare `goldman` |
 
-`tests/js/` covers the page's parsing and wording logic. The window itself has no automated tests in CI. Check it by hand on Linux and Windows.
+`every_theme_has_enough_contrast` in `tests/guard.rs` checks the colors (UI-B011). `tests/js/` covers the page's parsing and wording logic, the focus kept across redraws, and rows' spoken names and keys. What a screen reader says is checked by hand with the [checklist](../../developer-guide/screen-reader-checklist.md). The window itself has no automated tests in CI. Check it by hand on Linux and Windows.

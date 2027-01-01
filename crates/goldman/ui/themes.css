@@ -7,7 +7,11 @@
 
    Day and night are Basecoat's light and dark values; after the blank line in each come
    goldman's own tokens. --bad is the same in all three, but is set in each so that it
-   follows that theme's --destructive. */
+   follows that theme's --destructive.
+
+   Text needs 4.5:1 against what is behind it, and edges, icons, and focus 3:1: --gold,
+   --ok, and --warn are for marks, and their -text tokens (and --destructive-text, for a
+   red on a red tint) for words. tests/guard.rs checks the ratios. */
 
 /* Day, and the base of the other two: the sizes and scrollbar settings are only here. */
 :root {
@@ -24,14 +28,14 @@
   --secondary: oklch(.97 0 0);
   --secondary-foreground: oklch(.205 0 0);
   --muted: oklch(.97 0 0);
-  --muted-foreground: oklch(.556 0 0);
+  --muted-foreground: oklch(.542 0 0);
   --accent: oklch(.97 0 0);
   --accent-foreground: oklch(.205 0 0);
-  --destructive: oklch(.577 .245 27.325);
+  --destructive: oklch(.558 .245 27.325);
   --border: oklch(.922 0 0);
-  --input: oklch(.922 0 0);
-  --ring: oklch(.708 0 0);
-  --chart-1: #93c5fd;
+  --input: oklch(.664 0 0);
+  --ring: oklch(.63 0 0);
+  --chart-1: #4b8fe0;
   --chart-2: #3b82f6;
   --chart-3: #2563eb;
   --chart-4: #1d4ed8;
@@ -43,7 +47,7 @@
   --sidebar-accent: oklch(.97 0 0);
   --sidebar-accent-foreground: oklch(.205 0 0);
   --sidebar-border: oklch(.922 0 0);
-  --sidebar-ring: oklch(.708 0 0);
+  --sidebar-ring: oklch(.63 0 0);
   --sidebar-width: 16rem;
   --sidebar-mobile-width: 18rem;
   --scrollbar-track: transparent;
@@ -55,14 +59,18 @@
   --chevron-down-icon-50: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.556 0 0 / 0.5)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down-icon lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>');
   --check-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.556 0 0)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-icon lucide-check"><path d="M20 6 9 17l-5-5"/></svg>');
 
-  --gold: oklch(0.77 0.16 70);
+  --gold: oklch(0.646 0.16 70);
   --gold-soft: oklch(0.77 0.16 70 / 14%);
-  --ok: oklch(0.65 0.15 150);
+  --ok: oklch(0.622 0.15 150);
   --kind-orders: #257de0;
-  --kind-digital: #eb6834;
-  --kind-returns: #00b894;
-  --warn: oklch(0.75 0.15 75);
+  --kind-digital: #e66430;
+  --kind-returns: #009e7f;
+  --warn: oklch(0.644 0.15 75);
   --bad: var(--destructive);
+  --gold-text: oklch(0.548 0.16 70);
+  --ok-text: oklch(0.524 0.15 150);
+  --warn-text: oklch(0.546 0.15 75);
+  --destructive-text: oklch(.5 .245 27.325);
   --sticky-shadow: oklch(0 0 0 / 12%);
   --link-hue: oklch(0.5 0.2 262);
   --link-hue-covers: oklch(0.5 0.22 305);
@@ -88,8 +96,8 @@ html.dusk {
   --accent-foreground: oklch(0.92 0.02 80);
   --destructive: oklch(0.76 0.125 25);
   --border: oklch(0.9 0.04 80 / 9%);
-  --input: oklch(0.9 0.04 80 / 15%);
-  --ring: oklch(0.62 0.06 75);
+  --input: oklch(0.57 0.02 70);
+  --ring: oklch(0.68 0.06 75);
   --chart-1: oklch(0.86 0.05 235);
   --chart-2: oklch(0.78 0.07 240);
   --chart-3: oklch(0.71 0.085 245);
@@ -102,7 +110,7 @@ html.dusk {
   --sidebar-accent: oklch(0.335 0.024 60);
   --sidebar-accent-foreground: oklch(0.92 0.02 80);
   --sidebar-border: oklch(0.9 0.04 80 / 9%);
-  --sidebar-ring: oklch(0.5 0.05 75);
+  --sidebar-ring: oklch(0.68 0.06 75);
   --chevron-down-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.74 0.03 75)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down-icon lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>');
   --chevron-down-icon-50: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.74 0.03 75 / 0.5)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down-icon lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>');
   --check-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.74 0.03 75)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-icon lucide-check"><path d="M20 6 9 17l-5-5"/></svg>');
@@ -115,6 +123,10 @@ html.dusk {
   --kind-returns: #00b894;
   --warn: oklch(0.78 0.13 75);
   --bad: var(--destructive);
+  --gold-text: var(--gold);
+  --ok-text: var(--ok);
+  --warn-text: var(--warn);
+  --destructive-text: var(--destructive);
   --sticky-shadow: oklch(0 0 0 / 35%);
   --link-hue: oklch(0.79 0.07 245);
   --link-hue-covers: oklch(0.79 0.08 315);
@@ -138,13 +150,13 @@ html.night {
   --accent-foreground: oklch(.985 0 0);
   --destructive: oklch(.704 .191 22.216);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(.556 0 0);
+  --input: oklch(.51 0 0);
+  --ring: oklch(.66 0 0);
   --chart-1: #93c5fd;
   --chart-2: #3b82f6;
   --chart-3: #2563eb;
-  --chart-4: #1d4ed8;
-  --chart-5: #1e40af;
+  --chart-4: #3f6ae0;
+  --chart-5: #4b63c4;
   --sidebar: oklch(.205 0 0);
   --sidebar-foreground: oklch(.985 0 0);
   --sidebar-primary: oklch(.488 .243 264.376);
@@ -152,7 +164,7 @@ html.night {
   --sidebar-accent: oklch(.269 0 0);
   --sidebar-accent-foreground: oklch(.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(.439 0 0);
+  --sidebar-ring: oklch(.66 0 0);
   --chevron-down-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.708 0 0)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down-icon lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>');
   --chevron-down-icon-50: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.708 0 0 / 0.5)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down-icon lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>');
   --check-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="oklch(0.708 0 0)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check-icon lucide-check"><path d="M20 6 9 17l-5-5"/></svg>');
@@ -165,6 +177,10 @@ html.night {
   --kind-returns: #00a888;
   --warn: oklch(0.75 0.15 75);
   --bad: var(--destructive);
+  --gold-text: var(--gold);
+  --ok-text: var(--ok);
+  --warn-text: var(--warn);
+  --destructive-text: var(--destructive);
   --sticky-shadow: oklch(0 0 0 / 50%);
   --link-hue: oklch(0.8 0.1 250);
   --link-hue-covers: oklch(0.82 0.11 310);

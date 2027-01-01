@@ -11,6 +11,7 @@ docs/                                           # Project documentation
 │   ├── gcp-infrastructure.md                   # The relay's Google Cloud resources
 │   ├── llm-prompts.md                          # Prompts for common tasks
 │   ├── making-changes.md                       # A recipe per common change
+│   ├── screen-reader-checklist.md              # What to listen for with Orca
 │   ├── testing.md                              # Sandbox, golden, relay and release tests
 │   └── ui-harness.md                           # Driving the desktop app headless
 ├── architecture/                               # Modules and how they relate
@@ -35,6 +36,7 @@ docs/                                           # Project documentation
 │   ├── 2026-12-28-changes.md                   # Miscellaneous
 │   └── 2026-12-30-various.md                   # Balances
 ├── user-guide/                                 # Pages of the user guide
+│   ├── accessibility.md                        # What the desktop app does for accessibility, and what is untested
 │   ├── alerts.md                               # Alerts
 │   ├── amazon-and-paypal.md                    # Amazon orders, and Amazon and PayPal reconciliation
 │   ├── categorizing.md                         # Transaction categories and rules
@@ -66,5 +68,6 @@ docs/                                           # Project documentation
         ├── plan-2026-12-28-health-check-fixes.md # Fixes for health check findings H-01 to H-06
         ├── plan-2026-12-29-actions-button.md   # Actions button on Transactions and client table spacing
         ├── plan-2026-12-30-about-dialog.md     # The About dialog redesign
-        └── plan-2026-12-30-amazon-import-dialog.md # Import button and Amazon import dialog
+        ├── plan-2026-12-30-amazon-import-dialog.md # Import button and Amazon import dialog
+        └── plan-2026-12-31-wcag-aa.md          # WCAG 2.2 AA for the desktop app
 ```

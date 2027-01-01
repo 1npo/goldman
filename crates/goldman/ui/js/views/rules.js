@@ -5,7 +5,7 @@
 // can't tell, such as one account's transfers to another.
 
 import { api } from "../tauri.js";
-import { $, $$, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, html, messageOf, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { form } from "../form.js";
 import { choose } from "../picker.js";
@@ -109,7 +109,10 @@ export default {
         },
         {
           key: "matches", label: "Matches", align: "end", sort: (r) => this.counts.get(r.id)?.matches ?? null,
-          cell: (r) => html`<span class="tabular" data-matches="${r.id}">${this.countText(r.id)}</span>`,
+          cell: (r) => {
+            const p = this.counts.get(r.id);
+            return html`<span class="tabular" data-matches="${r.id}" data-row-tip title="${p ? previewText(p) : ""}">${this.countText(r.id)}</span>`;
+          },
         },
         {
           key: "enabled", label: "On", align: "end", sort: (r) => Number(r.enabled),
@@ -183,6 +186,7 @@ export default {
         if (cell) {
           cell.textContent = this.countText(rule.id);
           if (p) setTip(cell, previewText(p));
+          this.table.describe(cell);
         }
       }
     };
@@ -222,6 +226,7 @@ export default {
     search.addEventListener("input", () => {
       this.text = search.value;
       this.draw();
+      this.sayMatches();
     });
     search.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" || e.key === "Enter") {
@@ -234,9 +239,15 @@ export default {
     $("#add-rule", this.root).addEventListener("click", () => this.app.run("rules.add"));
   },
 
+  sayMatches() {
+    const n = this.shown().length;
+    announce(n ? `${n.toLocaleString()} ${n === 1 ? "rule" : "rules"}` : "No rule matches");
+  },
+
   setFilter(changes, fromBox = false) {
     Object.assign(this, changes);
     this.draw();
+    this.sayMatches();
     if (!fromBox) this.table.focus();
   },
 

@@ -5,7 +5,7 @@
 import { showAbout } from "./about.js";
 import { disconnect } from "./disconnect.js";
 import { api, invoke, listen, onNotice } from "./tauri.js";
-import { $, $$, html, raw, render, renderChanged, messageOf, toast, closeToasts, escape as escapeHtml } from "./dom.js";
+import { $, $$, announce, closeToasts, escape as escapeHtml, html, messageOf, raw, render, renderChanged, toast } from "./dom.js";
 import { pageLoader, spinner } from "./spinner.js";
 import { slide } from "./slide.js";
 import { icon } from "./icons.js";
@@ -48,6 +48,9 @@ const LOADER_AFTER = 200;
 /** How long the sidebar slides (`--slide` in app.css). */
 const SLIDE_MS = 300;
 
+/** Too little room for the whole sidebar: large system text, mostly (app.css). */
+const narrow = matchMedia("(width < 48rem)");
+
 const app = {
   /** From the bridge: {server, theme, auto_hours, app_version, api_version, config_file}. */
   state: null,
@@ -62,6 +65,8 @@ const app = {
   status: null,
   /** Whether the sidebar is shown. Only the toggle changes it (never navigation). */
   sidebarOpen: getPref("sidebar", true) !== false,
+  /** As sidebarOpen, while the window is narrow: collapsed until asked, and not saved. */
+  narrowOpen: false,
   /** The notes from the server's answers, by kind (`warning`, `note`). */
   notices: new Map(),
   keys: null,
@@ -112,6 +117,7 @@ const app = {
     const loaded = mounted.then(() => true, () => true);
     const quick = await Promise.race([loaded, new Promise((done) => setTimeout(done, LOADER_AFTER, false))]);
     if (!latest()) return;
+    if (!quick) announce("Loading");
     fadeIn(root);
     try {
       await mounted;
@@ -136,10 +142,19 @@ const app = {
     }
   },
 
-  /** Shows or hides the sidebar, and remembers which. */
+  /** Whether the sidebar is out in full now. */
+  sidebarShown() {
+    return narrow.matches ? this.narrowOpen : this.sidebarOpen;
+  },
+
+  /** Shows or hides the sidebar, and remembers which unless the window is narrow. */
   setSidebar(open) {
-    this.sidebarOpen = open;
-    setPref("sidebar", open);
+    if (narrow.matches) {
+      this.narrowOpen = open;
+    } else {
+      this.sidebarOpen = open;
+      setPref("sidebar", open);
+    }
     hideTooltip(); // it would stay where the button was
     document.body.classList.add("sidebar-moving");
     clearTimeout(this.sidebarTimer);
@@ -160,6 +175,7 @@ const app = {
 
   /** After Disconnect: nothing of the server stays, as if never connected. System shows it. */
   async disconnected() {
+    closeToasts(); // their buttons are about the server that is gone
     this.state = await invoke("state");
     this.status = null;
     this.connection = "none";
@@ -212,7 +228,7 @@ const COMMANDS = {
     toast("info", `Theme: ${next}${picks ? ` (now ${appliedTheme()})` : ""}`);
     if (app.view === settings) settings.draw();
   },
-  "sidebar.toggle": () => app.setSidebar(!app.sidebarOpen),
+  "sidebar.toggle": () => app.setSidebar(!app.sidebarShown()),
   "app.quit": () => invoke("quit"),
 };
 
@@ -314,14 +330,15 @@ const CONNECTION = {
   connecting: ["Connecting…", "lost"],
 };
 
-/** Puts the sidebar (full, or collapsed to its icons) in the state `app.sidebarOpen` says. */
+/** Puts the sidebar (full, or collapsed to its icons) in the state `app.sidebarShown` says. */
 function applySidebar() {
-  document.body.dataset.sidebar = app.sidebarOpen ? "open" : "closed";
+  const open = app.sidebarShown();
+  document.body.dataset.sidebar = open ? "open" : "closed";
   const toggle = $("#close-sidebar");
-  const toggleLabel = app.sidebarOpen ? "Collapse the sidebar" : "Expand the sidebar";
+  const toggleLabel = open ? "Collapse the sidebar" : "Expand the sidebar";
   setTip(toggle, `${toggleLabel}${keyHint("sidebar.toggle")}`);
   toggle.setAttribute("aria-label", toggleLabel);
-  toggle.setAttribute("aria-expanded", String(app.sidebarOpen));
+  toggle.setAttribute("aria-expanded", String(open));
 }
 
 const THEME_BUTTONS = {
@@ -348,13 +365,13 @@ function themePicker() {
   const hint = keyHint("theme.cycle");
   const choice = app.theme();
   return html`<div class="segmented theme-picker" id="theme-picker" role="radiogroup" aria-label="Theme">
-    ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}"
+    ${THEMES.map((t) => html`<button type="button" role="radio" data-theme="${t}" data-focus="theme:${t}"
       aria-checked="${String(choice === t)}" tabindex="${choice === t ? "0" : "-1"}"
       title="${themeTitle(t)}${hint}" aria-label="${themeTitle(t)}">${raw(icon(THEME_BUTTONS[t][0]))}</button>`)}
   </div>`;
 }
 
-function wireThemePicker(refocus) {
+function wireThemePicker() {
   const buttons = $$("#theme-picker [data-theme]");
   for (const button of buttons) {
     // A click picks a theme; it does not take the keyboard focus from the view.
@@ -362,17 +379,18 @@ function wireThemePicker(refocus) {
     button.addEventListener("click", () => {
       // Collapsed, only the theme in use shows, so a click moves on to the next.
       const next = THEMES[(THEMES.indexOf(button.dataset.theme) + 1) % THEMES.length];
-      app.setTheme(app.sidebarOpen ? button.dataset.theme : next);
+      app.setTheme(app.sidebarShown() ? button.dataset.theme : next);
     });
     button.addEventListener("keydown", (e) => {
       const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!by) return;
       e.preventDefault();
       e.stopPropagation();
-      app.setTheme(THEMES[(THEMES.indexOf(button.dataset.theme) + by + THEMES.length) % THEMES.length]);
+      const next = THEMES[(THEMES.indexOf(button.dataset.theme) + by + THEMES.length) % THEMES.length];
+      app.setTheme(next); // redraws the picker at once; the focus goes on to the choice
+      $(`#theme-picker [data-theme="${next}"]`)?.focus();
     });
   }
-  if (refocus) $(`#theme-picker [data-theme="${refocus}"]`)?.focus();
 }
 
 /** The sidebar, the top bar, and the banners: everything around the view. */
@@ -390,8 +408,11 @@ function drawChrome() {
     <h3 id="nav-${g}">${group.label}</h3>
     <ul>${group.views.map((id) => {
       const view = VIEWS[id];
-      const badge = id === "transactions" && review ? html`<span class="badge nav-badge" title="${review} waiting for a category">${review}</span>` : "";
-      return html`<li><a href="#" data-view="${id}" title="${view.title}${keyHint(`view.${id}`)}" ${current === id ? raw('aria-current="page"') : ""}
+      const waiting = id === "transactions" && review ? `${review} waiting for a category` : "";
+      const badge = waiting ? html`<span class="badge nav-badge" title="${waiting}">${review}</span>` : "";
+      // The link's tip says what the badge's does, which the keyboard can't reach.
+      const tip = `${view.title}${keyHint(`view.${id}`)}${waiting ? `\n${waiting}` : ""}`;
+      return html`<li><a href="#" data-view="${id}" data-focus="nav:${id}" title="${tip}" ${current === id ? raw('aria-current="page"') : ""}
         ${view.needsServer && !server ? raw('aria-disabled="true"') : ""}>
         ${raw(icon(view.icon))}<span class="nav-label">${view.title}</span>${badge}${keysIn(`view.${id}`)}</a></li>`;
     })}</ul></div>`)}`);
@@ -402,8 +423,6 @@ function drawChrome() {
     });
   }
 
-  // A redraw replaces the picker's buttons: keep the keyboard focus on it if it had it.
-  const refocus = document.activeElement?.closest?.("#theme-picker") ? document.activeElement.dataset.theme : null;
   const [label, kind] = CONNECTION[server ? app.connection : "none"];
   const host = server ? new URL(server.url).host : "";
   const environment = server ? app.status?.environment : null;
@@ -411,14 +430,15 @@ function drawChrome() {
   const about = $("#server-label");
   about.dataset.state = kind;
   about.title = [label, host, environment, app.connectionMessage].filter(Boolean).join(" · ");
-  render(about, html`<span class="dot" aria-hidden="true"></span>
+  // Only when it changed: drawn again, the lost connection's dot would start pulsing again.
+  renderChanged(about, html`<span class="dot" aria-hidden="true"></span>
     <span class="conn-text"><strong>${label}</strong>${host ? html`<small>${host}</small>` : ""}</span>${environment ? html`<span class="badge env-pill" data-variant="secondary"
       data-environment="${environment}">${environment}</span>` : ""}`);
   // From the top: the pending chord, Sync, Commands, About, and the theme.
   render($("#nav-footer"), html`
     <span class="chord" id="chord" hidden></span>
     <div class="foot-actions">
-      ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? "disabled" : ""}
+      ${server ? html`<button type="button" class="btn foot-button" data-variant="outline" data-size="sm" id="sync" ${syncing ? raw('aria-disabled="true"') : ""}
         title="Sync with the institutions now${keyHint("server.sync")}">
         ${syncing ? spinner() : raw(icon("download"))}<span>${syncing ? "Syncing…" : "Sync"}</span>${keysIn("server.sync")}
       </button>` : ""}
@@ -432,7 +452,7 @@ function drawChrome() {
       </button>
     </div>
     ${themePicker()}`);
-  wireThemePicker(refocus);
+  wireThemePicker();
   $("#open-palette").addEventListener("click", () => app.palette.toggle());
   $("#sync")?.addEventListener("click", () => sync());
   $("#open-about").addEventListener("click", () => app.run("view.about"));
@@ -461,7 +481,7 @@ function drawChrome() {
     banners.push(html`<div class="alert banner" role="status">${raw(icon(kind === "warning" ? "triangle-alert" : "circle-alert"))}
       <h3>${kind === "warning" ? "The server reports a problem" : "Versions differ"}</h3>
       <section>${text}</section>
-      <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
+      <button type="button" class="btn banner-close" data-variant="ghost" data-size="icon-xs" data-notice="${kind}" data-focus="dismiss:${kind}" aria-label="Dismiss">${raw(icon("x"))}</button></div>`);
   }
   // Only when they changed: without them, even for a moment, the page is taller, and one
   // that is scrolled to its end scrolls up.
@@ -563,10 +583,14 @@ async function start() {
   }
   // The sidebar is ours to open and close. Basecoat's own script closes it when a click
   // lands on something that is no longer inside it, which every nav click does (the
-  // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
+  // links are redrawn), so its handlers go and `app.sidebarShown` says what shows.
   $("#sidebar")._destroy?.();
   titleTooltips();
-  $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarOpen));
+  $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarShown()));
+  narrow.addEventListener("change", () => {
+    app.narrowOpen = false;
+    applySidebar();
+  });
   await listen("server-event", ({ name }) => serverEvent(name));
   const connection = ({ state, message }) => {
     app.connection = state;

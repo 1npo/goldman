@@ -56,6 +56,45 @@ code {
   color: var(--muted-foreground);
 }
 
+/* Keyboard focus is one solid ring, in place of Basecoat's half-clear halo, which is under
+   3:1 (WCAG 1.4.11). Rows, menus, and scrolling boxes place it below. */
+:is(button, input, select, textarea, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* A field and an outline button, in a dark theme: the field's edge is --input, at 3:1, and
+   the button keeps its quiet one. A switch that is off has the full colour too, and a
+   placeholder is a shade nearer the text, to read over a dark field's fill. */
+.btn[data-variant="outline"] {
+  border-color: var(--border);
+}
+
+input.input[role="switch"]:not(:checked) {
+  background-color: var(--input);
+}
+
+::placeholder {
+  color: color-mix(in oklab, var(--muted-foreground) 80%, var(--foreground));
+}
+
+/* Red words on a red tint. The tint is mixed into the card rather than see-through, so
+   that a selected row behind it doesn't take the contrast down. */
+:is(.btn, .badge)[data-variant="destructive"] {
+  background-color: color-mix(in oklab, var(--destructive) 10%, var(--card));
+  color: var(--destructive-text);
+}
+
+.btn[data-variant="destructive"]:hover {
+  background-color: color-mix(in oklab, var(--destructive) 15%, var(--card));
+}
+
+.alert[data-variant="destructive"],
+.alert[data-variant="destructive"] > :is(section, div, p):not([data-title]) {
+  color: var(--destructive-text);
+}
+
 .small {
   font-size: 0.75rem;
 }
@@ -65,7 +104,7 @@ code {
    turn the styling off. Name each scroller here: a rule for every element makes WebKit
    restyle all of a long table when the sidebar slides. */
 :is(#view, #nav, .log-box, [data-popover], .table-container, .filter-panel, .redo-moves, .about-notes, .about-license,
-  [role="listbox"], [role="tablist"], [role="menu"], dialog, dialog form, dialog section, textarea, pre) {
+  [role="listbox"], [role="tablist"], [role="menu"], #toaster, dialog, dialog form, dialog section, textarea, pre) {
   scrollbar-color: auto;
   scrollbar-width: auto;
 
@@ -207,6 +246,40 @@ body[data-sidebar="closed"] .sidebar + #main {
   transition: width var(--slide);
 }
 
+/* Under 48rem, which large system text reaches, Basecoat lays the sidebar over the page
+   behind a scrim. It stays beside the page instead, as the rail (main.js). */
+@media (width < 48rem) {
+  .sidebar[aria-hidden="false"] {
+    position: static;
+    background: none;
+  }
+
+  .sidebar > nav {
+    width: var(--sidebar-width);
+  }
+
+  .sidebar + #main {
+    margin-left: var(--sidebar-width);
+  }
+}
+
+/* Too short for the list of pages to have room of its own between the name and the
+   buttons (2x text in the smallest window): the whole sidebar scrolls instead. */
+@media (height < 22rem) {
+  .sidebar > nav {
+    overflow: hidden auto;
+  }
+
+  .sidebar > nav > * {
+    flex-shrink: 0;
+  }
+
+  .sidebar > nav > section {
+    flex: none;
+    overflow: visible;
+  }
+}
+
 .sidebar .brand {
   position: relative;
   flex-direction: row;
@@ -285,23 +358,16 @@ body[data-sidebar="closed"] .sidebar nav > section h3 {
   white-space: nowrap;
 }
 
-/* A page's keys sit at the end of its row, quiet until the row is hovered or current. */
+/* A page's keys sit at the end of its row. */
 .nav-keys {
   display: inline-flex;
   gap: 0.15rem;
   margin-left: auto;
   flex: none;
-  opacity: 0.55;
 }
 
 .nav-badge ~ .nav-keys {
   margin-left: 0.4rem;
-}
-
-.sidebar a:hover .nav-keys,
-.sidebar a:focus-visible .nav-keys,
-.sidebar a[aria-current="page"] .nav-keys {
-  opacity: 1;
 }
 
 /* The sidebar button's keys, beside its icon. */
@@ -378,10 +444,6 @@ body[data-sidebar="closed"] .sidebar .brand {
 .foot-button > span:not(.nav-keys) {
   min-width: 0;
   overflow: hidden;
-}
-
-.foot-button .nav-keys {
-  opacity: 1;
 }
 
 .foot-button[aria-current="page"] {
@@ -465,11 +527,15 @@ body[data-sidebar="closed"] #server-label {
 
 #server-label[data-state="lost"] .dot {
   background: var(--warn);
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse 1.4s ease-in-out 3; /* over within 5 s; the words say the rest */
 }
 
 @keyframes pulse {
   50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #server-label[data-state="lost"] .dot { animation: none; }
 }
 
 #nav-footer .chord {
@@ -822,7 +888,12 @@ p + .facts {
 .segmented button[aria-checked="true"] {
   background: var(--background);
   color: var(--foreground);
-  box-shadow: 0 1px 2px oklch(0 0 0 / 10%);
+}
+
+/* The chosen segment or tab is outlined: its fill alone is too faint to tell. */
+.segmented button[aria-checked="true"],
+.tabs [role="tab"][aria-selected="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
 /* Connect */
@@ -1432,7 +1503,7 @@ p + .facts {
   white-space: pre-wrap;
 }
 
-.log-line[data-level="WARNING"] > b { color: var(--warn); }
+.log-line[data-level="WARNING"] > b { color: var(--warn-text); }
 .log-line[data-level="ERROR"] > b { color: var(--bad); }
 
 .job-more > .log-lines {
@@ -1536,13 +1607,14 @@ p + .facts {
   vertical-align: middle;
 }
 
+/* The dot is a shade nearer the text than the tone, to show on the tone's own tint. */
 .status::before {
   content: "";
   flex: none;
   width: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 1.5);
   border-radius: 50%;
-  background: var(--tone);
+  background: color-mix(in oklab, var(--tone) 85%, var(--foreground));
 }
 
 /* A value, then what is added to it: every addition is a tag or a chip, the same distance
@@ -1737,11 +1809,11 @@ p + .facts {
 /* The page's own commands are set apart: a gold heading and edge, and a rule before the
    commands that work everywhere. */
 #palette [data-group="page"] [role="heading"] {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 #palette [data-group="page"] [role="option"] {
-  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--gold) 55%, transparent);
+  box-shadow: inset 2px 0 0 var(--gold);
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
@@ -1941,12 +2013,16 @@ p + .facts {
 }
 
 .about-versions [aria-selected="true"] b {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .about-versions time {
   color: var(--muted-foreground);
   font-size: 0.75rem;
+}
+
+.about-versions [aria-selected="true"] time {
+  color: color-mix(in oklab, var(--muted-foreground) 60%, var(--accent-foreground));
 }
 
 .about-notes, .about-license {
@@ -2127,6 +2203,8 @@ p + .facts {
 .data-table tbody tr[aria-selected="true"] {
   background: var(--gold-soft);
   box-shadow: inset 3px 0 0 var(--gold);
+  outline: 1.5px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* Checked rows (a multiSelect table): a tint of their own, under the selected row's. */
@@ -2149,7 +2227,15 @@ p + .facts {
 }
 
 .data-table tbody tr:focus-visible {
-  box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring);
+  box-shadow: inset 3px 0 0 var(--gold);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* A button that waits keeps the keyboard focus, which `disabled` would take from it. */
+.btn[aria-disabled="true"] {
+  opacity: 50%;
+  pointer-events: none;
 }
 
 .data-table tr.superseded td {
@@ -2168,8 +2254,9 @@ p + .facts {
   overflow-anchor: none;
 }
 
-.table-container:focus {
-  outline: none;
+/* It takes the focus when the selected row has scrolled out of the page. */
+.table-container:focus-visible {
+  outline-offset: -2px;
 }
 
 .table-room[hidden] {
@@ -2246,7 +2333,7 @@ p + .facts {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  color: var(--warn);
+  color: var(--warn-text);
   font-weight: 500;
 }
 
@@ -2324,6 +2411,14 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   color: var(--bad);
 }
 
+/* A budget close to its limit: its bar alone would say so by colour. */
+.near-mark {
+  margin-left: 0.625rem;
+  color: var(--warn-text);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
 .budget-bar > i {
   position: absolute;
   top: -0.2rem;
@@ -2341,8 +2436,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   --spend: var(--chart-2);
   --give: var(--ok);
   --surplus: color-mix(in oklab, var(--ok) 50%, white);
-  --extra: color-mix(in oklab, var(--ok) 72%, black);
-  --over: color-mix(in oklab, var(--bad) 72%, black);
+  --extra: color-mix(in oklab, var(--ok) 80%, black);
+  --over: color-mix(in oklab, var(--bad) 80%, black);
   --bracket: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
 }
 
@@ -2506,7 +2601,12 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 .income-bar {
   display: flex;
   height: 1.25rem;
-  overflow: hidden;
+}
+
+/* The pieces whose tips the keyboard reaches. */
+.month-bars [tabindex]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .income-bar > :first-child {
@@ -2615,6 +2715,36 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   border-radius: 2px;
   background: var(--foreground);
   box-shadow: 0 0 0 1.5px var(--card);
+}
+
+/* Series that would differ by colour alone: stripes or dots in the card's colour, on the
+   bars and on the squares that name them. */
+.month-part:is([data-kind="over"], [data-kind="give"]) > span,
+.overview i:is([data-kind="over"], [data-kind="give"]),
+.split-bar > [data-bucket="variable"],
+dl.split-list i[data-bucket="variable"],
+.import-kind[data-kind="digital"] .swatch,
+.chart.second-striped + .chart-legend li:nth-child(2) .chart-legend-indicator {
+  background-image: linear-gradient(135deg, var(--card) 10%, transparent 10% 40%, var(--card) 40% 60%,
+    transparent 60% 90%, var(--card) 90%);
+  background-size: 6px 6px;
+}
+
+.month-part[data-kind="surplus"] > span,
+.overview i[data-kind="surplus"],
+.split-bar > [data-bucket="discretionary"],
+dl.split-list i[data-bucket="discretionary"],
+.import-kind[data-kind="returns"] .swatch {
+  background-image: radial-gradient(circle, var(--card) 1.5px, transparent 2px);
+  background-size: 6px 6px;
+}
+
+/* Large enough to show them. */
+.month-bars .month-label i,
+.overview .ledger i[data-kind],
+.chart.second-striped + .chart-legend .chart-legend-indicator {
+  width: 0.9rem;
+  height: 0.9rem;
 }
 
 /* Under the bar, a bracket per group with its parts inside it. Where the labels need more
@@ -2730,7 +2860,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .ledger tbody .diff.positive {
-  color: var(--ok);
+  color: var(--ok-text);
   font-weight: 500;
 }
 
@@ -2928,6 +3058,14 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   outline: none;
 }
 
+/* The active item of a menu or a list is outlined: its fill alone is too faint to tell. */
+.actions-menu > button:focus,
+.command-dialog [role="option"].active,
+[role="menuitem"].active {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .actions-menu > hr {
   margin: 0.3rem 0;
   border-color: var(--border);
@@ -3057,7 +3195,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .import-kind:not(:has(:checked)) dl {
-  opacity: 0.45;
+  color: var(--muted-foreground);
 }
 
 .import-kind-head {
@@ -3075,8 +3213,8 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .swatch {
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 1rem;
+  height: 1rem;
   border-radius: 3px;
   background: var(--kind);
 }
@@ -3174,6 +3312,29 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
   margin-inline-start: auto;
 }
 
+.import-range .segmented[data-view] {
+  margin-inline-start: 0;
+}
+
+/* The timeline as a table, in its place. */
+.import-values {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 6rem;
+}
+
+.import-values[hidden] {
+  display: none;
+}
+
+.import-values > .chart-table {
+  flex: 1;
+  height: 0;
+  max-height: none;
+  margin: 0;
+}
+
 /* The scale at the left, the plot and the years under it; the handles stand just outside
    the range, so the plot leaves them room at both ends. */
 .import-timeline {
@@ -3228,6 +3389,10 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .import-bars .bar {
   fill: var(--kind);
+}
+
+.import-bars .gap {
+  fill: var(--card);
 }
 
 .import-bars .bar[data-kind="out"] {
@@ -3297,6 +3462,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 
 .import-timeline > .import-tip {
   position: absolute;
+  pointer-events: auto;
   top: 0.5rem;
   min-width: 10rem;
   padding: 0.5rem 0.65rem;
@@ -3571,7 +3737,7 @@ tr:hover .actions-cell .btn, tr[aria-selected="true"] .actions-cell .btn, .actio
 }
 
 .redo-notice {
-  color: var(--gold);
+  color: var(--gold-text);
 }
 
 .redo-moves {
@@ -3937,7 +4103,7 @@ th[data-drop="after"]::after {
   gap: 0.3rem;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--hue) 14%, transparent);
+  background: color-mix(in oklab, var(--hue) 14%, var(--card));
   color: var(--hue);
   font-size: 0.75rem;
   font-weight: 500;
@@ -3950,7 +4116,7 @@ th[data-drop="after"]::after {
 }
 
 .link-pill:hover {
-  background: color-mix(in oklab, var(--hue) 24%, transparent);
+  background: color-mix(in oklab, var(--hue) 20%, var(--card));
 }
 
 .link-pill:focus-visible {
@@ -3981,6 +4147,24 @@ th[data-drop="after"]::after {
   pointer-events: none;
 }
 
+/* The page's tooltip (tooltip.js) stays while the pointer is on it, and across the gap to
+   it (GAP there). */
+#tooltip {
+  overflow: visible;
+  pointer-events: auto;
+}
+
+#tooltip::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -7px;
+}
+
+#tooltip.through {
+  pointer-events: none;
+}
+
 /* The text of a `title`. */
 .tooltip-card.plain {
   max-width: min(24rem, calc(100vw - 1rem));
@@ -3994,6 +4178,11 @@ th[data-drop="after"]::after {
 /* The charts' own, at once too: Basecoat fades it in and slides it. */
 .chart-tooltip {
   transition: none;
+  pointer-events: auto;
+}
+
+.chart-tooltip.above {
+  --tw-translate-y: calc(-100% - 0.5rem);
 }
 
 .tooltip-card h3 {
@@ -4184,6 +4373,30 @@ dialog::backdrop {
   gap: 0.5rem;
 }
 
+/* The arrows that move an item (picker.js) lie over the end of its option. */
+.picker-row {
+  position: relative;
+}
+
+#picker .picker-row [role="option"] {
+  padding-inline-end: 4.5rem;
+}
+
+.picker-moves {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#picker .picker-moves .btn {
+  width: 1.6rem;
+  height: 1.6rem;
+  min-height: 0;
+}
+
 .picker-check {
   flex: none;
   width: 1rem;
@@ -4275,8 +4488,8 @@ dialog::backdrop {
 .form-error {
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
-  background: color-mix(in oklab, var(--bad) 12%, transparent);
-  color: var(--bad);
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+  color: var(--destructive-text);
 }
 
 /* alert.js: an error (red), a warning (yellow), or a notice (blue). The text keeps the
@@ -4301,7 +4514,7 @@ dialog::backdrop {
   width: 1rem;
   height: 1rem;
   margin-top: 0.15rem;
-  color: var(--tone);
+  color: color-mix(in oklab, var(--tone) 85%, var(--foreground));
 }
 
 .alert-box > div {
@@ -4400,7 +4613,7 @@ dialog::backdrop {
 /* Analytics and Balances */
 
 .positive {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .analytics-tabs > [role="tablist"] {
@@ -4464,6 +4677,41 @@ dialog::backdrop {
   aspect-ratio: auto;
   width: auto;
   height: 11rem;
+}
+
+/* A card's heading with the Chart/Table switch at its right. */
+.card-head.has-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.75rem;
+}
+
+.card-head.has-switch > * {
+  grid-column: 1;
+}
+
+.card-head.has-switch > .segmented {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+/* A chart's values, where the chart was. */
+.chart-table {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0 1rem 1rem;
+}
+
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+}
+
+.chart-table tbody th {
+  font-weight: inherit;
+  text-align: start;
 }
 
 .sparkline {
@@ -4560,8 +4808,8 @@ dl.split-list dt {
 
 dl.split-list dt i {
   flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
+  width: 0.9rem;
+  height: 0.9rem;
   border-radius: 2px;
 }
 
@@ -4676,7 +4924,7 @@ dl.split-list dd {
 }
 
 .delta-add {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .delta-remove {
@@ -4723,6 +4971,44 @@ dl.split-list dd {
 
 .account-table td:nth-child(1) { width: 50%; }
 .account-table td:nth-child(2) { width: 30%; }
+
+/* Every message is listed, none behind another: they stay until closed, and one underneath
+   could be neither read nor reached. More than the window holds scrolls. */
+#toaster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: auto;
+  max-height: calc(100vh - 0.5rem);
+  overflow-y: auto;
+  /* Room for the shadows, which scrolling would otherwise clip. */
+  margin: -0.75rem;
+  padding: 0.75rem;
+  max-width: calc(var(--container-sm, 24rem) + 1.5rem);
+}
+
+#toaster .toast {
+  position: static;
+  flex-shrink: 0;
+  height: auto;
+  margin: 0;
+  translate: none;
+  scale: 1;
+}
+
+#toaster .toast:not([aria-hidden="true"]) {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#toaster .toast:not([aria-hidden="true"]) > .toast-content {
+  opacity: 1;
+}
+
+#toaster .toast[aria-hidden="true"] {
+  display: none;
+}
 
 /* A toast with a table needs more room than Basecoat's 24rem, and its icon at the top. */
 #toaster:has(.result-table) {
@@ -5031,7 +5317,8 @@ dl.split-list dd {
   font-size: 0.85rem;
 }
 
-.segmented button:disabled {
+.segmented button:disabled,
+.segmented button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }
@@ -5446,4 +5733,69 @@ dl.split-list dd {
 
 .rule-sample tr.kept td {
   color: var(--muted-foreground);
+}
+
+/* Large system text in a small window (2x in the smallest leaves about 440x280): what
+   doesn't fit wraps, or scrolls with the page, so that every control can be reached. */
+@media (width < 48rem) {
+  .segmented:not(.theme-picker),
+  .view-head,
+  .view-actions {
+    flex-wrap: wrap;
+  }
+
+  /* Centred tabs that overflow would put the first ones out of reach. */
+  .analytics-tabs > [role="tablist"] {
+    justify-content: safe center;
+  }
+}
+
+@media (height < 35rem) {
+  .dialog > div {
+    overflow-y: auto;
+  }
+}
+
+/* Bars that stay at the top would leave no room for what passes under them. */
+@media (height < 22rem) {
+  .sticky-bar,
+  .sticky-header thead th,
+  .page .card > header,
+  .page .card.sums > h3,
+  .about-section > h2 {
+    position: static;
+  }
+
+  .sticky-bar {
+    position: relative; /* the Filter panel still lies over the table */
+  }
+
+  .sticky-header tbody tr {
+    scroll-margin-top: 1rem;
+  }
+
+  .filter-panel {
+    max-height: none;
+  }
+
+  #about > .command {
+    --about-top: 0.5rem;
+    max-height: calc(100% - 1rem);
+  }
+
+  .about-body {
+    overflow-y: auto;
+  }
+
+  /* Warnings above the page scroll in their own room rather than leave it none. */
+  #banners {
+    flex: none;
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+
+  /* With its headings no longer stuck, a wide table can scroll sideways in its card. */
+  .sticky-page .sticky-header {
+    overflow-x: auto;
+  }
 }

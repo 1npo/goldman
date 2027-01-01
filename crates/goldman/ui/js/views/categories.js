@@ -129,7 +129,9 @@ export default {
       columns: [
         {
           key: "name", label: "Category", className: "category-name",
-          cell: (r) => html`<span class="${r.isGroup ? "strong" : ""}">${r.category.name}</span>${
+          // Which is under which is otherwise told only by how the rows look.
+          cell: (r) => html`<span class="${r.isGroup ? "strong" : ""}">${r.category.name}</span><span class="sr-only">${
+            r.isGroup ? ", budget category" : `, in ${r.parent.name}`}</span>${
             r.category.archived_at ? html` <span class="badge" data-variant="outline">archived</span>` : ""}${
             this.note(r) ? html`<div class="muted small">${this.note(r)}</div>` : ""}`,
         },
@@ -160,7 +162,7 @@ export default {
           },
         },
         {
-          key: "actions", label: html`<span class="sr-only">Actions</span>`, className: "actions-cell",
+          key: "actions", label: html`<span class="sr-only">Actions</span>`, className: "actions-cell", fixed: true,
           cell: (r) => html`<button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-actions="${r.key}"
             aria-label="Actions for ${r.category.name}" tabindex="-1">${raw(icon("ellipsis"))}</button>`,
         },

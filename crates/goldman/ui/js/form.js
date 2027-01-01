@@ -20,12 +20,39 @@ class Kept {
  */
 export const keepOpen = (value) => new Kept(value);
 
+/** The inputs a person types in. */
+const TYPED = "input:not([type=hidden], [type=checkbox], [type=radio]), textarea";
+
+/** Adds `id` to what describes `input`, or takes it away, keeping the rest. */
+function describe(input, id, on) {
+  const ids = (input.getAttribute("aria-describedby") ?? "").split(" ").filter((x) => x && x !== id);
+  if (on) ids.push(id);
+  if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+  else input.removeAttribute("aria-describedby");
+}
+
+/** A field's name: its label, else its accessible name. */
+const nameOf = (input) => input.getAttribute("aria-label")
+  ?? input.labels?.[0]?.textContent.trim() ?? input.name;
+
+/** Whether `error`, from the bridge, is about what was sent to it. */
+export const refusal = (error) => error?.kind === "invalid"
+  || (error?.kind === "api" && [400, 409, 422].includes(error.status));
+
+/** What is said of required fields left empty, by their names. */
+export function missing(names) {
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return `Give a value for ${list}.`;
+}
+
 /**
  * Shows a form. `fields` is markup (from html``) of the form's fields; `save(values)`
  * gets the form's values by name and may throw to keep the dialog open with the
- * message. `danger` styles the submit button as destructive. With `errorFirst`, that
- * message is a red "Error" box directly under the title, above the fields and outside
- * the part that scrolls; without it, it follows the fields. A form with no inputs
+ * message, which is tied to the form's field where only one is typed in. A `required`
+ * field left empty is named there too, before `save`. `danger` styles the submit button
+ * as destructive. With `errorFirst`, that message is a red "Error" box directly under
+ * the title, above the fields and outside the part that scrolls; without it, it follows
+ * the fields. A form with no inputs
  * (a confirm, or one whose body only shows data) focuses its submit button, so Enter
  * submits. Resolves with what `save` returned, or null when cancelled.
  *
@@ -52,14 +79,15 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
     <div>
       <header>
         <h2 id="${id}-title">${title}</h2>
-        ${errorFirst ? html`<div class="form-alert" hidden></div>` : ""}
+        ${errorFirst ? html`<div class="form-alert" id="${id}-error" hidden></div>` : ""}
         ${description ? html`<p>${description}</p>` : ""}
       </header>
       <form id="${id}" class="form-fields" novalidate>
         ${fields}
         ${confirmField}
-        ${errorFirst ? "" : html`<div class="form-error" role="alert" hidden></div>`}
+        ${errorFirst ? "" : html`<div class="form-error" id="${id}-error" role="alert" hidden></div>`}
       </form>
+      <div class="announcer sr-only" aria-live="polite"></div>
       <footer>
         ${preferCancel ? [submitButton, cancelButton] : [cancelButton, submitButton]}
       </footer>
@@ -69,7 +97,26 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
   document.body.append(dialog);
   const formElement = $("form", dialog);
   const error = $(errorFirst ? ".form-alert" : ".form-error", dialog);
-  const showError = (message) => {
+  // The fields the error box is about: marked wrong, and described by it.
+  let marked = [];
+  const mark = (inputs) => {
+    for (const input of marked) {
+      input.removeAttribute("aria-invalid");
+      describe(input, `${id}-error`, false);
+    }
+    marked = inputs;
+    for (const input of marked) {
+      input.setAttribute("aria-invalid", "true");
+      describe(input, `${id}-error`, true);
+    }
+  };
+  // A refusal from the server is about the one field typed in, where there is only one.
+  const only = () => {
+    const typed = [...formElement.querySelectorAll(TYPED)].filter((input) => input.name !== "confirm");
+    return typed.length === 1 ? typed : [];
+  };
+  const showError = (message, fields = only()) => {
+    mark(message === null ? [] : fields);
     error.hidden = message === null;
     if (message === null) return;
     if (errorFirst) render(error, alertBox("error", message, { title: "Error" }));
@@ -117,15 +164,23 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
       event.preventDefault();
       if (saving || finished || !ready || unconfirmed()) return;
       busy(true);
-      error.hidden = true;
+      showError(null);
       try {
         if (!(await check())) return;
+        const empty = [...formElement.querySelectorAll("[required]")].filter((input) => !input.disabled
+          && !input.closest("[hidden]") && !input.value.trim());
+        if (empty.length) {
+          showError(missing(empty.map(nameOf)), empty);
+          empty[0].focus();
+          return;
+        }
         const value = await save(Object.fromEntries(new FormData(formElement)));
         finished = value instanceof Kept;
         result = finished ? value.value : value;
         if (!finished) dialog.close();
       } catch (e) {
-        showError(messageOf(e));
+        // Only a refusal of what was typed marks the field, not a server that can't be reached.
+        showError(messageOf(e), refusal(e) ? only() : []);
       } finally {
         busy(false);
       }

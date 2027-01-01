@@ -2,7 +2,7 @@
 // and Page Down, the keys listed at its foot (About's too), and starting from the top. Basecoat's
 // command component does the arrows, Home, End, and Enter.
 
-import { $$, html, render } from "./dom.js";
+import { $$, announce, html, render } from "./dom.js";
 import { glideTo, stopGlide } from "./glide.js";
 
 /** Moves the selection a list's height down (`by` 1) or up (-1), stopping at the ends. */
@@ -24,8 +24,19 @@ function turnPage(list, by) {
   glideTo(list, to === 0 ? 0 : list.scrollTop + move);
 }
 
-/** Page Up and Page Down in `input` turn the pages of `list`. Call once for each card. */
+/** Says how many of `list`'s options are left, or what it shows when none are. */
+function sayMatches(list) {
+  const n = $$("[role=option]", list).length;
+  announce(n ? `${n} ${n === 1 ? "result" : "results"}` : list.dataset.empty);
+}
+
+/**
+ * Page Up and Page Down in `input` turn the pages of `list`, and what is typed there is
+ * answered by how many are left, for a screen reader. Call once for each card.
+ */
 export function pageKeys(input, list) {
+  // After the card has filled the list, whichever listener was added first.
+  input.addEventListener("input", () => setTimeout(() => sayMatches(list)));
   input.addEventListener("keydown", (event) => {
     const by = { PageUp: -1, PageDown: 1 }[event.key];
     if (!by || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;

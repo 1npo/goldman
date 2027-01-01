@@ -63,7 +63,8 @@ function checkDates(dialog, custom) {
     const shown = $(`#${input.id}-error`, dialog);
     shown.textContent = problem;
     shown.hidden = !problem;
-    input.toggleAttribute("aria-invalid", Boolean(problem));
+    if (problem) input.setAttribute("aria-invalid", "true"); // empty would mean false
+    else input.removeAttribute("aria-invalid");
     input.parentElement.toggleAttribute("data-empty", !input.value && !input.validity.badInput);
   }
   return problems.some(([, problem]) => problem);
@@ -390,7 +391,7 @@ export async function recategorize({ ids } = {}) {
       try {
         const result = await started;
         stop();
-        announce(result);
+        sayOutcome(result);
         const last = dialog.open ? await lastCounts() : null;
         // Closed while this ran, or no counts to be had: there is nothing to keep open.
         if (!last) return result;
@@ -414,13 +415,13 @@ export async function recategorize({ ids } = {}) {
 }
 
 /** The toast after a run. */
-function announce({ examined, changed, waiting, failed, alerts }) {
+function sayOutcome({ examined, changed, waiting, failed, alerts }) {
   const sent = alerts?.subjects?.length ?? 0;
   const lines = [`${plural(examined, "transaction")} examined.`];
   if (failed) lines.push(`The decision model failed on ${failed.toLocaleString()}; run it again to retry.`);
   if (waiting) lines.push(`${waiting.toLocaleString()} still without a category.`);
   if (sent) lines.push(`${plural(sent, "budget alert")} sent.`);
-  toast(failed ? "warning" : "success", changed ? `Moved ${plural(changed, "transaction")}` : "No category changed", lines.join(" "), failed ? 12000 : undefined);
+  toast(failed ? "warning" : "success", changed ? `Moved ${plural(changed, "transaction")}` : "No category changed", lines.join(" "));
 }
 
 /** The first few changes: "name: old → new". */
@@ -429,7 +430,7 @@ function showMoves({ changed, moves }) {
   const more = changed - moves.length;
   return form({
     title: `Moved ${plural(changed, "transaction")}`,
-    fields: html`<ul class="redo-moves" tabindex="0">${moves.map((m) => html`<li>
+    fields: html`<ul class="redo-moves" tabindex="0" aria-label="Changes">${moves.map((m) => html`<li>
         <span class="redo-name">${m.name}</span> <span class="muted small">${fullDate(m.date)}</span>
         <div class="small">${name(m.from)} → <strong>${name(m.to)}</strong></div></li>`)}</ul>
       ${more > 0 ? html`<p class="muted small">And ${more.toLocaleString()} more.</p>` : ""}`,
@@ -451,7 +452,7 @@ export function suggestRecategorize() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     if (running || (prompt?.isConnected && prompt.getAttribute("aria-hidden") !== "true")) return;
-    prompt = toast("info", "Categories changed", "Re-categorize transactions to match?", 15000, {
+    prompt = toast("info", "Categories changed", "Re-categorize transactions to match?", undefined, {
       label: "Re-categorize…",
       run: () => recategorize(),
     });

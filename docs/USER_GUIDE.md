@@ -435,6 +435,8 @@ Each view, the keyboard shortcuts and the theme are in [The desktop app](user-gu
 - [Change a shortcut](user-guide/desktop-app.md#change-a-shortcut)
 - [Theme](user-guide/desktop-app.md#theme)
 
+For keyboard, large text, and screen reader support, see [Accessibility](user-guide/accessibility.md).
+
 ### Open it
 
 ```sh

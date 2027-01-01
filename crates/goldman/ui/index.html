@@ -27,7 +27,7 @@
         <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="close-sidebar"
           aria-controls="sidebar" aria-label="Collapse the sidebar"></button>
       </header>
-      <div id="server-label"></div>
+      <div id="server-label" tabindex="0"></div>
       <section id="nav"></section>
       <footer id="nav-footer"></footer>
     </nav>
@@ -35,27 +35,28 @@
 
   <main id="main">
     <header class="topbar" data-tauri-drag-region="deep">
-      <h1 id="view-title"></h1>
+      <h1 id="view-title" tabindex="-1"></h1>
     </header>
     <div id="banners" aria-live="polite"></div>
-    <div id="view" tabindex="-1"></div>
+    <div id="view" tabindex="-1" role="region" aria-labelledby="view-title"></div>
   </main>
 
   <!-- After #main, which must stay the sidebar's next sibling. -->
   <div class="window-controls" role="group" aria-label="Window">
-    <button type="button" id="window-minimize" aria-label="Minimize" tabindex="-1"></button>
-    <button type="button" id="window-maximize" aria-label="Maximize" tabindex="-1"></button>
-    <button type="button" id="window-close" aria-label="Close" tabindex="-1"></button>
+    <button type="button" id="window-minimize" aria-label="Minimize"></button>
+    <button type="button" id="window-maximize" aria-label="Maximize"></button>
+    <button type="button" id="window-close" aria-label="Close"></button>
   </div>
 
   <dialog id="palette" class="command-dialog" aria-label="Command palette">
     <div class="command" data-filter="manual">
       <header>
-        <input type="text" id="palette-input" placeholder="Type a command…" autocomplete="off"
+        <input type="text" id="palette-input" placeholder="Type a command…" aria-label="Command" autocomplete="off"
                role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="palette-list">
       </header>
-      <div role="listbox" id="palette-list" data-empty="No command matches."></div>
+      <div role="listbox" id="palette-list" aria-label="Commands" data-empty="No command matches."></div>
       <footer id="palette-hints" class="palette-hints" aria-label="Keys in the palette"></footer>
+      <div class="announcer sr-only" aria-live="polite"></div>
     </div>
   </dialog>
 
@@ -63,6 +64,7 @@
     <div class="command">
       <div id="about-body" class="about-body" tabindex="-1" autofocus></div>
       <footer id="about-hints" class="palette-hints" aria-label="Keys in About"></footer>
+      <div class="announcer sr-only" aria-live="polite"></div>
     </div>
   </dialog>
 
@@ -73,10 +75,15 @@
         <input type="text" id="picker-input" autocomplete="off" spellcheck="false"
                role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="picker-list">
       </header>
-      <div role="listbox" id="picker-list" data-empty="Nothing matches."></div>
+      <div role="listbox" id="picker-list" aria-labelledby="picker-title" data-empty="Nothing matches."></div>
       <footer id="picker-hints" class="palette-hints" aria-label="Keys in the list"></footer>
+      <div class="announcer sr-only" aria-live="polite"></div>
     </div>
   </dialog>
+
+  <!-- What dom.js's announce() says. Here from the start: a screen reader may miss a
+       region that arrives with its first words. -->
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
 
   <ol id="toaster" class="toaster" role="list" aria-label="Notifications"></ol>
 </body>

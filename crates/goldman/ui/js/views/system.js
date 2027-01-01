@@ -12,7 +12,7 @@
 // leaves the log where it was scrolled to.
 
 import { api, invoke, listen } from "../tauri.js";
-import { $, $$, fragment, html, raw, render, messageOf, toast } from "../dom.js";
+import { $, $$, announce, fragment, html, messageOf, raw, render, toast } from "../dom.js";
 import { icon } from "../icons.js";
 import { duration, size, whenExact, whenShort } from "../format.js";
 import { parseSyncSummary } from "../results.js";
@@ -48,13 +48,19 @@ const OUTCOME = {
 
 const ENVIRONMENT = { sandbox: "Sandbox", production: "Production" };
 
+/**
+ * Attributes for what has a tip: `title`, and a place in the Tab order, so that the
+ * keyboard reaches it too. `focus` is its `data-focus` key, kept through redraws.
+ */
+const tipped = (title, focus) => (title ? html`title="${title}" tabindex="0" data-focus="${focus}"` : "");
+
 /** A coloured dot and a word: `tone` is ok, warn, bad, or neutral. */
-function chip([tone, label], title = "") {
-  return html`<span class="status" data-tone="${tone}" title="${title}">${label}</span>`;
+function chip([tone, label], title = "", focus = "") {
+  return html`<span class="status" data-tone="${tone}" ${tipped(title, focus)}>${label}</span>`;
 }
 
 /** A short data point that goes with a value. */
-const tag = (text, title = "") => html`<span class="tag" title="${title}">${text}</span>`;
+const tag = (text, title = "", focus = "") => html`<span class="tag" ${tipped(title, focus)}>${text}</span>`;
 
 /** A value and what is added to it (tags and chips; the empty ones are left out). */
 const withTags = (value, ...tags) => html`<span class="with-tags"><span class="value">${value}</span>${tags.filter(Boolean)}</span>`;
@@ -292,10 +298,10 @@ export default {
     const [tone, label] = { live: ["ok", "Live"], lost: ["warn", "Reconnecting"], connecting: ["neutral", "Connecting"], none: ["neutral", "Not connected"] }[
       server ? app.connection : "none"];
     const button = server
-      ? html`<button type="button" class="btn" data-variant="destructive" data-size="sm" data-disconnect>Disconnect</button>`
+      ? html`<button type="button" class="btn" data-variant="destructive" data-size="sm" data-disconnect data-focus="disconnect">Disconnect</button>`
       : html`<button type="button" class="btn" data-variant="outline" data-size="sm" disabled>Disconnected</button>`;
     return card("client", "Client", facts([
-      ["Status", withTags(chip([tone, label]), latency !== null && tag(`${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms`, "Response time"))],
+      ["Status", withTags(chip([tone, label]), latency !== null && tag(`${latency < 10 ? latency.toFixed(1) : Math.round(latency)} ms`, "Response time", "latency"))],
       ["Error", app.connectionMessage || null],
       ["Web engine", d.webview, [d.webview, "Web engine version"]],
       ["Configuration", mono(d.config_file), [d.config_file, "Configuration path"]],
@@ -307,9 +313,9 @@ export default {
   server(status, server) {
     const saved = this.app.state.server;
     const button = saved
-      ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect>
+      ? html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-reconnect data-focus="reconnect">
           ${raw(icon("plug-zap"))} Change servers</button>`
-      : html`<button type="button" class="btn connect-go" data-size="sm" data-reconnect>
+      : html`<button type="button" class="btn connect-go" data-size="sm" data-reconnect data-focus="reconnect">
           ${raw(icon("plug-zap"))} Connect to a server</button>`;
     if (!saved) {
       return card("server", "Server", html`<p class="about-empty muted">Not connected</p>`, button);
@@ -352,7 +358,7 @@ export default {
     ];
     const program = (c) => {
       if (!c.program && !c.version) return c.last_seen ? "Other" : NONE;
-      return withTags(PROGRAM[c.program] ?? c.program ?? "goldman", c.version && (older(c.version, newest) ? chip(["warn", c.version], "Outdated") : tag(c.version)));
+      return withTags(PROGRAM[c.program] ?? c.program ?? "goldman", c.version && (older(c.version, newest) ? chip(["warn", c.version], "Outdated", `outdated:${c.device}`) : tag(c.version)));
     };
     const platform = (c) => c.platform ?? NONE;
     // Connected since then, or offline since its last call.
@@ -364,7 +370,7 @@ export default {
         ${["Device", "Program", "Platform", "Address", "Status", "Since"].map((name) => html`<th role="columnheader" scope="col">${name}</th>`)}
         <th role="columnheader" scope="col" class="num">Requests</th></tr></thead>
       <tbody role="rowgroup">${[...connected, ...others].map((c) => html`<tr role="row">
-        <td role="cell" title="${c.device}">${withTags(html`<span class="device-name">${c.device}</span>`, own(c) && tag("You", "This device"))}</td>
+        <td role="cell" ${tipped(c.device, `device:${c.device}`)}>${withTags(html`<span class="device-name">${c.device}</span>`, own(c) && tag("You", "This device", "you"))}</td>
         <td role="cell" class="cut">${program(c)}</td>
         <td role="cell" class="cut">${platform(c)}</td>
         <td role="cell" class="cut mono">${c.address ?? NONE}</td>
@@ -397,8 +403,8 @@ export default {
       ${institutions.length ? html`<table class="about-table about-institutions">
         <caption class="sr-only">When each institution last synced, and whether it needs attention</caption>
         <thead><tr><th scope="col">Institution</th><th scope="col">Last synced</th><th scope="col">Status</th></tr></thead>
-        <tbody>${institutions.map((b) => html`<tr>
-          <td><span class="institution" title="${b.institution}">${b.institution}</span></td>
+        <tbody>${institutions.map((b, i) => html`<tr>
+          <td><span class="institution" ${tipped(b.institution, `institution:${i} ${b.institution}`)}>${b.institution}</span></td>
           <td class="time">${b.last_synced_at ? whenShort(b.last_synced_at) : html`<span class="muted">Never</span>`}</td>
           <td>${chip(INSTITUTION[b.status] ?? ["neutral", b.status ?? "—"])}</td>
         </tr>`)}</tbody>
@@ -412,10 +418,10 @@ export default {
     return card("schedule", "Schedule", html`<table class="about-table about-schedule">
       <caption class="sr-only">The jobs the server runs by itself, and when each runs next</caption>
       <thead><tr><th scope="col">Job</th><th scope="col">When</th><th scope="col">Next run</th></tr></thead>
-      <tbody>${jobs.map(([name, e]) => html`<tr><td title="schedule.${e.key}">${name}</td>
+      <tbody>${jobs.map(([name, e]) => html`<tr><td ${tipped(`schedule.${e.key}`, `schedule:${e.key}`)}>${name}</td>
         <td>${withTags(describeWhen(e.key, values), !e.default && tag("Custom"))}</td>
         <td class="time">${e.next ? whenShort(e.next) : NONE}</td></tr>`)}</tbody></table>`,
-    html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-edit-schedule>${raw(icon("pencil"))} Change the schedule</button>`);
+    html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-edit-schedule data-focus="edit-schedule">${raw(icon("pencil"))} Change the schedule</button>`);
   },
 
   async changeSchedule() {
@@ -437,7 +443,7 @@ export default {
           <th scope="col" class="col-time time">Started</th><th scope="col" class="col-status">Result</th><th scope="col">Message</th></tr></thead>
         ${shown.map((r, i) => this.run(r, i))}
       </table>` : html`<p class="about-empty muted">No jobs</p>`,
-    runs.length > RUNS ? html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-all-runs>${
+    runs.length > RUNS ? html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-all-runs data-focus="all-runs">${
       this.allRuns ? `Show the last ${RUNS}` : `Show all ${runs.length}`}</button>` : ""));
     for (const r of shown) if (this.isOpen(r)) this.loadJobLog(r);
   },
@@ -492,24 +498,24 @@ export default {
     return html`<tbody id="${id}">
       <tr>
         <td class="toggle-cell"><button type="button" class="btn" data-variant="ghost" data-size="icon-xs"
-          data-toggle="${key}" aria-controls="${id}" aria-expanded="${String(open)}"
+          data-toggle="${key}" data-focus="job-toggle:${key}" aria-controls="${id}" aria-expanded="${String(open)}"
           aria-label="${open ? "Hide" : "Show"} the details of ${jobName(r.job)}">${raw(icon("chevron-right"))}</button></td>
-        <td title="${r.job}">${jobName(r.job)}</td>
+        <td ${tipped(r.job, `job:${key}`)}>${jobName(r.job)}</td>
         <td class="time">${whenShort(r.started_at)}</td>
         <td>${chip(RUN[r.status] ?? ["neutral", r.status])}</td>
         <td class="msg-cell">${detail ? syncSummary(detail) : r.message ? html`<span class="${r.status === "ok" ? "muted" : ""}">${r.message}</span>` : ""}</td>
       </tr>
-      ${open ? html`${(detail ?? []).map((d) => html`<tr class="sub-row">
+      ${open ? html`${(detail ?? []).map((d, i) => html`<tr class="sub-row">
         <td></td>
-        <td class="sub-name" title="${d.institution}"><span>${d.institution}</span></td>
+        <td class="sub-name" ${tipped(d.institution, `name:${key} ${i} ${d.institution}`)}><span>${d.institution}</span></td>
         <td class="time"></td>
-        <td>${chip(OUTCOME[d.outcome] ?? ["neutral", d.outcome], d.error ?? "")}</td>
+        <td>${chip(OUTCOME[d.outcome] ?? ["neutral", d.outcome], d.error ?? "", `outcome:${key} ${i} ${d.institution}`)}</td>
         <td class="msg-cell">${d.outcome === "ok"
           ? changes(d) || html`<span class="muted">No changes</span>`
           : d.error ?? ""}</td>
       </tr>`)}
       <tr class="sub-row"><td></td><td colspan="4" class="job-more">
-        <p>${withTags(html`<span class="muted">${whenExact(r.started_at)} – ${whenExact(r.finished_at)}</span>`, tag(duration(new Date(r.finished_at) - new Date(r.started_at)), "Duration"))}</p>
+        <p>${withTags(html`<span class="muted">${whenExact(r.started_at)} – ${whenExact(r.finished_at)}</span>`, tag(duration(new Date(r.finished_at) - new Date(r.started_at)), "Duration", `duration:${key}`))}</p>
         <div class="log-lines" data-job-log="${key}">${this.jobLog(key)}</div></td></tr>` : ""}
     </tbody>`;
   },
@@ -522,14 +528,16 @@ export default {
       : checks ? html`<table class="about-table about-checks"><caption class="sr-only">What the server checked</caption>
         <tbody>${checks.map((c) => html`<tr><td>${c.name}</td><td>${chip(CHECK[c.status] ?? ["neutral", c.status])}</td><td class="msg-cell">${c.detail}</td></tr>`)}</tbody></table>`
       : html`<p class="about-empty muted">Not run</p>`;
-    this.slot("checks", card("checks", "Health checks", body, html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-check
-      ${checks === "running" ? "disabled" : ""}>${raw(icon("list-checks"))} ${checks && checks !== "running" ? "Check again" : "Run the checks"}</button>`));
+    this.slot("checks", card("checks", "Health checks", body, html`<button type="button" class="btn" data-variant="outline" data-size="sm" data-check data-focus="check"
+      ${checks === "running" ? raw('aria-disabled="true"') : ""}>${raw(icon("list-checks"))} ${checks && checks !== "running" ? "Check again" : "Run the checks"}</button>`));
   },
 
   async runChecks() {
+    if (this.checks === "running") return;
     const { visit } = this;
     this.checks = "running";
     this.drawChecks();
+    announce("Checking");
     let found;
     try {
       found = (await api("GET", "/doctor")).checks;
@@ -539,6 +547,8 @@ export default {
     if (visit !== this.visit) return;
     this.checks = found;
     this.drawChecks();
+    if (Array.isArray(found)) announce(`${found.length} ${found.length === 1 ? "check" : "checks"} done`);
+    else announce(found);
   },
 
   /** The log card's controls; the lines come with followLog. */
@@ -575,6 +585,10 @@ export default {
     $("#log-text", this.root).addEventListener("input", (e) => {
       log.text = e.target.value;
       this.drawLines();
+      if (Array.isArray(this.entries)) {
+        const n = this.matching().length;
+        announce(n ? `${n.toLocaleString()} ${n === 1 ? "line" : "lines"}` : "No line matches");
+      }
     });
   },
 
@@ -620,6 +634,7 @@ export default {
       this.entries = message;
       this.drawLines();
     } else if (kind === "lost") {
+      if (this.lost === null) announce("Reconnecting"); // once, not at every retry
       this.lost = message ?? "";
       if (Array.isArray(this.entries)) this.drawFoot();
       else if (message) {
@@ -697,7 +712,7 @@ export default {
     const foot = $("#log-foot", this.root);
     if (!foot) return;
     const more = this.log.source === "server" && this.log.limit < MOST_LINES && this.entries.length >= this.log.limit;
-    const link = (name, text) => html` · <button type="button" class="btn" data-variant="link" data-size="sm" ${raw(name)}>${text}</button>`;
+    const link = (name, text) => html` · <button type="button" class="btn" data-variant="link" data-size="sm" ${raw(name)} data-focus="${name}">${text}</button>`;
     render(foot, html`${count.toLocaleString()} ${count === 1 ? "line" : "lines"}${
       this.behind ? link("data-latest-log", `${this.behind.toLocaleString()} new`) : ""}${
       more ? link("data-more-log", "Load older") : ""}${

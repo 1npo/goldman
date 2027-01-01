@@ -99,7 +99,7 @@ export default {
           key: "status", label: "Status", sort: (i) => describe(this.statuses.get(i.item_id))[0],
           cell: (i) => {
             const [, variant, label, hint] = describe(this.statuses.get(i.item_id));
-            return html`<span class="badge" data-variant="${variant}" title="${hint}">${label}</span>`;
+            return html`<span class="badge" data-variant="${variant}" title="${hint}" data-row-tip>${label}</span>`;
           },
         },
         {

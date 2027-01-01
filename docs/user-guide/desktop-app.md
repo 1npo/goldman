@@ -6,6 +6,7 @@ Part of the [goldman user guide](../USER_GUIDE.md).
   - [The sidebar](#the-sidebar)
   - [Banners](#banners)
   - [Tables](#tables)
+  - [Focus and tooltips](#focus-and-tooltips)
 - [The Budgets view](#the-budgets-view)
   - [Expected income](#expected-income)
   - [Paydays](#paydays)
@@ -33,9 +34,10 @@ Part of the [goldman user guide](../USER_GUIDE.md).
 | Part | What it shows |
 |---|---|
 | Sidebar | The app's name and version, the connection, the views, and a few buttons; see [The sidebar](#the-sidebar). |
-| Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner. |
+| Title bar | The app draws its own: drag the window by the top of the sidebar or by the page title's row, and double-click either to maximize. The minimize, maximize, and close buttons are in the top right corner, and **Tab** reaches them. |
 | Page title | The name of the view. It stays in view as you scroll, and so does the title of the card you are in, until you have scrolled past the whole card. To reload the view, press **Ctrl+R** or **F5** (or use the command palette). |
 | Banners | Server problems, logins to fix, a dropped connection, or a version difference; see [Banners](#banners). |
+| Messages | What just happened, listed in the bottom right corner. A plain confirmation fades. An error, a warning, or a message with a button (**Undo**, **Re-categorize…**) stays until you close it; **ESC** closes them all when no dialog is open. |
 | System | The app and the server in detail; see [System](#system). |
 
 The app reloads what it shows when the server says something changed (a sync, a budget, a category), so you don't need to refresh by hand.
@@ -79,6 +81,8 @@ To collapse the sidebar to a narrow bar of icons, use the button beside the name
 - only the connection's dot shows;
 - the theme buttons become one, for the theme in use; click it for the next.
 
+With large system text, or a high text scaling factor, the window has less room. The sidebar then shows as this bar of icons whatever you chose. The button still expands it, beside the page, until the window has room again.
+
 ### Banners
 
 A banner appears for:
@@ -95,12 +99,19 @@ A server problem or a version difference has an **×** that closes it, until the
 Most views are tables.
 
 - **Select a row:** one row is selected. Click it, or move with the arrow keys, Home, and End.
+- **Open a row:** on Transactions and Institutions, → shows the whole of the selected row, and ← closes it.
+- **From the keyboard,** the selected row shows what pointing would tell you: who set a transaction's category, what a rule matches, or why an institution has its status. A screen reader reads the row whole, each value with its column's name.
 - **Scroll:** **Page Up** and **Page Down** scroll the whole page, on every view.
 - **Act on a row:** the commands of the view (see [Keyboard shortcuts](#keyboard-shortcuts)) act on the selected row, and Enter or a double click runs its main one.
 - **Sort:** click a column's heading to sort on it, again to reverse the sort, and a third time to go back to the default order. From the keyboard, Tab to the headings, move along them with ← and →, and press Enter to sort.
 - **Reverse:** `Shift+S` reverses the current order, the default one included.
 - **Empty values** sort last.
 - **Several tables:** where a view has several, Tab moves between them, and the commands act on the one last used.
+
+### Focus and tooltips
+
+- When a page redraws, the keyboard focus stays on the control that had it. If that control is gone, the focus goes to the same control of the list's first item, or to the page's heading.
+- A tooltip also shows when you Tab to what it belongs to. You can move the pointer onto it, and Escape hides it.
 
 ## The Budgets view
 
@@ -142,7 +153,7 @@ The bar's color says where the row stands:
 | Row | Bar | When |
 |---|---|---|
 | Budget | Red, with a warning sign | Only past the budget; exactly at it is fine. |
-| Budget | Amber | From 80% while the month is running. |
+| Budget | Amber, with **▲ Near** beside the category | From 80% while the month is running. |
 | Contribution | Red | Under its target. |
 | Contribution | Green, with a check mark | From the target on. |
 
@@ -217,7 +228,7 @@ A charge whose purchases were linked to it is struck through and grey. The purch
 - The search and the column headings stay in view as you scroll.
 - Category names show in full, wrapping in a narrow window.
 - The description and account are cut short with an ellipsis (point at it to read all of it).
-- The small arrow at the end of a description shows its whole row, wrapped. Any number of rows can be open.
+- The small arrow at the end of a description, or → on the selected row, shows its whole row, wrapped (← closes it). Any number of rows can be open.
 - When the columns don't fit, the table scrolls sideways.
 
 What you can do in the table:
@@ -249,7 +260,7 @@ What you can do in the table:
   - Dates take `YYYY-MM-DD` at either end, or a quick range (this month, last month, the last 30 days, this year).
 - **Columns** (`O`, or the **Columns** button above the table): one list of every column, with a check mark on those shown.
   - Enter or a click shows or hides the active one, and the list stays open.
-  - **Shift+↑** and **Shift+↓** move it.
+  - **Shift+↑** and **Shift+↓** move it, and so do the arrows at the end of each column's line.
   - At least one column stays shown.
   - **Reset to the default columns** puts back the order and what is hidden.
   - You can also drag a heading, or press Alt+Left and Alt+Right on one.
@@ -294,7 +305,7 @@ What you can do in the table:
   - The confirm names the count and the category, warns that rules and the decision model won't change these transactions afterwards, and counts the rows by the category they have now.
   - Each becomes your choice; a row already in that category by your choice is left as it is.
   - At most 500 at a time, and all or none: if one fails, none changes.
-  - The toast after it has **Undo** (for 12 seconds), which puts back each row's category and how it was chosen, except a row you changed again since.
+  - The message after it has **Undo**, which stays until you close it and puts back each row's category and how it was chosen, except a row you changed again since.
   - With one row checked, this is **Change the category**, with its offer of a rule.
 - **Re-categorize the selected rows** (`Shift+C`, or **Actions** → **Re-categorize…** with rows checked): runs your rules and the decision model again on just those, in the [re-categorize dialog](categorizing.md#run-the-pipeline-again). Rows you chose a category for by hand, and inherited ones, stay; the dialog says how many.
 - **Make a rule from this** (`M`, or **Create rule…**): opens the [rule dialog](#the-rules-view) filled in with the exact merchant (or the exact description when there is none) and, when the rows share one, their category. After you save, it offers to apply the rule to the transactions it matches now.
@@ -329,6 +340,8 @@ You step through periods as in [Budgets](#the-budgets-view) (`[`, `]`, `.`), and
 | Largest purchases | The period's 15 largest purchases. |
 | First-time merchants | Purchases of $100 or more at a merchant you have not paid before the period. |
 
+**By day of the week** and **By day of the month** each have a **Chart** / **Table** switch; the table lists the amount for each day. A chart's choice lasts until you close the app.
+
 **Transactions** (`T`, or Enter) opens Transactions filtered to the selected row: a category for the period (or the month shown, in Trends; a category called `unclassified` shows the transactions without a category), a month, a merchant for the period, a recurring merchant at any date, or the purchase's merchant on its day.
 
 Income is money in under a category named `income`, a paycheck on its [payday](#paydays). Interest in a contributions category is a contribution that also came in, so it adds to both sides of the net. Categories that don't count toward spending are left out, as in Budgets. The savings rate counts contributions as saved, not spent.
@@ -361,7 +374,7 @@ A recurring merchant charges on a steady cadence (weekly, every 2 weeks, monthly
 
 - **Each row** has the latest amount, the last and next dates, and the cost a year.
 - **The view** also has how many there are and their yearly total.
-- **A rise:** a charge higher than the one before is marked with the rise.
+- **A rise:** a charge higher than the one before is marked with the rise. Point at the mark, or **Tab** to it from its selected row, to see what it went up from.
 - **To be listed**, a merchant needs three charges (two for a yearly one), and the latest recent enough to look active.
 
 This is worked out from your own transactions, so it can differ from `goldman recurring`, which asks Plaid.
@@ -374,8 +387,9 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - Under **Assets** and **Liabilities** is how many accounts each comes from. An account with no balance yet, or in another currency than US dollars, is in neither.
 - **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading.
   - The chart is shown once there are readings from two days.
+  - **Chart** / **Table** shows the readings as a table instead. It holds the readings the chart showed, and the range buttons change them, and the zoom buttons are hidden.
   - The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
-- **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
+- **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled, and its tip says why; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.
   - Drag to move the chart. Drag along the time axis, or along the dollar axis, to select a span to zoom to; **Escape** cancels a drag.
   - **Time** (earlier, out, in, later) and **Dollars** (out, in, **Fit**) buttons do the same without a mouse. With the chart focused, the arrow keys move it; **+** and **-** zoom in and out, and **0** (or **Reset**) shows the whole chart again.
@@ -410,7 +424,7 @@ What you can do here:
   - Restoring a budget category does not bring back the budget its archive ended.
   - A transaction category can't be restored while its budget category is archived.
 - **Re-categorize…**: runs your rules and the decision model again over the categories they chose (see [Run the pipeline again](categorizing.md#run-the-pipeline-again)).
-  - After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; dismiss it or let it go away.
+  - After you add, rename, describe, move, archive, or restore a transaction category, a message offers it too; it stays until you use or close it.
   - An archived category's transactions stay in it until you re-categorize.
 - When the server has no categories yet, **Add the starter set** makes the budget categories and transaction categories that `goldman budget init --with-txn-categories` does; the page shows that command too.
 
@@ -471,7 +485,7 @@ The institutions the server syncs (its Items, see [Linking accounts](../USER_GUI
   - An institution that has you sign in on its own site (OAuth) opens that in another window; finish there and Plaid carries on.
   - If the institution is already linked with some of the same accounts, the app asks whether to **Fix the existing link**, **Replace it**, or **Cancel**.
 - Each row ends with **Fix login** and **Remove** buttons, which act on that row's institution; the keys act on the selected row.
-- A name too long for its column is cut short; the arrow beside it shows it all.
+- A name too long for its column is cut short; the arrow beside it, or → on the selected row, shows it all.
 - **Fix login** (`F`): Plaid Link for the selected institution, to sign in again or change which accounts it shares.
 - **Remove** (`Delete`): after you confirm, deletes the link at Plaid and on the server (see [Remove an account](linking-accounts.md#remove-an-account)). Its transactions stay.
 

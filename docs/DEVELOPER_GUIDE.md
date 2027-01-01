@@ -112,7 +112,7 @@ scripts/ui-harness.sh stop
 > [!IMPORTANT]
 > The app in the harness also finds real goldman servers on your LAN. Never connect it to one.
 
-[Desktop app harness](developer-guide/ui-harness.md) has every command and setting. To time the Transactions page in it, see [Speed checks](developer-guide/testing.md#speed-checks).
+What a screen reader says is checked by hand with the [screen reader checklist](developer-guide/screen-reader-checklist.md). [Desktop app harness](developer-guide/ui-harness.md) has every command and setting. To time the Transactions page in it, see [Speed checks](developer-guide/testing.md#speed-checks).
 
 ### Retake the screenshots
 
@@ -179,6 +179,7 @@ scripts/github-releases.sh asks GitHub which releases are published (sourced by 
 scripts/test-release.sh  tests the release scripts with stand-ins for GitHub
 scripts/ui-harness.sh    drives the desktop app in a headless sway
 scripts/sample-data.sql  made-up data for that harness (HARNESS_SQL)
+scripts/screen-reader-check.sh  opens the desktop app with Orca on, over made-up data
 scripts/screenshots.sh   retakes the images in docs/images/
 scripts/ui-speed.sh      times the Transactions page in that harness
 scripts/vptr.c           the harness's virtual pointer (with wlr-virtual-pointer-unstable-v1.xml)
@@ -311,7 +312,7 @@ Tests are in five targets under `crates/goldman/tests/` (each is one binary; a d
 | Target | Run with | What it is |
 |---|---|---|
 | `unit/` | `cargo test --locked --test unit` | Unit tests. They read and write no disk and no network (loopback and subprocesses included) and fake every system boundary. A few seconds. |
-| `guard.rs` | `cargo test --locked --test guard` | Fails the build when unit test code can reach the system (below). |
+| `guard.rs` | `cargo test --locked --test guard` | Fails the build when unit test code can reach the system (below), or a theme of the desktop app is incomplete or its colours fall below WCAG AA contrast ([ui](architecture/modules/ui.md#themes)). |
 | `integration/` | `cargo test --locked --test integration` | Tests against real files, sockets, and processes (below). |
 | `golden/` | `cargo test --locked --test golden` | Golden tests: goldman's results on fixtures must equal the Python build's, recorded before the cutover (see [Golden tests](developer-guide/testing.md#golden-tests)). |
 | `sandbox.rs` | `cargo test --locked --test sandbox -- --ignored` | The real Plaid sandbox, Jev, and Pub/Sub; ignored unless asked for. |

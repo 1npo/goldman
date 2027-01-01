@@ -92,7 +92,8 @@ export default {
       columns: [
         {
           key: "category", label: "Category", sort: (s) => s.category.name,
-          cell: (s) => html`<span class="${s.budget ? "strong" : "muted"}">${s.category.name}</span>`,
+          cell: (s) => html`<span class="${s.budget ? "strong" : "muted"}">${s.category.name}</span>${s.standing === "near"
+            ? html`<span class="near-mark"><span aria-hidden="true">▲</span> Near</span>` : ""}`,
         },
         {
           key: "payments", label: "Transactions", align: "end", sort: (s) => s.payments,
