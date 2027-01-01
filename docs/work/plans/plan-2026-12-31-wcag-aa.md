@@ -1,5 +1,5 @@
 ---
-Status: Approved
+Status: Done
 Level: Light
 Plan: Approved
 Work branch: feat/accessibility
@@ -219,6 +219,7 @@ Found while answering "what decides which column's tooltip shows on row focus": 
 | NFR-002 change: no screenshots of the Link window, no hand check instead (FR-011 still covers it) | 2026-12-31 |
 | Delivery plan: three build sessions, session 2 running four tracks in parallel | 2026-12-31 |
 | The new look (NFR-002), 2x layout changes included | 2026-12-31 |
+| Review outcome accepted, the moved chart tooltips included | 2027-01-01 |
 | Delivery order: script, "before" shots and large text first; as many parallel sessions as possible | 2026-12-31 |
 
 ## Delivery plan
@@ -554,7 +555,7 @@ Not done: step 4 (FR-013), which waits on the Orca pass.
 
 ## Progress
 
-Review done 2027-01-01, waiting on the user's acceptance.
+Review done and the outcome accepted by the user (2027-01-01). Ready to release.
 
 Session 1 done and approved by the user (2026-12-31). Session 2 done (2026-12-31): all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed on the merge, nothing pushed. The user confirmed that screen reading of Transactions works with `grid`; rows are now named without colons (`e2dfe00`, `0d7b9d2`; JavaScript tests pass, full check not rerun).
 
@@ -580,7 +581,7 @@ Left unfixed:
 
 ## Next phase
 
-Acceptance of the review; then mark Done, commit, and release.
+Release.
 
 Model: Sonnet 5.6, Medium
 
