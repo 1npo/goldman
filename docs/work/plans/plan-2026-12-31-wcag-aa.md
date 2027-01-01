@@ -218,6 +218,7 @@ Found while answering "what decides which column's tooltip shows on row focus": 
 | Module responsibilities and seams, interfaces, dependencies and data ownership | 2026-12-31 |
 | NFR-002 change: no screenshots of the Link window, no hand check instead (FR-011 still covers it) | 2026-12-31 |
 | Delivery plan: three build sessions, session 2 running four tracks in parallel | 2026-12-31 |
+| The new look (NFR-002), 2x layout changes included | 2026-12-31 |
 | Delivery order: script, "before" shots and large text first; as many parallel sessions as possible | 2026-12-31 |
 
 ## Delivery plan
@@ -539,7 +540,7 @@ Fixed (`5f76a67` and after): at 2x, dialog buttons, the theme control's last cho
 
 #### Look (NFR-002)
 
-Before (main) and after: `$HOME/dev/reviews/goldman/2026-12-31-wcag-aa/index.html`, group `final`; screenshots, as the replicas differ in anti-aliasing. Chart.js animation must be off to capture Balances (`Chart.defaults.animation=false` before opening it), or the capture shows it mid-draw. Waiting on the user's approval.
+Before (main) and after: `$HOME/dev/reviews/goldman/2026-12-31-wcag-aa/index.html`, group `final`; screenshots, as the replicas differ in anti-aliasing. Chart.js animation must be off to capture Balances (`Chart.defaults.animation=false` before opening it), or the capture shows it mid-draw. Approved by the user 2026-12-31, the 2x layout changes included.
 
 Not done: step 4 (FR-013), which waits on the Orca pass.
 
@@ -555,15 +556,15 @@ Moved to session 3: colours of the new controls in the three themes; FR-001 at 2
 
 User's answers (2026-12-31): Balances ranges filter the table with zoom hidden; "Up from" and disabled-range tooltips reachable by keyboard; day "Surplus" shade and focused-row outline stay as they are.
 
-Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` passed, nothing pushed. Waiting on the user: approval of the look, and the Orca checklist run.
+Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` passed, nothing pushed. The user approved the look (2026-12-31). Waiting on the Orca checklist run.
 
 ## Next phase
 
 Read first: this file (Progress, Session 3 Results).
-Goal: finish session 3. Fix what the user's Orca run and look review turn up, then step 4 (`docs/user-guide/accessibility.md`, README link, docs index), confirming the version with the user (0.42.0 expected).
+Goal: finish session 3. Fix what the user's Orca run turns up, then step 4 (`docs/user-guide/accessibility.md`, README link, docs index), confirming the version with the user (0.42.0 expected).
 Current state: `feat/accessibility`, committed, nothing pushed.
 Verification: see Session 3.
-Open issues: the Orca run and the approval of the look.
+Open issues: the Orca run.
 
 Priming prompt:
 
