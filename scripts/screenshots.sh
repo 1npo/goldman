@@ -56,6 +56,13 @@ click() { h move "$1" "$2"; h click; }
 shot() {
     park
     sleep "${2:-2}"
+    # Messages stay until closed, and the focused row shows its tooltip: Escape hides the
+    # tooltip first, then closes the messages.
+    h keys -k Escape
+    h keys -k Escape
+    click 130 720 # the sidebar's empty space, so the keys leave no focus ring behind
+    park
+    sleep 1
     h shot "$1" > /dev/null
     cp "$GOLDMAN_HARNESS_DIR/shots/$1.png" "$images/$1.png"
     echo "docs/images/$1.png"
@@ -90,6 +97,8 @@ sleep 2
 click 888 105
 sleep 1
 
+click 130 720 # off the heading the keys above focused
+sleep 1
 shot budgets-night
 theme day
 shot budgets-day
