@@ -1,6 +1,6 @@
 import "./support.mjs";
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { rowName, spokenText, Table } from "../../ui/js/table.js";
 
@@ -16,6 +16,7 @@ function node(tagName, attributes = {}, ...children) {
   };
 }
 
+// UI-B014
 describe("spokenText", () => {
   test("blocks are read apart, and a word broken for wrapping is not", () => {
     const cell = node("TD", {},
@@ -46,6 +47,7 @@ describe("spokenText", () => {
   });
 });
 
+// UI-B014
 describe("rowName", () => {
   test("each column's heading and value are said in order, empty ones left out", () => {
     const name = rowName([
@@ -91,8 +93,9 @@ describe("Table.keydown", () => {
     return press;
   }
 
-  globalThis.document.querySelectorAll = () => [];
-  globalThis.document.getElementById = () => null;
+  const { getElementById, querySelectorAll } = globalThis.document;
+  beforeEach(() => Object.assign(globalThis.document, { getElementById: () => null, querySelectorAll: () => [] }));
+  afterEach(() => Object.assign(globalThis.document, { getElementById, querySelectorAll }));
 
   test("Right shows a cut row in full", () => {
     assert.deepEqual(withChevron()("ArrowRight"), { clicks: 1, prevented: true });

@@ -19,6 +19,7 @@ trap cleanup EXIT
 HARNESS_SQL="$root/scripts/sample-data.sql" "$harness" start > /dev/null
 # The harness's own unseen copy of the app is not wanted: Orca would know of two.
 kill "$(cat "$GOLDMAN_HARNESS_DIR/app.pid")" 2> /dev/null || true
+rm -f "$GOLDMAN_HARNESS_DIR/app.pid" # or stop would signal it again, reused or not
 # An Orca that is already running is left as it is.
 if ! pgrep -x -u "$(id -u)" orca > /dev/null; then
     orca > "$GOLDMAN_HARNESS_DIR/orca.log" 2>&1 &

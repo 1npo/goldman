@@ -6,6 +6,7 @@ Part of the [goldman user guide](../USER_GUIDE.md).
   - [The sidebar](#the-sidebar)
   - [Banners](#banners)
   - [Tables](#tables)
+  - [Focus and tooltips](#focus-and-tooltips)
 - [The Budgets view](#the-budgets-view)
   - [Expected income](#expected-income)
   - [Paydays](#paydays)
@@ -386,7 +387,7 @@ Every linked account with its newest balance, and your net worth. Each sync save
   - Under **Assets** and **Liabilities** is how many accounts each comes from. An account with no balance yet, or in another currency than US dollars, is in neither.
 - **Net worth over time**: one point for each day a sync read balances, placed by date; an account not read that day counts at its latest reading.
   - The chart is shown once there are readings from two days.
-  - **Chart** / **Table** shows the readings as a table instead. The range buttons choose which readings it holds, and the zoom buttons are hidden.
+  - **Chart** / **Table** shows the readings as a table instead. It holds the readings the chart showed, and the range buttons change them, and the zoom buttons are hidden.
   - The **Net worth** tile says how net worth moved over the readings in view ("since Sep 17", "from Aug 21 to Nov 16").
 - **Range and zoom**: the buttons **1M** to **All** choose how far back the chart goes, ending at the last reading (a range that reaches past the first reading is disabled, and its tip says why; **R** opens the same choice, and the app remembers it). Zoom in time and in dollars:
   - The mouse wheel zooms time around the pointer; **Shift** and the wheel zooms the dollar axis. When the chart is zoomed all the way out the wheel scrolls the page again.

@@ -45,6 +45,8 @@ const CADENCE = {
 const LARGEST = 15;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
 /** How much a recurring charge went up, if it did. A Tab stop while its row is selected,
  * so that the keyboard reaches the tip. */
 export function increaseBadge(r) {
@@ -52,8 +54,6 @@ export function increaseBadge(r) {
   return html`<span class="badge" data-variant="destructive" data-row-stop tabindex="-1" role="img"
     aria-label="+${money(r.increase)}, up from ${money(r.previous)}" title="Up from ${money(r.previous)}">+${money(r.increase)}</span> `;
 }
-
-const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /** The first and last day of a period, as Transactions filters take them. */
 const daysOf = (p) => ({ since: p.start, until: addDays(p.end, -1) });

@@ -484,6 +484,7 @@ const MARKS: &[(&str, &[Behind])] = &[
 /// WCAG 2.2 AA (1.4.3 and 1.4.11), in every theme. It checks the pairs listed here, with
 /// the mixes app.css makes of them; it can't tell that a rule in app.css uses a mark's
 /// token for text.
+/// UI-B011.
 #[test]
 fn every_theme_has_enough_contrast() {
     let themes = without_comments(&ui_file("themes.css"));

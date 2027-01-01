@@ -92,7 +92,7 @@ export default {
       <div class="connect-block">
         <div class="row-between">
           <h3>On this network</h3>
-          <button type="button" class="btn" data-variant="ghost" data-size="sm" id="search" ${s.searching ? "disabled" : ""}>
+          <button type="button" class="btn" data-variant="ghost" data-size="sm" id="search" ${s.searching ? raw('aria-disabled="true"') : ""}>
             ${raw(icon("refresh-cw"))} Search again</button>
         </div>
         ${list}
@@ -103,7 +103,7 @@ export default {
           <input class="input" id="url" name="url" placeholder="myserver:24443" autocomplete="off"
                  spellcheck="false" value="${this.app.state.saved_url ?? ""}">
         </div>
-        <footer><button type="submit" class="btn">Continue</button></footer>
+        <footer><button type="submit" class="btn" id="continue">Continue</button></footer>
       </form>`;
   },
 
@@ -149,7 +149,7 @@ export default {
           <code>goldman server token add ${this.app.state.hostname}</code> on <code>${this.serverName()}</code>.</p>
         <footer class="actions">
           <button type="button" class="btn" data-variant="outline" id="back">Back</button>
-          <button type="submit" class="btn" id="connect" ${this.step.busy ? "disabled" : ""}>
+          <button type="submit" class="btn" id="connect" ${this.step.busy ? raw('aria-disabled="true"') : ""}>
             ${this.step.busy ? spinner() : ""} Connect</button>
         </footer>
       </form>`;
@@ -189,6 +189,7 @@ export default {
   },
 
   async search() {
+    if (this.step.searching) return;
     this.step = { ...this.step, searching: true, error: null, field: null };
     announce("Looking for goldman servers on the LAN");
     this.draw();
@@ -217,6 +218,7 @@ export default {
   },
 
   async connect(token) {
+    if (this.step.busy) return;
     const { url, fingerprint } = this.step.probe;
     this.step = { ...this.step, busy: true, error: null };
     this.draw();

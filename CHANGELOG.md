@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - An accessibility page in the user guide says what the desktop app does and what is untested.
-- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table follows the chart's range.
+- In the desktop app, a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts. The net worth table holds the readings the chart shows.
 - A budget close to its limit is marked **▲ Near**, not only by the color of its bar.
 - On Transactions and Institutions, **→** opens the selected row and **←** closes it.
 - **Columns** has an up and a down arrow on each column, so a column moves with single clicks.
@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `LICENSE` names the copyright holder and year, and the downloads and packages no longer include `NOTICE`.
-- The desktop app's colours have more contrast (WCAG 2.2 AA): darker accents and field edges by day, lighter field edges at dusk and night, a solid grey focus ring, and an outline around the chosen tab, menu item, and table row.
+- The desktop app's colors have more contrast (WCAG 2.2 AA): darker accents and field edges by day, lighter field edges at dusk and night, a solid grey focus ring, and an outline around the chosen tab, menu item, and table row.
 - Chart series that differed only by color also have stripes or dots.
 
 ### Fixed

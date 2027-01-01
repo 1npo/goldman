@@ -71,7 +71,7 @@ function segment(part, whole) {
   const goal = part.room ?? part.plan;
   const short = part.kind === "give" && part.actual < part.plan;
   return html`<div class="month-part${part.planned ? " planned" : ""}${short ? " short" : ""}" data-kind="${part.kind}"
-    data-width="${share(size(part), whole)}" ${focusable(`month-${part.kind}-${part.name}`, `${part.name}: ${usd(part.actual)}${goal ? ` of ${usd(goal)}` : ""}`)}>
+    data-width="${share(size(part), whole)}" ${focusable(`month-part:${part.kind}-${part.name}`, `${part.name}: ${usd(part.actual)}${goal ? ` of ${usd(goal)}` : ""}`)}>
     <span data-width="${share(part.actual, size(part))}"></span></div>`;
 }
 

@@ -6,7 +6,7 @@ How the desktop app (`goldman ui`) measures up to [WCAG](https://www.w3.org/TR/W
 
 ## Status
 
-**goldman does not claim conformance.** The app was built to meet WCAG 2.2 A and AA and was checked with automated tests, by inspection, and from the keyboard, with no known failures. Screen reader support has not been fully tested.
+**goldman does not claim conformance.** The app was built to meet WCAG 2.2 A and AA and was checked with automated tests, by inspection, and from the keyboard, with the exceptions below. Screen reader support has not been fully tested.
 
 | | |
 |---|---|
@@ -17,13 +17,19 @@ How the desktop app (`goldman ui`) measures up to [WCAG](https://www.w3.org/TR/W
 
 Most checks of the app's screens ran its pages in the Chromium browser engine, not the one the app uses on Linux (WebKitGTK).
 
+## Known exceptions
+
+- By day, the **Surplus** part of the bar at the top of Budgets is faint against its card. Its amount is also given as text.
+- Where a charge paid for several purchases, only pointing at a line of the **Source** column says which purchase it is. The lines are in the order the row's link pill lists the purchases.
+- Only pointing at the **Today** mark on a budget or spending bar names it.
+
 ## What the app does
 
 - **Keyboard:** everything works without a mouse. Press `?` for the shortcuts, and change or remove any of them in **Settings** (see [Keyboard shortcuts](desktop-app.md#keyboard-shortcuts)).
 - **Large text:** the app follows your system's text scaling. It was checked up to 2× in the smallest window.
-- **Colour:** nothing is told by colour alone, and text and controls meet the WCAG contrast ratios.
+- **Colour:** nothing is told by colour alone, and text and controls meet the WCAG contrast ratios, except as above.
 - **Charts:** a **Chart** / **Table** switch shows the values behind the weekday, day-of-month, net worth, and Amazon import charts.
-- **Messages:** errors, warnings, and messages with a button stay until you close them. `Escape` closes them.
+- **Messages:** errors, warnings, and messages with a button stay until you close them. `Escape` closes them when no dialog is open.
 
 ## Report a problem
 

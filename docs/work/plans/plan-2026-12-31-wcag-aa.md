@@ -554,6 +554,8 @@ Not done: step 4 (FR-013), which waits on the Orca pass.
 
 ## Progress
 
+Review done 2027-01-01, waiting on the user's acceptance.
+
 Session 1 done and approved by the user (2026-12-31). Session 2 done (2026-12-31): all four tracks merged on `feat/accessibility`, `scripts/ci-check.sh` passed on the merge, nothing pushed. The user confirmed that screen reading of Transactions works with `grid`; rows are now named without colons (`e2dfe00`, `0d7b9d2`; JavaScript tests pass, full check not rerun).
 
 Moved to session 3: colours of the new controls in the three themes; FR-001 at 2x; the Escape-then-redraw tooltip change (`966dd45`, untested); what Track B's keyboard walk left unconfirmed (FR-003, FR-005, FR-007, row keys).
@@ -564,14 +566,24 @@ Session 3 (2026-12-31): steps 1 to 3 done and committed, `scripts/ci-check.sh` p
 
 ## Outcome
 
-The desktop app's fixes for WCAG 2.2 A and AA, a contrast test in CI, and an accessibility page that states what is untested. Verified by `scripts/ci-check.sh`, JavaScript tests, a DOM audit and keyboard walk of each screen (mostly in Chromium), and the user's approval of the look (2026-12-31). Departures: see Deviations; no every-screen script, no screen reader pass, no conformance claim.
+The desktop app's fixes for WCAG 2.2 A and AA, a contrast test in CI, and an accessibility page that states what is untested and the known exceptions. Departures: see Deviations; no every-screen script, no screen reader pass, no conformance claim.
+
+Review (2027-01-01): spec, standards, architecture and bug reviews, then a fresh review of the fixes. Fixed, the notable ones: the Amazon import's count and Import button froze in Table view; chart tooltips opened over the bars and took their clicks (they now stand above the marks); Connect lost or stole the focus; Categories rows were read with "[object Object]"; newest message off-screen when the list scrolls; a connection failure marked a form field wrong. Verified by `scripts/ci-check.sh`, 119 JavaScript tests, and Chromium checks of the Amazon count, Connect focus, chart tooltip clicks and toast scroll on stand-in pages. Nothing run in WebKitGTK during review. Replicas: the folder under Session 3, groups `final` and `review`.
+
+Left unfixed:
+- Stacked Source lines and the Today marks have hover-only tips (listed as exceptions in the user page). A Source fix needs a design choice beyond 8A's one tip per row.
+- Day "Surplus" segment about 1.75:1 (user's choice; listed as an exception).
+- The Amazon timeline's tip is hoverable, so it covers the months beside the one pointed at until the pointer leaves or Esc.
+- In Balances Table view, the reset-zoom key still works; it is the same as choosing All.
+- A one-field dialog with a select (Add a budget) marks the field for a refusal about the selection.
+- Marking-a-field-invalid and count wording are repeated in several places.
 
 ## Next phase
 
-Review of the whole effort. Read first: this file. Current state: `feat/accessibility`, committed, nothing pushed, not merged.
+Acceptance of the review; then mark Done, commit, and release.
 
-Model: Sonnet 5.6, Medium (a normal review)
+Model: Sonnet 5.6, Medium
 
 ```text
-/sdlc-review docs/work/plans/plan-2026-12-31-wcag-aa.md
+/sdlc-release feat/accessibility
 ```

@@ -212,6 +212,8 @@ export function toast(kind, title, description = "", duration, action) {
   const content = shown.querySelector(".toast-content");
   if (content) content.contains = () => false;
   if (action) shown.querySelector("[data-toast-action]")?.addEventListener("click", () => action.run());
+  // The newest is at the foot of a list that may hold more than the window: bring it into view.
+  shown.scrollIntoView?.({ block: "nearest" });
   return shown;
 }
 

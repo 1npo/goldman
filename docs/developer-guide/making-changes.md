@@ -141,7 +141,8 @@ Part of the [goldman developer guide](../DEVELOPER_GUIDE.md).
    - Put the view's sums and formatting in functions that `tests/js/` can test ([Testing](../DEVELOPER_GUIDE.md#testing)).
    - For the view itself, build, then look at it in the [harness](../DEVELOPER_GUIDE.md#run-the-desktop-app-in-a-headless-harness).
    - Run `scripts/capped.sh scripts/ci-check.sh`.
-6. Describe the view in the [user guide](../USER_GUIDE.md).
+6. Keep it accessible, as [the `ui` module](../architecture/modules/ui.md#shared-frontend-pieces) says: `data-focus` keys on redrawn controls, a `label` on every chart, `data-row-tip` for a cell's tooltip, `tabindex` on other elements with informative tooltips, `announce` for counts and loading, and the `--*-text` tokens for colored words.
+7. Describe the view in the [user guide](../USER_GUIDE.md).
 
 Forgetting step 3 breaks silently: the view shows in the sidebar, but no key or palette entry opens it.
 

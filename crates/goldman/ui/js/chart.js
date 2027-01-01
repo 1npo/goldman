@@ -132,6 +132,17 @@ function closeTip(instance) {
   tip.hidden = true;
 }
 
+/**
+ * A tooltip that takes the pointer must not cover its marks, where it would take the click
+ * meant for one: it stands above the highest of them, if the window has room there.
+ */
+function placeAbove(instance, tip) {
+  const active = instance.tooltip?.getActiveElements() ?? [];
+  if (!active.length) return;
+  const mark = Math.min(...active.map((a) => a.element.y));
+  tip.classList.toggle("above", instance.canvas.getBoundingClientRect().top + mark > (tip.offsetHeight || 120));
+}
+
 /** Lets the pointer onto a chart's tooltip: leaving the canvas for it doesn't close it. */
 export const hoverableTip = {
   id: "hoverableTip",
@@ -141,7 +152,9 @@ export const hoverableTip = {
   },
   afterEvent(instance) {
     const tip = instance.canvas._basecoatChartTooltip;
-    if (!tip || tip.dataset.held) return;
+    if (!tip) return;
+    placeAbove(instance, tip);
+    if (tip.dataset.held) return;
     tip.dataset.held = "true";
     tip.addEventListener("mouseleave", (e) => {
       if (e.relatedTarget !== instance.canvas) closeTip(instance);

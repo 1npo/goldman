@@ -1,6 +1,6 @@
 import "./support.mjs";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { chart, dataTable, dayNumber, dayTicks, hoverableTip, sparkline, switchMarkup, tableRows } from "../../ui/js/chart.js";
 import { dayText } from "../../ui/js/format.js";
@@ -54,30 +54,38 @@ test("zooming changes the view, and reset shows everything", () => {
   assert.equal(changes, 2);
 });
 
-test("a sparkline's name gives its values as they read", () => {
-  const svg = sparkline([100, 250], "Dining", (c) => `$${c / 100}`);
+describe("sparkline", () => {
+  test("a sparkline's name gives its values as they read", () => {
+    const svg = sparkline([100, 250], "Dining", (c) => `$${c / 100}`);
 
-  assert.match(svg, /role="img" aria-label="Dining: \$1, \$2\.5"/);
+    assert.match(svg, /role="img" aria-label="Dining: \$1, \$2\.5"/);
+  });
 });
 
-test("a chart without a name is refused", () => {
-  assert.throws(() => chart({}, { rows: [], series: {} }), /needs a label/);
+describe("chart", () => {
+  test("a chart without a name is refused", () => {
+    assert.throws(() => chart({}, { rows: [], series: {} }), /needs a label/);
+  });
 });
 
-test("a chart's rows are named by day, label or the names given, with money written out", () => {
-  const series = { net: { label: "Net worth" } };
+describe("tableRows", () => {
+  test("a chart's rows are named by day, label or the names given, with money written out", () => {
+    const series = { net: { label: "Net worth" } };
 
-  assert.deepEqual(tableRows([{ day: "2026-10-12", net: 5120 }], series), [["Oct 12, 2026", "$5,120.00"]]);
-  assert.deepEqual(tableRows([{ label: "Mon", net: -0.1 }], series, { names: ["Monday"] }), [["Monday", "−$0.10"]]);
-  assert.deepEqual(tableRows([{ label: "1", net: 1200 }], series, { money: false }), [["1", "1,200"]]);
+    assert.deepEqual(tableRows([{ day: "2026-10-12", net: 5120 }], series), [["Oct 12, 2026", "$5,120.00"]]);
+    assert.deepEqual(tableRows([{ label: "Mon", net: -0.1 }], series, { names: ["Monday"] }), [["Monday", "−$0.10"]]);
+    assert.deepEqual(tableRows([{ label: "1", net: 1200 }], series, { money: false }), [["1", "1,200"]]);
+  });
 });
 
-test("a chart's table is named, scrolls with the keys and escapes its text", () => {
-  const table = markupOf(dataTable("By <day>", ["Day", "Spent"], [["<Mon>", "$1.00"]]));
+describe("dataTable", () => {
+  test("a chart's table is named, scrolls with the keys and escapes its text", () => {
+    const table = markupOf(dataTable("By <day>", ["Day", "Spent"], [["<Mon>", "$1.00"]]));
 
-  assert.match(table, /<div class="chart-table" role="region" tabindex="0" aria-label="By &lt;day&gt;">/);
-  assert.match(table, /<th scope="col" class="num">Spent<\/th>/);
-  assert.match(table, /<th scope="row">&lt;Mon&gt;<\/th><td class="num">\$1\.00<\/td>/);
+    assert.match(table, /<div class="chart-table" role="region" tabindex="0" aria-label="By &lt;day&gt;">/);
+    assert.match(table, /<th scope="col" class="num">Spent<\/th>/);
+    assert.match(table, /<th scope="row">&lt;Mon&gt;<\/th><td class="num">\$1\.00<\/td>/);
+  });
 });
 
 test("the switch is a named radio group that says what is shown", () => {

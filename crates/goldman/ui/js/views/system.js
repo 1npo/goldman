@@ -403,8 +403,8 @@ export default {
       ${institutions.length ? html`<table class="about-table about-institutions">
         <caption class="sr-only">When each institution last synced, and whether it needs attention</caption>
         <thead><tr><th scope="col">Institution</th><th scope="col">Last synced</th><th scope="col">Status</th></tr></thead>
-        <tbody>${institutions.map((b) => html`<tr>
-          <td><span class="institution" ${tipped(b.institution, `institution:${b.institution}`)}>${b.institution}</span></td>
+        <tbody>${institutions.map((b, i) => html`<tr>
+          <td><span class="institution" ${tipped(b.institution, `institution:${i} ${b.institution}`)}>${b.institution}</span></td>
           <td class="time">${b.last_synced_at ? whenShort(b.last_synced_at) : html`<span class="muted">Never</span>`}</td>
           <td>${chip(INSTITUTION[b.status] ?? ["neutral", b.status ?? "—"])}</td>
         </tr>`)}</tbody>
@@ -505,11 +505,11 @@ export default {
         <td>${chip(RUN[r.status] ?? ["neutral", r.status])}</td>
         <td class="msg-cell">${detail ? syncSummary(detail) : r.message ? html`<span class="${r.status === "ok" ? "muted" : ""}">${r.message}</span>` : ""}</td>
       </tr>
-      ${open ? html`${(detail ?? []).map((d) => html`<tr class="sub-row">
+      ${open ? html`${(detail ?? []).map((d, i) => html`<tr class="sub-row">
         <td></td>
-        <td class="sub-name" ${tipped(d.institution, `name:${key} ${d.institution}`)}><span>${d.institution}</span></td>
+        <td class="sub-name" ${tipped(d.institution, `name:${key} ${i} ${d.institution}`)}><span>${d.institution}</span></td>
         <td class="time"></td>
-        <td>${chip(OUTCOME[d.outcome] ?? ["neutral", d.outcome], d.error ?? "", `outcome:${key} ${d.institution}`)}</td>
+        <td>${chip(OUTCOME[d.outcome] ?? ["neutral", d.outcome], d.error ?? "", `outcome:${key} ${i} ${d.institution}`)}</td>
         <td class="msg-cell">${d.outcome === "ok"
           ? changes(d) || html`<span class="muted">No changes</span>`
           : d.error ?? ""}</td>

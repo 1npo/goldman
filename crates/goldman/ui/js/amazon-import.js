@@ -326,6 +326,9 @@ export function amazonImport({ imported }) {
     for (const button of $$("[data-unit]", body)) {
       button.setAttribute("aria-checked", String(button.dataset.unit === choice.unit));
     }
+    const n = selected(data.rows, choice.kinds, choice.from, choice.to);
+    $(".import-selected strong", footer).textContent = `${count(n)} ${n === 1 ? "item" : "items"}`;
+    $("[data-import]", footer).disabled = !n;
     render($(".import-values", body), values());
     const shown = list();
     const plot = $(".import-plot", body);
@@ -347,9 +350,6 @@ export function amazonImport({ imported }) {
       selection.style.left = `${at.left * 100}%`;
       selection.style.width = `${(at.right - at.left) * 100}%`;
     }
-    const n = selected(data.rows, choice.kinds, choice.from, choice.to);
-    $(".import-selected strong", footer).textContent = `${count(n)} ${n === 1 ? "item" : "items"}`;
-    $("[data-import]", footer).disabled = !n;
   };
 
   const setDays = ({ from = choice.from, to = choice.to }) => {

@@ -35,6 +35,10 @@ function describe(input, id, on) {
 const nameOf = (input) => input.getAttribute("aria-label")
   ?? input.labels?.[0]?.textContent.trim() ?? input.name;
 
+/** Whether `error`, from the bridge, is about what was sent to it. */
+export const refusal = (error) => error?.kind === "invalid"
+  || (error?.kind === "api" && [400, 409, 422].includes(error.status));
+
 /** What is said of required fields left empty, by their names. */
 export function missing(names) {
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
@@ -175,7 +179,8 @@ export function form({ title, description = "", fields, submit = "Save", cancel 
         result = finished ? value.value : value;
         if (!finished) dialog.close();
       } catch (e) {
-        showError(messageOf(e));
+        // Only a refusal of what was typed marks the field, not a server that can't be reached.
+        showError(messageOf(e), refusal(e) ? only() : []);
       } finally {
         busy(false);
       }

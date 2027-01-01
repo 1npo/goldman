@@ -583,7 +583,7 @@ async function start() {
   }
   // The sidebar is ours to open and close. Basecoat's own script closes it when a click
   // lands on something that is no longer inside it, which every nav click does (the
-  // links are redrawn), so its handlers go and `app.sidebarOpen` is the only state.
+  // links are redrawn), so its handlers go and `app.sidebarShown` says what shows.
   $("#sidebar")._destroy?.();
   titleTooltips();
   $("#close-sidebar").addEventListener("click", () => app.setSidebar(!app.sidebarShown()));

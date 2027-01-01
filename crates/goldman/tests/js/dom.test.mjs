@@ -1,6 +1,6 @@
 import "./support.mjs";
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 
 import { announce, escape, focusAwaited, focusMatch, html, messageOf, raw, render, textLength, toastDuration } from "../../ui/js/dom.js";
 import { markupOf } from "./markup.mjs";
@@ -27,43 +27,51 @@ test("textLength counts what shows", () => {
   assert.equal(textLength(html`<p>ab <b>cd</b></p>`), 4);
 });
 
-test("announce puts the text in the page's live region, if it has one", () => {
-  globalThis.document.querySelectorAll = () => [];
-  const region = { textContent: "" };
-  globalThis.document.getElementById = (id) => (id === "announcer" ? region : null);
-  announce("3 selected");
-  globalThis.document.getElementById = () => null;
-  announce("no page to say it on");
+describe("announce", () => {
+  const { getElementById, querySelectorAll } = globalThis.document;
+  afterEach(() => Object.assign(globalThis.document, { getElementById, querySelectorAll }));
 
-  assert.equal(region.textContent, "3 selected");
+  test("announce puts the text in the page's live region, if it has one", () => {
+    globalThis.document.querySelectorAll = () => [];
+    const region = { textContent: "" };
+    globalThis.document.getElementById = (id) => (id === "announcer" ? region : null);
+    announce("3 selected");
+    globalThis.document.getElementById = () => null;
+    announce("no page to say it on");
+
+    assert.equal(region.textContent, "3 selected");
+  });
+
+  test("announce speaks in the open dialog, which makes the page's region inert", () => {
+    const inPage = { textContent: "" };
+    const inDialog = { textContent: "" };
+    const dialog = { querySelector: (selector) => (selector === ".announcer" ? inDialog : null) };
+    globalThis.document.getElementById = () => inPage;
+    globalThis.document.querySelectorAll = () => [dialog];
+    announce("2 results");
+    globalThis.document.querySelectorAll = () => [];
+
+    assert.deepEqual([inDialog.textContent, inPage.textContent], ["2 results", ""]);
+  });
 });
 
-test("announce speaks in the open dialog, which makes the page's region inert", () => {
-  const inPage = { textContent: "" };
-  const inDialog = { textContent: "" };
-  const dialog = { querySelector: (selector) => (selector === ".announcer" ? inDialog : null) };
-  globalThis.document.getElementById = () => inPage;
-  globalThis.document.querySelectorAll = () => [dialog];
-  announce("2 results");
-  globalThis.document.querySelectorAll = () => [];
+// UI-B012
+describe("toastDuration", () => {
+  test("toastDuration keeps errors, warnings, and toasts with a button until closed", () => {
+    const action = { label: "Undo", run() {} };
 
-  assert.deepEqual([inDialog.textContent, inPage.textContent], ["2 results", ""]);
-});
+    assert.equal(toastDuration("error", undefined), -1);
+    assert.equal(toastDuration("error", 12000), -1);
+    assert.equal(toastDuration("warning", undefined), -1);
+    assert.equal(toastDuration("success", 12000, action), -1);
+    assert.equal(toastDuration("info", undefined, action), -1);
+  });
 
-test("toastDuration keeps errors, warnings, and toasts with a button until closed", () => {
-  const action = { label: "Undo", run() {} };
-
-  assert.equal(toastDuration("error", undefined), -1);
-  assert.equal(toastDuration("error", 12000), -1);
-  assert.equal(toastDuration("warning", undefined), -1);
-  assert.equal(toastDuration("success", 12000, action), -1);
-  assert.equal(toastDuration("info", undefined, action), -1);
-});
-
-test("toastDuration leaves a plain confirmation to fade", () => {
-  assert.equal(toastDuration("success", undefined), undefined);
-  assert.equal(toastDuration("info", 12000), 12000);
-  assert.equal(toastDuration("loading", undefined), undefined);
+  test("toastDuration leaves a plain confirmation to fade", () => {
+    assert.equal(toastDuration("success", undefined), undefined);
+    assert.equal(toastDuration("info", 12000), 12000);
+    assert.equal(toastDuration("loading", undefined), undefined);
+  });
 });
 
 test("messageOf takes an error or anything thrown", () => {
@@ -71,6 +79,7 @@ test("messageOf takes an error or anything thrown", () => {
   assert.equal(messageOf("no"), "no");
 });
 
+// UI-B013
 describe("focusMatch", () => {
   const keys = [null, "#add", "key-add:app.quit", "key-add:app.refresh", "key-reset:app.refresh"];
 
@@ -92,6 +101,9 @@ describe("focusMatch", () => {
 });
 
 describe("render", () => {
+  const { body: realBody, getElementById } = globalThis.document;
+  afterEach(() => Object.assign(globalThis.document, { body: realBody, getElementById }));
+
   /** A stand-in for a control, keyed by `id` or `focus`, that takes the focus. */
   const control = ({ id = "", focus, disabled = false }) => ({
     id, disabled, dataset: focus ? { focus } : {}, closest: () => null, matches: () => true,

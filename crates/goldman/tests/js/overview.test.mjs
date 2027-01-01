@@ -1,6 +1,6 @@
 import "./support.mjs";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { overview, sums } from "../../ui/js/overview.js";
 import { markupOf } from "./markup.mjs";
@@ -52,11 +52,13 @@ test("the card shows the sums and escapes names", () => {
   assert.doesNotMatch(card, /<Employer>|NaN|undefined/);
 });
 
-test("what a bar's piece and the expected income tell, the keyboard reaches", () => {
-  const card = markupOf(overview(plan(), () => ""));
+describe("overview's keyboard stops", () => {
+  test("what a bar's piece and the expected income tell, the keyboard reaches", () => {
+    const card = markupOf(overview(plan(), () => ""));
 
-  assert.match(card, /tabindex="0" role="img" data-focus="month-over-Excess" aria-label="Excess: \$100\.29"/);
-  assert.match(card, /tabindex="0" role="img" data-focus="income-received" aria-label="Received \$2,500\.10"/);
-  assert.match(card, /tabindex="0" role="group" data-focus="expected-income" title="Still expected/);
-  assert.doesNotMatch(markupOf(overview(plan({ upcoming: [] }), () => "")), /expected-income/);
+    assert.match(card, /tabindex="0" role="img" data-focus="month-part:over-Excess" aria-label="Excess: \$100\.29"/);
+    assert.match(card, /tabindex="0" role="img" data-focus="income-received" aria-label="Received \$2,500\.10"/);
+    assert.match(card, /tabindex="0" role="group" data-focus="expected-income" title="Still expected/);
+    assert.doesNotMatch(markupOf(overview(plan({ upcoming: [] }), () => "")), /expected-income/);
+  });
 });

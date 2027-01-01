@@ -4181,6 +4181,10 @@ th[data-drop="after"]::after {
   pointer-events: auto;
 }
 
+.chart-tooltip.above {
+  --tw-translate-y: calc(-100% - 0.5rem);
+}
+
 .tooltip-card h3 {
   margin-bottom: 0.35rem;
   color: var(--muted-foreground);
