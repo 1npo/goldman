@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.42.0] - 2027-01-01
+
 ### Added
 
 - An accessibility page in the user guide says what the desktop app does and what is untested.
@@ -535,7 +537,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The project's first version.
 
-[unreleased]: https://github.com/1npo/goldman/compare/v0.41.0...HEAD
+[unreleased]: https://github.com/1npo/goldman/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/1npo/goldman/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/1npo/goldman/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/1npo/goldman/compare/v0.39.2...v0.40.0
 [0.39.2]: https://github.com/1npo/goldman/compare/v0.39.1...v0.39.2
